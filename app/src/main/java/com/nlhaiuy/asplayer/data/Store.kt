@@ -91,6 +91,10 @@ class Store(private val context: Context) {
         get() = prefs.getBoolean("autoScan", true)
         set(value) = prefs.edit().putBoolean("autoScan", value).apply()
 
+    var onlineCovers: Boolean
+        get() = prefs.getBoolean("onlineCovers", true)
+        set(value) = prefs.edit().putBoolean("onlineCovers", value).apply()
+
     var autoUpdate: Boolean
         get() = prefs.getBoolean("autoUpdate", true)
         set(value) = prefs.edit().putBoolean("autoUpdate", value).apply()

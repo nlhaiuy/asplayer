@@ -26,6 +26,7 @@ import androidx.media3.session.SessionToken
 import com.nlhaiuy.asplayer.data.Cue
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.Library
+import com.nlhaiuy.asplayer.data.OnlineCovers
 import com.nlhaiuy.asplayer.data.Store
 import com.nlhaiuy.asplayer.data.Track
 import com.nlhaiuy.asplayer.playback.AbLoop
@@ -87,6 +88,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var autoScan by mutableStateOf(store.autoScan)
         private set
+    var onlineCovers by mutableStateOf(store.onlineCovers)
+        private set
+    private var coverJob: Job? = null
     private var scanJob: Job? = null
     private var scanAgain = false
     private var lastScan = 0L
@@ -144,7 +148,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         loading = false
         if (cached.isNotEmpty()) delay(2_000)
-        if (!scanned && !scanning && roots.isNotEmpty() && (autoScan || cached.isEmpty())) rescan()
+        if (!scanned && !scanning && roots.isNotEmpty() && (autoScan || cached.isEmpty())) rescan() else fetchCovers()
     }
 
     private fun refresh() {
@@ -329,7 +333,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 scanAgain = false
                 val target = roots
                 val result = withContext(Dispatchers.IO) {
-                    store.withAlbumCovers(Library.scan(getApplication(), target))
+                    val found = Library.scan(getApplication(), target)
+                    val online = if (store.onlineCovers) OnlineCovers.apply(getApplication(), found) else found
+                    store.withAlbumCovers(online)
                 }
                 if (target != roots) {
                     scanAgain = true
@@ -344,7 +350,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             lastScan = SystemClock.elapsedRealtime()
             scanning = false
             controller?.let(::restoreQueue)
+            fetchCovers()
         }
+    }
+
+    private fun fetchCovers() {
+        if (!onlineCovers || coverJob?.isActive == true) return
+        coverJob = viewModelScope.launch {
+            val codes = withContext(Dispatchers.IO) { OnlineCovers.missing(getApplication(), tracks) }
+            for (code in codes) {
+                if (!onlineCovers) break
+                if (!withContext(Dispatchers.IO) { OnlineCovers.download(getApplication(), code) }) continue
+                val before = tracks
+                val updated = withContext(Dispatchers.IO) {
+                    store.withAlbumCovers(OnlineCovers.apply(getApplication(), before))
+                }
+                // 期间若重新扫描过，缓存的图片会在下次扫描时应用
+                if (before === tracks) {
+                    publish(updated)
+                    withContext(Dispatchers.IO) { store.tracks = updated }
+                }
+            }
+        }
+    }
+
+    fun updateOnlineCovers(value: Boolean) {
+        onlineCovers = value
+        store.onlineCovers = value
+        rescan()
     }
 
     fun onForeground() {

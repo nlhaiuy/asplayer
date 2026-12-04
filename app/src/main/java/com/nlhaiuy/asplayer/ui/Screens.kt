@@ -351,6 +351,7 @@ fun SettingsScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
                 IconButton(onAddFolder) { Icon(Icons.Rounded.Add, "添加", tint = MaterialTheme.colorScheme.primary) }
             }
             SettingRow("自动更新资料库") { Switch(model.autoScan, model::updateAutoScan) }
+            SettingRow("按 RJ 号联网获取封面") { Switch(model.onlineCovers, model::updateOnlineCovers) }
             SettingRow("重新扫描") {
                 IconButton(model::rescan, enabled = !model.scanning) {
                     Icon(Icons.Rounded.Refresh, "扫描", tint = MaterialTheme.colorScheme.primary)

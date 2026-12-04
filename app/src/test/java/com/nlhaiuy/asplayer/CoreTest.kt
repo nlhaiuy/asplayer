@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.data.Files
 import com.nlhaiuy.asplayer.data.Vtt
+import com.nlhaiuy.asplayer.data.WorkCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -43,6 +44,21 @@ class CoreTest {
     fun parsesApkVersion() {
         assertEquals(105, Files.apkVersionCode("asplayer-105.apk"))
         assertNull(Files.apkVersionCode("app-release.apk"))
+    }
+
+    @Test
+    fun parsesWorkCodes() {
+        assertEquals("RJ01768437", WorkCode.find("[社团] rj01768437 本编"))
+        assertEquals("RJ123456", WorkCode.find("primary:ASMR/RJ123456/mp3"))
+        assertNull(WorkCode.find("RJ12345"))
+        assertEquals(
+            "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01769000/RJ01768437_img_main.jpg",
+            WorkCode.coverUrl("RJ01768437"),
+        )
+        assertEquals(
+            "https://img.dlsite.jp/modpub/images2/work/doujin/RJ124000/RJ123456_img_main.jpg",
+            WorkCode.coverUrl("RJ123456"),
+        )
     }
 
     @Test

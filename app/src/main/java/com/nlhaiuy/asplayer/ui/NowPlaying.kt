@@ -1,199 +1,275 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.unit.min
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.data.Files
-import com.nlhaiuy.asplayer.data.Vtt
+import com.nlhaiuy.asplayer.data.Track
 import com.nlhaiuy.asplayer.playback.PlaybackControls
 import com.nlhaiuy.asplayer.playback.SleepMode
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
-private val dim = Color.White.copy(alpha = 0.6f)
+internal val dim = Color.White.copy(alpha = 0.6f)
+
+/** 深色背景上的液态玻璃：半透明高光 + 细描边。 */
+internal fun Modifier.darkGlass(shape: androidx.compose.ui.graphics.Shape = CircleShape) = this
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.09f))))
+    .border(
+        0.8.dp,
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f))),
+        shape,
+    )
 
 @Composable
 fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit) {
     val state = model.state
     val track = state.track ?: return
     var lyrics by rememberSaveable { mutableStateOf(false) }
-    val favorite = track.uri in model.favorites
+    var more by rememberSaveable { mutableStateOf(false) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val closeDistance = with(LocalDensity.current) { 120.dp.toPx() }
+
+    // 只挂在顶部和封面区域，避免与歌词滚动冲突
+    val dismiss = Modifier.pointerInput(Unit) {
+        detectVerticalDragGestures(
+            onDragEnd = { if (drag > closeDistance) onClose() else drag = 0f },
+            onDragCancel = { drag = 0f },
+        ) { _, amount -> drag = (drag + amount).coerceAtLeast(0f) }
+    }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0xFF17131F))
+        Modifier.offset { IntOffset(0, drag.roundToInt()) }.fillMaxSize().background(Color(0xFF17131F))
             // 拦截触摸，避免点到下层列表
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        if (track.coverUri == null) {
-            Box(Modifier.fillMaxSize().background(placeholderBrush(track.folderName)))
-        } else {
-            // 以极低分辨率解码再放大，各系统版本都能得到柔和的模糊背景
-            AsyncImage(
-                ImageRequest.Builder(LocalContext.current).data(track.coverUri).size(24).build(),
-                null,
-                Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        Backdrop(track)
 
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "收起", tint = Color.White) }
-                Spacer(Modifier.weight(1f))
-                FloatingButton(model)
-                IconButton({ lyrics = !lyrics }) {
-                    Icon(Icons.Rounded.Lyrics, "歌词", tint = if (lyrics) Accent else Color.White)
-                }
+            Box(
+                Modifier.fillMaxWidth().height(32.dp).then(dismiss).clickable(onClickLabel = "收起", onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(40.dp, 5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.45f)))
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (lyrics) {
-                    LyricsView(model)
-                } else {
-                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Cover(track.coverUri, track.folderName, min(maxWidth, maxHeight), 28.dp, Modifier.clickable { lyrics = true })
-                    }
+            if (lyrics) {
+                Row(Modifier.then(dismiss).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(track.coverUri, track.folderName, 60.dp, 12.dp, Modifier.clickable { lyrics = false })
+                    Spacer(Modifier.width(14.dp))
+                    TitleBlock(model, track, 17, Modifier.weight(1f))
                 }
-            }
-
-            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        track.title,
-                        color = Color.White,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { LyricsView(model) }
+            } else {
+                BoxWithConstraints(
+                    Modifier.weight(1f).fillMaxWidth().then(dismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val scale by animateFloatAsState(
+                        if (state.playing) 1f else 0.82f,
+                        spring(dampingRatio = 0.65f, stiffness = 300f),
+                        label = "cover",
                     )
-                    Text(track.folderName, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton({ model.toggleFavorite(track.uri) }) {
-                    Icon(
-                        if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        "收藏",
-                        tint = if (favorite) Accent else Color.White,
+                    val side = min(maxWidth, maxHeight - 24.dp)
+                    Cover(
+                        track.coverUri, track.folderName, side, 18.dp,
+                        Modifier.scale(scale)
+                            .shadow(if (state.playing) 28.dp else 8.dp, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                            .clickable { lyrics = true },
                     )
                 }
+                TitleBlock(model, track, 22, Modifier.fillMaxWidth().padding(top = 12.dp))
             }
 
             Progress(model)
+            Transport(model)
+            VolumeBar()
+            BottomBar(model, lyrics, { lyrics = !lyrics }) { more = true }
+        }
+    }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SkipButton("−${model.skipSeconds}") { model.skip(-model.skipSeconds) }
-                BigButton(Icons.Rounded.SkipPrevious, "上一曲", 40, model::previous)
-                BigButton(
-                    if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (state.playing) "暂停" else "播放",
-                    60,
-                    model::toggle,
-                )
-                BigButton(Icons.Rounded.SkipNext, "下一曲", 40, model::next)
-                SkipButton("+${model.skipSeconds}") { model.skip(model.skipSeconds) }
-            }
+    if (more) PlayerOptions(model) { more = false }
+}
 
-            Toolbar(model)
+@Composable
+private fun Backdrop(track: Track) {
+    Box(Modifier.fillMaxSize().background(placeholderBrush(track.folderName)))
+    if (track.coverUri != null) {
+        // 低分辨率解码加模糊；低版本系统不支持模糊时，放大本身也足够柔和
+        AsyncImage(
+            ImageRequest.Builder(LocalContext.current).data(track.coverUri).size(48).build(),
+            null,
+            Modifier.fillMaxSize().scale(1.4f).blur(48.dp),
+            contentScale = ContentScale.Crop,
+        )
+    }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.68f)))
+        )
+    )
+}
+
+@Composable
+private fun TitleBlock(model: PlayerViewModel, track: Track, size: Int, modifier: Modifier) {
+    val favorite = track.uri in model.favorites
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                track.title,
+                color = Color.White,
+                fontSize = size.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(track.folderName, color = dim, fontSize = (size - 4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        IconButton({ model.toggleFavorite(track.uri) }, Modifier.size(38.dp).darkGlass()) {
+            Icon(
+                if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (favorite) "取消收藏" else "收藏",
+                Modifier.size(20.dp),
+                tint = Color.White,
+            )
         }
     }
 }
 
+/** iOS 风格胶囊滑条：无滑块，按住时加粗。value 取 0..1。 */
 @Composable
-private fun FloatingButton(model: PlayerViewModel) {
-    val config by PlaybackControls.floating.collectAsStateWithLifecycle()
-    val setEnabled = rememberFloatingToggle(model)
-    IconButton({ setEnabled(!config.enabled) }) {
-        Icon(
-            Icons.Rounded.PictureInPictureAlt,
-            if (config.enabled) "关闭悬浮歌词" else "开启悬浮歌词",
-            tint = if (config.enabled) Accent else Color.White,
-        )
-    }
-}
-
-@Composable
-private fun BigButton(icon: ImageVector, label: String, size: Int, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size((size + 12).dp)) {
-        Icon(icon, label, Modifier.size(size.dp), tint = Color.White)
-    }
-}
-
-@Composable
-private fun SkipButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick, contentPadding = PaddingValues(4.dp)) {
-        Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+private fun PillBar(
+    value: Float,
+    label: String,
+    onChange: (Float) -> Unit,
+    onFinish: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val height by animateDpAsState(if (pressed) 13.dp else 7.dp, label = "bar")
+    val change by rememberUpdatedState(onChange)
+    val finish by rememberUpdatedState(onFinish)
+    Box(
+        modifier
+            .height(30.dp)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                setProgress { change(it); finish(it); true }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    fun fraction(x: Float) = (x / size.width).coerceIn(0f, 1f)
+                    var current = fraction(down.position.x)
+                    pressed = true
+                    change(current)
+                    horizontalDrag(down.id) {
+                        current = fraction(it.position.x)
+                        change(current)
+                        if (it.positionChange().x != 0f) it.consume()
+                    }
+                    pressed = false
+                    finish(current)
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))) {
+            Box(
+                Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight()
+                    .background(Color.White.copy(alpha = if (pressed) 1f else 0.8f))
+            )
+        }
     }
 }
 
@@ -201,75 +277,116 @@ private fun SkipButton(text: String, onClick: () -> Unit) {
 private fun Progress(model: PlayerViewModel) {
     val state = model.state
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val duration = state.durationMs.coerceAtLeast(1).toFloat()
-    val value = dragging ?: state.positionMs.toFloat().coerceIn(0f, duration)
-    Slider(
-        value = value,
-        onValueChange = { dragging = it },
-        onValueChangeFinished = {
-            dragging?.let { model.seekTo(it.toLong()) }
+    val duration = state.durationMs.coerceAtLeast(1)
+    val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val shown = (fraction * state.durationMs).toLong()
+    PillBar(
+        fraction,
+        "播放进度",
+        onChange = { dragging = it },
+        onFinish = {
+            if (state.durationMs > 0) model.seekTo((it * model.state.durationMs).toLong())
             dragging = null
         },
-        valueRange = 0f..duration,
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = Color.White,
-            inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-        ),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(Files.formatTime(value.toLong()), color = dim, fontSize = 12.sp)
-        Text("-" + Files.formatTime(state.durationMs - value.toLong()), color = dim, fontSize = 12.sp)
+        Text(Files.formatTime(shown), color = dim, fontSize = 12.sp)
+        Text("-" + Files.formatTime(state.durationMs - shown), color = dim, fontSize = 12.sp)
     }
 }
 
 @Composable
-private fun Toolbar(model: PlayerViewModel) {
-    val state = model.state
-    val sleep by PlaybackControls.sleep.collectAsStateWithLifecycle()
-    val loop by PlaybackControls.abLoop.collectAsStateWithLifecycle()
-    var speedMenu by remember { mutableStateOf(false) }
-    var sleepMenu by remember { mutableStateOf(false) }
-
+private fun Transport(model: PlayerViewModel) {
+    val playing = model.state.playing
+    val seconds = model.skipSeconds
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(model::toggleShuffle) {
-            Icon(Icons.Rounded.Shuffle, "随机播放", tint = if (state.shuffle) Accent else dim)
-        }
-        IconButton(model::cycleRepeat) {
+        SkipButton(seconds, false) { model.skip(-seconds) }
+        TransportButton(Icons.Rounded.FastRewind, "上一曲", 42, model::previous)
+        TransportButton(
+            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (playing) "暂停" else "播放",
+            60,
+            model::toggle,
+        )
+        TransportButton(Icons.Rounded.FastForward, "下一曲", 42, model::next)
+        SkipButton(seconds, true) { model.skip(seconds) }
+    }
+}
+
+@Composable
+private fun TransportButton(icon: ImageVector, label: String, size: Int, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size((size + 14).dp)) {
+        Icon(icon, label, Modifier.size(size.dp), tint = Color.White)
+    }
+}
+
+@Composable
+private fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(48.dp)) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
-                if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                "循环模式",
-                tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) dim else Accent,
+                Icons.Rounded.Replay,
+                if (forward) "快进 $seconds 秒" else "快退 $seconds 秒",
+                // 水平镜像得到快进箭头
+                Modifier.size(34.dp).graphicsLayer(scaleX = if (forward) -1f else 1f),
+                tint = Color.White,
             )
+            Text("$seconds", Modifier.padding(top = 3.dp), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
-        TextButton(model::cycleAbLoop) {
-            Text(
-                when {
-                    loop.startMs == null -> "A-B"
-                    loop.endMs == null -> "A-…"
-                    else -> "A-B ✓"
-                },
-                color = if (loop.startMs == null) dim else Accent,
-            )
+    }
+}
+
+@Composable
+private fun VolumeBar() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+    var volume by remember { mutableFloatStateOf(read()) }
+    var dragging by remember { mutableStateOf(false) }
+    // 跟随实体音量键
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            if (!dragging) volume = read()
         }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.VolumeDown, null, Modifier.size(18.dp), tint = dim)
+        PillBar(
+            volume,
+            "音量",
+            onChange = {
+                dragging = true
+                volume = it
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0) }
+            },
+            onFinish = { dragging = false },
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+        )
+        Icon(Icons.Rounded.VolumeUp, null, Modifier.size(18.dp), tint = dim)
+    }
+}
+
+@Composable
+private fun BottomBar(model: PlayerViewModel, lyrics: Boolean, onLyrics: () -> Unit, onMore: () -> Unit) {
+    val floating by PlaybackControls.floating.collectAsStateWithLifecycle()
+    val setFloating = rememberFloatingToggle(model)
+    val sleep by PlaybackControls.sleep.collectAsStateWithLifecycle()
+    var sleepMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp).darkGlass().padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        BarButton(Icons.Rounded.Lyrics, "歌词", lyrics, onLyrics)
+        BarButton(Icons.Rounded.PictureInPictureAlt, "悬浮歌词", floating.enabled) { setFloating(!floating.enabled) }
         Box {
-            TextButton({ speedMenu = true }) {
-                Text("${state.speed}×", color = if (state.speed == 1f) dim else Accent)
-            }
-            DropdownMenu(speedMenu, { speedMenu = false }) {
-                listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f).forEach {
-                    DropdownMenuItem({ Text("$it×") }, { model.setSpeed(it); speedMenu = false })
-                }
-            }
-        }
-        Box {
-            IconButton({ sleepMenu = true }) {
-                Icon(Icons.Rounded.Bedtime, "定时关闭", tint = if (sleep == SleepMode.Off) dim else Accent)
-            }
+            BarButton(Icons.Rounded.Bedtime, "定时关闭", sleep != SleepMode.Off) { sleepMenu = true }
             DropdownMenu(sleepMenu, { sleepMenu = false }) {
                 listOf(10, 20, 30, 45, 60, 90).forEach {
                     DropdownMenuItem({ Text("$it 分钟") }, { model.setSleepMinutes(it); sleepMenu = false })
@@ -280,69 +397,16 @@ private fun Toolbar(model: PlayerViewModel) {
                 }
             }
         }
+        BarButton(Icons.Rounded.MoreHoriz, "更多", false, onMore)
     }
 }
 
 @Composable
-private fun LyricsView(model: PlayerViewModel) {
-    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.loadManualSubtitle(it)
-    }
-    val view = LocalView.current
-    DisposableEffect(model.keepScreenOn) {
-        view.keepScreenOn = model.keepScreenOn
-        onDispose { view.keepScreenOn = false }
-    }
-
-    val cues = model.cues
-    if (cues.isEmpty()) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("暂无歌词", color = dim)
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择 VTT 文件", color = Accent) }
-        }
-        return
-    }
-
-    val current = Vtt.indexAt(cues, model.state.positionMs + model.lyricOffset)
-    val list = rememberLazyListState()
-    val dragged by list.interactionSource.collectIsDraggedAsState()
-
-    Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val half = maxHeight / 2
-            LaunchedEffect(current, dragged, cues) {
-                // 让当前行停在上方约三分之一处；手动拖动时暂停跟随
-                if (!dragged) list.animateScrollToItem(current.coerceAtLeast(0))
-            }
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = list,
-                contentPadding = PaddingValues(top = half * 0.6f, bottom = half),
-            ) {
-                itemsIndexed(cues) { index, cue ->
-                    val active = index == current
-                    Text(
-                        cue.text,
-                        Modifier.fillMaxWidth()
-                            .clickable { model.seekTo(cue.startMs - model.lyricOffset) }
-                            .padding(vertical = 10.dp),
-                        color = if (active) Color.White else Color.White.copy(alpha = 0.38f),
-                        fontSize = model.lyricSize.sp,
-                        lineHeight = (model.lyricSize * 1.4f).sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().height(40.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton({ model.adjustLyricOffset(-500) }) { Text("延后", color = dim) }
-            Text("%+.1f 秒".format(model.lyricOffset / 1000f), color = dim, fontSize = 12.sp)
-            TextButton({ model.adjustLyricOffset(500) }) { Text("提前", color = dim) }
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("换字幕", color = dim) }
-        }
+private fun BarButton(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick,
+        Modifier.size(48.dp).clip(CircleShape).background(if (active) Color.White.copy(alpha = 0.9f) else Color.Transparent),
+    ) {
+        Icon(icon, label, tint = if (active) Color(0xFF2B2250) else Color.White)
     }
 }
