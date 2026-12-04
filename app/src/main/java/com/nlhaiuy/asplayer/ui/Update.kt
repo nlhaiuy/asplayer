@@ -14,13 +14,13 @@ import com.nlhaiuy.asplayer.update.UpdateManager
 import com.nlhaiuy.asplayer.update.UpdateState
 
 @Composable
-fun UpdateSettings(updates: UpdateManager) {
+fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
     SettingRow("自动更新") { Switch(updates.auto, updates::updateAuto) }
     SettingRow("Shizuku 静默安装") {
         when (updates.shizuku) {
-            ShizukuState.READY -> Hint2("已授权")
+            ShizukuState.READY -> Note("已授权")
             ShizukuState.NEEDS_PERMISSION -> TextButton(updates::requestShizuku) { Text("授权") }
-            ShizukuState.UNAVAILABLE -> Hint2("未运行")
+            ShizukuState.UNAVAILABLE -> Note("未运行")
         }
     }
     if (updates.shizuku == ShizukuState.READY) {
@@ -31,20 +31,23 @@ fun UpdateSettings(updates: UpdateManager) {
     val state = updates.state
     SettingRow("版本 ${BuildConfig.VERSION_NAME}") {
         when (state) {
-            UpdateState.Checking -> Hint2("检查中…")
-            is UpdateState.Downloading -> Hint2("下载中 ${(state.progress * 100).toInt()}%")
-            UpdateState.Installing -> Hint2("安装中…")
-            is UpdateState.Ready -> TextButton(updates::installNow) { Text("安装 ${state.name}") }
+            UpdateState.Checking -> Note("检查中…")
+            is UpdateState.Downloading -> Note("下载中 ${(state.progress * 100).toInt()}%")
+            UpdateState.Installing -> Note("安装中…")
+            is UpdateState.Ready -> TextButton({
+                // 正在播放时先确认
+                if (isPlaying()) updates.prompt = true else updates.installNow()
+            }) { Text("安装 ${state.name}") }
             else -> TextButton({ updates.check(manual = true) }) {
                 Text(if (state == UpdateState.UpToDate) "已是最新" else "检查更新")
             }
         }
     }
-    if (state is UpdateState.Failed) Hint2(state.message)
+    if (state is UpdateState.Failed) Note(state.message)
 }
 
 @Composable
-private fun Hint2(text: String) {
+private fun Note(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
 }
 
@@ -56,7 +59,9 @@ fun UpdateDialog(model: PlayerViewModel) {
     AlertDialog(
         onDismissRequest = { updates.prompt = false },
         title = { Text("发现新版本 ${ready.name}") },
-        text = { Text("安装时应用会关闭，正在播放的音频将停止。") },
+        text = {
+            Text(if (model.state.playing) "安装时应用会关闭，正在播放的音频将停止。" else "安装时应用会关闭。")
+        },
         confirmButton = { TextButton(updates::installNow) { Text("安装") } },
         dismissButton = { TextButton({ updates.prompt = false }) { Text("稍后") } },
     )

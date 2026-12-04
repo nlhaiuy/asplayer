@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,8 +59,8 @@ internal fun LyricsView(model: PlayerViewModel) {
     val cues = model.cues
     if (cues.isEmpty()) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("暂无歌词", color = dim)
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择 VTT 文件", color = Color.White) }
+            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择 VTT 文件") }
         }
         return
     }
@@ -118,7 +119,8 @@ internal fun LyricsView(model: PlayerViewModel) {
                             model.seekTo(cue.startMs - model.lyricOffset)
                         }
                         .padding(vertical = 12.dp),
-                    color = Color.White.copy(alpha = alpha),
+                    color = (if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        .copy(alpha = alpha),
                     fontSize = (model.lyricSize + 2).sp,
                     lineHeight = ((model.lyricSize + 2) * 1.35f).sp,
                     fontWeight = FontWeight.Bold,
@@ -126,9 +128,10 @@ internal fun LyricsView(model: PlayerViewModel) {
             }
         }
         if (browsing) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).darkGlass()) {
-                TextButton({ browsing = false }) { Text("回到当前句", color = Color.White) }
-            }
+            FilledTonalButton(
+                { browsing = false },
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            ) { Text("回到当前句") }
         }
     }
 }

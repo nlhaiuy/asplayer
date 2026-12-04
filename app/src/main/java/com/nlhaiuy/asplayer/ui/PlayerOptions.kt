@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,7 +28,6 @@ import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.playback.PlaybackControls
 
 /** 次要功能收进底部面板，让播放页保持简洁。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerOptions(model: PlayerViewModel, onDismiss: () -> Unit) {
     val state = model.state
@@ -37,7 +35,7 @@ internal fun PlayerOptions(model: PlayerViewModel, onDismiss: () -> Unit) {
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) model.loadManualSubtitle(it)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),

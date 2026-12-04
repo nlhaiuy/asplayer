@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+    alias(libs.plugins.android.application) apply false
+    // AGP 内置 Kotlin 会对齐到此插件的版本
+    alias(libs.plugins.kotlin.compose) apply false
 }

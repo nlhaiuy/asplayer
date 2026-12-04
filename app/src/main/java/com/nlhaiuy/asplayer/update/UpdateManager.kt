@@ -153,9 +153,16 @@ class UpdateManager(
                         }
                     }
                 }
-                state = UpdateState.Ready(release.name, apk)
-                // 能静默安装时不弹窗打扰
-                prompt = manual || ShizukuInstaller.state() != ShizukuState.READY
+                val ready = UpdateState.Ready(release.name, apk)
+                state = ready
+                val silent = ShizukuInstaller.state() == ShizukuState.READY
+                when {
+                    // 没有静默安装权限，或手动检查时正在播放，需要用户确认
+                    !silent || (manual && isPlaying()) -> prompt = true
+                    manual -> install(ready)
+                    // 自动检查：留到应用退到后台时安装
+                    else -> prompt = false
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

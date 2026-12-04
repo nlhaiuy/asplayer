@@ -53,9 +53,6 @@ object Files {
         if (result != 0) result else (a.length - i) - (b.length - j)
     }
 
-    /** 同一名称总是得到同一配色。 */
-    fun placeholderColor(name: String, count: Int): Int = Math.floorMod(name.hashCode(), count)
-
     /** 发布包命名为 asplayer-<versionCode>.apk。 */
     fun apkVersionCode(fileName: String): Int? =
         Regex("""asplayer-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()

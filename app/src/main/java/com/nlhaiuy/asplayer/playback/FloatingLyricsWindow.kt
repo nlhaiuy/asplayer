@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -30,7 +31,7 @@ private val palette = intArrayOf(
 )
 private const val PANEL_TIMEOUT_MS = 5_000L
 
-/** 悬浮窗视图：平时只显示带阴影的歌词，点按后展开深色玻璃控制面板。 */
+/** 悬浮窗视图：平时只显示带阴影的歌词，点按后展开深色圆角控制面板。 */
 class FloatingLyricsWindow(private val context: Context, private val actions: Actions) {
     interface Actions {
         fun previous()
@@ -150,9 +151,8 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         controls.visibility = if (value) View.VISIBLE else View.GONE
         card.background = if (value) {
             GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(0xE61C1A24.toInt())
-                setStroke(dp(1), 0x40FFFFFF)
+                cornerRadius = dp(28).toFloat()
+                setColor(themeColor(android.R.color.system_neutral1_900, 0xFF211F26.toInt()))
             }
         } else {
             null
@@ -273,9 +273,13 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         onClick,
     )
 
+    /** Android 12 起取系统动态色。 */
+    private fun themeColor(resource: Int, fallback: Int) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getColor(resource) else fallback
+
     private fun dot(color: Int, selected: Boolean) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)
-        if (selected) setStroke(dp(3), 0xFF6A55E8.toInt())
+        if (selected) setStroke(dp(3), themeColor(android.R.color.system_accent1_400, 0xFF9A82DB.toInt()))
     }
 }
