@@ -28,11 +28,8 @@
 
 ### 发布签名
 
-在仓库 Settings → Secrets and variables → Actions 中添加：
+签名密钥保存在 `signing/`，推送到 `main` 后自动构建并发布 Release，应用据此更新。
 
-- `KEYSTORE_BASE64`：PKCS12 密钥库的 Base64（别名 `asplayer`）
-- `KEYSTORE_PASSWORD`：密钥库密码
-
-配置后每次推送 `main` 会发布一个 Release，应用据此更新。未配置时仅生成调试签名的构建产物，不发布。密钥文件请勿提交到仓库。
+注意：仓库是公开的，该密钥等同于公开，任何人都能用它签名。请只安装本仓库 Releases 中的安装包。
 
 支持 Android 8.0 及以上。

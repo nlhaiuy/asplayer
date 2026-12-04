@@ -5,8 +5,9 @@ plugins {
 }
 
 val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
-// 正式签名密钥只从环境变量读取，不进仓库
-val keystorePath: String? = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+// 个人项目：签名密钥随仓库保存（仓库公开，密钥视为公开），保证各版本签名一致
+val keystore = rootProject.file("signing/release.jks")
+val keystorePassword = rootProject.file("signing/password.txt").readText().trim()
 
 android {
     namespace = "com.nlhaiuy.asplayer"
@@ -20,13 +21,11 @@ android {
         versionName = "1.2.$buildNumber"
     }
     signingConfigs {
-        if (keystorePath != null) {
-            create("release") {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = "asplayer"
-                keyPassword = System.getenv("KEYSTORE_PASSWORD")
-            }
+        create("release") {
+            storeFile = keystore
+            storePassword = keystorePassword
+            keyAlias = "asplayer"
+            keyPassword = keystorePassword
         }
     }
     buildTypes {
@@ -35,8 +34,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // 未提供正式密钥时退回调试签名
-            signingConfig = signingConfigs.getByName(if (keystorePath != null) "release" else "debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
