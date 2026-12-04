@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,12 +52,19 @@ class UpdateManager(
 
     private var checkJob: Job? = null
     private var backgroundInstall: Job? = null
+    private var grantJob: Job? = null
+    var grantResult by mutableStateOf<String?>(null)
+        private set
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
         shizuku = if (result == PackageManager.PERMISSION_GRANTED) ShizukuState.READY
         else ShizukuState.NEEDS_PERMISSION
+        onShizukuChanged()
     }
-    private val binderListener = Shizuku.OnBinderReceivedListener { shizuku = ShizukuInstaller.state() }
+    private val binderListener = Shizuku.OnBinderReceivedListener {
+        shizuku = ShizukuInstaller.state()
+        onShizukuChanged()
+    }
     private val deadListener = Shizuku.OnBinderDeadListener { shizuku = ShizukuState.UNAVAILABLE }
 
     init {
@@ -81,9 +89,34 @@ class UpdateManager(
         runCatching { Shizuku.requestPermission(PERMISSION_REQUEST) }
     }
 
+    /** 首次拿到 Shizuku 权限时自动授权一次；之后用户手动撤销的权限不会被反复授予。 */
+    private fun onShizukuChanged() {
+        if (shizuku == ShizukuState.READY && !store.permissionsGranted) grantPermissions()
+    }
+
+    fun grantPermissions() {
+        if (grantJob?.isActive == true) return
+        grantJob = scope.launch {
+            grantResult = "授权中…"
+            grantResult = try {
+                val failed = ShizukuInstaller.grantPermissions(context)
+                // 部分项目被系统限制时也不自动重试，可用按钮手动再试
+                store.permissionsGranted = true
+                if (failed.isEmpty()) "已授权" else "未能授权：$failed"
+            } catch (e: TimeoutCancellationException) {
+                "授权超时"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "授权失败"
+            }
+        }
+    }
+
     fun onForeground() {
         backgroundInstall?.cancel()
         shizuku = ShizukuInstaller.state()
+        onShizukuChanged()
         val due = System.currentTimeMillis() - store.lastUpdateCheck > CHECK_INTERVAL_MS
         if (auto && due && BuildConfig.VERSION_CODE > 100) check(manual = false)
     }

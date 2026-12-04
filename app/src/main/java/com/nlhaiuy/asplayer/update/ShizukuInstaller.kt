@@ -6,9 +6,12 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import com.nlhaiuy.asplayer.BuildConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import rikka.shizuku.Shizuku
@@ -25,8 +28,10 @@ object ShizukuInstaller {
         }
     }.getOrDefault(ShizukuState.UNAVAILABLE)
 
-    /** 成功时应用进程会被系统结束；返回即表示结果文本。 */
-    suspend fun install(context: Context, apk: File): String {
+    // 安装和授权共用一个用户服务，串行使用避免相互解绑
+    private val mutex = Mutex()
+
+    private suspend fun <T> withService(context: Context, block: (IInstaller) -> T): T = mutex.withLock {
         val args = Shizuku.UserServiceArgs(
             ComponentName(context.packageName, InstallerService::class.java.name)
         )
@@ -42,15 +47,22 @@ object ShizukuInstaller {
             override fun onServiceDisconnected(name: ComponentName?) = Unit
         }
         Shizuku.bindUserService(args, connection)
-        return try {
+        try {
             val service = IInstaller.Stub.asInterface(withTimeout(15_000) { binder.await() })
-            withContext(Dispatchers.IO) {
-                ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY).use {
-                    service.install(it, apk.length())
-                }
-            }
+            withContext(Dispatchers.IO) { block(service) }
         } finally {
             runCatching { Shizuku.unbindUserService(args, connection, true) }
         }
     }
+
+    /** 成功时应用进程会被系统结束；返回即表示结果文本。 */
+    suspend fun install(context: Context, apk: File): String = withService(context) { service ->
+        ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            service.install(it, apk.length())
+        }
+    }
+
+    /** 返回未能授予的项目，空字符串表示全部成功。 */
+    suspend fun grantPermissions(context: Context): String =
+        withService(context) { it.grantPermissions(Process.myUid() / 100_000) }
 }

@@ -23,6 +23,11 @@ fun UpdateSettings(updates: UpdateManager) {
             ShizukuState.UNAVAILABLE -> Hint2("未运行")
         }
     }
+    if (updates.shizuku == ShizukuState.READY) {
+        SettingRow("悬浮窗、通知、安装、后台权限") {
+            TextButton(updates::grantPermissions) { Text(updates.grantResult ?: "一键授权") }
+        }
+    }
     val state = updates.state
     SettingRow("版本 ${BuildConfig.VERSION_NAME}") {
         when (state) {

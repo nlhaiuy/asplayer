@@ -95,6 +95,10 @@ class Store(private val context: Context) {
         get() = prefs.getBoolean("autoUpdate", true)
         set(value) = prefs.edit().putBoolean("autoUpdate", value).apply()
 
+    var permissionsGranted: Boolean
+        get() = prefs.getBoolean("granted", false)
+        set(value) = prefs.edit().putBoolean("granted", value).apply()
+
     var lastUpdateCheck: Long
         get() = prefs.getLong("updateCheck", 0L)
         set(value) = prefs.edit().putLong("updateCheck", value).apply()

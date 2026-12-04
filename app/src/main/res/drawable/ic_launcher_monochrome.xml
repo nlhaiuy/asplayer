@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 头梁 -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round"
+        android:pathData="M32,60 L32,53 C32,40.85 41.85,31 54,31 C66.15,31 76,40.85 76,53 L76,60" />
+    <!-- 耳罩 -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,56 C37.3,56 40,58.7 40,62 L40,70 C40,73.3 37.3,76 34,76 C30.7,76 28,73.3 28,70 L28,62 C28,58.7 30.7,56 34,56 Z M74,56 C77.3,56 80,58.7 80,62 L80,70 C80,73.3 77.3,76 74,76 C70.7,76 68,73.3 68,70 L68,62 C68,58.7 70.7,56 74,56 Z" />
+    <!-- 声波 -->
+    <path android:strokeColor="#E6FFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round"
+        android:pathData="M47,60 L47,68 M54,53 L54,75 M61,60 L61,68" />
+</vector>

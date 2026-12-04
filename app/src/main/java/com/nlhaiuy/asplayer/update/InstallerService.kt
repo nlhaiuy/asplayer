@@ -1,12 +1,37 @@
 package com.nlhaiuy.asplayer.update
 
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.nlhaiuy.asplayer.BuildConfig
 import kotlin.system.exitProcess
 
 /** 运行在 Shizuku 提供的 shell 进程中。 */
 class InstallerService : IInstaller.Stub() {
     override fun destroy() {
         exitProcess(0)
+    }
+
+    override fun grantPermissions(userId: Int): String {
+        // 包名固定，只能给本应用授权
+        val app = BuildConfig.APPLICATION_ID
+        val user = userId.toString()
+        val commands = mutableListOf(
+            "悬浮窗" to listOf("appops", "set", "--user", user, app, "SYSTEM_ALERT_WINDOW", "allow"),
+            "安装应用" to listOf("appops", "set", "--user", user, app, "REQUEST_INSTALL_PACKAGES", "allow"),
+            "后台运行" to listOf("dumpsys", "deviceidle", "whitelist", "+$app"),
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            commands += "通知" to listOf("pm", "grant", "--user", user, app, "android.permission.POST_NOTIFICATIONS")
+        }
+        return commands.filterNot { (_, command) -> succeeds(command) }.joinToString("、") { it.first }
+    }
+
+    private fun succeeds(command: List<String>): Boolean = try {
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        process.inputStream.bufferedReader().readText()
+        process.waitFor() == 0
+    } catch (e: Exception) {
+        false
     }
 
     override fun install(apk: ParcelFileDescriptor, size: Long): String = try {

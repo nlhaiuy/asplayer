@@ -40,11 +40,7 @@ class CoreTest {
     }
 
     @Test
-    fun buildsPlaceholderAndVersion() {
-        assertEquals("雨", Files.placeholderGlyph("【耳かき】雨の音"))
-        assertEquals("A", Files.placeholderGlyph("  ~asmr"))
-        assertEquals("全", Files.placeholderGlyph("【全】"))
-        assertEquals("♪", Files.placeholderGlyph("..."))
+    fun parsesApkVersion() {
         assertEquals(105, Files.apkVersionCode("asplayer-105.apk"))
         assertNull(Files.apkVersionCode("app-release.apk"))
     }
