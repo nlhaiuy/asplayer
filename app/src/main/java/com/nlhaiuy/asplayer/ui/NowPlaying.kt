@@ -253,8 +253,10 @@ private fun VolumeBar() {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Rounded.VolumeDown, null)
         Spacer(Modifier.width(8.dp))
+        val slider = rememberSliderState()
+        SideEffect { slider.value = volume }
         Slider(
-            value = volume,
+            state = slider,
             onValueChange = {
                 dragging = true
                 volume = it
