@@ -17,8 +17,8 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: ./gradlew testDebugUnitTest assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: asplayer-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: asplayer-apk
+          path: app/build/outputs/apk/release/*.apk

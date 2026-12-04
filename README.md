@@ -18,9 +18,9 @@
 需要 JDK 17 和 Android SDK 35。
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest assembleRelease
 ```
 
-APK 位于 `app/build/outputs/apk/debug/`。推送到 `main` 后，GitHub Actions 也会自动构建，在运行记录的 Artifacts 中下载。
+APK 位于 `app/build/outputs/apk/release/`。推送到 `main` 后，GitHub Actions 也会自动构建，在运行记录的 Artifacts 中下载。
 
 支持 Android 8.0 及以上。

@@ -14,9 +14,14 @@ data class FloatingConfig(
 )
 
 /** 轻量持久化：设置、资料库缓存、收藏与播放进度。 */
-class Store(context: Context) {
+class Store(private val context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("asplayer", Context.MODE_PRIVATE)
     private val positions = context.applicationContext.getSharedPreferences("positions", Context.MODE_PRIVATE)
+
+    // 单独的文件：曲目多时体积大，只在后台线程访问
+    private val library by lazy {
+        context.applicationContext.getSharedPreferences("library", Context.MODE_PRIVATE)
+    }
 
     var roots: Set<String>
         get() = prefs.getStringSet("roots", emptySet()).orEmpty().toSet()
@@ -84,7 +89,7 @@ class Store(context: Context) {
 
     var tracks: List<Track>
         get() = runCatching {
-            val array = JSONArray(prefs.getString("tracks", "[]"))
+            val array = JSONArray(library.getString("tracks", "[]"))
             List(array.length()) { index ->
                 val o = array.getJSONObject(index)
                 Track(
@@ -110,6 +115,7 @@ class Store(context: Context) {
                         .put("cover", it.coverUri ?: "")
                 )
             }
-            prefs.edit().putString("tracks", array.toString()).apply()
+            library.edit().putString("tracks", array.toString()).apply()
+            if (prefs.contains("tracks")) prefs.edit().remove("tracks").apply()
         }
 }

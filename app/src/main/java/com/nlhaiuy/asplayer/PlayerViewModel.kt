@@ -51,8 +51,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var byUri: Map<String, Track> = emptyMap()
     private var subtitleKey: String? = null
 
-    var tracks by mutableStateOf(store.tracks)
+    var tracks by mutableStateOf(emptyList<Track>())
         private set
+    var loading by mutableStateOf(true)
+        private set
+    private var scanned = false
     var roots by mutableStateOf(store.roots)
         private set
     var favorites by mutableStateOf(store.favorites)
@@ -77,7 +80,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
-        byUri = tracks.associateBy { it.uri }
         PlaybackControls.floating.value = store.floating
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
@@ -96,7 +98,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 delay(200)
             }
         }
-        if (roots.isNotEmpty()) rescan()
+        viewModelScope.launch { loadLibrary() }
+    }
+
+    /** 先异步读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
+    private suspend fun loadLibrary() {
+        val cached = withContext(Dispatchers.IO) { store.tracks }
+        // 读缓存期间用户可能已添加目录并完成扫描，此时不能用旧数据覆盖
+        if (!scanned) {
+            tracks = cached
+            byUri = cached.associateBy { it.uri }
+            subtitleKey = null
+            controller?.let(::restoreQueue)
+        }
+        loading = false
+        if (cached.isNotEmpty()) delay(2_000)
+        if (!scanned && !scanning && roots.isNotEmpty()) rescan()
     }
 
     private fun refresh() {
@@ -268,17 +285,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun rescan() {
         viewModelScope.launch {
             scanning = true
-            var scanned: Set<String>
+            var current: Set<String>
             var result: List<Track>
             // 扫描期间目录列表若有变化则重扫
             do {
-                scanned = roots
-                val target = scanned
+                current = roots
+                val target = current
                 result = withContext(Dispatchers.IO) { Library.scan(getApplication(), target) }
-            } while (scanned != roots)
+            } while (current != roots)
+            scanned = true
+            val changed = result != tracks
             tracks = result
             byUri = result.associateBy { it.uri }
-            withContext(Dispatchers.IO) { store.tracks = result }
+            if (changed) withContext(Dispatchers.IO) { store.tracks = result }
             subtitleKey = null
             scanning = false
             controller?.let(::restoreQueue)

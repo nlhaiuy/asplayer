@@ -12,12 +12,17 @@ android {
         applicationId = "com.nlhaiuy.asplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 精简代码，配合 Compose 自带的 Baseline Profile 缩短启动时间
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // 暂用调试签名，便于直接安装
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

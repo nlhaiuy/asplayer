@@ -230,6 +230,7 @@ fun LibraryScreen(
                 if (results.isEmpty()) item { Hint("没有匹配的音频") }
                 itemsIndexed(results, key = { _, t -> t.uri }) { index, _ -> TrackRow(model, results, index) }
             }
+            albums.isEmpty() && model.loading -> Unit
             albums.isEmpty() -> item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Hint(
