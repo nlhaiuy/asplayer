@@ -90,7 +90,9 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit) {
             // 拦截触摸，避免点到下层列表
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        if (track.coverUri != null) {
+        if (track.coverUri == null) {
+            Box(Modifier.fillMaxSize().background(placeholderBrush(track.folderName)))
+        } else {
             // 以极低分辨率解码再放大，各系统版本都能得到柔和的模糊背景
             AsyncImage(
                 ImageRequest.Builder(LocalContext.current).data(track.coverUri).size(24).build(),
@@ -118,7 +120,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit) {
                     LyricsView(model)
                 } else {
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Cover(track.coverUri, min(maxWidth, maxHeight), 28.dp, Modifier.clickable { lyrics = true })
+                        Cover(track.coverUri, track.folderName, min(maxWidth, maxHeight), 28.dp, Modifier.clickable { lyrics = true })
                     }
                 }
             }

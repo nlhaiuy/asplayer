@@ -53,6 +53,27 @@ object Files {
         if (result != 0) result else (a.length - i) - (b.length - j)
     }
 
+    /** 占位封面上显示的字：跳过括号和符号，取第一个文字或数字。 */
+    fun placeholderGlyph(name: String): String {
+        // 开头的【标签】通常是分类而非作品名
+        val stripped = name.replace(Regex("""^\s*([\[【(（][^\]】)）]*[\]】)）]\s*)+"""), "")
+        val text = stripped.ifBlank { name }
+        var i = 0
+        while (i < text.length) {
+            val code = text.codePointAt(i)
+            if (Character.isLetterOrDigit(code)) return String(Character.toChars(code)).uppercase()
+            i += Character.charCount(code)
+        }
+        return "♪"
+    }
+
+    /** 同一名称总是得到同一配色。 */
+    fun placeholderColor(name: String, count: Int): Int = Math.floorMod(name.hashCode(), count)
+
+    /** 发布包命名为 asplayer-<versionCode>.apk。 */
+    fun apkVersionCode(fileName: String): Int? =
+        Regex("""asplayer-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
+
     fun formatTime(ms: Long): String {
         val total = (ms.coerceAtLeast(0)) / 1000
         val h = total / 3600

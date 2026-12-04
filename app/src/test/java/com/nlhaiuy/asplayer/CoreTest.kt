@@ -40,6 +40,16 @@ class CoreTest {
     }
 
     @Test
+    fun buildsPlaceholderAndVersion() {
+        assertEquals("雨", Files.placeholderGlyph("【耳かき】雨の音"))
+        assertEquals("A", Files.placeholderGlyph("  ~asmr"))
+        assertEquals("全", Files.placeholderGlyph("【全】"))
+        assertEquals("♪", Files.placeholderGlyph("..."))
+        assertEquals(105, Files.apkVersionCode("asplayer-105.apk"))
+        assertNull(Files.apkVersionCode("app-release.apk"))
+    }
+
+    @Test
     fun decodesCommonEncodings() {
         val japanese = "WEBVTT\n\nおやすみなさい、ゆっくり眠ってね"
         val chinese = "WEBVTT\n\n晚安，好好睡一觉吧"

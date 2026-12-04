@@ -18,4 +18,14 @@ class MainActivity : ComponentActivity() {
             AppTheme { AppRoot(model) }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        model.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) model.onBackground()
+    }
 }

@@ -1,0 +1,165 @@
+package com.nlhaiuy.asplayer.update
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import com.nlhaiuy.asplayer.BuildConfig
+import com.nlhaiuy.asplayer.data.Store
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
+import java.io.File
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Downloading(val progress: Float) : UpdateState
+    data class Ready(val name: String, val apk: File) : UpdateState
+    data object Installing : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
+
+private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+private const val PERMISSION_REQUEST = 1001
+
+/**
+ * 自动模式下静默下载；有 Shizuku 权限时，等应用进入后台且没有播放再安装，避免打断使用。
+ */
+class UpdateManager(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val store: Store,
+    private val isPlaying: () -> Boolean,
+) {
+    var state by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
+    var auto by mutableStateOf(store.autoUpdate)
+        private set
+    var shizuku by mutableStateOf(ShizukuState.UNAVAILABLE)
+        private set
+    var prompt by mutableStateOf(false)
+
+    private var checkJob: Job? = null
+    private var backgroundInstall: Job? = null
+
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, result ->
+        shizuku = if (result == PackageManager.PERMISSION_GRANTED) ShizukuState.READY
+        else ShizukuState.NEEDS_PERMISSION
+    }
+    private val binderListener = Shizuku.OnBinderReceivedListener { shizuku = ShizukuInstaller.state() }
+    private val deadListener = Shizuku.OnBinderDeadListener { shizuku = ShizukuState.UNAVAILABLE }
+
+    init {
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+        Shizuku.addBinderDeadListener(deadListener)
+    }
+
+    fun release() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+        Shizuku.removeBinderReceivedListener(binderListener)
+        Shizuku.removeBinderDeadListener(deadListener)
+    }
+
+    fun updateAuto(value: Boolean) {
+        auto = value
+        store.autoUpdate = value
+        if (!value) backgroundInstall?.cancel()
+    }
+
+    fun requestShizuku() {
+        runCatching { Shizuku.requestPermission(PERMISSION_REQUEST) }
+    }
+
+    fun onForeground() {
+        backgroundInstall?.cancel()
+        shizuku = ShizukuInstaller.state()
+        val due = System.currentTimeMillis() - store.lastUpdateCheck > CHECK_INTERVAL_MS
+        if (auto && due && BuildConfig.VERSION_CODE > 100) check(manual = false)
+    }
+
+    fun onBackground() {
+        val ready = state as? UpdateState.Ready ?: return
+        if (!auto) return
+        backgroundInstall?.cancel()
+        backgroundInstall = scope.launch {
+            // 短暂离开（如选择文件夹）不安装
+            delay(30_000)
+            if (!isPlaying() && ShizukuInstaller.state() == ShizukuState.READY) install(ready)
+        }
+    }
+
+    fun check(manual: Boolean) {
+        if (checkJob?.isActive == true || state is UpdateState.Installing) return
+        checkJob = scope.launch {
+            if (!manual) delay(3_000)
+            val previous = state
+            state = UpdateState.Checking
+            try {
+                val release = withContext(Dispatchers.IO) { ReleaseClient.latest() }
+                store.lastUpdateCheck = System.currentTimeMillis()
+                if (release == null || release.versionCode <= BuildConfig.VERSION_CODE) {
+                    state = UpdateState.UpToDate
+                    return@launch
+                }
+                state = UpdateState.Downloading(0f)
+                val apk = withContext(Dispatchers.IO) {
+                    ReleaseClient.download(context, release) { progress ->
+                        scope.launch {
+                            if (state is UpdateState.Downloading) state = UpdateState.Downloading(progress)
+                        }
+                    }
+                }
+                state = UpdateState.Ready(release.name, apk)
+                // 能静默安装时不弹窗打扰
+                prompt = manual || ShizukuInstaller.state() != ShizukuState.READY
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 自动检查失败保持安静
+                state = if (manual) UpdateState.Failed(e.message ?: "网络错误") else previous
+            }
+        }
+    }
+
+    fun installNow() {
+        val ready = state as? UpdateState.Ready ?: return
+        prompt = false
+        scope.launch { install(ready) }
+    }
+
+    private suspend fun install(ready: UpdateState.Ready) {
+        if (ShizukuInstaller.state() != ShizukuState.READY) {
+            openSystemInstaller(ready.apk)
+            return
+        }
+        state = UpdateState.Installing
+        val result = try {
+            ShizukuInstaller.install(context, ready.apk)
+        } catch (e: Exception) {
+            "Failure: ${e.message}"
+        }
+        state = if (result.contains("Success")) UpdateState.Idle else UpdateState.Failed("安装失败：$result")
+    }
+
+    private fun openSystemInstaller(apk: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        }.onFailure { state = UpdateState.Failed("无法打开系统安装器") }
+    }
+}

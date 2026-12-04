@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,6 +97,7 @@ private fun Hint(text: String) {
 @Composable
 private fun ListRow(
     coverUri: String?,
+    seed: String,
     title: String,
     subtitle: String,
     highlighted: Boolean = false,
@@ -105,7 +108,7 @@ private fun ListRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(coverUri, 52.dp)
+        Cover(coverUri, seed, 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -133,6 +136,7 @@ private fun TrackRow(model: PlayerViewModel, list: List<Track>, index: Int) {
     val favorite = track.uri in model.favorites
     ListRow(
         coverUri = track.coverUri,
+        seed = track.folderName,
         title = track.title,
         subtitle = track.folderName,
         highlighted = model.state.track?.uri == track.uri,
@@ -194,6 +198,11 @@ fun LibraryScreen(
     val albums = remember(tracks) { tracks.toAlbums() }
     val album = albums.firstOrNull { it.id == albumId }
 
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        val id = albumId
+        if (it != null && id != null) model.setAlbumCover(id, it)
+    }
+
     if (album != null) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
             item {
@@ -201,9 +210,24 @@ fun LibraryScreen(
                     Icon(Icons.Rounded.ChevronLeft, null)
                     Text("资料库", fontSize = 16.sp)
                 }
-                LargeTitle(album.name) {
-                    Button({ model.play(album.tracks, 0) }) { Text("播放全部") }
+                LargeTitle(album.name)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Cover(
+                        album.coverUri, album.name, 96.dp, 16.dp,
+                        Modifier.clickable { pickCover.launch(arrayOf("image/*")) },
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Button({ model.play(album.tracks, 0) }) { Text("播放全部") }
+                        Row {
+                            TextButton({ pickCover.launch(arrayOf("image/*")) }) { Text("更换封面") }
+                            if (model.hasCustomCover(album.id)) {
+                                TextButton({ model.setAlbumCover(album.id, null) }) { Text("恢复默认") }
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
             }
             itemsIndexed(album.tracks, key = { _, t -> t.uri }) { index, _ -> TrackRow(model, album.tracks, index) }
         }
@@ -241,7 +265,7 @@ fun LibraryScreen(
                 }
             }
             else -> itemsIndexed(albums, key = { _, a -> a.id }) { _, item ->
-                ListRow(item.coverUri, item.name, "${item.tracks.size} 首", onClick = { onAlbum(item.id) }) {
+                ListRow(item.coverUri, item.name, item.name, "${item.tracks.size} 首", onClick = { onAlbum(item.id) }) {
                     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -275,7 +299,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 }
 
 @Composable
-private fun SettingRow(label: String, trailing: @Composable () -> Unit) {
+internal fun SettingRow(label: String, trailing: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -326,6 +350,7 @@ fun SettingsScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
             SettingRow("添加文件夹") {
                 IconButton(onAddFolder) { Icon(Icons.Rounded.Add, "添加", tint = MaterialTheme.colorScheme.primary) }
             }
+            SettingRow("自动更新资料库") { Switch(model.autoScan, model::updateAutoScan) }
             SettingRow("重新扫描") {
                 IconButton(model::rescan, enabled = !model.scanning) {
                     Icon(Icons.Rounded.Refresh, "扫描", tint = MaterialTheme.colorScheme.primary)
@@ -366,5 +391,6 @@ fun SettingsScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
                 )
             }
         }
+        Section("软件更新") { UpdateSettings(model.updates) }
     }
 }

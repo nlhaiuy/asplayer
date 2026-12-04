@@ -50,11 +50,16 @@ object Library {
         val files = entries.filterNot { it.isDir }.associateBy { it.name }
         fun uriOf(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
 
-        val cover = Files.pickCover(files.keys.filter(Files::isImage))
-            ?.let { uriOf(files.getValue(it).id) } ?: inheritedCover
+        val folderImage = Files.pickCover(files.keys.filter(Files::isImage))
+            ?.let { uriOf(files.getValue(it).id) }
+        val audioNames = files.keys.filter(Files::isAudio).sortedWith(Files.naturalOrder)
+        // 封面优先级：本目录图片 > 音频内嵌封面 > 上级目录图片
+        val cover = folderImage
+            ?: audioNames.take(3).firstNotNullOfOrNull { Covers.embedded(context, uriOf(files.getValue(it).id)) }
+            ?: inheritedCover
         val subtitles = files.keys.filter(Files::isSubtitle)
 
-        files.keys.filter(Files::isAudio).sortedWith(Files.naturalOrder).forEach { name ->
+        audioNames.forEach { name ->
             val uri = uriOf(files.getValue(name).id)
             out[uri] = Track(
                 uri = uri,
@@ -66,7 +71,7 @@ object Library {
             )
         }
         entries.filter { it.isDir && !it.name.startsWith(".") }.forEach {
-            walk(context, tree, it.id, it.name, cover, depth + 1, out)
+            walk(context, tree, it.id, it.name, folderImage ?: inheritedCover, depth + 1, out)
         }
     }
 

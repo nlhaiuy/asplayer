@@ -1,6 +1,12 @@
 package com.nlhaiuy.asplayer
 
 import android.app.Application
+import com.nlhaiuy.asplayer.update.UpdateManager
+import kotlinx.coroutines.Job
+import android.provider.MediaStore
+import android.os.Looper
+import android.os.Handler
+import android.database.ContentObserver
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -79,7 +85,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var lyricSize by mutableStateOf(store.lyricSize)
         private set
 
+    var autoScan by mutableStateOf(store.autoScan)
+        private set
+    private var scanJob: Job? = null
+    private var scanAgain = false
+    private var lastScan = 0L
+    private var foreground = false
+    private var mediaChange: Job? = null
+    private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (!autoScan || !foreground) return
+            mediaChange?.cancel()
+            mediaChange = viewModelScope.launch {
+                delay(3_000)
+                rescan()
+            }
+        }
+    }
+
+    val updates = UpdateManager(app, viewModelScope, store) { state.playing }
+
     init {
+        runCatching {
+            app.contentResolver.registerContentObserver(
+                MediaStore.Files.getContentUri("external"), true, mediaObserver
+            )
+        }
         PlaybackControls.floating.value = store.floating
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
@@ -113,7 +144,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         loading = false
         if (cached.isNotEmpty()) delay(2_000)
-        if (!scanned && !scanning && roots.isNotEmpty()) rescan()
+        if (!scanned && !scanning && roots.isNotEmpty() && (autoScan || cached.isEmpty())) rescan()
     }
 
     private fun refresh() {
@@ -282,27 +313,72 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         rescan()
     }
 
+    private fun publish(list: List<Track>) {
+        tracks = list
+        byUri = list.associateBy { it.uri }
+    }
+
     fun rescan() {
-        viewModelScope.launch {
+        if (scanJob?.isActive == true) {
+            scanAgain = true
+            return
+        }
+        scanJob = viewModelScope.launch {
             scanning = true
-            var current: Set<String>
-            var result: List<Track>
-            // 扫描期间目录列表若有变化则重扫
             do {
-                current = roots
-                val target = current
-                result = withContext(Dispatchers.IO) { Library.scan(getApplication(), target) }
-            } while (current != roots)
-            scanned = true
-            val changed = result != tracks
-            tracks = result
-            byUri = result.associateBy { it.uri }
-            if (changed) withContext(Dispatchers.IO) { store.tracks = result }
-            subtitleKey = null
+                scanAgain = false
+                val target = roots
+                val result = withContext(Dispatchers.IO) {
+                    store.withAlbumCovers(Library.scan(getApplication(), target))
+                }
+                if (target != roots) {
+                    scanAgain = true
+                    continue
+                }
+                scanned = true
+                if (result != tracks) {
+                    publish(result)
+                    withContext(Dispatchers.IO) { store.tracks = result }
+                }
+            } while (scanAgain)
+            lastScan = SystemClock.elapsedRealtime()
             scanning = false
             controller?.let(::restoreQueue)
         }
     }
+
+    fun onForeground() {
+        foreground = true
+        updates.onForeground()
+        // 首次扫描由启动流程负责
+        if (autoScan && lastScan > 0 && SystemClock.elapsedRealtime() - lastScan > 30_000) rescan()
+    }
+
+    fun onBackground() {
+        foreground = false
+        updates.onBackground()
+    }
+
+    fun updateAutoScan(value: Boolean) {
+        autoScan = value
+        store.autoScan = value
+        if (value && roots.isNotEmpty()) rescan()
+    }
+
+    /** uri 为 null 时恢复自动识别的封面。 */
+    fun setAlbumCover(folderId: String, uri: Uri?) {
+        uri?.let(::persistRead)
+        store.saveAlbumCover(folderId, uri?.toString())
+        if (uri == null) {
+            rescan()
+            return
+        }
+        publish(tracks.map { if (it.folderId == folderId) it.copy(coverUri = uri.toString()) else it })
+        val snapshot = tracks
+        viewModelScope.launch(Dispatchers.IO) { store.tracks = snapshot }
+    }
+
+    fun hasCustomCover(folderId: String) = store.albumCover(folderId) != null
 
     fun loadManualSubtitle(uri: Uri) {
         val track = state.track ?: return
@@ -343,6 +419,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
+        updates.release()
         MediaController.releaseFuture(controllerFuture)
     }
 }

@@ -87,6 +87,25 @@ class Store(private val context: Context) {
         get() = prefs.getString("last", null)
         set(value) = prefs.edit().putString("last", value).apply()
 
+    var autoScan: Boolean
+        get() = prefs.getBoolean("autoScan", true)
+        set(value) = prefs.edit().putBoolean("autoScan", value).apply()
+
+    var autoUpdate: Boolean
+        get() = prefs.getBoolean("autoUpdate", true)
+        set(value) = prefs.edit().putBoolean("autoUpdate", value).apply()
+
+    var lastUpdateCheck: Long
+        get() = prefs.getLong("updateCheck", 0L)
+        set(value) = prefs.edit().putLong("updateCheck", value).apply()
+
+    fun albumCover(folderId: String): String? = prefs.getString("cover:$folderId", null)
+    fun saveAlbumCover(folderId: String, uri: String?) =
+        prefs.edit().apply { if (uri == null) remove("cover:$folderId") else putString("cover:$folderId", uri) }.apply()
+
+    fun withAlbumCovers(list: List<Track>): List<Track> =
+        list.map { track -> albumCover(track.folderId)?.let { track.copy(coverUri = it) } ?: track }
+
     var tracks: List<Track>
         get() = runCatching {
             val array = JSONArray(library.getString("tracks", "[]"))

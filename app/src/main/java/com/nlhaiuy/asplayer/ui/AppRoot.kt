@@ -115,6 +115,8 @@ fun AppRoot(model: PlayerViewModel) {
         }
     }
 
+    UpdateDialog(model)
+
     model.error?.let { message ->
         AlertDialog(
             onDismissRequest = { model.error = null },
@@ -132,7 +134,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
         Modifier.fillMaxWidth().glass().clickable(onClick = onOpen).padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(track.coverUri, 44.dp, 22.dp)
+        Cover(track.coverUri, track.folderName, 44.dp, 22.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
