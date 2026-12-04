@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -106,6 +107,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "收起", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
+                FloatingButton(model)
                 IconButton({ lyrics = !lyrics }) {
                     Icon(Icons.Rounded.Lyrics, "歌词", tint = if (lyrics) Accent else Color.White)
                 }
@@ -163,6 +165,19 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit) {
 
             Toolbar(model)
         }
+    }
+}
+
+@Composable
+private fun FloatingButton(model: PlayerViewModel) {
+    val config by PlaybackControls.floating.collectAsStateWithLifecycle()
+    val setEnabled = rememberFloatingToggle(model)
+    IconButton({ setEnabled(!config.enabled) }) {
+        Icon(
+            Icons.Rounded.PictureInPictureAlt,
+            if (config.enabled) "关闭悬浮歌词" else "开启悬浮歌词",
+            tint = if (config.enabled) Accent else Color.White,
+        )
     }
 }
 

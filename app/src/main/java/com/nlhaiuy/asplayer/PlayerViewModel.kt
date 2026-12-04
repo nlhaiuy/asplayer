@@ -18,6 +18,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nlhaiuy.asplayer.data.Cue
+import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.Library
 import com.nlhaiuy.asplayer.data.Store
 import com.nlhaiuy.asplayer.data.Track
@@ -77,6 +78,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         byUri = tracks.associateBy { it.uri }
+        PlaybackControls.floating.value = store.floating
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
             controller = c
@@ -295,6 +297,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val track = state.track ?: return
         lyricOffset += deltaMs
         store.saveLyricOffset(track.uri, lyricOffset)
+    }
+
+    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) {
+        PlaybackControls.updateFloating(store, change)
     }
 
     fun updateSkipSeconds(value: Int) {

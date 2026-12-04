@@ -31,6 +31,7 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var store: Store
+    private var lyrics: FloatingLyricsController? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -47,8 +48,14 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setPlaybackSpeed(store.speed)
+        PlaybackControls.floating.value = store.floating
+        lyrics = FloatingLyricsController(this, store, player, scope)
 
         player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                lyrics?.refresh()
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 PlaybackControls.abLoop.value = AbLoop()
                 mediaItem?.let { store.lastTrack = it.mediaId }
@@ -127,6 +134,8 @@ class PlaybackService : MediaSessionService() {
             val end = loop.endMs
             if (start != null && end != null && player.currentPosition >= end) player.seekTo(start)
 
+            lyrics?.refresh()
+
             if (++ticks % 25 == 0 && player.isPlaying) savePosition(player)
             delay(200)
         }
@@ -150,6 +159,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        lyrics?.release()
+        lyrics = null
         session?.run {
             savePosition(player)
             player.release()

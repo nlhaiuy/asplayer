@@ -4,6 +4,15 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** 悬浮歌词设置；y 为 -1 表示使用默认位置。 */
+data class FloatingConfig(
+    val enabled: Boolean = false,
+    val locked: Boolean = false,
+    val textSize: Int = 18,
+    val color: Int = 0,
+    val y: Int = -1,
+)
+
 /** 轻量持久化：设置、资料库缓存、收藏与播放进度。 */
 class Store(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("asplayer", Context.MODE_PRIVATE)
@@ -36,6 +45,22 @@ class Store(context: Context) {
     var speed: Float
         get() = prefs.getFloat("speed", 1f)
         set(value) = prefs.edit().putFloat("speed", value).apply()
+
+    var floating: FloatingConfig
+        get() = FloatingConfig(
+            enabled = prefs.getBoolean("floatOn", false),
+            locked = prefs.getBoolean("floatLocked", false),
+            textSize = prefs.getInt("floatSize", 18),
+            color = prefs.getInt("floatColor", 0),
+            y = prefs.getInt("floatY", -1),
+        )
+        set(value) = prefs.edit()
+            .putBoolean("floatOn", value.enabled)
+            .putBoolean("floatLocked", value.locked)
+            .putInt("floatSize", value.textSize)
+            .putInt("floatColor", value.color)
+            .putInt("floatY", value.y)
+            .apply()
 
     fun position(uri: String): Long = positions.getLong(uri, 0L)
     fun savePosition(uri: String, ms: Long) = positions.edit().putLong(uri, ms).apply()

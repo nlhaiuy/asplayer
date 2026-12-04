@@ -56,6 +56,13 @@ object Vtt {
         return result
     }
 
+    /** 悬浮歌词的两行内容：当前句与下一句；还没有歌词可显示时用标题占位。 */
+    fun floatingLines(cues: List<Cue>, positionMs: Long, title: String): Pair<String, String?> {
+        val index = indexAt(cues, positionMs)
+        if (index < 0) return "♪ $title" to cues.firstOrNull()?.text
+        return cues[index].text to cues.getOrNull(index + 1)?.text
+    }
+
     /** 自动识别 UTF-8 / UTF-16 / Shift_JIS / GB18030。 */
     fun decode(bytes: ByteArray): String {
         if (bytes.size >= 2) {

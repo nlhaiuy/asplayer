@@ -31,6 +31,15 @@ class CoreTest {
     }
 
     @Test
+    fun buildsFloatingLines() {
+        val cues = Vtt.parse(sample)
+        assertEquals("♪ 曲目" to cues[0].text, Vtt.floatingLines(cues, 0, "曲目"))
+        assertEquals(cues[0].text to "最后一句", Vtt.floatingLines(cues, 2000, "曲目"))
+        assertEquals("最后一句" to null, Vtt.floatingLines(cues, 4_000_000, "曲目"))
+        assertEquals("♪ 曲目" to null, Vtt.floatingLines(emptyList(), 0, "曲目"))
+    }
+
+    @Test
     fun decodesCommonEncodings() {
         val japanese = "WEBVTT\n\nおやすみなさい、ゆっくり眠ってね"
         val chinese = "WEBVTT\n\n晚安，好好睡一觉吧"

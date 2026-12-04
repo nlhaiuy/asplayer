@@ -56,9 +56,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.data.Track
 import com.nlhaiuy.asplayer.data.toAlbums
+import com.nlhaiuy.asplayer.playback.PlaybackControls
 
 /** 底部悬浮栏占用的空间 */
 private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 180.dp)
@@ -333,6 +335,23 @@ fun SettingsScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
             SettingRow("记忆播放进度") { Switch(model.resume, model::updateResume) }
             SettingRow("快进快退") {
                 Choices(listOf(5, 10, 15, 30), model.skipSeconds, { "${it}秒" }, model::updateSkipSeconds)
+            }
+        }
+        Section("悬浮歌词") {
+            val floating by PlaybackControls.floating.collectAsStateWithLifecycle()
+            val setFloating = rememberFloatingToggle(model)
+            SettingRow("在其他应用上显示歌词") { Switch(floating.enabled, setFloating) }
+            SettingRow("锁定（触摸穿透）") {
+                Switch(
+                    floating.locked,
+                    { locked -> model.updateFloating { it.copy(locked = locked) } },
+                    enabled = floating.enabled,
+                )
+            }
+            SettingRow("恢复默认位置") {
+                IconButton({ model.updateFloating { it.copy(y = -1) } }, enabled = floating.enabled) {
+                    Icon(Icons.Rounded.Refresh, "恢复默认位置", tint = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         Section("歌词") {
