@@ -51,8 +51,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -177,8 +179,10 @@ private fun Progress(model: PlayerViewModel) {
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
+    val slider = rememberSliderState()
+    SideEffect { slider.value = fraction }
     Slider(
-        value = fraction,
+        state = slider,
         onValueChange = { dragging = it },
         onValueChangeFinished = {
             dragging?.let { if (model.state.durationMs > 0) model.seekTo((it * model.state.durationMs).toLong()) }
