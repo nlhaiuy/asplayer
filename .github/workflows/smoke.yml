@@ -36,6 +36,15 @@ jobs:
           profile: pixel_6
           script: python3 .github/smoke/smoke.py
       - if: always()
+        name: Print screenshots
+        run: |
+          cd shots
+          montage -label '%t' -pointsize 20 *.png -tile 4x -geometry 360x800+6+6 -quality 60 ../sheet.jpg
+          echo SHEET_BEGIN; base64 -w 2000 ../sheet.jpg; echo SHEET_END
+          echo TRACKS_BEGIN
+          grep -nE 'com.nlhaiuy|PCM_FLOAT|96000|Output thread|Sample rate|HAL format|Processing format' audio_flinger.txt | head -60
+          echo TRACKS_END
+      - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: smoke
