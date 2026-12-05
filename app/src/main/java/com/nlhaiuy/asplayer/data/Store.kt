@@ -30,9 +30,6 @@ data class Settings(
     val autoScan: Boolean = true,
     val onlineInfo: Boolean = true,
     val infoLocale: String = "zh_CN",
-    val fadeSeconds: Int = 30,
-    val sleepRewind: Boolean = true,
-    val shakeExtend: Boolean = false,
 )
 
 class Store(context: Context) {
@@ -58,9 +55,6 @@ class Store(context: Context) {
                 autoScan = prefs.getBoolean("autoScan", d.autoScan),
                 onlineInfo = prefs.getBoolean("onlineCovers", d.onlineInfo),
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
-                fadeSeconds = prefs.getInt("fade", d.fadeSeconds),
-                sleepRewind = prefs.getBoolean("sleepRewind", d.sleepRewind),
-                shakeExtend = prefs.getBoolean("shake", d.shakeExtend),
             )
         }
         set(v) = edit()
@@ -74,9 +68,6 @@ class Store(context: Context) {
             .putBoolean("autoScan", v.autoScan)
             .putBoolean("onlineCovers", v.onlineInfo)
             .putString("infoLocale", v.infoLocale)
-            .putInt("fade", v.fadeSeconds)
-            .putBoolean("sleepRewind", v.sleepRewind)
-            .putBoolean("shake", v.shakeExtend)
             .apply()
 
     var dsp: DspSettings
@@ -96,10 +87,6 @@ class Store(context: Context) {
     var roots: Set<String>
         get() = prefs.getStringSet("roots", emptySet()).orEmpty().toSet()
         set(value) = edit().putStringSet("roots", value).apply()
-
-    var favorites: Set<String>
-        get() = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
-        set(value) = edit().putStringSet("favorites", value).apply()
 
     var floating: FloatingConfig
         get() = FloatingConfig(

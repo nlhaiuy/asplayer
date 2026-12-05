@@ -82,6 +82,12 @@ internal fun LyricsView(model: PlayerViewModel) {
         }
     }
 
+    // 设置里的小 / 中 / 大三档
+    val fontSize = when (model.settings.lyricSize) {
+        18 -> 16
+        22 -> 19
+        else -> 23
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val half = maxHeight / 2
         LaunchedEffect(current, browsing, cues) {
@@ -119,11 +125,11 @@ internal fun LyricsView(model: PlayerViewModel) {
                             browsing = false
                             model.seekTo(cue.startMs - model.lyricOffset)
                         }
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     color = (if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         .copy(alpha = alpha),
-                    fontSize = (model.settings.lyricSize + 2).sp,
-                    lineHeight = ((model.settings.lyricSize + 2) * 1.35f).sp,
+                    fontSize = fontSize.sp,
+                    lineHeight = (fontSize * 1.45f).sp,
                     fontWeight = FontWeight.Bold,
                 )
             }

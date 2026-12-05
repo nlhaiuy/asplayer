@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -34,6 +33,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** 定时关闭前的淡出时长；停止后进度退回淡出起点。 */
+private const val SLEEP_FADE_MS = 30_000L
+
 /** 开启高解析度时以 32 位浮点输出 24/32 位音源，倍速交给 AudioTrack 处理。 */
 @OptIn(UnstableApi::class)
 private class AsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
@@ -56,7 +58,6 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var store: Store
     private var lyrics: FloatingLyricsController? = null
-    private var shake: ShakeDetector? = null
     private var pausedAt = 0L
 
     override fun onCreate() {
@@ -67,14 +68,6 @@ class PlaybackService : MediaSessionService() {
         PlaybackBus.hiRes.value = store.settings.hiRes
         player = createPlayer(PlaybackBus.hiRes.value)
         lyrics = FloatingLyricsController(this, store, { player }, scope)
-        shake = ShakeDetector(this) {
-            val sleep = PlaybackBus.sleep.value
-            if (sleep is SleepMode.After) {
-                PlaybackBus.sleep.value = sleep.copy(deadlineElapsedMs = SystemClock.elapsedRealtime() + sleep.durationMs)
-                Toast.makeText(this, "已重新开始定时", Toast.LENGTH_SHORT).show()
-            }
-        }
-
         val activity = PendingIntent.getActivity(
             this,
             0,
@@ -248,27 +241,23 @@ class PlaybackService : MediaSessionService() {
             val sleep = PlaybackBus.sleep.value
             player.pauseAtEndOfMediaItems = sleep == SleepMode.EndOfTrack
             var volume = 1f
-            var listenShake = false
             if (sleep is SleepMode.After) {
-                val settings = store.settings
-                val fade = settings.fadeSeconds * 1000L
+                val fade = SLEEP_FADE_MS
                 val left = sleep.deadlineElapsedMs - SystemClock.elapsedRealtime()
                 if (left <= 0) {
                     val wasPlaying = player.isPlaying
                     player.pause()
                     // 淡出时多半已经睡着，退回淡出起点方便下次接着听
-                    if (wasPlaying && settings.sleepRewind && fade > 0) {
+                    if (wasPlaying) {
                         player.seekTo((player.currentPosition - fade).coerceAtLeast(0))
                         savePosition()
                     }
                     PlaybackBus.sleep.value = SleepMode.Off
                 } else {
-                    if (fade > 0) volume = (left.toFloat() / fade).coerceIn(0f, 1f)
-                    listenShake = settings.shakeExtend && player.isPlaying && left <= maxOf(fade, 60_000L)
+                    volume = (left.toFloat() / fade).coerceIn(0f, 1f)
                 }
             }
             if (player.volume != volume) player.volume = volume
-            shake?.setActive(listenShake)
 
             val loop = PlaybackBus.abLoop.value
             val start = loop.startMs
@@ -301,7 +290,6 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         savePosition()
         scope.cancel()
-        shake?.setActive(false)
         lyrics?.release()
         lyrics = null
         session?.release()

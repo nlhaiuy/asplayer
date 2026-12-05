@@ -1,5 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.runtime.produceState
+import com.nlhaiuy.asplayer.core.AudioHeader
+import com.nlhaiuy.asplayer.data.Scanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -107,33 +112,8 @@ internal fun AudioInfoSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     Sheet("音频信息", onDismiss) {
         SelectionContainer {
             Column {
-                Section("源文件") {
-                    InfoRow("文件名", track.fileName)
-                    InfoRow("位置", track.folderPath)
-                    InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
-                    InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
-                    InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
-                    InfoRow("采样率", (header?.sampleRate ?: path.sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
-                    InfoRow(
-                        "位深",
-                        header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
-                    )
-                    InfoRow("声道", (header?.channels ?: path.channels).takeIf { it > 0 }?.let(::channels))
-                    InfoRow("平均码率", bitrate(track))
-                    InfoRow("字幕", track.subtitleName)
-                }
-                Section("标签") {
-                    InfoRow("标题", track.title)
-                    InfoRow("艺术家", track.artist)
-                    InfoRow("专辑", track.album)
-                    InfoRow("专辑艺术家", track.albumArtist)
-                    InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
-                    InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
-                    InfoRow("年份", track.year)
-                    InfoRow("流派", track.genre)
-                    InfoRow("作曲", track.composer)
-                    InfoRow("RJ 号", model.workOf(track.uri)?.code)
-                }
+                FileSection(track, header, path.sampleRate, path.channels)
+                TagSection(model, track)
                 Section("解码与输出") {
                     InfoRow("编码格式", path.codecs ?: path.mimeType)
                     InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
@@ -160,6 +140,58 @@ internal fun AudioInfoSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0, channelCount: Int = 0) {
+    Section("源文件") {
+        InfoRow("文件名", track.fileName)
+        InfoRow("位置", track.folderPath)
+        InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
+        InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
+        InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
+        InfoRow("采样率", (header?.sampleRate ?: sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
+        InfoRow(
+            "位深",
+            header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
+        )
+        InfoRow("声道", (header?.channels ?: channelCount).takeIf { it > 0 }?.let(::channels))
+        InfoRow("平均码率", bitrate(track))
+        InfoRow("字幕", track.subtitleName)
+    }
+}
+
+@Composable
+private fun TagSection(model: PlayerViewModel, track: Track) {
+    Section("歌曲标签") {
+        InfoRow("标题", track.title)
+        InfoRow("艺术家", track.artist)
+        InfoRow("专辑", track.album)
+        InfoRow("专辑艺术家", track.albumArtist)
+        InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
+        InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
+        InfoRow("年份", track.year)
+        InfoRow("流派", track.genre)
+        InfoRow("作曲", track.composer)
+        InfoRow("RJ 号", model.workOf(track.uri)?.code)
+    }
+}
+
+/** 任意曲目的标签与文件信息，无需先播放。 */
+@Composable
+internal fun TrackInfoSheet(model: PlayerViewModel, track: Track, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val header by produceState<AudioHeader?>(null, track.uri) {
+        value = withContext(Dispatchers.IO) { Scanner.header(context, track.uri) }
+    }
+    Sheet("歌曲信息", onDismiss) {
+        SelectionContainer {
+            Column {
+                TagSection(model, track)
+                FileSection(track, header)
             }
         }
     }

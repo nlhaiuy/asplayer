@@ -1,10 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 声波：音声播放 -->
-    <path android:strokeColor="#EADDFF" android:strokeWidth="6" android:strokeLineCap="round"
-        android:pathData="M34,50 L34,66 M44,42 L44,74 M54,50 L54,66 M64,54 L64,62" />
-    <!-- 月牙：助眠 -->
-    <path android:fillColor="#FFD8E4"
-        android:pathData="M68,30 C75.7,31.5 80.5,39.3 78,46.8 C75.9,53 69.3,56 63.5,53.8 C70.8,52.8 75,47 74.5,40.5 C74.2,36.2 71.8,32.4 68,30 Z" />
+    <!-- 单个音符 -->
+    <group android:translateX="30" android:translateY="30" android:scaleX="2" android:scaleY="2">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M12,3v10.55C11.41,13.21 10.73,13 10,13c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
+    </group>
 </vector>

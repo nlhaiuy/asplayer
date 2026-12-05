@@ -112,7 +112,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         }
         item {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleLargeEmphasized)
+                Text(entry.title, style = MaterialTheme.typography.titleLarge)
                 val facts = listOfNotNull(
                     info?.releaseDate,
                     info?.ageRating,

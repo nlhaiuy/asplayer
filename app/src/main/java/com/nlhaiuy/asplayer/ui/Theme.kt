@@ -1,5 +1,9 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,6 +21,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nlhaiuy.asplayer.data.ThemeMode
+
+private fun TextStyle.sized(size: Float, line: Float, weight: FontWeight = fontWeight ?: FontWeight.Normal) =
+    copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+
+/** 全局字号：中文与日文在默认档位下偏大偏松，这里整体收紧。 */
+private val typography = Typography().let {
+    it.copy(
+        headlineSmall = it.headlineSmall.sized(21f, 28f, FontWeight.Bold),
+        titleLarge = it.titleLarge.sized(18f, 25f, FontWeight.SemiBold),
+        titleMedium = it.titleMedium.sized(15f, 21f, FontWeight.SemiBold),
+        titleSmall = it.titleSmall.sized(14f, 20f, FontWeight.SemiBold),
+        bodyLarge = it.bodyLarge.sized(15f, 22f),
+        bodyMedium = it.bodyMedium.sized(13.5f, 20f),
+        bodySmall = it.bodySmall.sized(12.5f, 17f),
+    )
+}
 
 /** Material 3 Expressive；Android 12 起跟随壁纸取色。纯黑模式适合关灯听音。 */
 @Composable
@@ -59,5 +79,10 @@ fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
             isAppearanceLightNavigationBars = !dark
         }
     }
-    MaterialExpressiveTheme(colorScheme = colors, motionScheme = MotionScheme.expressive(), content = content)
+    MaterialExpressiveTheme(
+        colorScheme = colors,
+        motionScheme = MotionScheme.expressive(),
+        typography = typography,
+        content = content,
+    )
 }

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
@@ -30,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,43 +69,38 @@ internal fun OptionsSheet(
 ) {
     val state = model.state
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val setFloating = rememberFloatingToggle(model)
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) model.loadManualSubtitle(it)
     }
     Sheet("更多", onDismiss) {
         SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
-        SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
-        SectionTitle("播放速度")
-        Chips {
-            listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f).forEach {
-                FilterChip(state.speed == it, { model.setSpeed(it) }, { Text("$it×") })
-            }
+        Choices(
+            "播放速度",
+            listOf(0.8f, 1f, 1.25f, 1.5f),
+            state.speed,
+            { if (it == 1f) "原速" else "$it×" },
+            padding = 0.dp,
+        ) { model.setSpeed(it) }
+        SettingRow(
+            "A-B 循环",
+            detail = when {
+                loop.startMs == null -> "点按设置起点"
+                loop.endMs == null -> "再点一次设置终点"
+                else -> "循环中，点按清除"
+            },
+            padding = 0.dp,
+            onClick = model::cycleAbLoop,
+        )
+        SettingRow(
+            "歌词时间",
+            detail = "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
+            padding = 0.dp,
+        ) {
+            IconButton({ model.adjustLyricOffset(-500) }) { Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒") }
+            IconButton({ model.adjustLyricOffset(500) }) { Icon(Icons.Rounded.Add, "歌词提前 0.5 秒") }
         }
-        SectionTitle("片段循环")
-        Chips {
-            FilterChip(
-                loop.startMs != null,
-                model::cycleAbLoop,
-                {
-                    Text(
-                        when {
-                            loop.startMs == null -> "设置 A 点"
-                            loop.endMs == null -> "设置 B 点"
-                            else -> "清除 A-B 循环"
-                        }
-                    )
-                },
-            )
-        }
-        SectionTitle("歌词时间 ${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒")
-        Chips {
-            TextButton({ model.adjustLyricOffset(-500) }) { Text("延后 0.5 秒") }
-            TextButton({ model.adjustLyricOffset(500) }) { Text("提前 0.5 秒") }
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("换字幕") }
-        }
+        SettingRow("更换字幕文件", padding = 0.dp, onClick = { pickSubtitle.launch(arrayOf("*/*")) })
     }
 }
 
@@ -176,16 +172,13 @@ internal fun SoundSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 @Composable
 internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    var custom by remember { mutableFloatStateOf(0.25f) }
-    val minutes = (custom * 175).roundToInt() + 5
-    val settings = model.settings
     Sheet("定时关闭", onDismiss) {
-        val current = sleep
         // 读取播放进度使剩余时间随界面刷新
         model.state.positionMs
+        val current = sleep
         Text(
             when (current) {
-                SleepMode.Off -> "未开启"
+                SleepMode.Off -> "结束前 30 秒淡出"
                 SleepMode.EndOfTrack -> "播完当前曲目后停止"
                 is SleepMode.After ->
                     "剩余 ${TextRules.time(current.deadlineElapsedMs - SystemClock.elapsedRealtime())}"
@@ -193,8 +186,12 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
         )
         Chips {
-            listOf(15, 30, 45, 60, 90, 120).forEach {
-                FilterChip(false, { model.setSleepMinutes(it) }, { Text("$it 分钟") })
+            listOf(15, 30, 60, 90).forEach {
+                FilterChip(
+                    current is SleepMode.After && current.durationMs == it * 60_000L,
+                    { model.setSleepMinutes(it) },
+                    { Text("$it 分钟") },
+                )
             }
             FilterChip(
                 current == SleepMode.EndOfTrack,
@@ -202,20 +199,7 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                 { Text("播完当前") },
             )
         }
-        ValueSlider(custom, "自定义分钟数", onChange = { custom = it })
-        Row {
-            TextButton({ model.setSleepMinutes(minutes) }) { Text("开始 $minutes 分钟") }
-            if (current != SleepMode.Off) TextButton({ model.setSleep(SleepMode.Off) }) { Text("取消定时") }
-        }
-        Choices(
-            "结束前淡出",
-            listOf(0, 10, 30, 60, 120),
-            settings.fadeSeconds,
-            { if (it == 0) "关" else "$it 秒" },
-            padding = 0.dp,
-        ) { v -> model.updateSettings { it.copy(fadeSeconds = v) } }
-        SwitchRow("停止后退回淡出起点", settings.sleepRewind, padding = 0.dp) { v -> model.updateSettings { it.copy(sleepRewind = v) } }
-        SwitchRow("快结束时摇一摇重新计时", settings.shakeExtend, padding = 0.dp) { v -> model.updateSettings { it.copy(shakeExtend = v) } }
+        if (current != SleepMode.Off) TextButton({ model.setSleep(SleepMode.Off) }) { Text("取消定时") }
     }
 }
 

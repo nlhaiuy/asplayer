@@ -63,8 +63,7 @@ class FloatingLyricsController(
         load(item.mediaId)
         val position = player.currentPosition + store.lyricOffset(item.mediaId)
         val title = item.mediaMetadata.title?.toString().orEmpty()
-        val (line, next) = Subtitles.floatingLines(cues, position, title)
-        window.show(config, line, next)
+        window.show(config, Subtitles.floatingLines(cues, position, title).first)
     }
 
     private fun load(id: String) {

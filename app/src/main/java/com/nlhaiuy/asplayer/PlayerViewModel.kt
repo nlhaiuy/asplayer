@@ -125,8 +125,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var roots by mutableStateOf(store.roots)
         private set
-    var favorites by mutableStateOf(store.favorites)
-        private set
     var finished by mutableStateOf(store.finishedSet())
         private set
     var playedAt by mutableStateOf(store.playedTimes())
@@ -626,12 +624,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- 书签、收藏、字幕 ----
-
-    fun toggleFavorite(uri: String) {
-        favorites = if (uri in favorites) favorites - uri else favorites + uri
-        store.favorites = favorites
-    }
+    // ---- 字幕 ----
 
     fun loadManualSubtitle(uri: Uri) {
         val track = state.track ?: return

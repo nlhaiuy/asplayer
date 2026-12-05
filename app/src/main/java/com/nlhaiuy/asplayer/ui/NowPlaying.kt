@@ -1,9 +1,13 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
@@ -15,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,8 +30,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
@@ -76,7 +77,6 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
     val state = model.state
     val track = state.track ?: return
     val work = model.workOf(track.uri)
-    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -96,11 +96,11 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
-                Modifier.fillMaxWidth().height(72.dp).offset(x = (-12).dp).then(dismiss),
+                Modifier.fillMaxWidth().height(64.dp).offset(x = (-12).dp).then(dismiss),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "收起") }
@@ -120,9 +120,6 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton({ panel = Panel.SOUND }, Modifier.offset(x = 24.dp)) {
-                    Icon(Icons.Rounded.Equalizer, "声场与音量", tint = activeTint(!dsp.bypass))
-                }
             }
 
             if (lyrics) {
@@ -138,7 +135,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         model.coverOf(track.uri),
                         Modifier.size(min(maxWidth, maxHeight)).scale(scale)
                             .clickable(onClickLabel = "显示歌词") { lyrics = true },
-                        corner = 28.dp,
+                        corner = 20.dp,
                     )
                 }
             }
@@ -147,7 +144,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
             if (!lyrics) CurrentLine(model) { lyrics = true }
             Progress(model, track) { panel = Panel.INFO }
             Transport(model)
-            BottomActions(lyrics, { lyrics = !lyrics }) { panel = it }
+            Toolbar(model, lyrics, { lyrics = !lyrics }) { panel = it }
         }
     }
 
@@ -173,13 +170,12 @@ private fun activeTint(active: Boolean) =
 
 @Composable
 private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
-    val favorite = track.uri in model.favorites
     val work = model.workOf(track.uri)
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 track.title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
+                style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1,
                 modifier = Modifier.basicMarquee(),
             )
@@ -189,13 +185,6 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton({ model.toggleFavorite(track.uri) }) {
-            Icon(
-                if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (favorite) "取消收藏" else "收藏",
-                tint = activeTint(favorite),
             )
         }
         IconButton(onMore, Modifier.offset(x = 12.dp)) { Icon(Icons.Rounded.MoreVert, "更多") }
@@ -228,6 +217,7 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
         fraction,
         "播放进度",
         Modifier.padding(top = 8.dp),
+        wavy = state.playing && dragging == null,
         onChange = { dragging = it },
         onFinished = {
             dragging?.let { if (model.state.durationMs > 0) model.seekTo((it * model.state.durationMs).toLong()) }
@@ -289,22 +279,23 @@ private fun SeekButton(seconds: Int, forward: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** 悬浮胶囊工具栏：开启中的功能高亮。 */
 @Composable
-private fun BottomActions(lyrics: Boolean, onLyrics: () -> Unit, onPanel: (Panel) -> Unit) {
+private fun Toolbar(model: PlayerViewModel, lyrics: Boolean, onLyrics: () -> Unit, onPanel: (Panel) -> Unit) {
+    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val setFloating = rememberFloatingToggle(model)
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton({ onPanel(Panel.QUEUE) }, Modifier.offset(x = (-12).dp)) {
-            Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列")
-        }
-        Spacer(Modifier.weight(1f))
-        IconButton({ onPanel(Panel.SLEEP) }) {
-            Icon(Icons.Rounded.Bedtime, "定时关闭", tint = activeTint(sleep != SleepMode.Off))
-        }
-        IconButton(onLyrics, Modifier.offset(x = 12.dp)) {
-            Icon(Icons.Rounded.Lyrics, "歌词", tint = activeTint(lyrics))
-        }
+    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 12.dp).height(64.dp)) {
+        ToolbarToggle(lyrics, Icons.Rounded.Lyrics, "歌词") { onLyrics() }
+        ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词") { setFloating(it) }
+        ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场与音量") { onPanel(Panel.SOUND) }
+        ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭") { onPanel(Panel.SLEEP) }
+        ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放队列") { onPanel(Panel.QUEUE) }
     }
+}
+
+@Composable
+private fun ToolbarToggle(checked: Boolean, icon: ImageVector, label: String, onChange: (Boolean) -> Unit) {
+    FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes()) { Icon(icon, label) }
 }

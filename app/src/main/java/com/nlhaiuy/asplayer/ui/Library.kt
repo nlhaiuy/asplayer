@@ -1,12 +1,14 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Info
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.LargeFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
@@ -37,8 +39,6 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -68,7 +68,7 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 
 private enum class LibraryView(val label: String) {
-    WORKS("作品"), TRACKS("曲目"), FAVORITES("收藏"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
+    WORKS("作品"), TRACKS("曲目"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
 }
 
 private enum class SortMode(val label: String) {
@@ -152,26 +152,23 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                 }
                 WorkGrid(model, shown, if (query.isBlank()) recent else emptyList())
             }
-            view == LibraryView.TRACKS || view == LibraryView.FAVORITES -> {
-                val favorites = view == LibraryView.FAVORITES
-                val matched = remember(works, query, favorites, model.favorites) {
+            view == LibraryView.TRACKS -> {
+                val matched = remember(works, query) {
                     works.flatMap { work ->
                         if (query.isBlank() || work.matches(query)) work.work.tracks
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
-                    }.filter { !favorites || it.uri in model.favorites }
+                    }
                 }
                 Box(Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
-                        if (matched.isEmpty()) {
-                            item { Hint(if (favorites) "在曲目菜单或播放页点爱心即可收藏" else "没有匹配的曲目") }
-                        }
+                        if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                         tracks(model, matched)
                     }
                     if (matched.isNotEmpty()) {
-                        LargeFloatingActionButton(
+                        FloatingActionButton(
                             { model.shufflePlay(matched) },
                             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 8.dp),
-                        ) { Icon(Icons.Rounded.Shuffle, "随机播放", Modifier.size(32.dp)) }
+                        ) { Icon(Icons.Rounded.Shuffle, "随机播放") }
                     }
                 }
             }
@@ -300,7 +297,7 @@ private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List
 internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, showCover: Boolean = true) {
     val track = list[index]
     val current = model.state.track?.uri == track.uri
-    val favorite = track.uri in model.favorites
+    var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val work = model.workOf(track.uri)
     val details = listOfNotNull(
@@ -348,21 +345,24 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(
-                    { Text(if (favorite) "取消收藏" else "收藏") },
-                    { model.toggleFavorite(track.uri); menu = false },
-                    leadingIcon = {
-                        Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
-                    },
+                    { Text("下一首播放") },
+                    { model.playNext(track); menu = false },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
                 )
-                DropdownMenuItem({ Text("下一首播放") }, { model.playNext(track); menu = false })
                 DropdownMenuItem(
                     { Text("加入队列") },
                     { model.addToQueue(track); menu = false },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 )
+                DropdownMenuItem(
+                    { Text("歌曲信息") },
+                    { info = true; menu = false },
+                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                )
             }
         }
     }
+    if (info) TrackInfoSheet(model, track) { info = false }
 }
 
 private fun LazyListScope.tracks(model: PlayerViewModel, list: List<Track>) {

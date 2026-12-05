@@ -51,7 +51,6 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
     private var root: FrameLayout? = null
     private lateinit var card: LinearLayout
     private lateinit var line: TextView
-    private lateinit var nextLine: TextView
     private lateinit var controls: LinearLayout
     private val swatches = mutableListOf<View>()
     private lateinit var params: WindowManager.LayoutParams
@@ -61,7 +60,7 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
 
     private val collapse = Runnable { setExpanded(false) }
 
-    fun show(config: FloatingConfig, text: String, next: String?) {
+    fun show(config: FloatingConfig, text: String) {
         if (root == null && !attach(config)) return
         apply(config)
         if (line.text.toString() != text) {
@@ -69,8 +68,6 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
             line.alpha = 0.3f
             line.animate().alpha(1f).setDuration(180).start()
         }
-        if (nextLine.text.toString() != next.orEmpty()) nextLine.text = next.orEmpty()
-        nextLine.visibility = if (next == null) View.GONE else View.VISIBLE
     }
 
     fun hide() {
@@ -85,14 +82,12 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
     }
 
     private fun attach(config: FloatingConfig): Boolean {
-        line = lyricText(2)
-        nextLine = lyricText(1)
+        line = lyricText()
         controls = buildControls()
         card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(8), dp(14), dp(8))
             addView(line)
-            addView(nextLine)
             addView(controls)
         }
         val view = FrameLayout(context).apply {
@@ -127,8 +122,6 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         val color = palette[config.color.coerceIn(palette.indices)]
         line.setTextColor(color)
         line.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
-        nextLine.setTextColor((color and 0x00FFFFFF) or 0xA6000000.toInt())
-        nextLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize * 0.76f)
         swatches.forEachIndexed { index, swatch -> swatch.background = dot(palette[index], index == config.color) }
         if (config.locked) setExpanded(false)
 
@@ -202,13 +195,15 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         }
     }
 
-    private fun lyricText(lines: Int) = TextView(context).apply {
+    private fun lyricText() = TextView(context).apply {
         gravity = Gravity.CENTER
-        maxLines = lines
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
-        typeface = Typeface.create("sans-serif-medium", if (lines > 1) Typeface.BOLD else Typeface.NORMAL)
-        setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0xE6000000.toInt())
-        setPadding(0, dp(2), 0, dp(2))
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        // 向右下偏移、轻微柔化的投影，而不是围着文字的一圈光晕
+        setShadowLayer(density * 1.5f, density * 1.5f, density * 2f, 0xB3000000.toInt())
+        // 留出投影的空间，避免被裁掉
+        setPadding(dp(4), dp(2), dp(4), dp(6))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
