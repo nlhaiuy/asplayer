@@ -199,7 +199,8 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                 { Text("播完当前") },
             )
         }
-        if (current != SleepMode.Off) TextButton({ model.setSleep(SleepMode.Off) }) { Text("取消定时") }
+        // 按钮常驻：点完就移除会丢失焦点，返回键要多按一次
+        TextButton({ model.setSleep(SleepMode.Off) }, enabled = current != SleepMode.Off) { Text("取消定时") }
     }
 }
 
