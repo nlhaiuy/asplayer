@@ -1,0 +1,158 @@
+import glob, math, os, re, struct, subprocess, time, xml.etree.ElementTree as ET
+
+PKG = "com.nlhaiuy.asplayer"
+os.makedirs("shots", exist_ok=True)
+failures = []
+
+
+def adb(*args, check=False):
+    return subprocess.run(["adb", *args], capture_output=True, check=check).stdout
+
+
+def shell(cmd):
+    return adb("shell", cmd).decode(errors="replace")
+
+
+def shot(name):
+    open(f"shots/{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+
+
+def nodes():
+    for _ in range(3):
+        shell("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml")
+        text = shell("cat /sdcard/u.xml")
+        if text.startswith("<?xml"):
+            return list(ET.fromstring(text.encode()).iter("node"))
+        time.sleep(2)
+    return []
+
+
+def find(pattern):
+    for n in nodes():
+        for value in (n.get("text"), n.get("content-desc")):
+            if value and re.search(pattern, value, re.I):
+                return [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+    return None
+
+
+def tap(pattern, required=True, wait=2):
+    box = find(pattern)
+    if not box:
+        if required:
+            failures.append(f"not found: {pattern}")
+            shot(f"missing-{len(failures)}")
+        return False
+    shell(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+    time.sleep(wait)
+    return True
+
+
+def launch():
+    shell(f"am start -n {PKG}/.MainActivity")
+    time.sleep(6)
+    tap(r"^(Allow|允许)$", required=False)
+
+
+def alive(stage):
+    if not shell(f"pidof {PKG}").strip():
+        failures.append(f"process dead after {stage}")
+
+
+# 24 bit / 96 kHz 测试音频与字幕
+rate, seconds = 96000, 90
+data = bytearray()
+for i in range(rate * seconds):
+    v = int(math.sin(2 * math.pi * 440 * i / rate) * 0.2 * 8388607)
+    b = v.to_bytes(3, "little", signed=True)
+    data += b + b
+header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 2, rate,
+                     rate * 6, 6, 24, b"data", len(data))
+open("t.wav", "wb").write(header + data)
+open("t.vtt", "w").write("WEBVTT\n\n00:00.000 --> 01:00.000\nこんばんは 晚上好\n")
+folder = "/sdcard/Music/RJ299717test"
+shell(f"mkdir -p {folder}")
+adb("push", "t.wav", f"{folder}/01.wav", check=True)
+adb("push", "t.vtt", f"{folder}/01.wav.vtt", check=True)
+adb("logcat", "-c")
+
+# 旧版先运行一次，再覆盖安装新版
+adb("install", glob.glob("old/*.apk")[0], check=True)
+launch()
+alive("old launch")
+shell(f"am force-stop {PKG}")
+adb("install", "-r", "app/build/outputs/apk/release/app-release.apk", check=True)
+launch()
+alive("upgrade launch")
+shot("01-start")
+
+tap("添加文件夹|选择文件夹", wait=4)
+shot("02-picker")
+if not find("^RJ299717test$"):
+    if not find("^Music$"):
+        tap("Show roots", required=False)
+        shot("03-roots")
+        tap("sdk_gphone|Android SDK|Pixel", required=False)
+    tap("^Music$", required=False)
+tap("^RJ299717test$")
+tap("Use this folder", wait=3)
+tap("^Allow$", wait=8)
+alive("scan")
+shot("04-library")
+
+tap("RJ299717", wait=3)
+shot("05-work")
+tap("^播放$", wait=4)
+alive("play")
+shot("06-playing")
+session = shell("dumpsys media_session")
+open("shots/media_session.txt", "w").write(session)
+if not re.search(r"state=PLAYING|state=3", session):
+    failures.append("not playing")
+open("shots/audio_flinger.txt", "w").write(shell("dumpsys media.audio_flinger"))
+
+# 打开迷你播放器
+tap("^01$", required=False, wait=3)
+box = find("下一曲")
+if box:
+    shell(f"input tap 400 {(box[1] + box[3]) // 2}")
+    time.sleep(3)
+shot("07-nowplaying")
+tap("音频信息", wait=3)
+shot("08-info")
+shell("input swipe 540 1900 540 300 300")
+time.sleep(2)
+shot("09-info-more")
+shell("input keyevent BACK")
+time.sleep(2)
+tap("声场调节", required=False)
+tap("左右声道互换", required=False)
+shot("10-sound")
+box = find("单声道混合")
+if box:
+    shell(f"input tap 950 {(box[1] + box[3]) // 2}")
+time.sleep(5)
+alive("dsp")
+shell("input keyevent BACK")
+time.sleep(2)
+tap("^歌词$", required=False, wait=3)
+shot("11-lyrics")
+shell("input keyevent BACK")
+time.sleep(2)
+tap("^设置$", required=False)
+shot("12-settings")
+tap("高解析度 PCM 输出", required=False)
+box = find("高解析度 PCM 输出")
+if box:
+    shell(f"input tap 940 {(box[1] + box[3]) // 2}")
+    time.sleep(5)
+shot("13-hires-off")
+alive("hires toggle")
+
+log = adb("logcat", "-d").decode(errors="replace")
+open("shots/logcat.txt", "w").write(log)
+crashes = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or "ANR in " + PKG in l]
+failures += crashes
+errors = [l for l in log.splitlines() if re.search(r"ExoPlayerImpl|AudioSink|AndroidRuntime", l) and " E " in l]
+open("shots/result.txt", "w").write("\n".join(["FAILURES:", *failures, "", "ERRORS:", *errors[:100]]))
+print(open("shots/result.txt").read())
+raise SystemExit(1 if failures else 0)
