@@ -34,6 +34,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
+          disk-size: 6000M
           script: python3 .github/smoke/smoke.py
       - if: always()
         name: Print screenshots

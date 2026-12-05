@@ -79,7 +79,7 @@ def alive(stage):
 
 
 # 24 bit / 96 kHz 测试音频与字幕
-rate, seconds = 96000, 240
+rate, seconds = 96000, 150
 second = bytearray()
 for i in range(rate):
     v = int(math.sin(2 * math.pi * 440 * i / rate) * 0.2 * 8388607)
