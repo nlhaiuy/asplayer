@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -85,7 +86,7 @@ private fun outputDevice(manager: AudioManager): AudioDeviceInfo? {
 @Composable
 private fun InfoRow(label: String, value: String?) {
     if (value.isNullOrBlank()) return
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Text(label, Modifier.width(92.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, Modifier.weight(1f))
     }
@@ -105,53 +106,54 @@ internal fun AudioInfoSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 
     Sheet("音频信息", onDismiss) {
         SelectionContainer {
-            androidx.compose.foundation.layout.Column {
-                SectionTitle("源文件")
-                InfoRow("文件名", track.fileName)
-                InfoRow("位置", track.folderPath)
-                InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
-                InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
-                InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
-                InfoRow("采样率", (header?.sampleRate ?: path.sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
-                InfoRow(
-                    "位深",
-                    header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
-                )
-                InfoRow("声道", (header?.channels ?: path.channels).takeIf { it > 0 }?.let(::channels))
-                InfoRow("平均码率", bitrate(track))
-                InfoRow("字幕", track.subtitleName)
-
-                SectionTitle("标签")
-                InfoRow("标题", track.title)
-                InfoRow("艺术家", track.artist)
-                InfoRow("专辑", track.album)
-                InfoRow("专辑艺术家", track.albumArtist)
-                InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
-                InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
-                InfoRow("年份", track.year)
-                InfoRow("流派", track.genre)
-                InfoRow("作曲", track.composer)
-                InfoRow("RJ 号", model.workOf(track.uri)?.code)
-
-                SectionTitle("解码与输出")
-                InfoRow("编码格式", path.codecs ?: path.mimeType)
-                InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
-                InfoRow("输出格式", encodingName(path.outputEncoding))
-                InfoRow("输出采样率", path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
-                InfoRow("缓冲区", path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
-                InfoRow("高解析度", if (model.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
-                InfoRow("声场处理", if (dsp.bypass) "无（原样送出）" else "已启用")
-                InfoRow("倍速", if (model.state.speed == 1f) "原速" else "${model.state.speed}×")
-
-                SectionTitle("播放设备")
-                InfoRow("类型", device?.let { deviceType(it.type) })
-                InfoRow("名称", device?.productName?.toString())
-                InfoRow("支持采样率", device?.sampleRates?.takeIf { it.isNotEmpty() }
-                    ?.joinToString("、") { TextRules.kHz(it) })
-                InfoRow(
-                    "系统主输出",
-                    manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let(TextRules::kHz),
-                )
+            Column {
+                Section("源文件") {
+                    InfoRow("文件名", track.fileName)
+                    InfoRow("位置", track.folderPath)
+                    InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
+                    InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
+                    InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
+                    InfoRow("采样率", (header?.sampleRate ?: path.sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
+                    InfoRow(
+                        "位深",
+                        header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
+                    )
+                    InfoRow("声道", (header?.channels ?: path.channels).takeIf { it > 0 }?.let(::channels))
+                    InfoRow("平均码率", bitrate(track))
+                    InfoRow("字幕", track.subtitleName)
+                }
+                Section("标签") {
+                    InfoRow("标题", track.title)
+                    InfoRow("艺术家", track.artist)
+                    InfoRow("专辑", track.album)
+                    InfoRow("专辑艺术家", track.albumArtist)
+                    InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
+                    InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
+                    InfoRow("年份", track.year)
+                    InfoRow("流派", track.genre)
+                    InfoRow("作曲", track.composer)
+                    InfoRow("RJ 号", model.workOf(track.uri)?.code)
+                }
+                Section("解码与输出") {
+                    InfoRow("编码格式", path.codecs ?: path.mimeType)
+                    InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
+                    InfoRow("输出格式", encodingName(path.outputEncoding))
+                    InfoRow("输出采样率", path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
+                    InfoRow("缓冲区", path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
+                    InfoRow("高解析度", if (model.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
+                    InfoRow("声场处理", if (dsp.bypass) "无（原样送出）" else "已启用")
+                    InfoRow("倍速", if (model.state.speed == 1f) "原速" else "${model.state.speed}×")
+                }
+                Section("播放设备") {
+                    InfoRow("类型", device?.let { deviceType(it.type) })
+                    InfoRow("名称", device?.productName?.toString())
+                    InfoRow("支持采样率", device?.sampleRates?.takeIf { it.isNotEmpty() }
+                        ?.joinToString("、") { TextRules.kHz(it) })
+                    InfoRow(
+                        "系统主输出",
+                        manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let(TextRules::kHz),
+                    )
+                }
                 Text(
                     "“输出格式”是应用交给系统的数据。系统混音器、蓝牙编码仍可能重采样或压缩。",
                     Modifier.padding(top = 8.dp),

@@ -1,7 +1,17 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.LargeFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -23,7 +32,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -36,13 +44,10 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -63,7 +68,7 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 
 private enum class LibraryView(val label: String) {
-    WORKS("作品"), TRACKS("曲目"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
+    WORKS("作品"), TRACKS("曲目"), FAVORITES("收藏"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
 }
 
 private enum class SortMode(val label: String) {
@@ -78,53 +83,55 @@ private fun sorted(list: List<WorkItem>, mode: SortMode, played: Map<String, Lon
 }
 
 @Composable
-fun LibraryScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
+fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: () -> Unit) {
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     val query = model.query
     val works = model.works
+    val searchOpen = searching || query.isNotEmpty()
+    val bottom = LocalBottomInset.current
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("音声库", Modifier.weight(1f), style = MaterialTheme.typography.headlineMediumEmphasized)
-            if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(36.dp))
-            Box {
-                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
-                DropdownMenu(sortMenu, { sortMenu = false }) {
-                    SortMode.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            { Text(if (mode == sort) "✓ ${mode.label}" else mode.label) },
-                            { sort = mode; sortMenu = false },
-                        )
+    fun closeSearch() {
+        model.query = ""
+        searching = false
+    }
+    BackHandler(enabled = searchOpen) { closeSearch() }
+
+    Column(Modifier.fillMaxSize()) {
+        Header(
+            "音声库",
+            actions = {
+                if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
+                IconButton({ if (searchOpen) closeSearch() else searching = true }) {
+                    Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search, if (searchOpen) "关闭搜索" else "搜索")
+                }
+                Box {
+                    IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
+                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                        SortMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                { Text(mode.label) },
+                                { sort = mode; sortMenu = false },
+                                trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
+                            )
+                        }
                     }
                 }
-            }
-            IconButton(onAddFolder) { Icon(Icons.Rounded.Add, "添加文件夹") }
-        }
-        TextField(
-            value = query,
-            onValueChange = { model.query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            singleLine = true,
-            placeholder = { Text("搜索标题、RJ 号、社团、声优、标签") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) IconButton({ model.query = "" }) { Icon(Icons.Rounded.Close, "清除") }
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
             },
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-        )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LibraryView.entries.forEach { FilterChip(view == it, { view = it }, { Text(it.label) }) }
+            if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
+            LazyRow(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(LibraryView.entries) { PillTab(it.label, view == it) { view = it } }
+            }
         }
 
+        val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
         when {
             works.isEmpty() && model.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
                 LoadingIndicator()
@@ -145,40 +152,81 @@ fun LibraryScreen(model: PlayerViewModel, onAddFolder: () -> Unit) {
                 }
                 WorkGrid(model, shown, if (query.isBlank()) recent else emptyList())
             }
-            view == LibraryView.TRACKS -> {
-                val matched = remember(works, query) {
+            view == LibraryView.TRACKS || view == LibraryView.FAVORITES -> {
+                val favorites = view == LibraryView.FAVORITES
+                val matched = remember(works, query, favorites, model.favorites) {
                     works.flatMap { work ->
                         if (query.isBlank() || work.matches(query)) work.work.tracks
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
+                    }.filter { !favorites || it.uri in model.favorites }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+                        if (matched.isEmpty()) {
+                            item { Hint(if (favorites) "在曲目菜单或播放页点爱心即可收藏" else "没有匹配的曲目") }
+                        }
+                        tracks(model, matched)
+                    }
+                    if (matched.isNotEmpty()) {
+                        LargeFloatingActionButton(
+                            { model.shufflePlay(matched) },
+                            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 8.dp),
+                        ) { Icon(Icons.Rounded.Shuffle, "随机播放", Modifier.size(32.dp)) }
                     }
                 }
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                ) { tracks(model, matched) }
             }
             else -> {
                 val groups = remember(works, view, query) { facets(works, view, query) }
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                ) {
+                LazyColumn(contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
-                    itemsIndexed(groups) { index, (name, count) ->
-                        SegmentedListItem(
+                    items(groups) { (name, count) ->
+                        SettingRow(
+                            name,
+                            padding = 24.dp,
                             onClick = { model.query = name; view = LibraryView.WORKS },
-                            shapes = ListItemDefaults.segmentedShapes(index, groups.size),
-                            colors = ListItemDefaults.segmentedColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            ),
-                            trailingContent = { Text("$count") },
-                            content = { Text(name) },
-                        )
+                        ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SearchField(query: String, focus: Boolean, onChange: (String) -> Unit) {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
+    TextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).focusRequester(requester),
+        singleLine = true,
+        placeholder = { Text("标题、RJ 号、社团、声优、标签") },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
 }
 
 private fun facets(works: List<WorkItem>, view: LibraryView, query: String): List<Pair<String, Int>> =
@@ -199,7 +247,7 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
 private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List<WorkItem>) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -254,57 +302,69 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
     val current = model.state.track?.uri == track.uri
     val favorite = track.uri in model.favorites
     var menu by remember { mutableStateOf(false) }
+    val work = model.workOf(track.uri)
     val details = listOfNotNull(
+        // 跨作品的列表显示声优，作品页内显示格式
+        if (showCover) work?.voices?.joinToString("、")?.ifEmpty { null } ?: work?.circle
+        else track.fileName.substringAfterLast('.', "").uppercase(),
         track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-        track.fileName.substringAfterLast('.', "").uppercase(),
         if (track.subtitleUri != null) "字幕" else null,
         if (track.uri in model.finished) "已听" else null,
     ).joinToString(" · ")
-    SegmentedListItem(
-        onClick = { model.play(list, index) },
-        shapes = ListItemDefaults.segmentedShapes(index, list.size),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = if (current) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceContainer,
-        ),
-        leadingContent = {
-            if (showCover) Cover(model.coverOf(track.uri), Modifier.size(52.dp), corner = 12.dp)
-            else Text("${index + 1}")
-        },
-        supportingContent = { Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = {
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "更多") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(
-                        { Text(if (favorite) "取消收藏" else "收藏") },
-                        { model.toggleFavorite(track.uri); menu = false },
-                        leadingIcon = {
-                            Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
-                        },
-                    )
-                    DropdownMenuItem({ Text("下一首播放") }, { model.playNext(track); menu = false })
-                    DropdownMenuItem(
-                        { Text("加入队列") },
-                        { model.addToQueue(track); menu = false },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                    )
-                }
+    val accent = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth().clickable { model.play(list, index) }
+            .padding(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showCover) {
+            Cover(model.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
+        } else {
+            Text(
+                "${index + 1}",
+                Modifier.width(32.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = if (showCover) 16.dp else 12.dp)) {
+            Text(
+                track.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = accent,
+                maxLines = if (showCover) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(
+                    { Text(if (favorite) "取消收藏" else "收藏") },
+                    { model.toggleFavorite(track.uri); menu = false },
+                    leadingIcon = {
+                        Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
+                    },
+                )
+                DropdownMenuItem({ Text("下一首播放") }, { model.playNext(track); menu = false })
+                DropdownMenuItem(
+                    { Text("加入队列") },
+                    { model.addToQueue(track); menu = false },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                )
             }
-        },
-        content = { Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-    )
+        }
+    }
 }
 
 private fun LazyListScope.tracks(model: PlayerViewModel, list: List<Track>) {
     itemsIndexed(list, key = { _, t -> t.uri }) { index, _ -> TrackItem(model, list, index) }
-}
-
-@Composable
-fun FavoritesScreen(model: PlayerViewModel) {
-    val favorites = model.tracks.filter { it.uri in model.favorites }
-    Page("收藏") {
-        if (favorites.isEmpty()) item { Hint("在曲目菜单或播放页点爱心即可收藏") }
-        tracks(model, favorites)
-    }
 }

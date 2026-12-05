@@ -3,6 +3,9 @@ package com.nlhaiuy.asplayer.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +21,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,13 +79,17 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
 
     Page(
         entry.code ?: "作品",
-        navigationIcon = {
-            IconButton({ model.closeWork() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-        },
+        onBack = { model.closeWork() },
         actions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
+                    entry.code?.let { code ->
+                        DropdownMenuItem(
+                            { Text("打开 DLsite 页面") },
+                            { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                        )
+                    }
                     DropdownMenuItem({ Text("更换封面") }, { menu = false; pickCover.launch(arrayOf("image/*")) })
                     if (entry.customCover) {
                         DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; model.setCover(entry, null) })
@@ -100,14 +105,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         item {
             Cover(
                 entry.cover,
-                Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(4f / 3f),
                 corner = 28.dp,
                 scale = ContentScale.Fit,
             )
         }
         item {
-            Column(Modifier.padding(top = 12.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(entry.title, style = MaterialTheme.typography.titleLargeEmphasized)
                 val facts = listOfNotNull(
                     info?.releaseDate,
                     info?.ageRating,
@@ -115,10 +120,28 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                     entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                 ).joinToString(" · ")
                 Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ model.resumeWork(entry) }, Modifier.weight(1f).height(52.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                        Text("播放")
+                    }
+                    FilledTonalButton({ model.shufflePlay(entry.work.tracks) }, Modifier.weight(1f).height(52.dp)) {
+                        Icon(Icons.Rounded.Shuffle, null)
+                        Text("随机")
+                    }
+                }
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    entry.circle?.let { AssistChip({ search(it) }, { Text("社团 $it") }) }
-                    entry.voices.forEach { AssistChip({ search(it) }, { Text("CV $it") }) }
-                    info?.series?.let { AssistChip({ search(it) }, { Text("系列 $it") }) }
+                    entry.circle?.let { Pill("社团 $it") { search(it) } }
+                    entry.voices.forEach { Pill("CV $it") { search(it) } }
+                    info?.series?.let { Pill("系列 $it") { search(it) } }
+                }
+                // 标签很多时横向滑动，不占版面
+                info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(tags) { Pill("#$it") { search(it) } }
+                    }
                 }
                 val credits = listOfNotNull(
                     info?.scenario?.takeIf { it.isNotEmpty() }?.let { "剧本 ${it.joinToString("、")}" },
@@ -127,25 +150,12 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 if (credits.isNotEmpty()) {
                     Text(credits, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    info?.tags?.forEach { AssistChip({ search(it) }, { Text(it) }) }
-                }
-                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ model.resumeWork(entry) }) {
-                        Icon(Icons.Rounded.PlayArrow, null)
-                        Text("播放")
-                    }
-                    entry.code?.let { code ->
-                        FilledTonalButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }) {
-                            Text("DLsite 页面")
-                        }
-                    }
-                }
                 info?.intro?.let {
                     Text(
                         it,
-                        Modifier.padding(top = 8.dp).clickable { fullIntro = !fullIntro },
+                        Modifier.clickable { fullIntro = !fullIntro },
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = if (fullIntro) Int.MAX_VALUE else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -205,7 +215,19 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     document?.let { extra -> DocumentViewer(model, extra) { document = null } }
 }
 
-/** 点右半屏看下一张，左半屏看上一张。 */
+@Composable
+private fun Pill(text: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(
+            text,
+            Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    }
+}
+
+/** 全屏看图。 */
 @Composable
 private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
     var index by remember { mutableStateOf(start) }

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import android.content.Context
+import android.media.AudioManager
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -25,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +50,7 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -50,35 +60,31 @@ private fun Chips(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun OptionsSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+internal fun OptionsSheet(
+    model: PlayerViewModel,
+    onInfo: () -> Unit,
+    onOpenWork: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     val state = model.state
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val setFloating = rememberFloatingToggle(model)
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) model.loadManualSubtitle(it)
     }
-    Sheet("播放选项", onDismiss) {
+    Sheet("更多", onDismiss) {
+        SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
+        if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
+        SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
         SectionTitle("播放速度")
         Chips {
             listOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 2f).forEach {
                 FilterChip(state.speed == it, { model.setSpeed(it) }, { Text("$it×") })
             }
         }
-        SectionTitle("播放顺序")
+        SectionTitle("片段循环")
         Chips {
-            FilterChip(state.shuffle, model::toggleShuffle, { Text("随机播放") })
-            FilterChip(
-                state.repeatMode != Player.REPEAT_MODE_OFF,
-                model::cycleRepeat,
-                {
-                    Text(
-                        when (state.repeatMode) {
-                            Player.REPEAT_MODE_ONE -> "单曲循环"
-                            Player.REPEAT_MODE_ALL -> "列表循环"
-                            else -> "循环关闭"
-                        }
-                    )
-                },
-            )
             FilterChip(
                 loop.startMs != null,
                 model::cycleAbLoop,
@@ -102,12 +108,45 @@ internal fun OptionsSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     }
 }
 
+/** 系统媒体音量，跟随实体音量键。 */
+@Composable
+private fun VolumeBar() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+    var volume by remember { mutableFloatStateOf(read()) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            if (!dragging) volume = read()
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null)
+        ValueSlider(
+            volume,
+            "音量",
+            Modifier.weight(1f).padding(horizontal = 8.dp),
+            onChange = {
+                dragging = true
+                volume = it
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0) }
+            },
+            onFinished = { dragging = false },
+        )
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null)
+    }
+}
+
 @Composable
 internal fun SoundSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
-    Sheet("声场调节", onDismiss) {
-        SwitchRow("左右声道互换", dsp.swap) { v -> model.updateDsp { it.copy(swap = v) } }
-        SwitchRow("单声道混合（单耳收听）", dsp.mono) { v -> model.updateDsp { it.copy(mono = v) } }
+    Sheet("声场与音量", onDismiss) {
+        VolumeBar()
+        SwitchRow("左右声道互换", dsp.swap, padding = 0.dp) { v -> model.updateDsp { it.copy(swap = v) } }
+        SwitchRow("单声道混合（单耳收听）", dsp.mono, padding = 0.dp) { v -> model.updateDsp { it.copy(mono = v) } }
         val balance = dsp.balance
         SectionTitle(
             when {
@@ -173,9 +212,10 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             listOf(0, 10, 30, 60, 120),
             settings.fadeSeconds,
             { if (it == 0) "关" else "$it 秒" },
+            padding = 0.dp,
         ) { v -> model.updateSettings { it.copy(fadeSeconds = v) } }
-        SwitchRow("停止后退回淡出起点", settings.sleepRewind) { v -> model.updateSettings { it.copy(sleepRewind = v) } }
-        SwitchRow("快结束时摇一摇重新计时", settings.shakeExtend) { v -> model.updateSettings { it.copy(shakeExtend = v) } }
+        SwitchRow("停止后退回淡出起点", settings.sleepRewind, padding = 0.dp) { v -> model.updateSettings { it.copy(sleepRewind = v) } }
+        SwitchRow("快结束时摇一摇重新计时", settings.shakeExtend, padding = 0.dp) { v -> model.updateSettings { it.copy(shakeExtend = v) } }
     }
 }
 
@@ -184,7 +224,29 @@ internal fun QueueSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val queue = model.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = model.state.queueIndex)
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text("播放队列 ${queue.size}", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+        val state = model.state
+        Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("播放队列 ${queue.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconButton(model::toggleShuffle) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    if (state.shuffle) "关闭随机播放" else "随机播放",
+                    tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                )
+            }
+            IconButton(model::cycleRepeat) {
+                Icon(
+                    if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    when (state.repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "单曲循环"
+                        Player.REPEAT_MODE_ALL -> "列表循环"
+                        else -> "循环关闭"
+                    },
+                    tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                )
+            }
+        }
         LazyColumn(Modifier.navigationBarsPadding(), state = list) {
             itemsIndexed(queue) { index, uri ->
                 val current = index == model.state.queueIndex
@@ -209,31 +271,3 @@ internal fun QueueSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-internal fun BookmarkSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
-    var note by remember { mutableStateOf("") }
-    Sheet("书签", onDismiss) {
-        TextField(
-            note,
-            { note = it },
-            Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("备注（可不填），如“掏耳开始”") },
-        )
-        TextButton({ model.addBookmark(note); note = "" }) {
-            Text("在 ${TextRules.time(model.state.positionMs)} 处添加书签")
-        }
-        Column {
-            model.bookmarks.forEach { mark ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { model.seekTo(mark.positionMs) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(TextRules.time(mark.positionMs), color = MaterialTheme.colorScheme.primary)
-                    Text(mark.note, Modifier.weight(1f).padding(horizontal = 12.dp))
-                    IconButton({ model.removeBookmark(mark) }) { Icon(Icons.Rounded.Close, "删除书签") }
-                }
-            }
-        }
-    }
-}

@@ -1,9 +1,13 @@
 package com.nlhaiuy.asplayer.ui
 
-import android.content.Context
-import android.media.AudioManager
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.nlhaiuy.asplayer.core.Subtitles
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -20,43 +24,26 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,9 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,16 +67,16 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, MARKS, INFO }
+internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO }
 
 @Composable
 fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit) {
     val state = model.state
     val track = state.track ?: return
     val work = model.workOf(track.uri)
+    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -109,24 +94,35 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
         Modifier.offset { IntOffset(0, drag.roundToInt()) }.fillMaxSize()
             // 拦截触摸，避免点到下层列表
             .pointerInput(Unit) { detectTapGestures { } },
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth().then(dismiss), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(72.dp).offset(x = (-12).dp).then(dismiss),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "收起") }
-                Text(
-                    work?.title.orEmpty(),
+                Column(
                     Modifier.weight(1f).padding(horizontal = 8.dp)
                         .clickable(enabled = work != null) { work?.let { onOpenWork(it.key) } },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton({ panel = Panel.INFO }) { Icon(Icons.Rounded.Info, "音频信息") }
-                IconButton({ panel = Panel.OPTIONS }) { Icon(Icons.Rounded.MoreVert, "更多") }
+                ) {
+                    Text(
+                        work?.title.orEmpty(),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${state.queueIndex + 1} / ${model.queue.size.coerceAtLeast(1)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton({ panel = Panel.SOUND }, Modifier.offset(x = 24.dp)) {
+                    Icon(Icons.Rounded.Equalizer, "声场与音量", tint = activeTint(!dsp.bypass))
+                }
             }
 
             if (lyrics) {
@@ -134,7 +130,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
                     val scale by animateFloatAsState(
-                        if (state.playing) 1f else 0.88f,
+                        if (state.playing) 1f else 0.92f,
                         MaterialTheme.motionScheme.defaultSpatialSpec(),
                         label = "cover",
                     )
@@ -142,93 +138,114 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         model.coverOf(track.uri),
                         Modifier.size(min(maxWidth, maxHeight)).scale(scale)
                             .clickable(onClickLabel = "显示歌词") { lyrics = true },
-                        corner = 36.dp,
+                        corner = 28.dp,
                     )
                 }
             }
 
-            TitleRow(model, track) { panel = Panel.INFO }
-            Progress(model)
+            TitleRow(model, track) { panel = Panel.OPTIONS }
+            if (!lyrics) CurrentLine(model) { lyrics = true }
+            Progress(model, track) { panel = Panel.INFO }
             Transport(model)
-            VolumeBar()
-            Toolbar(lyrics, { lyrics = !lyrics }, model) { panel = it }
+            BottomActions(lyrics, { lyrics = !lyrics }) { panel = it }
         }
     }
 
     val close = { panel = Panel.NONE }
     when (panel) {
         Panel.NONE -> Unit
-        Panel.OPTIONS -> OptionsSheet(model, close)
+        Panel.OPTIONS -> OptionsSheet(
+            model,
+            onInfo = { panel = Panel.INFO },
+            onOpenWork = work?.let { item -> { close(); onOpenWork(item.key) } },
+            onDismiss = close,
+        )
         Panel.SOUND -> SoundSheet(model, close)
         Panel.SLEEP -> SleepSheet(model, close)
         Panel.QUEUE -> QueueSheet(model, close)
-        Panel.MARKS -> BookmarkSheet(model, close)
         Panel.INFO -> AudioInfoSheet(model, close)
     }
 }
 
 @Composable
-private fun TitleRow(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
+private fun activeTint(active: Boolean) =
+    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+
+@Composable
+private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
     val favorite = track.uri in model.favorites
     val work = model.workOf(track.uri)
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 track.title,
-                style = MaterialTheme.typography.titleLargeEmphasized,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                maxLines = 1,
+                modifier = Modifier.basicMarquee(),
             )
             Text(
                 work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle.orEmpty(),
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                formatBadge(model, track),
-                Modifier.clickable(onClick = onInfo),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
         }
-        FilledTonalIconToggleButton(favorite, { model.toggleFavorite(track.uri) }, IconButtonDefaults.toggleableShapes()) {
+        IconButton({ model.toggleFavorite(track.uri) }) {
             Icon(
                 if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (favorite) "取消收藏" else "收藏",
+                tint = activeTint(favorite),
             )
         }
+        IconButton(onMore, Modifier.offset(x = 12.dp)) { Icon(Icons.Rounded.MoreVert, "更多") }
     }
 }
 
-/** 拖动用滑块，轨道用波浪进度条；暂停时波浪归平。 */
+/** 封面模式下显示当前一句歌词。 */
 @Composable
-private fun Progress(model: PlayerViewModel) {
+private fun CurrentLine(model: PlayerViewModel, onClick: () -> Unit) {
+    val cues = model.cues
+    if (cues.isEmpty()) return
+    val index = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
+    Text(
+        cues.getOrNull(index)?.text?.replace('\n', ' ').orEmpty(),
+        Modifier.fillMaxWidth().padding(top = 16.dp).clickable(onClickLabel = "显示歌词", onClick = onClick),
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
     val state = model.state
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
-    val slider = rememberSliderState()
-    SideEffect { slider.value = fraction }
-    Slider(
-        state = slider,
-        onValueChange = { dragging = it },
-        onValueChangeFinished = {
+    ValueSlider(
+        fraction,
+        "播放进度",
+        Modifier.padding(top = 8.dp),
+        onChange = { dragging = it },
+        onFinished = {
             dragging?.let { if (model.state.durationMs > 0) model.seekTo((it * model.state.durationMs).toLong()) }
             dragging = null
         },
-        modifier = Modifier.semantics { contentDescription = "播放进度" },
-        track = {
-            LinearWavyProgressIndicator(
-                progress = { fraction },
-                modifier = Modifier.fillMaxWidth(),
-                amplitude = { if (state.playing && dragging == null) 1f else 0f },
-            )
-        },
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(TextRules.time(shown), style = MaterialTheme.typography.labelMedium)
+        // 中间一行格式摘要，点开看完整音频信息
+        Text(
+            formatBadge(model, track),
+            Modifier.weight(1f).padding(horizontal = 8.dp).clickable(onClickLabel = "音频信息", onClick = onInfo),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text("-" + TextRules.time(state.durationMs - shown), style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -238,84 +255,56 @@ private fun Transport(model: PlayerViewModel) {
     val playing = model.state.playing
     val seconds = model.settings.skipSeconds
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkipButton(model::previous, Icons.Rounded.SkipPrevious, "上一曲")
-        FilledIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(width = 112.dp, height = 80.dp)) {
+        SeekButton(seconds, forward = false) { model.skip(-seconds) }
+        IconButton(model::previous, Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(34.dp))
+        }
+        FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(88.dp)) {
             Icon(
                 if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (playing) "暂停" else "播放",
-                Modifier.size(40.dp),
+                Modifier.size(42.dp),
             )
         }
-        SkipButton(model::next, Icons.Rounded.SkipNext, "下一曲")
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        FilledTonalButton({ model.skip(-seconds) }) { Text("后退 $seconds 秒") }
-        FilledTonalButton({ model.skip(seconds) }) { Text("前进 $seconds 秒") }
-    }
-}
-
-@Composable
-private fun SkipButton(onClick: () -> Unit, icon: ImageVector, label: String) {
-    FilledTonalIconButton(onClick, IconButtonDefaults.shapes(), Modifier.size(64.dp)) {
-        Icon(icon, label, Modifier.size(30.dp))
+        IconButton(model::next, Modifier.size(56.dp)) {
+            Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(34.dp))
+        }
+        SeekButton(seconds, forward = true) { model.skip(seconds) }
     }
 }
 
+/** 环形箭头里写秒数；快进是后退图标的镜像。 */
 @Composable
-private fun VolumeBar() {
-    val context = LocalContext.current
-    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-    fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
-    var volume by remember { mutableFloatStateOf(read()) }
-    var dragging by remember { mutableStateOf(false) }
-    // 跟随实体音量键
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500)
-            if (!dragging) volume = read()
+private fun SeekButton(seconds: Int, forward: Boolean, onClick: () -> Unit) {
+    val label = "${if (forward) "前进" else "后退"} $seconds 秒"
+    IconButton(onClick, Modifier.size(48.dp).semantics { contentDescription = label }) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Replay, null, Modifier.size(34.dp).scale(if (forward) -1f else 1f, 1f))
+            Text("$seconds", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp)
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null)
-        Spacer(Modifier.width(8.dp))
-        ValueSlider(
-            volume,
-            "音量",
-            Modifier.weight(1f),
-            onChange = {
-                dragging = true
-                volume = it
-                runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0) }
-            },
-            onFinished = { dragging = false },
-        )
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null)
-    }
 }
 
 @Composable
-private fun Toolbar(lyrics: Boolean, onLyrics: () -> Unit, model: PlayerViewModel, onPanel: (Panel) -> Unit) {
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val setFloating = rememberFloatingToggle(model)
+private fun BottomActions(lyrics: Boolean, onLyrics: () -> Unit, onPanel: (Panel) -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
-    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(vertical = 8.dp).height(64.dp)) {
-        ToolbarToggle(lyrics, Icons.Rounded.Lyrics, "歌词") { onLyrics() }
-        ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词") { setFloating(it) }
-        ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场调节") { onPanel(Panel.SOUND) }
-        ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭") { onPanel(Panel.SLEEP) }
-        ToolbarToggle(model.bookmarks.isNotEmpty(), Icons.Rounded.Bookmark, "书签") { onPanel(Panel.MARKS) }
-        ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放队列") { onPanel(Panel.QUEUE) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton({ onPanel(Panel.QUEUE) }, Modifier.offset(x = (-12).dp)) {
+            Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列")
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton({ onPanel(Panel.SLEEP) }) {
+            Icon(Icons.Rounded.Bedtime, "定时关闭", tint = activeTint(sleep != SleepMode.Off))
+        }
+        IconButton(onLyrics, Modifier.offset(x = 12.dp)) {
+            Icon(Icons.Rounded.Lyrics, "歌词", tint = activeTint(lyrics))
+        }
     }
-}
-
-@Composable
-private fun ToolbarToggle(checked: Boolean, icon: ImageVector, label: String, onChange: (Boolean) -> Unit) {
-    FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes()) { Icon(icon, label) }
 }

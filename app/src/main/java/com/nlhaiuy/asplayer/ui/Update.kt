@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,7 +14,7 @@ import com.nlhaiuy.asplayer.update.UpdateState
 
 @Composable
 fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
-    SettingRow("自动更新") { Switch(updates.auto, updates::updateAuto) }
+    SwitchRow("自动更新", updates.auto) { updates.updateAuto(it) }
     SettingRow("Shizuku 静默安装") {
         when (updates.shizuku) {
             ShizukuState.READY -> Note("已授权")
@@ -43,7 +42,7 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
             }
         }
     }
-    if (state is UpdateState.Failed) Note(state.message)
+    if (state is UpdateState.Failed) SettingRow(state.message)
 }
 
 @Composable

@@ -35,8 +35,6 @@ data class Settings(
     val shakeExtend: Boolean = false,
 )
 
-data class Bookmark(val positionMs: Long, val note: String)
-
 class Store(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("asplayer", Context.MODE_PRIVATE)
@@ -150,17 +148,6 @@ class Store(context: Context) {
     /** 手动绑定的作品编号。 */
     fun boundCode(workKey: String): String? = prefs.getString("code:$workKey", null)
     fun saveBoundCode(workKey: String, code: String?) = putOrRemove("code:", workKey, code)
-
-    fun bookmarks(uri: String): List<Bookmark> = runCatching {
-        Json.parse(prefs.getString("marks:$uri", "[]") ?: "[]").list().mapNotNull { item ->
-            item.obj()?.let { Bookmark(it.long("at"), it.str("note").orEmpty()) }
-        }
-    }.getOrDefault(emptyList())
-
-    fun saveBookmarks(uri: String, marks: List<Bookmark>) = edit().apply {
-        if (marks.isEmpty()) remove("marks:$uri")
-        else putString("marks:$uri", Json.write(marks.map { mapOf("at" to it.positionMs, "note" to it.note) }))
-    }.apply()
 
     var queue: List<String>
         get() = runCatching {

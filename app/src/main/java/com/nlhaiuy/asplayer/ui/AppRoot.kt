@@ -6,112 +6,112 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.PlayerViewModel
 
-private val tabs = listOf(
-    "音声库" to Icons.Rounded.LibraryMusic,
-    "收藏" to Icons.Rounded.Favorite,
-    "设置" to Icons.Rounded.Settings,
-)
+/** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
+internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
+private val MINI_PLAYER_HEIGHT = 92.dp
+
+/** 没有底栏：音声库是首页，设置和作品页叠在其上。 */
 @Composable
 fun AppRoot(model: PlayerViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) model.addRoot(it)
     }
     val openWork = model.openWorks.lastOrNull()?.let(model::work)
+    // 离开首页再回来时保留分页与滚动位置
+    val screens = rememberSaveableStateHolder()
+    val mini = model.state.track != null
+    val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            bottomBar = {
-                Column {
-                    if (model.state.track != null) MiniPlayer(model) { expanded = true }
-                    ShortNavigationBar {
-                        tabs.forEachIndexed { index, (label, icon) ->
-                            ShortNavigationBarItem(
-                                selected = tab == index,
-                                onClick = {
-                                    if (tab == index) model.openWorks.clear()
-                                    tab = index
-                                },
-                                icon = { Icon(icon, null) },
-                                label = { Text(label) },
-                            )
-                        }
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
+                when {
+                    settings -> SettingsScreen(model, { settings = false }) { pickFolder.launch(null) }
+                    openWork != null -> WorkScreen(model, openWork)
+                    else -> screens.SaveableStateProvider("library") {
+                        LibraryScreen(model, onSettings = { settings = true }) { pickFolder.launch(null) }
                     }
                 }
-            },
-        ) { padding ->
-            // 顶栏自行处理状态栏高度，这里只避让底栏
-            Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-                when {
-                    tab == 0 && openWork != null -> WorkScreen(model, openWork)
-                    tab == 0 -> LibraryScreen(model) { pickFolder.launch(null) }
-                    tab == 1 -> FavoritesScreen(model)
-                    else -> SettingsScreen(model) { pickFolder.launch(null) }
-                }
             }
-        }
 
-        BackHandler(enabled = !expanded && tab == 0 && openWork != null) { model.closeWork() }
+            if (mini) {
+                val surface = MaterialTheme.colorScheme.surface
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
+                        .navigationBarsPadding(),
+                ) { MiniPlayer(model) { expanded = true } }
+            }
 
-        AnimatedVisibility(
-            visible = expanded && model.state.track != null,
-            enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-            exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-        ) {
-            BackHandler { expanded = false }
-            NowPlaying(
-                model,
-                onClose = { expanded = false },
-                onOpenWork = {
-                    model.openWork(it)
-                    tab = 0
-                    expanded = false
-                },
-            )
+            BackHandler(enabled = !expanded && settings) { settings = false }
+            BackHandler(enabled = !expanded && !settings && openWork != null) { model.closeWork() }
+
+            AnimatedVisibility(
+                visible = expanded && model.state.track != null,
+                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+                exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+            ) {
+                BackHandler { expanded = false }
+                NowPlaying(
+                    model,
+                    onClose = { expanded = false },
+                    onOpenWork = {
+                        model.openWork(it)
+                        settings = false
+                        expanded = false
+                    },
+                )
+            }
         }
     }
 
@@ -131,39 +131,47 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
     val state = model.state
     val track = state.track ?: return
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = MaterialTheme.shapes.extraLarge,
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(36.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 3.dp,
     ) {
-        Column(Modifier.clickable(onClick = onOpen)) {
-            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(model.coverOf(track.uri), Modifier.size(48.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        model.workOf(track.uri)?.title.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilledIconButton(model::toggle, IconButtonDefaults.shapes()) {
-                    Icon(
-                        if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (state.playing) "暂停" else "播放",
-                    )
-                }
-                IconButton(model::next) { Icon(Icons.Rounded.SkipNext, "下一曲") }
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 封面外圈兼作进度条
+            Box(Modifier.size(56.dp), Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = {
+                        if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                        else 0f
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    strokeWidth = 3.dp,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                )
+                Cover(model.coverOf(track.uri), Modifier.size(44.dp), corner = 22.dp)
             }
-            LinearWavyProgressIndicator(
-                progress = {
-                    if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-                },
-                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                amplitude = { if (state.playing) 1f else 0f },
-            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    model.workOf(track.uri)?.title.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
+                Icon(
+                    if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (state.playing) "暂停" else "播放",
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            FilledTonalIconButton(model::next, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.SkipNext, "下一曲")
+            }
         }
     }
 }

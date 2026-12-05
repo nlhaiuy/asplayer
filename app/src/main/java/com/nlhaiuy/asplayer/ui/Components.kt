@@ -2,12 +2,23 @@ package com.nlhaiuy.asplayer.ui
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,17 +33,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -43,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -73,31 +79,48 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
-/** 带可折叠大标题的页面骨架。 */
+/** 顶部色块：状态栏、标题行以及可选的附加内容。 */
+@Composable
+internal fun Header(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    below: @Composable ColumnScope.() -> Unit = {},
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().height(72.dp).padding(start = if (onBack == null) 24.dp else 8.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                Text(
+                    title,
+                    Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                actions()
+            }
+            below()
+        }
+    }
+}
+
+/** 可滚动页面：固定顶栏加列表，底部自动避让悬浮播放条。 */
 @Composable
 internal fun Page(
     title: String,
-    navigationIcon: @Composable () -> Unit = {},
-    actions: @Composable () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    Scaffold(
-        Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = navigationIcon,
-                actions = { actions() },
-                scrollBehavior = scroll,
-            )
-        },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    ) { padding ->
+    Column(Modifier.fillMaxSize()) {
+        Header(title, onBack, actions)
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
             content = content,
         )
     }
@@ -129,32 +152,95 @@ internal fun Section(title: String, content: @Composable () -> Unit) {
     Column {
         SectionTitle(title)
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { content() }
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { content() }
         }
     }
 }
 
+/** 标题、说明加右侧控件；整行可点时传 [onClick]。 */
 @Composable
-internal fun SettingRow(label: String, trailing: @Composable () -> Unit) {
+internal fun SettingRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    enabled: Boolean = true,
+    padding: Dp = 16.dp,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = padding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f).padding(end = 12.dp).alpha(if (enabled) 1f else 0.4f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         trailing()
     }
 }
 
 @Composable
-internal fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    SettingRow(label) { Switch(checked, onChange, enabled = enabled) }
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    detail: String? = null,
+    padding: Dp = 16.dp,
+    onChange: (Boolean) -> Unit,
+) {
+    SettingRow(label, detail = detail, enabled = enabled, padding = padding, onClick = { onChange(!checked) }) {
+        Switch(checked, onChange, enabled = enabled)
+    }
+}
+
+/** 显示当前值，点按后从菜单里选。 */
+@Composable
+internal fun <T> PickRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    text: (T) -> String,
+    padding: Dp = 16.dp,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    SettingRow(label, padding = padding, onClick = { open = true }) {
+        Box {
+            Text(text(selected), color = MaterialTheme.colorScheme.primary)
+            DropdownMenu(open, { open = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        { Text(text(option)) },
+                        { onSelect(option); open = false },
+                        trailingIcon = { if (option == selected) Icon(Icons.Rounded.Check, "已选") },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** 连接式按钮组单选。 */
 @Composable
-internal fun <T> Choices(label: String, options: List<T>, selected: T, text: (T) -> String, onSelect: (T) -> Unit) {
-    Column(Modifier.padding(vertical = 8.dp)) {
+internal fun <T> Choices(
+    label: String,
+    options: List<T>,
+    selected: T,
+    text: (T) -> String,
+    padding: Dp = 16.dp,
+    onSelect: (T) -> Unit,
+) {
+    Column(Modifier.padding(horizontal = padding, vertical = 8.dp)) {
         Text(label, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             options.forEachIndexed { index, option ->

@@ -37,7 +37,6 @@ import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.core.Work
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.WorkInfo
-import com.nlhaiuy.asplayer.data.Bookmark
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Scanner
@@ -139,8 +138,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var cues by mutableStateOf(emptyList<Cue>())
         private set
     var lyricOffset by mutableStateOf(0L)
-        private set
-    var bookmarks by mutableStateOf(emptyList<Bookmark>())
         private set
     var header by mutableStateOf<AudioHeader?>(null)
         private set
@@ -430,7 +427,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onTrackChanged(track: Track?) {
-        bookmarks = track?.let { store.bookmarks(it.uri) }.orEmpty()
         finished = store.finishedSet()
         playedAt = store.playedTimes()
         header = null
@@ -506,6 +502,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 从上次听到的曲目接着听。 */
+    /** 随机播放整组曲目。 */
+    fun shufflePlay(list: List<Track>) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        c.shuffleModeEnabled = true
+        play(list, list.indices.random())
+    }
+
     fun resumeWork(item: WorkItem) {
         val list = item.work.tracks
         val index = list.indexOfFirst { store.position(it.uri) > 0 }
@@ -623,19 +627,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- 书签、收藏、字幕 ----
-
-    fun addBookmark(note: String) {
-        val track = state.track ?: return
-        bookmarks = (bookmarks + Bookmark(state.positionMs, note.trim())).sortedBy { it.positionMs }
-        store.saveBookmarks(track.uri, bookmarks)
-        message = "已添加书签 ${Text.time(state.positionMs)}"
-    }
-
-    fun removeBookmark(mark: Bookmark) {
-        val track = state.track ?: return
-        bookmarks = bookmarks - mark
-        store.saveBookmarks(track.uri, bookmarks)
-    }
 
     fun toggleFavorite(uri: String) {
         favorites = if (uri in favorites) favorites - uri else favorites + uri
