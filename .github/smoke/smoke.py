@@ -79,7 +79,7 @@ def alive(stage):
 
 
 # 24 bit / 96 kHz 测试音频与字幕
-rate, seconds = 96000, 600
+rate, seconds = 96000, 240
 second = bytearray()
 for i in range(rate):
     v = int(math.sin(2 * math.pi * 440 * i / rate) * 0.2 * 8388607)
@@ -89,7 +89,7 @@ data = bytes(second) * seconds
 header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 2, rate,
                      rate * 6, 6, 24, b"data", len(data))
 open("t.wav", "wb").write(header + data)
-open("t.vtt", "w").write("WEBVTT\n\n00:00.000 --> 09:00.000\nこんばんは 晚上好\n")
+open("t.vtt", "w").write("WEBVTT\n\n00:00.000 --> 04:00.000\nこんばんは 晚上好\n")
 folder = "/sdcard/Music/RJ299717test"
 shell(f"mkdir -p {folder}")
 adb("push", "t.wav", f"{folder}/01.wav", check=True)
@@ -187,6 +187,8 @@ shot("16-search")
 tap("^关闭搜索$")
 tap("^设置$")
 shot("17-settings")
+shell("input keyevent 88")
+time.sleep(3)
 expect_playing("before hires toggle")
 our_tracks("hires on")
 tap("^高解析度 PCM 输出$", wait=8)
