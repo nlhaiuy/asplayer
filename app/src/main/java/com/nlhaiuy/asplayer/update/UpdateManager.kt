@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.nlhaiuy.asplayer.BuildConfig
+import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,8 @@ sealed interface UpdateState {
     data class Failed(val message: String) : UpdateState
 }
 
-private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+/** 匿名访问 GitHub 接口有限流，切回前台时最短隔这么久才再查。 */
+private const val CHECK_INTERVAL_MS = 30 * 60 * 1000L
 private const val PERMISSION_REQUEST = 1001
 
 /**
@@ -59,6 +61,7 @@ class UpdateManager(
     private var checkJob: Job? = null
     private var backgroundInstall: Job? = null
     private var grantJob: Job? = null
+    private var checkedSinceStart = false
     var grantResult by mutableStateOf<String?>(null)
         private set
 
@@ -77,6 +80,19 @@ class UpdateManager(
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
+        restorePending()
+    }
+
+    /** 上次下好但没装上的安装包（进程被杀等），启动时直接提示安装。 */
+    private fun restorePending() {
+        if (!auto) return
+        scope.launch {
+            val (name, apk) = withContext(Dispatchers.IO) { ReleaseClient.pending(context) } ?: return@launch
+            if (state == UpdateState.Idle) {
+                state = UpdateState.Ready(name, apk)
+                prompt = true
+            }
+        }
     }
 
     fun release() {
@@ -132,7 +148,11 @@ class UpdateManager(
         allGranted = hasAllPermissions()
         onShizukuChanged()
         val due = System.currentTimeMillis() - store.lastUpdateCheck > CHECK_INTERVAL_MS
-        if (auto && due && BuildConfig.VERSION_CODE > 100) check(manual = false)
+        // 冷启动总是查一次，之后按间隔
+        if (auto && (due || !checkedSinceStart) && BuildConfig.VERSION_CODE > 100) {
+            checkedSinceStart = true
+            check(manual = false)
+        }
     }
 
     fun onBackground() {
@@ -151,7 +171,9 @@ class UpdateManager(
         checkJob = scope.launch {
             if (!manual) delay(3_000)
             val previous = state
-            state = UpdateState.Checking
+            // 自动检查时保留已下好的安装包状态，避免提示框闪掉
+            val pending = (previous as? UpdateState.Ready)?.takeIf { !manual }
+            if (pending == null) state = UpdateState.Checking
             try {
                 val release = withContext(Dispatchers.IO) { ReleaseClient.latest() }
                 store.lastUpdateCheck = System.currentTimeMillis()
@@ -159,6 +181,8 @@ class UpdateManager(
                     state = UpdateState.UpToDate
                     return@launch
                 }
+                val pendingCode = pending?.let { Files.apkVersionCode(it.apk.name) }
+                if (pendingCode != null && release.versionCode <= pendingCode) return@launch
                 state = UpdateState.Downloading(0f)
                 val apk = withContext(Dispatchers.IO) {
                     ReleaseClient.download(context, release) { progress ->
@@ -175,7 +199,7 @@ class UpdateManager(
                     !silent || (manual && isPlaying()) -> prompt = true
                     manual -> install(ready)
                     // 自动检查：留到应用退到后台时安装
-                    else -> prompt = false
+                    else -> Unit
                 }
             } catch (e: CancellationException) {
                 throw e

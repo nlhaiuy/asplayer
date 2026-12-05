@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.update
 
 import android.content.Context
+import com.nlhaiuy.asplayer.BuildConfig
 import com.nlhaiuy.asplayer.core.Files
 import org.json.JSONObject
 import java.io.File
@@ -40,8 +41,24 @@ object ReleaseClient {
         }
     }
 
+    private fun updatesDir(context: Context) = File(context.cacheDir, "updates")
+
+    /** 缓存里比当前版本新的完整安装包：版本名与文件；过期的顺手删掉。 */
+    fun pending(context: Context): Pair<String, File>? {
+        for (apk in updatesDir(context).listFiles().orEmpty()) {
+            val code = Files.apkVersionCode(apk.name) ?: continue
+            if (code <= BuildConfig.VERSION_CODE) {
+                apk.delete()
+                continue
+            }
+            val info = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: continue
+            if (isValid(context, apk, Release(code, "", ""))) return "v${info.versionName}" to apk
+        }
+        return null
+    }
+
     fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val dir = updatesDir(context).apply { mkdirs() }
         val target = File(dir, "asplayer-${release.versionCode}.apk")
         if (target.exists() && isValid(context, target, release)) return target
         dir.listFiles()?.forEach { it.delete() }
