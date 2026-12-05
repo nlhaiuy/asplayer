@@ -35,7 +35,7 @@
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-推送到 `main` 或 `rewrite-2.0` 后 GitHub Actions 自动构建，只有 `main` 发布 Release。
+推送到 `main` 后 GitHub Actions 自动构建并发布 Release。
 
 ### 发布签名
 
