@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -192,19 +193,30 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
     }
 }
 
-/** 封面模式下显示当前一句歌词。 */
+/** 封面模式下显示当前一句歌词；没有歌词时同样占位，版面不跳动。 */
 @Composable
 private fun CurrentLine(model: PlayerViewModel, onClick: () -> Unit) {
     val cues = model.cues
-    if (cues.isEmpty()) return
     val index = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
-    Text(
-        cues.getOrNull(index)?.text?.replace('\n', ' ').orEmpty(),
-        Modifier.fillMaxWidth().padding(top = 16.dp).clickable(onClickLabel = "显示歌词", onClick = onClick),
-        style = MaterialTheme.typography.titleMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val text = cues.getOrNull(index)?.text?.replace('\n', ' ').orEmpty()
+    // 高度固定为一行，随系统字体缩放
+    val height = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
+    Box(
+        Modifier.padding(top = 16.dp).fillMaxWidth().height(height)
+            .clickable(onClickLabel = "显示歌词", onClick = onClick),
+        Alignment.CenterStart,
+    ) {
+        if (text.isBlank()) {
+            Icon(
+                Icons.Rounded.MusicNote,
+                if (cues.isEmpty()) "暂无歌词" else null,
+                Modifier.size(height),
+                tint = MaterialTheme.colorScheme.outline,
+            )
+        } else {
+            Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable
