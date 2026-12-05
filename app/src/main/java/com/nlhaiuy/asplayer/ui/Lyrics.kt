@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nlhaiuy.asplayer.PlayerViewModel
-import com.nlhaiuy.asplayer.data.Vtt
+import com.nlhaiuy.asplayer.core.Subtitles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -51,8 +51,9 @@ internal fun LyricsView(model: PlayerViewModel) {
         if (it != null) model.loadManualSubtitle(it)
     }
     val view = LocalView.current
-    DisposableEffect(model.keepScreenOn) {
-        view.keepScreenOn = model.keepScreenOn
+    val keepOn = model.settings.keepScreenOn
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
     }
 
@@ -60,12 +61,12 @@ internal fun LyricsView(model: PlayerViewModel) {
     if (cues.isEmpty()) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择 VTT 文件") }
+            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择字幕文件") }
         }
         return
     }
 
-    val current = Vtt.indexAt(cues, model.state.positionMs + model.lyricOffset)
+    val current = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     // 手动滑动后进入浏览状态，停下一段时间才恢复跟随
@@ -121,8 +122,8 @@ internal fun LyricsView(model: PlayerViewModel) {
                         .padding(vertical = 12.dp),
                     color = (if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         .copy(alpha = alpha),
-                    fontSize = (model.lyricSize + 2).sp,
-                    lineHeight = ((model.lyricSize + 2) * 1.35f).sp,
+                    fontSize = (model.settings.lyricSize + 2).sp,
+                    lineHeight = ((model.settings.lyricSize + 2) * 1.35f).sp,
                     fontWeight = FontWeight.Bold,
                 )
             }

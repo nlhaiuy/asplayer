@@ -1,0 +1,164 @@
+package com.nlhaiuy.asplayer.ui
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.core.Files
+import com.nlhaiuy.asplayer.core.Text as TextRules
+import com.nlhaiuy.asplayer.core.Track
+import com.nlhaiuy.asplayer.playback.PlaybackBus
+
+/** 播放页上的一行格式摘要，如 “FLAC · 24 bit · 96 kHz”。 */
+internal fun formatBadge(model: PlayerViewModel, track: Track): String {
+    val header = model.header
+    return listOfNotNull(
+        header?.container ?: Files.ext(track.fileName).uppercase(),
+        header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit" },
+        header?.sampleRate?.takeIf { it > 0 }?.let(TextRules::kHz),
+        bitrate(track),
+    ).joinToString(" · ")
+}
+
+private fun bitrate(track: Track): String? =
+    if (track.durationMs > 0 && track.size > 0) "${track.size * 8 / track.durationMs} kbps" else null
+
+private fun channels(count: Int) = when (count) {
+    1 -> "单声道"
+    2 -> "立体声"
+    else -> "$count 声道"
+}
+
+private fun encodingName(encoding: Int): String? = when (encoding) {
+    C.ENCODING_PCM_16BIT -> "PCM 16 bit"
+    C.ENCODING_PCM_24BIT -> "PCM 24 bit"
+    C.ENCODING_PCM_32BIT -> "PCM 32 bit"
+    C.ENCODING_PCM_FLOAT -> "PCM 32 bit 浮点"
+    0 -> null
+    else -> "编码 $encoding"
+}
+
+private fun deviceType(type: Int) = when (type) {
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "内置扬声器"
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "有线耳机"
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "蓝牙"
+    AudioDeviceInfo.TYPE_BLE_HEADSET -> "蓝牙 LE"
+    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB 音频"
+    AudioDeviceInfo.TYPE_HDMI -> "HDMI"
+    else -> "其他设备"
+}
+
+private fun outputDevice(manager: AudioManager): AudioDeviceInfo? {
+    if (Build.VERSION.SDK_INT >= 33) {
+        val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        return manager.getAudioDevicesForAttributes(media).firstOrNull()
+    }
+    // 旧系统查不到实际路由，按系统常见优先级推断
+    val order = listOf(
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+    )
+    val devices = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+    return order.firstNotNullOfOrNull { type -> devices.firstOrNull { it.type == type } }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String?) {
+    if (value.isNullOrBlank()) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, Modifier.width(92.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(1f))
+    }
+}
+
+@Composable
+internal fun AudioInfoSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+    val track = model.state.track ?: return
+    val path by PlaybackBus.audio.collectAsStateWithLifecycle()
+    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val header = model.header
+    val device = outputDevice(manager)
+    // 读取播放进度，使耳机插拔后面板跟着更新
+    model.state.positionMs
+
+    Sheet("音频信息", onDismiss) {
+        SelectionContainer {
+            androidx.compose.foundation.layout.Column {
+                SectionTitle("源文件")
+                InfoRow("文件名", track.fileName)
+                InfoRow("位置", track.folderPath)
+                InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
+                InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
+                InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
+                InfoRow("采样率", (header?.sampleRate ?: path.sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
+                InfoRow(
+                    "位深",
+                    header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
+                )
+                InfoRow("声道", (header?.channels ?: path.channels).takeIf { it > 0 }?.let(::channels))
+                InfoRow("平均码率", bitrate(track))
+                InfoRow("字幕", track.subtitleName)
+
+                SectionTitle("标签")
+                InfoRow("标题", track.title)
+                InfoRow("艺术家", track.artist)
+                InfoRow("专辑", track.album)
+                InfoRow("专辑艺术家", track.albumArtist)
+                InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
+                InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
+                InfoRow("年份", track.year)
+                InfoRow("流派", track.genre)
+                InfoRow("作曲", track.composer)
+                InfoRow("RJ 号", model.workOf(track.uri)?.code)
+
+                SectionTitle("解码与输出")
+                InfoRow("编码格式", path.codecs ?: path.mimeType)
+                InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
+                InfoRow("输出格式", encodingName(path.outputEncoding))
+                InfoRow("输出采样率", path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
+                InfoRow("缓冲区", path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
+                InfoRow("高解析度", if (model.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
+                InfoRow("声场处理", if (dsp.bypass) "无（原样送出）" else "已启用")
+                InfoRow("倍速", if (model.state.speed == 1f) "原速" else "${model.state.speed}×")
+
+                SectionTitle("播放设备")
+                InfoRow("类型", device?.let { deviceType(it.type) })
+                InfoRow("名称", device?.productName?.toString())
+                InfoRow("支持采样率", device?.sampleRates?.takeIf { it.isNotEmpty() }
+                    ?.joinToString("、") { TextRules.kHz(it) })
+                InfoRow(
+                    "系统主输出",
+                    manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let(TextRules::kHz),
+                )
+                Text(
+                    "“输出格式”是应用交给系统的数据。系统混音器、蓝牙编码仍可能重采样或压缩。",
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

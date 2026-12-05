@@ -1,0 +1,84 @@
+package com.nlhaiuy.asplayer.core
+
+/** 与平台无关的文件名规则。 */
+object Files {
+    private val audio = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "mka", "mp4")
+    private val image = setOf("jpg", "jpeg", "png", "webp")
+    private val subtitle = listOf("vtt", "lrc", "srt")
+    private val coverNames = listOf("cover", "folder", "front", "jacket", "main")
+
+    fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
+    fun base(name: String) = name.substringBeforeLast('.')
+
+    fun isAudio(name: String) = ext(name) in audio
+    fun isImage(name: String) = ext(name) in image
+    fun isSubtitle(name: String) = ext(name) in subtitle
+    fun isDocument(name: String) = ext(name) == "txt"
+
+    /** 名字明确表示封面的图片。 */
+    fun isNamedCover(name: String): Boolean {
+        val b = base(name).lowercase()
+        return b in coverNames || b.endsWith("_img_main")
+    }
+
+    fun pickCover(images: Collection<String>): String? =
+        coverNames.firstNotNullOfOrNull { wanted -> images.firstOrNull { base(it).equals(wanted, true) } }
+            ?: images.firstOrNull(::isNamedCover)
+            ?: images.minWithOrNull(Text.naturalOrder)
+
+    /**
+     * 支持 `曲目.vtt` 与 `曲目.mp3.vtt`；同名字幕按 vtt、lrc、srt 优先。
+     * 也接受 `曲目.wav.vtt` 配 `曲目.mp3`（同一作品的多格式版本共用字幕）。
+     */
+    fun matchSubtitle(audioName: String, subtitles: Collection<String>): String? {
+        val short = base(audioName)
+        for (e in subtitle) {
+            subtitles.firstOrNull { it.equals("$audioName.$e", true) || it.equals("$short.$e", true) }
+                ?.let { return it }
+        }
+        return subtitles.firstOrNull { candidate ->
+            val inner = base(candidate)
+            ext(inner) in audio && base(inner).equals(short, true)
+        }
+    }
+
+    /** 发布包命名为 asplayer-<versionCode>.apk。 */
+    fun apkVersionCode(fileName: String): Int? =
+        Regex("""asplayer-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+/** DLsite 作品编号（RJ / VJ / BJ + 6 或 8 位数字）。 */
+object WorkCode {
+    private val pattern = Regex("""(?<![A-Za-z])(RJ|VJ|BJ)(\d{8}|\d{6})(?!\d)""", RegexOption.IGNORE_CASE)
+
+    fun find(text: String): String? = pattern.findAll(text).lastOrNull()?.value?.uppercase()
+
+    /** 手动输入时接受带前后缀的文本；纯数字按 RJ 处理。 */
+    fun fromInput(input: String): String? {
+        val trimmed = input.trim()
+        return find(trimmed)
+            ?: trimmed.takeIf { (it.length == 6 || it.length == 8) && it.all(Char::isDigit) }?.let { "RJ$it" }
+    }
+
+    private fun category(code: String) = when (code.take(2)) {
+        "VJ" -> "professional"
+        "BJ" -> "books"
+        else -> "doujin"
+    }
+
+    /** 图床按每 1000 个编号分目录，目录名为向上取整后的编号。 */
+    fun coverUrl(code: String): String {
+        val digits = code.drop(2)
+        val group = (digits.toLong() + 999) / 1000 * 1000
+        val folder = code.take(2) + group.toString().padStart(digits.length, '0')
+        return "https://img.dlsite.jp/modpub/images2/work/${category(code)}/$folder/${code}_img_main.jpg"
+    }
+
+    private fun site(code: String) = when (code.take(2)) {
+        "VJ" -> "pro"
+        "BJ" -> "books"
+        else -> "maniax"
+    }
+
+    fun pageUrl(code: String) = "https://www.dlsite.com/${site(code)}/work/=/product_id/$code.html"
+}

@@ -1,0 +1,106 @@
+package com.nlhaiuy.asplayer.data
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.WorkCode
+import com.nlhaiuy.asplayer.core.WorkInfo
+import com.nlhaiuy.asplayer.core.obj
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** DLsite 作品资料与封面的获取和缓存。全部方法须在后台线程调用。 */
+object WorkInfoRepository {
+    enum class Result { OK, NOT_FOUND, FAILED }
+
+    private const val RETRY_MISSING_MS = 7 * 24 * 60 * 60 * 1000L
+
+    private fun infoDir(context: Context) = File(context.filesDir, "info").apply { mkdirs() }
+    private fun coverDir(context: Context) = File(context.filesDir, "covers").apply { mkdirs() }
+    private fun infoFile(context: Context, code: String, locale: String) = File(infoDir(context), "$code.$locale.json")
+    private fun missingFile(context: Context, code: String) = File(infoDir(context), "$code.none")
+    private fun coverFile(context: Context, code: String) = File(coverDir(context), "online-$code.jpg")
+
+    private fun cached(context: Context, code: String, locale: String): WorkInfo? = runCatching {
+        val file = infoFile(context, code, locale)
+        if (file.exists()) Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap) else null
+    }.getOrNull()
+
+    fun cachedAll(context: Context, codes: Collection<String>, locale: String): Map<String, WorkInfo> =
+        codes.mapNotNull { code -> cached(context, code, locale)?.let { code to it } }.toMap()
+
+    fun covers(context: Context, codes: Collection<String>): Map<String, String> =
+        codes.mapNotNull { code ->
+            val file = coverFile(context, code)
+            // 带上修改时间，重新下载后图片缓存才会刷新
+            if (file.exists()) code to "${Uri.fromFile(file)}?v=${file.lastModified()}" else null
+        }.toMap()
+
+    fun needsFetch(context: Context, code: String, locale: String): Boolean {
+        val missing = missingFile(context, code)
+        if (missing.exists() && System.currentTimeMillis() - missing.lastModified() < RETRY_MISSING_MS) return false
+        return !infoFile(context, code, locale).exists() || !coverFile(context, code).exists()
+    }
+
+    fun forget(context: Context, code: String) {
+        missingFile(context, code).delete()
+        coverFile(context, code).delete()
+        infoDir(context).listFiles()?.filter { it.name.startsWith("$code.") }?.forEach { it.delete() }
+    }
+
+    fun fetch(context: Context, code: String, locale: String): Result = try {
+        var info = cached(context, code, locale)
+        if (info == null) {
+            val product = get("https://www.dlsite.com/maniax/api/=/product.json?workno=$code&locale=$locale")
+            info = product?.let { WorkInfo.fromProductJson(code, String(it)) }
+                ?: get("https://www.dlsite.com/maniax/product/info/ajax?product_id=$code")
+                    ?.let { runCatching { WorkInfo.fromAjaxJson(code, String(it)) }.getOrNull() }
+            info?.let { infoFile(context, code, locale).writeText(Json.write(it.toMap())) }
+        }
+        if (!coverFile(context, code).exists()) {
+            val urls = listOfNotNull(info?.coverUrl, WorkCode.coverUrl(code)).distinct()
+            for (url in urls) {
+                if (saveImage(context, code, url)) break
+            }
+        }
+        if (info == null && !coverFile(context, code).exists()) {
+            missingFile(context, code).writeText("")
+            Result.NOT_FOUND
+        } else {
+            missingFile(context, code).delete()
+            Result.OK
+        }
+    } catch (e: Exception) {
+        Result.FAILED
+    }
+
+    private fun saveImage(context: Context, code: String, url: String): Boolean {
+        val bytes = get(url) ?: return false
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0) return false
+        val temp = File(coverDir(context), "online-$code.tmp")
+        temp.writeBytes(bytes)
+        return temp.renameTo(coverFile(context, code))
+    }
+
+    /** 404 返回 null，其他错误抛异常（下次再试）。 */
+    private fun get(url: String): ByteArray? {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        return try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+            connection.setRequestProperty("Cookie", "adultchecked=1")
+            when (val status = connection.responseCode) {
+                200 -> connection.inputStream.use { it.readBytes() }
+                404 -> null
+                else -> throw java.io.IOException("HTTP $status")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

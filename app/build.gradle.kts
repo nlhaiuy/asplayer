@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 100 + buildNumber
-        versionName = "1.3.$buildNumber"
+        versionName = "2.0.$buildNumber"
     }
     signingConfigs {
         create("release") {
@@ -54,6 +54,7 @@ kotlin {
         optIn.addAll(
             "androidx.compose.material3.ExperimentalMaterial3Api",
             "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+            "androidx.compose.foundation.layout.ExperimentalLayoutApi",
         )
     }
 }

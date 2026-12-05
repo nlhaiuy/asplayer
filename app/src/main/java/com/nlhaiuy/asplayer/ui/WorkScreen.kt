@@ -1,0 +1,248 @@
+package com.nlhaiuy.asplayer.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.Extra
+import com.nlhaiuy.asplayer.core.Text as TextRules
+import com.nlhaiuy.asplayer.core.WorkCode
+
+@Composable
+fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
+    val info = entry.info
+    val uriHandler = LocalUriHandler.current
+    var menu by remember { mutableStateOf(false) }
+    var binding by remember { mutableStateOf(false) }
+    var image by remember { mutableStateOf<Int?>(null) }
+    var document by remember { mutableStateOf<Extra?>(null) }
+    var fullIntro by remember(entry.key) { mutableStateOf(false) }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) model.setCover(entry, it)
+    }
+    val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
+
+    fun search(text: String) {
+        model.query = text
+        model.openWorks.clear()
+    }
+
+    Page(
+        entry.code ?: "作品",
+        navigationIcon = {
+            IconButton({ model.closeWork() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+        },
+        actions = {
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "作品选项") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("更换封面") }, { menu = false; pickCover.launch(arrayOf("image/*")) })
+                    if (entry.customCover) {
+                        DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; model.setCover(entry, null) })
+                    }
+                    DropdownMenuItem({ Text("指定 RJ 号") }, { menu = false; binding = true })
+                    if (entry.code != null && model.settings.onlineInfo) {
+                        DropdownMenuItem({ Text("重新获取资料") }, { menu = false; model.refreshInfo(entry) })
+                    }
+                }
+            }
+        },
+    ) {
+        item {
+            Cover(
+                entry.cover,
+                Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+                corner = 28.dp,
+                scale = ContentScale.Fit,
+            )
+        }
+        item {
+            Column(Modifier.padding(top = 12.dp)) {
+                Text(entry.title, style = MaterialTheme.typography.titleLarge)
+                val facts = listOfNotNull(
+                    info?.releaseDate,
+                    info?.ageRating,
+                    "${entry.work.tracks.size} 个音频",
+                    entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
+                ).joinToString(" · ")
+                Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    entry.circle?.let { AssistChip({ search(it) }, { Text("社团 $it") }) }
+                    entry.voices.forEach { AssistChip({ search(it) }, { Text("CV $it") }) }
+                    info?.series?.let { AssistChip({ search(it) }, { Text("系列 $it") }) }
+                }
+                val credits = listOfNotNull(
+                    info?.scenario?.takeIf { it.isNotEmpty() }?.let { "剧本 ${it.joinToString("、")}" },
+                    info?.illust?.takeIf { it.isNotEmpty() }?.let { "插画 ${it.joinToString("、")}" },
+                ).joinToString("　")
+                if (credits.isNotEmpty()) {
+                    Text(credits, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    info?.tags?.forEach { AssistChip({ search(it) }, { Text(it) }) }
+                }
+                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ model.resumeWork(entry) }) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                        Text("播放")
+                    }
+                    entry.code?.let { code ->
+                        FilledTonalButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }) {
+                            Text("DLsite 页面")
+                        }
+                    }
+                }
+                info?.intro?.let {
+                    Text(
+                        it,
+                        Modifier.padding(top = 8.dp).clickable { fullIntro = !fullIntro },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (fullIntro) Int.MAX_VALUE else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (entry.work.images.isNotEmpty()) {
+            item {
+                Column {
+                    SectionTitle("图片 ${entry.work.images.size}")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(entry.work.images) { index, extra ->
+                            Cover(extra.uri, Modifier.size(96.dp).clickable { image = index })
+                        }
+                    }
+                }
+            }
+        }
+        if (entry.work.texts.isNotEmpty()) {
+            item {
+                Column {
+                    SectionTitle("台本与说明")
+                    entry.work.texts.forEach { extra ->
+                        TextButton({ document = extra }) {
+                            Icon(Icons.Rounded.Description, null)
+                            Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        folders.forEach { (path, tracks) ->
+            item(key = "folder:$path") {
+                // 只显示作品目录以下的部分，如 “mp3 / SEなし”
+                val relative = path.substringAfter(entry.work.folderName, path).trim('/')
+                SectionTitle(relative.ifEmpty { "音频" }.replace("/", " / "))
+            }
+            itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
+                TrackItem(model, tracks, index, showCover = false)
+            }
+        }
+    }
+
+    if (binding) {
+        var input by remember { mutableStateOf(entry.code.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { binding = false },
+            title = { Text("指定 RJ 号") },
+            text = {
+                TextField(input, { input = it }, singleLine = true, placeholder = { Text("例如 RJ299717") })
+            },
+            confirmButton = { TextButton({ model.bindCode(entry, input); binding = false }) { Text("确定") } },
+            dismissButton = { TextButton({ binding = false }) { Text("取消") } },
+        )
+    }
+    image?.let { start -> ImageViewer(entry.work.images, start) { image = null } }
+    document?.let { extra -> DocumentViewer(model, extra) { document = null } }
+}
+
+/** 点右半屏看下一张，左半屏看上一张。 */
+@Composable
+private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
+    var index by remember { mutableStateOf(start) }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    images.getOrNull(index)?.let {
+                        AsyncImage(it.uri, it.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth().height(64.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TextButton({ index = (index - 1 + images.size) % images.size }) { Text("上一张") }
+                    TextButton(onClose) { Text("关闭 ${index + 1}/${images.size}") }
+                    TextButton({ index = (index + 1) % images.size }) { Text("下一张") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> Unit) {
+    var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(extra.uri) { lines = model.readText(extra.uri)?.lines() ?: listOf("无法读取此文件") }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(16.dp)) {
+                TextButton(onClose) { Text("关闭") }
+                Text(extra.name, style = MaterialTheme.typography.titleMedium)
+                LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
+                    items(lines.orEmpty()) { Text(it) }
+                }
+            }
+        }
+    }
+}

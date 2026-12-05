@@ -1,91 +1,79 @@
 package com.nlhaiuy.asplayer.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nlhaiuy.asplayer.MainActivity
+import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private const val FADE_MS = 30_000L
+/** 开启高解析度时以 32 位浮点输出 24/32 位音源，倍速交给 AudioTrack 处理。 */
+@OptIn(UnstableApi::class)
+private class AsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink = DspAudioSink(
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            .build()
+    )
+}
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private lateinit var player: ExoPlayer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var store: Store
     private var lyrics: FloatingLyricsController? = null
+    private var shake: ShakeDetector? = null
+    private var pausedAt = 0L
 
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
-        player.setPlaybackSpeed(store.speed)
-        PlaybackControls.floating.value = store.floating
-        lyrics = FloatingLyricsController(this, store, player, scope)
-
-        player.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
-                lyrics?.refresh()
+        PlaybackBus.floating.value = store.floating
+        PlaybackBus.dsp.value = store.dsp
+        PlaybackBus.hiRes.value = store.settings.hiRes
+        player = createPlayer(PlaybackBus.hiRes.value)
+        lyrics = FloatingLyricsController(this, store, { player }, scope)
+        shake = ShakeDetector(this) {
+            val sleep = PlaybackBus.sleep.value
+            if (sleep is SleepMode.After) {
+                PlaybackBus.sleep.value = sleep.copy(deadlineElapsedMs = SystemClock.elapsedRealtime() + sleep.durationMs)
+                Toast.makeText(this, "已重新开始定时", Toast.LENGTH_SHORT).show()
             }
-
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                PlaybackControls.abLoop.value = AbLoop()
-                mediaItem?.let { store.lastTrack = it.mediaId }
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                    PlaybackControls.sleep.value = SleepMode.Off
-                }
-                if (!playWhenReady) savePosition(player)
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
-                    player.currentMediaItem?.let { store.savePosition(it.mediaId, 0L) }
-                    PlaybackControls.sleep.value = SleepMode.Off
-                }
-            }
-
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int,
-            ) {
-                // 自然播完的曲目下次从头开始
-                if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                    oldPosition.mediaItem?.let { store.savePosition(it.mediaId, 0L) }
-                }
-            }
-        })
+        }
 
         val activity = PendingIntent.getActivity(
             this,
@@ -107,67 +95,220 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
-        scope.launch { monitor(player) }
+        scope.launch(Dispatchers.IO) { LibraryRepository.load(this@PlaybackService) }
+        scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
+        scope.launch { monitor() }
     }
 
-    /** 定时关闭（带淡出）、A-B 循环和进度保存都在服务内执行，熄屏后依然有效。 */
-    private suspend fun monitor(player: ExoPlayer) {
+    private fun createPlayer(hiRes: Boolean): ExoPlayer {
+        val renderers = AsRenderersFactory(this)
+            .setEnableAudioFloatOutput(hiRes)
+            .setEnableAudioOutputPlaybackParameters(hiRes)
+            .setEnableDecoderFallback(true)
+        val player = ExoPlayer.Builder(this, renderers)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.setPlaybackSpeed(store.speed)
+        player.addListener(playerListener(player))
+        player.addAnalyticsListener(analytics)
+        return player
+    }
+
+    /** 输出模式只能在创建播放器时指定，切换时原地换一个播放器。 */
+    private fun rebuild(hiRes: Boolean) {
+        val old = player
+        val items = List(old.mediaItemCount) { old.getMediaItemAt(it) }
+        val index = old.currentMediaItemIndex
+        val position = old.currentPosition
+        val playing = old.playWhenReady
+        PlaybackBus.audio.value = AudioPath()
+        val new = createPlayer(hiRes)
+        new.repeatMode = old.repeatMode
+        new.shuffleModeEnabled = old.shuffleModeEnabled
+        if (items.isNotEmpty()) {
+            new.setMediaItems(items, index, position)
+            new.prepare()
+        }
+        old.playWhenReady = false
+        player = new
+        session?.player = new
+        old.release()
+        new.playWhenReady = playing
+    }
+
+    private fun playerListener(source: ExoPlayer) = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            lyrics?.refresh()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            PlaybackBus.abLoop.value = AbLoop()
+            mediaItem?.let {
+                store.lastTrack = it.mediaId
+                if (source.playWhenReady) markPlayed(it.mediaId)
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                PlaybackBus.sleep.value = SleepMode.Off
+            }
+            if (!playWhenReady) {
+                pausedAt = SystemClock.elapsedRealtime()
+                savePosition()
+                return
+            }
+            source.currentMediaItem?.let { markPlayed(it.mediaId) }
+            // 停顿较久后继续时回退几秒，接得上内容
+            val rewind = store.settings.rewindSeconds * 1000L
+            if (rewind > 0 && pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 30_000) {
+                source.seekTo((source.currentPosition - rewind).coerceAtLeast(0))
+            }
+            pausedAt = 0
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                source.currentMediaItem?.let { finish(it.mediaId) }
+                PlaybackBus.sleep.value = SleepMode.Off
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val old = oldPosition.mediaItem ?: return
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                finish(old.mediaId)
+            } else if (old.mediaId != newPosition.mediaItem?.mediaId && oldPosition.positionMs > 5_000) {
+                store.savePosition(old.mediaId, oldPosition.positionMs)
+            }
+        }
+    }
+
+    private val analytics = object : AnalyticsListener {
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?,
+        ) {
+            PlaybackBus.audio.value = PlaybackBus.audio.value.copy(
+                mimeType = format.sampleMimeType,
+                codecs = format.codecs,
+                sampleRate = format.sampleRate.coerceAtLeast(0),
+                channels = format.channelCount.coerceAtLeast(0),
+                bitrate = format.bitrate.coerceAtLeast(0),
+            )
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            PlaybackBus.audio.value = PlaybackBus.audio.value.copy(decoder = decoderName)
+        }
+
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            PlaybackBus.audio.value = PlaybackBus.audio.value.copy(
+                outputEncoding = audioTrackConfig.encoding,
+                outputSampleRate = audioTrackConfig.sampleRate,
+                bufferBytes = audioTrackConfig.bufferSize,
+            )
+        }
+    }
+
+    private fun markPlayed(uri: String) {
+        LibraryRepository.snapshot.value.byUri[uri]?.let { store.markPlayed(it.workKey) }
+    }
+
+    private fun finish(uri: String) {
+        store.savePosition(uri, 0L)
+        store.markFinished(uri)
+    }
+
+    /** 定时关闭、A-B 循环和进度保存都在服务内执行，熄屏后依然有效。 */
+    private suspend fun monitor() {
         var ticks = 0
         while (scope.isActive) {
-            val sleep = PlaybackControls.sleep.value
+            val sleep = PlaybackBus.sleep.value
             player.pauseAtEndOfMediaItems = sleep == SleepMode.EndOfTrack
+            var volume = 1f
+            var listenShake = false
             if (sleep is SleepMode.After) {
+                val settings = store.settings
+                val fade = settings.fadeSeconds * 1000L
                 val left = sleep.deadlineElapsedMs - SystemClock.elapsedRealtime()
                 if (left <= 0) {
+                    val wasPlaying = player.isPlaying
                     player.pause()
-                    player.volume = 1f
-                    PlaybackControls.sleep.value = SleepMode.Off
+                    // 淡出时多半已经睡着，退回淡出起点方便下次接着听
+                    if (wasPlaying && settings.sleepRewind && fade > 0) {
+                        player.seekTo((player.currentPosition - fade).coerceAtLeast(0))
+                        savePosition()
+                    }
+                    PlaybackBus.sleep.value = SleepMode.Off
                 } else {
-                    player.volume = (left.toFloat() / FADE_MS).coerceIn(0f, 1f)
+                    if (fade > 0) volume = (left.toFloat() / fade).coerceIn(0f, 1f)
+                    listenShake = settings.shakeExtend && player.isPlaying && left <= maxOf(fade, 60_000L)
                 }
-            } else {
-                player.volume = 1f
             }
+            if (player.volume != volume) player.volume = volume
+            shake?.setActive(listenShake)
 
-            val loop = PlaybackControls.abLoop.value
+            val loop = PlaybackBus.abLoop.value
             val start = loop.startMs
             val end = loop.endMs
             if (start != null && end != null && player.currentPosition >= end) player.seekTo(start)
 
             lyrics?.refresh()
 
-            if (++ticks % 25 == 0 && player.isPlaying) savePosition(player)
+            if (++ticks % 25 == 0 && player.isPlaying) savePosition()
             delay(200)
         }
     }
 
-    private fun savePosition(player: Player) {
+    private fun savePosition() {
         val item = player.currentMediaItem ?: return
         if (player.playbackState != Player.STATE_READY) return
         val position = player.currentPosition
-        // 距结尾不足 10 秒视为已听完，下次从头开始
-        val finished = player.duration != C.TIME_UNSET && player.duration - position < 10_000
-        store.savePosition(item.mediaId, if (finished) 0L else position)
+        val duration = player.duration
+        // 距结尾不足 10 秒视为已听完
+        if (duration != C.TIME_UNSET && duration > 20_000 && duration - position < 10_000) finish(item.mediaId)
+        else store.savePosition(item.mediaId, position)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = session?.player ?: return stopSelf()
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        savePosition()
         scope.cancel()
+        shake?.setActive(false)
         lyrics?.release()
         lyrics = null
-        session?.run {
-            savePosition(player)
-            player.release()
-            release()
-        }
+        session?.release()
         session = null
-        PlaybackControls.sleep.value = SleepMode.Off
+        player.release()
+        PlaybackBus.sleep.value = SleepMode.Off
+        PlaybackBus.audio.value = AudioPath()
         super.onDestroy()
     }
 }

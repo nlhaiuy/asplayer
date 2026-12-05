@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AppTheme { AppRoot(model) }
+            AppTheme(model.settings.theme) { AppRoot(model) }
         }
     }
 

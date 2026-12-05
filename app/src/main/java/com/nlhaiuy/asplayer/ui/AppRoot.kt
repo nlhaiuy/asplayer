@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
@@ -48,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.PlayerViewModel
 
 private val tabs = listOf(
-    "资料库" to Icons.Rounded.LibraryMusic,
+    "音声库" to Icons.Rounded.LibraryMusic,
     "收藏" to Icons.Rounded.Favorite,
     "设置" to Icons.Rounded.Settings,
 )
@@ -56,13 +57,11 @@ private val tabs = listOf(
 @Composable
 fun AppRoot(model: PlayerViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var albumId by rememberSaveable { mutableStateOf<String?>(null) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) model.addRoot(it)
     }
-
-    BackHandler(enabled = !expanded && tab == 0 && albumId != null) { albumId = null }
+    val openWork = model.openWorks.lastOrNull()?.let(model::work)
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -74,7 +73,7 @@ fun AppRoot(model: PlayerViewModel) {
                             ShortNavigationBarItem(
                                 selected = tab == index,
                                 onClick = {
-                                    if (tab == index && index == 0) albumId = null
+                                    if (tab == index) model.openWorks.clear()
                                     tab = index
                                 },
                                 icon = { Icon(icon, null) },
@@ -87,13 +86,16 @@ fun AppRoot(model: PlayerViewModel) {
         ) { padding ->
             // 顶栏自行处理状态栏高度，这里只避让底栏
             Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
-                when (tab) {
-                    0 -> LibraryScreen(model, albumId, { albumId = it }) { pickFolder.launch(null) }
-                    1 -> FavoritesScreen(model)
+                when {
+                    tab == 0 && openWork != null -> WorkScreen(model, openWork)
+                    tab == 0 -> LibraryScreen(model) { pickFolder.launch(null) }
+                    tab == 1 -> FavoritesScreen(model)
                     else -> SettingsScreen(model) { pickFolder.launch(null) }
                 }
             }
         }
+
+        BackHandler(enabled = !expanded && tab == 0 && openWork != null) { model.closeWork() }
 
         AnimatedVisibility(
             visible = expanded && model.state.track != null,
@@ -101,16 +103,24 @@ fun AppRoot(model: PlayerViewModel) {
             exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
         ) {
             BackHandler { expanded = false }
-            NowPlaying(model) { expanded = false }
+            NowPlaying(
+                model,
+                onClose = { expanded = false },
+                onOpenWork = {
+                    model.openWork(it)
+                    tab = 0
+                    expanded = false
+                },
+            )
         }
     }
 
     UpdateDialog(model)
 
-    model.error?.let { message ->
+    model.message?.let { message ->
         AlertDialog(
-            onDismissRequest = { model.error = null },
-            confirmButton = { TextButton({ model.error = null }) { Text("好") } },
+            onDismissRequest = { model.message = null },
+            confirmButton = { TextButton({ model.message = null }) { Text("好") } },
             text = { Text(message) },
         )
     }
@@ -127,12 +137,12 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
     ) {
         Column(Modifier.clickable(onClick = onOpen)) {
             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(track.coverUri, 48.dp, corner = 16.dp)
+                Cover(model.coverOf(track.uri), Modifier.size(48.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        track.folderName,
+                        model.workOf(track.uri)?.title.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

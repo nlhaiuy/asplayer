@@ -1,0 +1,180 @@
+package com.nlhaiuy.asplayer.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import com.nlhaiuy.asplayer.core.AudioHeader
+import com.nlhaiuy.asplayer.core.Extra
+import com.nlhaiuy.asplayer.core.ExtraKind
+import com.nlhaiuy.asplayer.core.Files
+import com.nlhaiuy.asplayer.core.LibraryBuilder
+import com.nlhaiuy.asplayer.core.Text
+import com.nlhaiuy.asplayer.core.Track
+import java.io.BufferedInputStream
+import java.io.File
+import java.security.MessageDigest
+
+/** 通过系统文件访问框架递归扫描用户选择的目录。须在后台线程调用。 */
+object Scanner {
+    private data class Entry(val id: String, val name: String, val isDir: Boolean, val size: Long, val modified: Long)
+
+    private class Run(val context: Context, val previous: Map<String, Track>) {
+        val tracks = LinkedHashMap<String, Track>()
+        val extras = LinkedHashMap<String, Extra>()
+        val visited = HashSet<String>()
+    }
+
+    /** 大小和修改时间没变的文件直接沿用上次读到的标签。 */
+    fun scan(context: Context, roots: Collection<String>, previous: Snapshot): Snapshot {
+        val run = Run(context, previous.byUri)
+        for (root in roots) {
+            val tree = Uri.parse(root)
+            val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: continue
+            val rootName = displayName(context, tree, rootId) ?: rootId.substringAfterLast('/').substringAfterLast(':')
+            walk(run, tree, rootId, rootName, 0)
+        }
+        val extras = run.extras.values.toList()
+        return Snapshot(LibraryBuilder.attachSubtitles(run.tracks.values.toList(), extras), extras)
+    }
+
+    private fun walk(run: Run, tree: Uri, dirId: String, path: String, depth: Int) {
+        if (depth > 8 || !run.visited.add("$tree|$dirId")) return
+        val entries = children(run.context, tree, dirId)
+        for (entry in entries) {
+            if (entry.name.startsWith(".")) continue
+            if (entry.isDir) {
+                walk(run, tree, entry.id, "$path/${entry.name}", depth + 1)
+                continue
+            }
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id).toString()
+            when {
+                Files.isAudio(entry.name) -> {
+                    val old = run.previous[uri]
+                    run.tracks[uri] = if (old != null && old.size == entry.size && old.modified == entry.modified) {
+                        old.copy(folderPath = path)
+                    } else {
+                        read(run.context, uri, entry, path)
+                    }
+                }
+                else -> {
+                    val kind = when {
+                        Files.isImage(entry.name) -> ExtraKind.IMAGE
+                        Files.isSubtitle(entry.name) -> ExtraKind.SUBTITLE
+                        Files.isDocument(entry.name) -> ExtraKind.TEXT
+                        else -> continue
+                    }
+                    run.extras[uri] = Extra(uri, entry.name, path, kind)
+                }
+            }
+        }
+    }
+
+    private fun read(context: Context, uri: String, entry: Entry, path: String): Track {
+        var track = Track(
+            uri = uri,
+            fileName = entry.name,
+            folderPath = path,
+            title = Files.base(entry.name),
+            size = entry.size,
+            modified = entry.modified,
+        )
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, Uri.parse(uri))
+            fun tag(key: Int) = retriever.extractMetadata(key)?.let(Text::fixMojibake)?.trim()?.takeIf { it.isNotEmpty() }
+            fun number(key: Int) = tag(key)?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0
+            track = track.copy(
+                title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: track.title,
+                artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                albumArtist = tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                genre = tag(MediaMetadataRetriever.METADATA_KEY_GENRE),
+                year = tag(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                    ?: tag(MediaMetadataRetriever.METADATA_KEY_DATE)?.take(4),
+                composer = tag(MediaMetadataRetriever.METADATA_KEY_COMPOSER),
+                trackNo = number(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+                discNo = number(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                embeddedCover = retriever.embeddedPicture?.let { cover(context, it) },
+            )
+        } catch (e: Exception) {
+            // 系统解析不了的文件仍按文件名收录
+        } finally {
+            runCatching { retriever.release() }
+        }
+        if (Files.ext(entry.name) == "wav") {
+            val tags = header(context, uri)?.tags.orEmpty()
+            track = track.copy(
+                title = tags["title"] ?: track.title,
+                artist = track.artist ?: tags["artist"],
+                album = track.album ?: tags["album"],
+                genre = track.genre ?: tags["genre"],
+                trackNo = if (track.trackNo > 0) track.trackNo else tags["track"]?.toIntOrNull() ?: 0,
+            )
+        }
+        return track
+    }
+
+    fun header(context: Context, uri: String): AudioHeader? = runCatching {
+        context.contentResolver.openInputStream(Uri.parse(uri))?.let { stream ->
+            BufferedInputStream(stream).use { AudioHeader.read(it) }
+        }
+    }.getOrNull()
+
+    /** 内嵌封面按内容去重缓存，同一专辑只存一份。 */
+    private fun cover(context: Context, bytes: ByteArray): String? = runCatching {
+        val dir = File(context.filesDir, "covers").apply { mkdirs() }
+        val key = MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }
+        val image = File(dir, "e-$key.jpg")
+        if (!image.exists()) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@runCatching null
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        }
+        Uri.fromFile(image).toString()
+    }.getOrNull()
+
+    private fun children(context: Context, tree: Uri, dirId: String): List<Entry> = runCatching {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
+        val columns = arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
+            Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_MIME_TYPE,
+            Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED,
+        )
+        context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1) ?: continue
+                    val dir = cursor.getString(2) == Document.MIME_TYPE_DIR
+                    add(Entry(id, name, dir, cursor.getLong(3), cursor.getLong(4)))
+                }
+            }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+
+    private fun displayName(context: Context, tree: Uri, id: String): String? = runCatching {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        context.contentResolver.query(uri, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()
+
+    fun readText(context: Context, uri: String): String? = runCatching {
+        context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+            // 台本和字幕都很小，超大文件视为选错
+            val bytes = input.readBytes()
+            if (bytes.size > 2_000_000) null else Text.decode(bytes)
+        }
+    }.getOrNull()
+}

@@ -1,7 +1,7 @@
 package com.nlhaiuy.asplayer.update
 
 import android.content.Context
-import com.nlhaiuy.asplayer.data.Files
+import com.nlhaiuy.asplayer.core.Files
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException

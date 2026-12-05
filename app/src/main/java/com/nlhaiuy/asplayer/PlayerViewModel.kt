@@ -1,17 +1,17 @@
 package com.nlhaiuy.asplayer
 
 import android.app.Application
-import com.nlhaiuy.asplayer.update.UpdateManager
-import kotlinx.coroutines.Job
-import android.provider.MediaStore
-import android.os.Looper
-import android.os.Handler
-import android.database.ContentObserver
 import android.content.ComponentName
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -21,23 +21,76 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.nlhaiuy.asplayer.data.Cue
+import com.nlhaiuy.asplayer.core.AudioHeader
+import com.nlhaiuy.asplayer.core.Cue
+import com.nlhaiuy.asplayer.core.DspSettings
+import com.nlhaiuy.asplayer.core.Extra
+import com.nlhaiuy.asplayer.core.ExtraKind
+import com.nlhaiuy.asplayer.core.Files
+import com.nlhaiuy.asplayer.core.LibraryBuilder
+import com.nlhaiuy.asplayer.core.Subtitles
+import com.nlhaiuy.asplayer.core.Text
+import com.nlhaiuy.asplayer.core.Track
+import com.nlhaiuy.asplayer.core.Work
+import com.nlhaiuy.asplayer.core.WorkCode
+import com.nlhaiuy.asplayer.core.WorkInfo
+import com.nlhaiuy.asplayer.data.Bookmark
 import com.nlhaiuy.asplayer.data.FloatingConfig
-import com.nlhaiuy.asplayer.data.Library
-import com.nlhaiuy.asplayer.data.OnlineCovers
+import com.nlhaiuy.asplayer.data.LibraryRepository
+import com.nlhaiuy.asplayer.data.Scanner
+import com.nlhaiuy.asplayer.data.Settings
+import com.nlhaiuy.asplayer.data.Snapshot
 import com.nlhaiuy.asplayer.data.Store
-import com.nlhaiuy.asplayer.data.Track
+import com.nlhaiuy.asplayer.data.WorkInfoRepository
 import com.nlhaiuy.asplayer.playback.AbLoop
-import com.nlhaiuy.asplayer.playback.PlaybackControls
+import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.PlaybackService
 import com.nlhaiuy.asplayer.playback.SleepMode
+import com.nlhaiuy.asplayer.update.UpdateManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 界面展示用的作品：本地文件加上 DLsite 资料。 */
+data class WorkItem(
+    val work: Work,
+    val code: String?,
+    val info: WorkInfo?,
+    val cover: String?,
+    val customCover: Boolean,
+) {
+    val key: String get() = work.key
+    val title: String get() = info?.title ?: work.folderName
+    val voices: List<String>
+        get() = info?.voices?.takeIf { it.isNotEmpty() }
+            ?: work.tracks.mapNotNull { it.artist }.distinct().take(4)
+    val circle: String? get() = info?.circle ?: work.tracks.firstNotNullOfOrNull { it.albumArtist }
+    val subtitle: String
+        get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
+            .joinToString(" · ")
+            .ifEmpty { "${work.tracks.size} 首" }
+    val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
+
+    fun matches(query: String): Boolean = title.contains(query, true) ||
+        work.folderName.contains(query, true) ||
+        code?.contains(query, true) == true ||
+        circle?.contains(query, true) == true ||
+        voices.any { it.contains(query, true) } ||
+        info?.tags?.any { it.contains(query, true) } == true ||
+        info?.series?.contains(query, true) == true
+}
+
+private data class Catalog(
+    val works: List<WorkItem> = emptyList(),
+    val workByTrack: Map<String, WorkItem> = emptyMap(),
+    val trackCovers: Map<String, String> = emptyMap(),
+)
 
 data class PlayerState(
     val track: Track? = null,
@@ -47,6 +100,7 @@ data class PlayerState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
     val speed: Float = 1f,
+    val queueIndex: Int = 0,
 )
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -55,42 +109,50 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val controllerFuture = MediaController.Builder(
         app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
     ).buildAsync()
-    private var byUri: Map<String, Track> = emptyMap()
-    private var subtitleKey: String? = null
 
-    var tracks by mutableStateOf(emptyList<Track>())
+    private var snapshot = Snapshot()
+    private var catalog by mutableStateOf(Catalog())
+    val works: List<WorkItem> get() = catalog.works
+    val tracks: List<Track> get() = snapshot.tracks.takeIf { catalog.works.isNotEmpty() }.orEmpty()
+
+    var settings by mutableStateOf(store.settings)
         private set
     var loading by mutableStateOf(true)
         private set
-    private var scanned = false
+    var scanning by mutableStateOf(false)
+        private set
+    var fetching by mutableStateOf(false)
+        private set
     var roots by mutableStateOf(store.roots)
         private set
     var favorites by mutableStateOf(store.favorites)
         private set
-    var scanning by mutableStateOf(false)
+    var finished by mutableStateOf(store.finishedSet())
+        private set
+    var playedAt by mutableStateOf(store.playedTimes())
         private set
     var state by mutableStateOf(PlayerState())
+        private set
+    var queue by mutableStateOf(emptyList<String>())
         private set
     var cues by mutableStateOf(emptyList<Cue>())
         private set
     var lyricOffset by mutableStateOf(0L)
         private set
-    var error by mutableStateOf<String?>(null)
+    var bookmarks by mutableStateOf(emptyList<Bookmark>())
+        private set
+    var header by mutableStateOf<AudioHeader?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
 
-    var skipSeconds by mutableStateOf(store.skipSeconds)
-        private set
-    var resume by mutableStateOf(store.resume)
-        private set
-    var keepScreenOn by mutableStateOf(store.keepScreenOn)
-        private set
-    var lyricSize by mutableStateOf(store.lyricSize)
-        private set
+    /** 作品页的返回栈。 */
+    val openWorks = mutableStateListOf<String>()
+    var query by mutableStateOf("")
 
-    var autoScan by mutableStateOf(store.autoScan)
-        private set
-    var onlineCovers by mutableStateOf(store.onlineCovers)
-        private set
-    private var coverJob: Job? = null
+    private var trackKey: String? = null
+    private var subtitleKey: String? = null
+    private var catalogJob: Job? = null
+    private var fetchJob: Job? = null
     private var scanJob: Job? = null
     private var scanAgain = false
     private var lastScan = 0L
@@ -98,7 +160,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var mediaChange: Job? = null
     private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            if (!autoScan || !foreground) return
+            if (!settings.autoScan || !foreground) return
             mediaChange?.cancel()
             mediaChange = viewModelScope.launch {
                 delay(3_000)
@@ -111,20 +173,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         runCatching {
-            app.contentResolver.registerContentObserver(
-                MediaStore.Files.getContentUri("external"), true, mediaObserver
-            )
+            app.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, mediaObserver)
         }
-        PlaybackControls.floating.value = store.floating
+        PlaybackBus.floating.value = store.floating
+        PlaybackBus.dsp.value = store.dsp
+        PlaybackBus.hiRes.value = settings.hiRes
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
             controller = c
             c.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    this@PlayerViewModel.error = "无法播放：${error.errorCodeName}"
+                    message = "无法播放：${error.errorCodeName}"
                 }
+
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) = readQueue(c)
             })
-            restoreQueue(c)
+            readQueue(c)
+            restoreQueue()
         }, ContextCompat.getMainExecutor(app))
 
         viewModelScope.launch {
@@ -136,24 +201,216 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { loadLibrary() }
     }
 
-    /** 先异步读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
+    /** 先读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
     private suspend fun loadLibrary() {
-        val cached = withContext(Dispatchers.IO) { store.tracks }
-        // 读缓存期间用户可能已添加目录并完成扫描，此时不能用旧数据覆盖
-        if (!scanned) {
-            tracks = cached
-            byUri = cached.associateBy { it.uri }
-            subtitleKey = null
-            controller?.let(::restoreQueue)
-        }
+        val cached = withContext(Dispatchers.IO) { LibraryRepository.load(getApplication()) }
+        snapshot = cached
+        rebuild().join()
         loading = false
-        if (cached.isNotEmpty()) delay(2_000)
-        if (!scanned && !scanning && roots.isNotEmpty() && (autoScan || cached.isEmpty())) rescan() else fetchCovers()
+        restoreQueue()
+        if (cached.tracks.isNotEmpty()) delay(2_000)
+        if (roots.isNotEmpty() && (settings.autoScan || cached.tracks.isEmpty())) rescan() else fetchInfo()
+    }
+
+    /** 把本地文件、手动设置和联网资料合成界面数据。 */
+    private fun rebuild(): Job {
+        catalogJob?.cancel()
+        val source = snapshot
+        val locale = settings.infoLocale
+        val online = settings.onlineInfo
+        val job = viewModelScope.launch {
+            catalog = withContext(Dispatchers.IO) { buildCatalog(source, locale, online) }
+            trackKey = null
+        }
+        catalogJob = job
+        return job
+    }
+
+    private fun buildCatalog(source: Snapshot, locale: String, online: Boolean): Catalog {
+        val context = getApplication<Application>()
+        val built = LibraryBuilder.works(source.tracks, source.extras)
+        val codes = built.associate { it.key to (store.boundCode(it.key) ?: it.code) }
+        val known = codes.values.filterNotNull().distinct()
+        val infos = if (online) WorkInfoRepository.cachedAll(context, known, locale) else emptyMap()
+        val onlineCovers = if (online) WorkInfoRepository.covers(context, known) else emptyMap()
+        val images = source.extras.filter { it.kind == ExtraKind.IMAGE }.groupBy { it.folderPath }
+        val byTrack = HashMap<String, WorkItem>()
+        val covers = HashMap<String, String>()
+        val items = built.map { work ->
+            val code = codes[work.key]
+            val local: List<Extra> = work.images.ifEmpty {
+                // 音频在子目录、图片在上级目录的常见结构
+                images[work.tracks.first().folderPath.substringBeforeLast('/', "")].orEmpty()
+            }
+            val custom = store.customCover(work.key)
+            val chosen = custom
+                ?: local.firstOrNull { Files.isNamedCover(it.name) }?.uri
+                ?: code?.let(onlineCovers::get)
+            val cover = chosen
+                ?: Files.pickCover(local.map { it.name })?.let { name -> local.first { it.name == name }.uri }
+                ?: work.tracks.firstNotNullOfOrNull { it.embeddedCover }
+            val item = WorkItem(work, code, code?.let(infos::get), cover, custom != null)
+            work.tracks.forEach { track ->
+                byTrack[track.uri] = item
+                (chosen ?: track.embeddedCover ?: cover)?.let { covers[track.uri] = it }
+            }
+            item
+        }
+        return Catalog(items, byTrack, covers)
+    }
+
+    fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri]
+    fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
+
+    fun openWork(key: String) {
+        openWorks.remove(key)
+        openWorks.add(key)
+    }
+
+    fun closeWork() {
+        if (openWorks.isNotEmpty()) openWorks.removeAt(openWorks.lastIndex)
+    }
+
+    // ---- 扫描与联网资料 ----
+
+    fun rescan() {
+        if (scanJob?.isActive == true) {
+            scanAgain = true
+            return
+        }
+        scanJob = viewModelScope.launch {
+            scanning = true
+            do {
+                scanAgain = false
+                val target = roots
+                val previous = snapshot
+                val result = withContext(Dispatchers.IO) { Scanner.scan(getApplication(), target, previous) }
+                if (target != roots) {
+                    scanAgain = true
+                    continue
+                }
+                if (result != snapshot) {
+                    snapshot = result
+                    withContext(Dispatchers.IO) { LibraryRepository.save(getApplication(), result) }
+                    rebuild().join()
+                }
+            } while (scanAgain)
+            lastScan = SystemClock.elapsedRealtime()
+            scanning = false
+            restoreQueue()
+            fetchInfo()
+        }
+    }
+
+    private fun fetchInfo() {
+        if (!settings.onlineInfo || fetchJob?.isActive == true) return
+        val locale = settings.infoLocale
+        fetchJob = viewModelScope.launch {
+            val context = getApplication<Application>()
+            val codes = works.mapNotNull { it.code }.distinct()
+            val pending = withContext(Dispatchers.IO) {
+                codes.filter { WorkInfoRepository.needsFetch(context, it, locale) }
+            }
+            if (pending.isEmpty()) return@launch
+            fetching = true
+            var failures = 0
+            var fetched = 0
+            for (code in pending) {
+                when (withContext(Dispatchers.IO) { WorkInfoRepository.fetch(context, code, locale) }) {
+                    WorkInfoRepository.Result.OK -> {
+                        failures = 0
+                        // 分批刷新界面，避免大量作品时反复重建
+                        if (++fetched % 4 == 1) rebuild().join()
+                    }
+                    WorkInfoRepository.Result.NOT_FOUND -> failures = 0
+                    // 连续失败多半是连不上，下次再试
+                    WorkInfoRepository.Result.FAILED -> if (++failures >= 3) break
+                }
+                delay(300)
+            }
+            if (fetched > 0) rebuild()
+            if (failures >= 3) message = "无法连接 DLsite，请检查网络或代理后在设置中重新扫描"
+            fetching = false
+        }
+    }
+
+    fun refreshInfo(item: WorkItem) {
+        val code = item.code ?: return
+        val locale = settings.infoLocale
+        viewModelScope.launch {
+            fetching = true
+            val result = withContext(Dispatchers.IO) {
+                WorkInfoRepository.forget(getApplication(), code)
+                WorkInfoRepository.fetch(getApplication(), code, locale)
+            }
+            rebuild()
+            fetching = false
+            message = when (result) {
+                WorkInfoRepository.Result.OK -> null
+                WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
+                WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
+            }
+        }
+    }
+
+    /** 输入为空时解除绑定。 */
+    fun bindCode(item: WorkItem, input: String) {
+        val code = if (input.isBlank()) null else WorkCode.fromInput(input)
+        if (input.isNotBlank() && code == null) {
+            message = "请输入 RJ / VJ / BJ 编号"
+            return
+        }
+        store.saveBoundCode(item.key, code)
+        viewModelScope.launch {
+            rebuild().join()
+            work(item.key)?.let { if (code != null) refreshInfo(it) }
+        }
+    }
+
+    fun setCover(item: WorkItem, uri: Uri?) {
+        uri?.let(::persistRead)
+        store.saveCustomCover(item.key, uri?.toString())
+        rebuild()
+    }
+
+    private fun persistRead(uri: Uri) {
+        runCatching {
+            getApplication<Application>().contentResolver
+                .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun addRoot(uri: Uri) {
+        persistRead(uri)
+        roots = roots + uri.toString()
+        store.roots = roots
+        rescan()
+    }
+
+    fun removeRoot(root: String) {
+        runCatching {
+            getApplication<Application>().contentResolver
+                .releasePersistableUriPermission(Uri.parse(root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        roots = roots - root
+        store.roots = roots
+        rescan()
+    }
+
+    suspend fun readText(uri: String): String? =
+        withContext(Dispatchers.IO) { Scanner.readText(getApplication(), uri) }
+
+    // ---- 播放 ----
+
+    private fun readQueue(c: MediaController) {
+        queue = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
     }
 
     private fun refresh() {
         val c = controller ?: return
-        val track = c.currentMediaItem?.mediaId?.let(byUri::get)
+        val uri = c.currentMediaItem?.mediaId
+        val track = uri?.let { snapshot.byUri[it] }
         state = PlayerState(
             track = track,
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
@@ -162,71 +419,147 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             repeatMode = c.repeatMode,
             shuffle = c.shuffleModeEnabled,
             speed = c.playbackParameters.speed,
+            queueIndex = c.currentMediaItemIndex,
         )
+        if (track?.uri != trackKey) {
+            trackKey = track?.uri
+            onTrackChanged(track)
+        }
         loadSubtitle(track)
     }
 
+    private fun onTrackChanged(track: Track?) {
+        bookmarks = track?.let { store.bookmarks(it.uri) }.orEmpty()
+        finished = store.finishedSet()
+        playedAt = store.playedTimes()
+        header = null
+        if (track == null) return
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { Scanner.header(getApplication(), track.uri) }
+            if (trackKey == track.uri) header = loaded
+        }
+    }
+
     private fun loadSubtitle(track: Track?) {
-        val subtitle = track?.let { store.manualSubtitle(it.uri) ?: it.subtitleUri }
-        val key = "${track?.uri}|$subtitle"
+        val source = track?.let { t ->
+            store.manualSubtitle(t.uri) ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
+        }
+        val key = "${track?.uri}|${source?.first}"
         if (key == subtitleKey) return
         subtitleKey = key
         cues = emptyList()
         lyricOffset = track?.let { store.lyricOffset(it.uri) } ?: 0L
-        if (subtitle == null) return
+        if (source == null) return
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { Library.readSubtitle(getApplication(), subtitle) }
+            val loaded = withContext(Dispatchers.IO) {
+                Scanner.readText(getApplication(), source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
+            }
             if (key == subtitleKey) cues = loaded
         }
     }
 
-    private fun Track.toMediaItem() = MediaItem.Builder()
-        .setMediaId(uri)
-        .setUri(uri)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(folderName)
-                .setArtworkUri(coverUri?.let(Uri::parse))
-                .build()
-        )
-        .build()
+    private fun mediaItem(track: Track): MediaItem {
+        val item = workOf(track.uri)
+        return MediaItem.Builder()
+            .setMediaId(track.uri)
+            .setUri(track.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(item?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: item?.circle)
+                    .setAlbumTitle(item?.title ?: track.album)
+                    .setArtworkUri(coverOf(track.uri)?.let(Uri::parse))
+                    .build()
+            )
+            .build()
+    }
 
-    private fun startPosition(uri: String) = if (resume) store.position(uri) else 0L
+    private fun startPosition(uri: String) = if (settings.resume) store.position(uri) else 0L
 
-    private fun restoreQueue(c: MediaController) {
-        if (c.mediaItemCount > 0) return
-        val queue = store.queue.mapNotNull(byUri::get)
-        if (queue.isEmpty()) return
-        val index = queue.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
-        c.setMediaItems(queue.map { it.toMediaItem() }, index, startPosition(queue[index].uri))
+    private fun restoreQueue() {
+        val c = controller ?: return
+        if (c.mediaItemCount > 0 || loading) return
+        val list = store.queue.mapNotNull { snapshot.byUri[it] }
+        if (list.isEmpty()) return
+        val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
+        c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
+        c.setPlaybackSpeed(store.speed)
         c.prepare()
     }
 
     fun play(list: List<Track>, index: Int) {
         val c = controller ?: return
         val track = list.getOrNull(index) ?: return
-        if (c.currentMediaItem?.mediaId == track.uri && c.playbackState != Player.STATE_IDLE) {
+        if (c.currentMediaItem?.mediaId == track.uri && queue == list.map { it.uri } &&
+            c.playbackState != Player.STATE_IDLE
+        ) {
             c.play()
             return
         }
         c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
         store.queue = list.map { it.uri }
         store.lastTrack = track.uri
-        c.setMediaItems(list.map { it.toMediaItem() }, index, startPosition(track.uri))
+        c.setMediaItems(list.map(::mediaItem), index, startPosition(track.uri))
         c.prepare()
         c.play()
     }
 
+    /** 从上次听到的曲目接着听。 */
+    fun resumeWork(item: WorkItem) {
+        val list = item.work.tracks
+        val index = list.indexOfFirst { store.position(it.uri) > 0 }
+            .takeIf { it >= 0 }
+            ?: list.indexOfFirst { it.uri !in store.finishedSet() }.coerceAtLeast(0)
+        // 只排当前版本目录，避免 mp3 / wav 两版接连播放
+        val folder = list.filter { it.folderPath == list[index].folderPath }
+        play(folder, folder.indexOf(list[index]))
+    }
+
+    private fun saveQueue() {
+        val c = controller ?: return
+        readQueue(c)
+        store.queue = queue
+    }
+
+    fun playNext(track: Track) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return play(listOf(track), 0)
+        c.addMediaItem(c.currentMediaItemIndex + 1, mediaItem(track))
+        saveQueue()
+    }
+
+    fun addToQueue(track: Track) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return play(listOf(track), 0)
+        c.addMediaItem(mediaItem(track))
+        saveQueue()
+    }
+
+    fun playQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        c.seekTo(index, startPosition(c.getMediaItemAt(index).mediaId))
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
+    }
+
+    fun removeQueueItem(index: Int) {
+        val c = controller ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        c.removeMediaItem(index)
+        saveQueue()
+    }
+
+    fun trackByUri(uri: String): Track? = snapshot.byUri[uri]
+
     fun toggle() {
         val c = controller ?: return
-        when {
-            state.playing -> c.pause()
-            else -> {
-                if (c.playbackState == Player.STATE_IDLE) c.prepare()
-                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
-                c.play()
-            }
+        if (state.playing) {
+            c.pause()
+        } else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
+            c.play()
         }
     }
 
@@ -268,24 +601,39 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSleepMinutes(minutes: Int) {
-        PlaybackControls.sleep.value =
-            SleepMode.After(SystemClock.elapsedRealtime() + minutes * 60_000L)
+        val duration = minutes * 60_000L
+        PlaybackBus.sleep.value = SleepMode.After(SystemClock.elapsedRealtime() + duration, duration)
     }
 
     fun setSleep(mode: SleepMode) {
-        PlaybackControls.sleep.value = mode
+        PlaybackBus.sleep.value = mode
     }
 
     /** 依次设置 A 点、B 点、清除。 */
     fun cycleAbLoop() {
-        val loop = PlaybackControls.abLoop.value
+        val loop = PlaybackBus.abLoop.value
         val now = state.positionMs
         val start = loop.startMs
-        PlaybackControls.abLoop.value = when {
+        PlaybackBus.abLoop.value = when {
             start == null -> AbLoop(startMs = now)
             loop.endMs == null && now > start + 500 -> AbLoop(start, now)
             else -> AbLoop()
         }
+    }
+
+    // ---- 书签、收藏、字幕 ----
+
+    fun addBookmark(note: String) {
+        val track = state.track ?: return
+        bookmarks = (bookmarks + Bookmark(state.positionMs, note.trim())).sortedBy { it.positionMs }
+        store.saveBookmarks(track.uri, bookmarks)
+        message = "已添加书签 ${Text.time(state.positionMs)}"
+    }
+
+    fun removeBookmark(mark: Bookmark) {
+        val track = state.track ?: return
+        bookmarks = bookmarks - mark
+        store.saveBookmarks(track.uri, bookmarks)
     }
 
     fun toggleFavorite(uri: String) {
@@ -293,130 +641,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.favorites = favorites
     }
 
-    private fun persistRead(uri: Uri) {
-        runCatching {
-            getApplication<Application>().contentResolver
-                .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
-    fun addRoot(uri: Uri) {
-        persistRead(uri)
-        roots = roots + uri.toString()
-        store.roots = roots
-        rescan()
-    }
-
-    fun removeRoot(root: String) {
-        runCatching {
-            getApplication<Application>().contentResolver
-                .releasePersistableUriPermission(Uri.parse(root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        roots = roots - root
-        store.roots = roots
-        rescan()
-    }
-
-    private fun publish(list: List<Track>) {
-        tracks = list
-        byUri = list.associateBy { it.uri }
-    }
-
-    fun rescan() {
-        if (scanJob?.isActive == true) {
-            scanAgain = true
-            return
-        }
-        scanJob = viewModelScope.launch {
-            scanning = true
-            do {
-                scanAgain = false
-                val target = roots
-                val result = withContext(Dispatchers.IO) {
-                    val found = Library.scan(getApplication(), target)
-                    val online = if (store.onlineCovers) OnlineCovers.apply(getApplication(), found) else found
-                    store.withAlbumCovers(online)
-                }
-                if (target != roots) {
-                    scanAgain = true
-                    continue
-                }
-                scanned = true
-                if (result != tracks) {
-                    publish(result)
-                    withContext(Dispatchers.IO) { store.tracks = result }
-                }
-            } while (scanAgain)
-            lastScan = SystemClock.elapsedRealtime()
-            scanning = false
-            controller?.let(::restoreQueue)
-            fetchCovers()
-        }
-    }
-
-    private fun fetchCovers() {
-        if (!onlineCovers || coverJob?.isActive == true) return
-        coverJob = viewModelScope.launch {
-            val codes = withContext(Dispatchers.IO) { OnlineCovers.missing(getApplication(), tracks) }
-            for (code in codes) {
-                if (!onlineCovers) break
-                if (!withContext(Dispatchers.IO) { OnlineCovers.download(getApplication(), code) }) continue
-                val before = tracks
-                val updated = withContext(Dispatchers.IO) {
-                    store.withAlbumCovers(OnlineCovers.apply(getApplication(), before))
-                }
-                // 期间若重新扫描过，缓存的图片会在下次扫描时应用
-                if (before === tracks) {
-                    publish(updated)
-                    withContext(Dispatchers.IO) { store.tracks = updated }
-                }
-            }
-        }
-    }
-
-    fun updateOnlineCovers(value: Boolean) {
-        onlineCovers = value
-        store.onlineCovers = value
-        rescan()
-    }
-
-    fun onForeground() {
-        foreground = true
-        updates.onForeground()
-        // 首次扫描由启动流程负责
-        if (autoScan && lastScan > 0 && SystemClock.elapsedRealtime() - lastScan > 30_000) rescan()
-    }
-
-    fun onBackground() {
-        foreground = false
-        updates.onBackground()
-    }
-
-    fun updateAutoScan(value: Boolean) {
-        autoScan = value
-        store.autoScan = value
-        if (value && roots.isNotEmpty()) rescan()
-    }
-
-    /** uri 为 null 时恢复自动识别的封面。 */
-    fun setAlbumCover(folderId: String, uri: Uri?) {
-        uri?.let(::persistRead)
-        store.saveAlbumCover(folderId, uri?.toString())
-        if (uri == null) {
-            rescan()
-            return
-        }
-        publish(tracks.map { if (it.folderId == folderId) it.copy(coverUri = uri.toString()) else it })
-        val snapshot = tracks
-        viewModelScope.launch(Dispatchers.IO) { store.tracks = snapshot }
-    }
-
-    fun hasCustomCover(folderId: String) = store.albumCover(folderId) != null
-
     fun loadManualSubtitle(uri: Uri) {
         val track = state.track ?: return
         persistRead(uri)
-        store.saveManualSubtitle(track.uri, uri.toString())
+        val name = runCatching {
+            getApplication<Application>().contentResolver
+                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: "subtitle.vtt"
+        store.saveManualSubtitle(track.uri, uri.toString(), name)
         subtitleKey = null
     }
 
@@ -427,28 +660,47 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.saveLyricOffset(track.uri, lyricOffset)
     }
 
+    // ---- 设置 ----
+
+    fun updateSettings(change: (Settings) -> Settings) {
+        val old = settings
+        val new = change(old)
+        settings = new
+        store.settings = new
+        PlaybackBus.hiRes.value = new.hiRes
+        if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
+            fetchJob?.cancel()
+            fetching = false
+            viewModelScope.launch {
+                rebuild().join()
+                fetchInfo()
+            }
+        }
+        if (new.autoScan && !old.autoScan && roots.isNotEmpty()) rescan()
+    }
+
+    fun updateDsp(change: (DspSettings) -> DspSettings) {
+        val new = change(PlaybackBus.dsp.value)
+        PlaybackBus.dsp.value = new
+        store.dsp = new
+    }
+
     fun updateFloating(change: (FloatingConfig) -> FloatingConfig) {
-        PlaybackControls.updateFloating(store, change)
+        PlaybackBus.updateFloating(store, change)
     }
 
-    fun updateSkipSeconds(value: Int) {
-        skipSeconds = value
-        store.skipSeconds = value
+    fun onForeground() {
+        foreground = true
+        finished = store.finishedSet()
+        playedAt = store.playedTimes()
+        updates.onForeground()
+        // 首次扫描由启动流程负责
+        if (settings.autoScan && lastScan > 0 && SystemClock.elapsedRealtime() - lastScan > 30_000) rescan()
     }
 
-    fun updateResume(value: Boolean) {
-        resume = value
-        store.resume = value
-    }
-
-    fun updateKeepScreenOn(value: Boolean) {
-        keepScreenOn = value
-        store.keepScreenOn = value
-    }
-
-    fun updateLyricSize(value: Int) {
-        lyricSize = value
-        store.lyricSize = value
+    fun onBackground() {
+        foreground = false
+        updates.onBackground()
     }
 
     override fun onCleared() {

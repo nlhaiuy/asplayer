@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, rewrite-2.0]
   pull_request:
   workflow_dispatch:
 
