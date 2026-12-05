@@ -75,12 +75,9 @@ object Subtitles {
         return result
     }
 
-    /** 悬浮歌词的两行内容：当前句与下一句。 */
-    fun floatingLines(cues: List<Cue>, positionMs: Long, title: String): Pair<String, String?> {
-        val index = indexAt(cues, positionMs)
-        if (index < 0) return "♪ $title" to cues.firstOrNull()?.text
-        return cues[index].text to cues.getOrNull(index + 1)?.text
-    }
+    /** 悬浮歌词要显示的一句；没有字幕或还没到第一句时为空。 */
+    fun floatingLine(cues: List<Cue>, positionMs: Long): String? =
+        cues.getOrNull(indexAt(cues, positionMs))?.text?.takeIf { it.isNotBlank() }
 
     private fun toMs(value: String): Long {
         val parts = value.replace(',', '.').split(':')
