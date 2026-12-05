@@ -73,6 +73,7 @@ data class WorkItem(
     val circle: String? get() = info?.circle ?: work.tracks.firstNotNullOfOrNull { it.albumArtist }
     val subtitle: String
         get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
+            .distinct()
             .joinToString(" · ")
             .ifEmpty { "${work.tracks.size} 首" }
     val durationMs: Long get() = work.tracks.sumOf { it.durationMs }

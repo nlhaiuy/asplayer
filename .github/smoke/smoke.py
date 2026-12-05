@@ -116,46 +116,99 @@ shot("06-playing")
 session = shell("dumpsys media_session")
 open("shots/media_session.txt", "w").write(session)
 if not re.search(r"state=PLAYING|state=3", session):
-    failures.append("not playing")
+    failures.append("not playing after start")
 open("shots/audio_flinger.txt", "w").write(shell("dumpsys media.audio_flinger"))
 
-# 打开迷你播放器
-tap("^01$", required=False, wait=3)
-box = find("下一曲")
-if box:
-    shell(f"input tap 400 {(box[1] + box[3]) // 2}")
+def position():
+    m = re.findall(r"state=PLAYING\(3\), position=(\d+).*?updated=(\d+)", shell("dumpsys media_session"))
+    return m
+
+
+def expect_playing(stage):
+    if not position():
+        failures.append(f"not playing: {stage}")
+
+
+def our_tracks(stage):
+    pid = shell(f"pidof {PKG}").strip()
+    text = shell("dumpsys media.audio_flinger")
+    lines = [l for l in text.splitlines() if re.search(rf"\s{pid}\s", l) and re.search(r"\s(48000|96000)\s", l)]
+    print(f"TRACK {stage}:", *lines[:4], sep="\n")
+    return lines
+
+
+def back_to(pattern):
+    for _ in range(4):
+        if find(pattern):
+            return
+        shell("input keyevent BACK")
+        time.sleep(2)
+
+
+def toggle(label):
+    box = find(label)
+    if not box:
+        failures.append(f"not found: {label}")
+        return
+    shell(f"input tap 930 {(box[1] + box[3]) // 2}")
     time.sleep(3)
+
+
+# 打开迷你播放器
+tap("^01$")
 shot("07-nowplaying")
+expect_playing("now playing")
 tap("音频信息", wait=3)
 shot("08-info")
 shell("input swipe 540 1900 540 300 300")
 time.sleep(2)
 shot("09-info-more")
-shell("input keyevent BACK")
-time.sleep(2)
-tap("声场调节", required=False)
-tap("左右声道互换", required=False)
+back_to("^声场调节$")
+tap("^声场调节$", wait=3)
+toggle("左右声道互换")
+toggle("单声道混合")
 shot("10-sound")
-box = find("单声道混合")
-if box:
-    shell(f"input tap 950 {(box[1] + box[3]) // 2}")
 time.sleep(5)
 alive("dsp")
-shell("input keyevent BACK")
+expect_playing("dsp on")
+our_tracks("dsp on, hires on")
+back_to("^音频信息$")
+tap("音频信息", wait=3)
+shell("input swipe 540 1900 540 300 300")
 time.sleep(2)
-tap("^歌词$", required=False, wait=3)
-shot("11-lyrics")
-shell("input keyevent BACK")
+shot("11-info-dsp")
+if not find("已启用"):
+    failures.append("dsp not reported as active")
+back_to("^歌词$")
+tap("^歌词$", wait=3)
+shot("12-lyrics")
+back_to("^设置$")
+tap("^设置$")
+shell("input swipe 540 1700 540 700 400")
 time.sleep(2)
-tap("^设置$", required=False)
-shot("12-settings")
-tap("高解析度 PCM 输出", required=False)
-box = find("高解析度 PCM 输出")
-if box:
-    shell(f"input tap 940 {(box[1] + box[3]) // 2}")
-    time.sleep(5)
+toggle("高解析度 PCM 输出")
+time.sleep(5)
 shot("13-hires-off")
-alive("hires toggle")
+alive("hires off")
+expect_playing("hires off")
+our_tracks("hires off")
+toggle("高解析度 PCM 输出")
+time.sleep(5)
+alive("hires on again")
+expect_playing("hires on again")
+our_tracks("hires on again")
+shell("input swipe 540 700 540 1900 300")
+shell("input swipe 540 700 540 1900 300")
+time.sleep(2)
+tap("^音声库$")
+tap("^曲目$")
+shot("14-tracks")
+tap("^声优$")
+shot("15-voices")
+shell("cmd uimode night yes")
+time.sleep(4)
+shot("16-dark")
+alive("dark mode")
 
 log = adb("logcat", "-d").decode(errors="replace")
 open("shots/logcat.txt", "w").write(log)
