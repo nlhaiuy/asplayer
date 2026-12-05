@@ -91,9 +91,15 @@ header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"f
 open("t.wav", "wb").write(header + data)
 open("t.vtt", "w").write("WEBVTT\n\n00:00.000 --> 04:00.000\nこんばんは 晚上好\n\n04:01.000 --> 04:02.000\n下一句不应出现\n")
 folder = "/sdcard/Music/RJ299717test"
-shell(f"mkdir -p {folder}")
-adb("push", "t.wav", f"{folder}/01.wav", check=True)
-adb("push", "t.vtt", f"{folder}/01.wav.vtt", check=True)
+# 刚开机时外部存储可能还没就绪，失败就重试并打印原因
+for attempt in range(8):
+    shell(f"mkdir -p {folder}")
+    results = [subprocess.run(["adb", "push", src, dst], capture_output=True)
+               for src, dst in (("t.wav", f"{folder}/01.wav"), ("t.vtt", f"{folder}/01.wav.vtt"))]
+    if all(r.returncode == 0 for r in results):
+        break
+    print("PUSH", attempt, [r.stdout[-300:] + r.stderr[-300:] for r in results], shell("df -h /sdcard /data"))
+    time.sleep(15)
 adb("logcat", "-c")
 
 # 旧版先运行一次，再覆盖安装新版
