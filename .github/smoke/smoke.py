@@ -19,8 +19,8 @@ def shot(name):
 
 def nodes():
     for _ in range(3):
-        shell("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml")
-        text = shell("cat /sdcard/u.xml")
+        shell("rm -f /data/local/tmp/u.xml; uiautomator dump /data/local/tmp/u.xml")
+        text = shell("cat /data/local/tmp/u.xml")
         if text.startswith("<?xml"):
             return list(ET.fromstring(text.encode()).iter("node"))
         time.sleep(2)
@@ -37,6 +37,11 @@ def find(pattern):
 
 def tap(pattern, required=True, wait=2):
     box = find(pattern)
+    for _ in range(5 if required else 0):
+        if box:
+            break
+        time.sleep(3)
+        box = find(pattern)
     if not box:
         if required:
             failures.append(f"not found: {pattern}")
@@ -86,6 +91,10 @@ alive("upgrade launch")
 shot("01-start")
 
 tap("添加文件夹|选择文件夹", wait=4)
+for _ in range(10):
+    if find("^(Music|RJ299717test)$|Show roots"):
+        break
+    time.sleep(3)
 shot("02-picker")
 if not find("^RJ299717test$"):
     if not find("^Music$"):
