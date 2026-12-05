@@ -1,5 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
@@ -272,6 +277,8 @@ internal fun <T> Choices(
     }
 }
 
+private const val WAVE_PERIOD_SECONDS = 2.6f
+
 /** 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。 */
 @Composable
 internal fun ValueSlider(
@@ -283,6 +290,10 @@ internal fun ValueSlider(
     onFinished: () -> Unit = {},
 ) {
     val slider = rememberSliderState()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val dragged by interaction.collectIsDraggedAsState()
+    val thumbWidth by animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
     SideEffect { slider.value = value }
     val active = MaterialTheme.colorScheme.primary
     val inactive = MaterialTheme.colorScheme.secondaryContainer
@@ -293,7 +304,7 @@ internal fun ValueSlider(
         var last = 0L
         while (wavy) {
             withFrameNanos { now ->
-                if (last != 0L) phase = (phase + (now - last) / 1_000_000_000f) % 1f
+                if (last != 0L) phase = (phase + (now - last) / (WAVE_PERIOD_SECONDS * 1_000_000_000f)) % 1f
                 last = now
             }
         }
@@ -303,7 +314,12 @@ internal fun ValueSlider(
         onValueChange = onChange,
         onValueChangeFinished = onFinished,
         modifier = modifier.semantics { contentDescription = description },
-        thumb = { Box(Modifier.size(width = 4.dp, height = 22.dp).background(active, CircleShape)) },
+        interactionSource = interaction,
+        thumb = {
+            Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
+                Box(Modifier.size(width = thumbWidth, height = 22.dp).background(active, CircleShape))
+            }
+        },
         track = {
             Canvas(Modifier.fillMaxWidth().height(22.dp)) {
                 val stroke = 4.dp.toPx()
@@ -334,7 +350,8 @@ internal fun ValueSlider(
 
 @Composable
 internal fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // 不设半展开状态：否则上滑展开后要返回两次才能关掉
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),

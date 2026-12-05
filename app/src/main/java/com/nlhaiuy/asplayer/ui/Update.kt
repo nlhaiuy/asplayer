@@ -1,5 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,13 +21,14 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
     SettingRow("Shizuku 静默安装") {
         when (updates.shizuku) {
             ShizukuState.READY -> Note("已授权")
-            ShizukuState.NEEDS_PERMISSION -> TextButton(updates::requestShizuku) { Text("授权") }
+            ShizukuState.NEEDS_PERMISSION -> RowButton("授权", updates::requestShizuku)
             ShizukuState.UNAVAILABLE -> Note("未运行")
         }
     }
-    if (updates.shizuku == ShizukuState.READY) {
+    if (updates.allGranted || updates.shizuku == ShizukuState.READY) {
         SettingRow("悬浮窗、通知、安装、后台权限") {
-            TextButton(updates::grantPermissions) { Text(updates.grantResult ?: "一键授权") }
+            if (updates.allGranted) Note("已授权")
+            else RowButton(updates.grantResult?.takeIf { it != "已授权" } ?: "一键授权", updates::grantPermissions)
         }
     }
     val state = updates.state
@@ -33,16 +37,22 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
             UpdateState.Checking -> Note("检查中…")
             is UpdateState.Downloading -> Note("下载中 ${(state.progress * 100).toInt()}%")
             UpdateState.Installing -> Note("安装中…")
-            is UpdateState.Ready -> TextButton({
+            is UpdateState.Ready -> RowButton("安装 ${state.name}") {
                 // 正在播放时先确认
                 if (isPlaying()) updates.prompt = true else updates.installNow()
-            }) { Text("安装 ${state.name}") }
-            else -> TextButton({ updates.check(manual = true) }) {
-                Text(if (state == UpdateState.UpToDate) "已是最新" else "检查更新")
+            }
+            else -> RowButton(if (state == UpdateState.UpToDate) "已是最新" else "检查更新") {
+                updates.check(manual = true)
             }
         }
     }
     if (state is UpdateState.Failed) SettingRow(state.message)
+}
+
+/** 行尾的文字按钮：抵消按钮内边距，让文字与“已授权”和开关右缘对齐。 */
+@Composable
+private fun RowButton(text: String, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.offset(x = 12.dp)) { Text(text) }
 }
 
 @Composable

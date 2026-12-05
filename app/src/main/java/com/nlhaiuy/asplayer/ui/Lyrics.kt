@@ -1,5 +1,16 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,7 +57,7 @@ import kotlinx.coroutines.flow.first
 private const val RESUME_FOLLOW_MS = 5_000L
 
 @Composable
-internal fun LyricsView(model: PlayerViewModel) {
+internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) model.loadManualSubtitle(it)
     }
@@ -57,15 +68,51 @@ internal fun LyricsView(model: PlayerViewModel) {
         onDispose { view.keepScreenOn = false }
     }
 
+    val pick = { pickSubtitle.launch(arrayOf("*/*")) }
+    // 点歌词以外的空白处回到封面
+    val back = Modifier.clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClickLabel = "显示封面",
+        onClick = onClose,
+    )
+
     val cues = model.cues
     if (cues.isEmpty()) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxSize().then(back),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ pickSubtitle.launch(arrayOf("*/*")) }) { Text("选择字幕文件") }
+            TextButton(pick) { Text("选择字幕文件") }
         }
         return
     }
 
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).then(back)) { Lines(model) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+            }
+            Text(
+                "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(pick) { Text("更换字幕") }
+        }
+    }
+}
+
+@Composable
+private fun Lines(model: PlayerViewModel) {
+    val cues = model.cues
     val current = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
@@ -120,8 +167,8 @@ internal fun LyricsView(model: PlayerViewModel) {
                 )
                 Text(
                     cue.text,
-                    Modifier.fillMaxWidth()
-                        .clickable {
+                    // 只有文字本身响应跳转，两侧空白留给返回封面
+                    Modifier.clickable {
                             browsing = false
                             model.seekTo(cue.startMs - model.lyricOffset)
                         }

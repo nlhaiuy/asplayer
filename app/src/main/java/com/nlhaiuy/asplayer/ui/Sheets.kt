@@ -1,12 +1,9 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.rememberModalBottomSheetState
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,46 +58,16 @@ private fun Chips(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun OptionsSheet(
-    model: PlayerViewModel,
-    onInfo: () -> Unit,
-    onOpenWork: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    val state = model.state
-    val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
-    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.loadManualSubtitle(it)
-    }
+internal fun OptionsSheet(model: PlayerViewModel, onOpenWork: (() -> Unit)?, onDismiss: () -> Unit) {
     Sheet("更多", onDismiss) {
-        SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),
-            state.speed,
+            model.state.speed,
             { if (it == 1f) "原速" else "$it×" },
             padding = 0.dp,
         ) { model.setSpeed(it) }
-        SettingRow(
-            "A-B 循环",
-            detail = when {
-                loop.startMs == null -> "点按设置起点"
-                loop.endMs == null -> "再点一次设置终点"
-                else -> "循环中，点按清除"
-            },
-            padding = 0.dp,
-            onClick = model::cycleAbLoop,
-        )
-        SettingRow(
-            "歌词时间",
-            detail = "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
-            padding = 0.dp,
-        ) {
-            IconButton({ model.adjustLyricOffset(-500) }) { Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒") }
-            IconButton({ model.adjustLyricOffset(500) }) { Icon(Icons.Rounded.Add, "歌词提前 0.5 秒") }
-        }
-        SettingRow("更换字幕文件", padding = 0.dp, onClick = { pickSubtitle.launch(arrayOf("*/*")) })
     }
 }
 
@@ -208,7 +175,7 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 internal fun QueueSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val queue = model.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = model.state.queueIndex)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val state = model.state
         Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("播放队列 ${queue.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

@@ -1,5 +1,8 @@
 package com.nlhaiuy.asplayer.update
 
+import android.app.NotificationManager
+import android.os.PowerManager
+import android.provider.Settings
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,6 +51,9 @@ class UpdateManager(
         private set
     var shizuku by mutableStateOf(ShizukuState.UNAVAILABLE)
         private set
+    /** 悬浮窗、通知、安装、后台权限是否都已具备。 */
+    var allGranted by mutableStateOf(hasAllPermissions())
+        private set
     var prompt by mutableStateOf(false)
 
     private var checkJob: Job? = null
@@ -94,6 +100,12 @@ class UpdateManager(
         if (shizuku == ShizukuState.READY && !store.permissionsGranted) grantPermissions()
     }
 
+    private fun hasAllPermissions(): Boolean =
+        Settings.canDrawOverlays(context) &&
+            context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() &&
+            context.packageManager.canRequestPackageInstalls() &&
+            context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
     fun grantPermissions() {
         if (grantJob?.isActive == true) return
         grantJob = scope.launch {
@@ -110,12 +122,14 @@ class UpdateManager(
             } catch (e: Exception) {
                 "授权失败"
             }
+            allGranted = hasAllPermissions()
         }
     }
 
     fun onForeground() {
         backgroundInstall?.cancel()
         shizuku = ShizukuInstaller.state()
+        allGranted = hasAllPermissions()
         onShizukuChanged()
         val due = System.currentTimeMillis() - store.lastUpdateCheck > CHECK_INTERVAL_MS
         if (auto && due && BuildConfig.VERSION_CODE > 100) check(manual = false)
