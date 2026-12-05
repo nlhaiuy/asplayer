@@ -17,12 +17,27 @@ def shot(name):
     open(f"shots/{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
 
 
+def dismiss_anr(found):
+    # 慢速模拟器上系统桌面偶尔无响应，弹窗会挡住应用
+    if not any("isn't responding" in (n.get("text") or "") for n in found):
+        return False
+    if any(PKG in (n.get("text") or "") or "asplayer" in (n.get("text") or "").lower() for n in found):
+        failures.append("app ANR")
+    for n in found:
+        if n.get("text") == "Close app":
+            box = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+            shell(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+    return True
+
+
 def nodes():
     for _ in range(3):
         shell("rm -f /data/local/tmp/u.xml; uiautomator dump /data/local/tmp/u.xml")
         text = shell("cat /data/local/tmp/u.xml")
         if text.startswith("<?xml"):
-            return list(ET.fromstring(text.encode()).iter("node"))
+            found = list(ET.fromstring(text.encode()).iter("node"))
+            if not dismiss_anr(found):
+                return found
         time.sleep(2)
     return []
 
