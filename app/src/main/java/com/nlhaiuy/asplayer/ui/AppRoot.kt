@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -162,14 +161,21 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FilledIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
+            FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
                 Icon(
                     if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (state.playing) "暂停" else "播放",
                 )
             }
             Spacer(Modifier.width(6.dp))
-            FilledTonalIconButton(model::next, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
+            FilledTonalIconButton(
+                model::next,
+                IconButtonDefaults.shapes(),
+                Modifier.size(48.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
+            ) {
                 Icon(Icons.Rounded.SkipNext, "下一曲")
             }
         }

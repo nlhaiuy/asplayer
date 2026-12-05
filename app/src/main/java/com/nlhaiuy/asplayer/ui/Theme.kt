@@ -12,6 +12,7 @@ import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -42,6 +43,14 @@ fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
             surfaceContainerHigh = Color(0xFF151519),
         )
     }
+    // 容器色统一用淡主色调：部分系统配色的次级容器偏深，按钮和标签会显得很重
+    val soft = lerp(colors.surface, colors.primary, if (dark) 0.28f else 0.16f)
+    colors = colors.copy(
+        secondaryContainer = soft,
+        onSecondaryContainer = colors.onSurface,
+        primaryContainer = soft,
+        onPrimaryContainer = colors.onSurface,
+    )
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
