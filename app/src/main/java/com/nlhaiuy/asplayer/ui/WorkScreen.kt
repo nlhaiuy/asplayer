@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.LaunchedEffect
@@ -250,21 +253,24 @@ internal fun Pill(
     onClick: () -> Unit,
 ) {
     val container = color ?: MaterialTheme.colorScheme.secondaryContainer
-    // 低票标签：不填色，只留虚线感的细边框和淡色文字，一眼能和普通标签分开
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
-        contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-        else MaterialTheme.colorScheme.contentColorFor(container),
-        border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-    ) {
-        Text(
-            text,
-            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
+    // 低票标签：不填色，只留细边框和淡色文字，一眼能和普通标签分开。
+    // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白。
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
+            contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            else MaterialTheme.colorScheme.contentColorFor(container),
+            border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        ) {
+            Text(
+                text,
+                Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
     }
 }
 
