@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.PROGRESS
@@ -125,6 +127,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
+                FilterMenu(model)
                 if (discover) IconButton({
                     if (searching) text = ""
                     searching = !searching
@@ -143,37 +146,24 @@ private fun OnlineScreen(model: PlayerViewModel) {
             if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
             }
+            // 来源页签单独一行；排序、筛选收进右上角的筛选菜单
             LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(SOURCES) { (source, label) ->
                     val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
-                    PillTab(label, selected) {
+                    val detail = when {
+                        source == "marks" && selected -> PROGRESS.firstOrNull { it.first == model.onlineProgress }?.second
+                        source == "lists" && selected -> model.onlinePlaylist?.label
+                        else -> null
+                    }
+                    PillTab(if (detail == null) label else "$label · $detail", selected) {
                         when {
                             source != "discover" && model.account == null -> account = true
                             else -> model.onlineShow(source)
                         }
                     }
-                }
-            }
-            LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                when (model.onlineSource) {
-                    "discover" -> {
-                        items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-                        item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
-                    }
-                    "marks" -> items(PROGRESS) { (key, label) ->
-                        PillTab(label, model.onlineProgress == key) { model.onlineShow("marks", key) }
-                    }
-                    "playlist" -> {
-                        item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
-                        item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
-                    }
-                    else -> item { Spacer(Modifier.height(32.dp)) }
                 }
             }
         }
@@ -628,5 +618,49 @@ private fun PlaylistList(model: PlayerViewModel) {
             confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }) { Text("删除") } },
             dismissButton = { TextButton({ delete = null }) { Text("取消") } },
         )
+    }
+}
+
+/** 右上角筛选：发现页的排序与仅字幕，标记页的收听状态。其余来源没有可选项。 */
+@Composable
+private fun FilterMenu(model: PlayerViewModel) {
+    var open by remember { mutableStateOf(false) }
+    val discover = model.onlineSource == "discover"
+    if (!discover && model.onlineSource != "marks") return
+    // 偏离默认值时图标变色，提示列表正被筛选
+    val changed = discover && (model.onlineOrder != "release" || model.onlineSubtitleOnly)
+    Box {
+        IconButton({ open = true }) {
+            Icon(
+                Icons.Rounded.FilterList,
+                "筛选",
+                tint = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        DropdownMenu(open, { open = false }) {
+            if (discover) {
+                ORDERS.forEach { (order, label) ->
+                    DropdownMenuItem(
+                        { Text(label) },
+                        { open = false; model.onlineFilter(order = order) },
+                        trailingIcon = { if (model.onlineOrder == order) Icon(Icons.Rounded.Check, null) },
+                    )
+                }
+                HorizontalDivider()
+                DropdownMenuItem(
+                    { Text("仅看有字幕") },
+                    { open = false; model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) },
+                    trailingIcon = { if (model.onlineSubtitleOnly) Icon(Icons.Rounded.Check, null) },
+                )
+            } else {
+                PROGRESS.forEach { (key, label) ->
+                    DropdownMenuItem(
+                        { Text(label) },
+                        { open = false; model.onlineShow("marks", key) },
+                        trailingIcon = { if (model.onlineProgress == key) Icon(Icons.Rounded.Check, null) },
+                    )
+                }
+            }
+        }
     }
 }
