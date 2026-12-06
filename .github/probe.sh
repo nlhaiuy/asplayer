@@ -5,17 +5,12 @@ t() {
   curl -s -m 30 -G "$H/$path" "$@" | jq -c '{total:.pagination.totalCount, n:(.works|length), f:(.works[0]|{source_id,rate_average_2dp,duration,age_category,price,dl_count})}' 2>&1 | head -c 400
 }
 o="--data-urlencode order=release --data-urlencode page=1"
-t "rate4.5" 'search/$rate:4.5$' $o
-t "age adult" 'search/$age:adult$' $o
-t "age general" 'search/$age:general$' $o
-t "sell1000" 'search/$sell:1000$' $o
-t "duration60" 'search/$duration:60$' $o
-t "lang" 'search/$lang:zh-cn$' $o
-t "-tag" 'search/$-tag:耳掏$' $o
-t "tag+va" 'search/$tag:耳掏$ $va:小野大輔$' $o
-t "works rate" works $o --data-urlencode rate=4.9
-t "works duration" works $o --data-urlencode duration=300
-t "works tags" works $o --data-urlencode tags=4
-t "works nsfw" works $o --data-urlencode nsfw=false
-echo "== tags (no auth)"; curl -s -m 30 "$H/tags" | head -c 300
-echo "== tags (auth none) with pageSize"; curl -s -m 30 "$H/tags?page=1&pageSize=3" | head -c 300
+t "age r15" 'search/$age:r15$' $o
+t "dur3600" 'search/$duration:3600$' $o
+t "dur7200" 'search/$duration:7200$' $o
+t "price" 'search/$price:500$' $o
+t "tag" 'search/$tag:ASMR$' $o
+t "-tag ASMR" 'search/$tag:ASMR$ $-tag:ASMR$' $o
+t "tag+rate" 'search/$tag:ASMR$ $rate:4.8$' $o
+t "rate+age+sell" 'search/$rate:4.8$ $age:general$ $sell:500$' $o
+t "text+rate" 'search/百合 $rate:4.5$' $o
