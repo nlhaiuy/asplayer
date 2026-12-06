@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.PROGRESS
@@ -89,7 +91,7 @@ import com.nlhaiuy.asplayer.data.OnlineClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SOURCES = listOf("discover" to "发现", "favorites" to "收藏", "marks" to "标记", "lists" to "列表")
+private val SOURCES = listOf("discover" to "发现", "marks" to "标记", "lists" to "列表")
 
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
@@ -234,6 +236,11 @@ private fun WorkGrid(model: PlayerViewModel) {
                             )
                         }
                     }
+                    // 编号和评分放在封面上，下面只留标题和社团
+                    CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
+                    if (work.rating > 0) {
+                        CoverTag("★ %.2f".format(work.rating), Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                    }
                 }
                 Text(
                     work.title,
@@ -243,20 +250,12 @@ private fun WorkGrid(model: PlayerViewModel) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(work.code, work.circle).joinToString(" · "),
+                    listOfNotNull(work.circle, work.downloads.takeIf { it > 0 }?.let { "${count(it)} 下载" })
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    listOfNotNull(
-                        work.rating.takeIf { it > 0 }?.let { "★ %.2f".format(it) },
-                        work.downloads.takeIf { it > 0 }?.let { "${count(it)} 下载" },
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
                 )
             }
         }
@@ -507,13 +506,18 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
             ActionPill(Icons.Rounded.AccountCircle, "登录后可收藏、标记", false) { account = true }
         } else if (marks != null) {
             ActionPill(
-                if (marks.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (marks.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (marks.liked) "已喜欢" else "喜欢",
+                marks.liked,
+            ) { model.toggleSystemList(work, "__SYS_PLAYLIST_LIKED") }
+            ActionPill(
+                if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 if (marks.favorite) "已收藏" else "收藏",
                 marks.favorite,
-            ) { model.toggleFavorite(work) }
+            ) { model.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {
                 ActionPill(
-                    Icons.Rounded.Bookmark,
+                    Icons.Rounded.Flag,
                     PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "标记",
                     marks.progress != null,
                 ) { menu = true }
@@ -595,7 +599,11 @@ private fun PlaylistList(model: PlayerViewModel) {
                         Alignment.Center,
                     ) {
                         Icon(
-                            if (list.name == "__SYS_PLAYLIST_MARKED") Icons.Rounded.Favorite else Icons.Rounded.PlaylistAdd,
+                            when (list.name) {
+                                "__SYS_PLAYLIST_MARKED" -> Icons.Rounded.Bookmark
+                                "__SYS_PLAYLIST_LIKED" -> Icons.Rounded.Favorite
+                                else -> Icons.Rounded.PlaylistAdd
+                            },
                             null,
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         )

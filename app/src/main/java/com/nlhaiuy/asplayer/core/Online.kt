@@ -65,7 +65,13 @@ data class OnlinePlaylist(val id: String, val name: String, val count: Int) {
 
 /** 一部作品在账号下的状态：收听标记与所在的播放列表。 */
 data class OnlineMarks(val progress: String?, val lists: List<Pair<OnlinePlaylist, Boolean>>) {
-    val favorite: Boolean get() = lists.any { (list, exist) -> exist && list.name == "__SYS_PLAYLIST_MARKED" }
+    /** 我的收藏（站内“标记”列表）。 */
+    val favorite: Boolean get() = has("__SYS_PLAYLIST_MARKED")
+
+    /** 我的喜欢。 */
+    val liked: Boolean get() = has("__SYS_PLAYLIST_LIKED")
+
+    private fun has(name: String) = lists.any { (list, exist) -> exist && list.name == name }
 }
 
 val PROGRESS = listOf(

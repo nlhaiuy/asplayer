@@ -274,7 +274,10 @@ private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List
         if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Hint("没有匹配的作品") }
         items(works, key = { it.key }) { item ->
             Column(Modifier.clickable { model.openWork(item.key) }) {
-                Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
+                Box {
+                    Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
+                    item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+                }
                 Text(
                     item.title,
                     Modifier.padding(top = 6.dp),
@@ -283,7 +286,7 @@ private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(item.code, item.subtitle).joinToString(" · "),
+                    item.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

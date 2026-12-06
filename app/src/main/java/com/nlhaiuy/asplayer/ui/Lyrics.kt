@@ -1,5 +1,13 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +76,9 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
         onDispose { view.keepScreenOn = false }
     }
 
-    val pick = { pickSubtitle.launch(arrayOf("*/*")) }
+    var choosing by remember { mutableStateOf(false) }
+    val pick = { choosing = true }
+    if (choosing) SubtitleSheet(model, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
     // 点歌词以外的空白处回到封面
     val back = Modifier.clickable(
         interactionSource = remember { MutableInteractionSource() },
@@ -186,6 +196,49 @@ private fun Lines(model: PlayerViewModel) {
                 { browsing = false },
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
             ) { Text("回到当前句") }
+        }
+    }
+}
+
+/** 选择字幕：本机文件，或当前作品在 asmr.one 上的字幕。 */
+@Composable
+private fun SubtitleSheet(model: PlayerViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
+    LaunchedEffect(Unit) { model.loadOnlineSubtitles() }
+    Sheet("选择字幕", onDismiss) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onDismiss(); onLocal() }
+                .heightIn(min = 56.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary)
+            Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        Text(
+            "asmr.one 上的字幕",
+            Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        val list = model.onlineSubtitles
+        when {
+            list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator(Modifier.size(40.dp)) }
+            list.isEmpty() -> Text(
+                "没有找到这部作品的在线字幕",
+                Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> list.forEach { (name, url) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .clickable { model.useOnlineSubtitle(name, url); onDismiss() }
+                        .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Subtitles, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(name, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

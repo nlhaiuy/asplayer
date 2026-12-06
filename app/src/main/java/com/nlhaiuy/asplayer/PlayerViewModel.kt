@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.core.Text as TextRules
+import com.nlhaiuy.asplayer.core.OnlineNode
 import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineMarks
@@ -364,8 +366,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun toggleFavorite(work: OnlineWork) {
-        val list = workMarks?.lists?.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first ?: return
+    /** 切换系统列表：收藏为 __SYS_PLAYLIST_MARKED，喜欢为 __SYS_PLAYLIST_LIKED。 */
+    fun toggleSystemList(work: OnlineWork, name: String) {
+        val list = workMarks?.lists?.firstOrNull { it.first.name == name }?.first ?: return
         toggleList(work, list)
     }
 
@@ -1006,6 +1009,52 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- 字幕 ----
+
+    /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
+    var onlineSubtitles by mutableStateOf<List<Pair<String, String>>?>(null)
+        private set
+
+    fun loadOnlineSubtitles() {
+        val track = state.track ?: return
+        onlineSubtitles = null
+        viewModelScope.launch {
+            val found = try {
+                withContext(Dispatchers.IO) {
+                    val id = WorkCode.find(track.folderPath)?.takeIf { it.startsWith("RJ", true) }
+                        ?.filter { it.isDigit() }?.toLongOrNull() ?: return@withContext emptyList()
+                    val list = ArrayList<Pair<String, String>>()
+                    fun walk(nodes: List<OnlineNode>, path: String) {
+                        for (node in nodes) when (node) {
+                            is OnlineNode.Folder -> walk(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
+                            is OnlineNode.File -> if (Files.isSubtitle(node.title)) {
+                                list += (if (path.isEmpty()) node.title else "$path/${node.title}") to node.url
+                            }
+                        }
+                    }
+                    walk(OnlineClient.tracks(id), "")
+                    // 与当前曲目同名的排前面
+                    val base = Files.base(track.fileName)
+                    list.sortedWith(
+                        compareByDescending<Pair<String, String>> { Files.base(it.first.substringAfterLast('/')) == base }
+                            .thenComparator { a, b -> TextRules.naturalOrder.compare(a.first, b.first) },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            onlineSubtitles = found
+        }
+    }
+
+    /** 使用在线字幕。 */
+    fun useOnlineSubtitle(name: String, url: String) {
+        val track = state.track ?: return
+        store.saveManualSubtitle(track.uri, url, name.substringAfterLast('/'))
+        subtitleKey = null
+        loadSubtitle(track)
+    }
 
     fun loadManualSubtitle(uri: Uri) {
         val track = state.track ?: return

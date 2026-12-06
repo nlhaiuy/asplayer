@@ -118,7 +118,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         .clickable(enabled = work != null) { work?.let { onOpenWork(it.key) } },
                 ) {
                     Text(
-                        work?.title.orEmpty(),
+                        (work?.title ?: track.album).orEmpty(),
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -175,7 +175,7 @@ private fun activeTint(active: Boolean) =
 @Composable
 private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
     val work = model.workOf(track.uri)
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 track.title,
@@ -184,7 +184,7 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 modifier = Modifier.basicMarquee(),
             )
             Text(
-                work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle.orEmpty(),
+                work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist.orEmpty(),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -204,7 +204,7 @@ private fun CurrentLine(model: PlayerViewModel, onClick: () -> Unit) {
     // 高度固定为一行，随系统字体缩放
     val height = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
     Box(
-        Modifier.padding(top = 16.dp).fillMaxWidth().height(height)
+        Modifier.padding(top = 10.dp).fillMaxWidth().height(height)
             .clickable(onClickLabel = "显示歌词", onClick = onClick),
         Alignment.CenterStart,
     ) {
@@ -231,7 +231,7 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
     ValueSlider(
         fraction,
         "播放进度",
-        Modifier.padding(top = 8.dp),
+        Modifier.padding(top = 14.dp),
         wavy = state.playing && dragging == null,
         onChange = { dragging = it },
         onFinished = {
@@ -259,7 +259,7 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
 private fun Transport(model: PlayerViewModel) {
     val playing = model.state.playing
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -332,7 +332,7 @@ private fun Toolbar(model: PlayerViewModel, onPanel: (Panel) -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
-    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 8.dp).height(64.dp)) {
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 12.dp).height(64.dp)) {
         ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词") { setFloating(it) }
         ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场与音量") { onPanel(Panel.SOUND) }
         ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭") { onPanel(Panel.SLEEP) }
