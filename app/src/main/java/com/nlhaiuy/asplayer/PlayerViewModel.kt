@@ -296,6 +296,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             } while (scanAgain)
             lastScan = SystemClock.elapsedRealtime()
             scanning = false
+            relocateQueue()
             restoreQueue()
             fetchInfo()
         }
@@ -386,6 +387,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         rescan()
     }
 
+    /** 刚换过地址的曲目，扫描完成后用来更新正在播放的队列。 */
+    private var movedUris = emptyMap<String, String>()
+
     var pickerDir: String?
         get() = store.pickerDir
         set(value) { store.pickerDir = value }
@@ -395,12 +399,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val path = dir.absolutePath
         fun inside(other: String) = other == path || other.startsWith("$path/")
         val replaced = roots.filter { root -> Storage.pathOf(root)?.let(::inside) == true }.toSet()
-        store.migrate(
-            snapshot.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
-                val file = Storage.pathOf(track.uri)?.takeIf(::inside) ?: return@mapNotNull null
-                track.uri to Uri.fromFile(File(file)).toString()
-            }.toMap(),
-        )
+        val moved = snapshot.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
+            val file = Storage.pathOf(track.uri)?.takeIf(::inside) ?: return@mapNotNull null
+            track.uri to Uri.fromFile(File(file)).toString()
+        }.toMap()
+        store.migrate(moved)
+        movedUris = moved
         finished = store.finishedSet()
         roots = roots - replaced + path
         store.roots = roots
@@ -493,6 +497,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startPosition(uri: String) = if (settings.resume) store.position(uri) else 0L
+
+    private fun relocateQueue() {
+        val moved = movedUris
+        movedUris = emptyMap()
+        val c = controller ?: return
+        if (moved.isEmpty() || c.mediaItemCount == 0) return
+        val ids = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+        if (ids.none { it in moved }) return
+        val current = c.currentMediaItem?.mediaId?.let { moved[it] ?: it }
+        val position = c.currentPosition
+        val list = ids.mapNotNull { snapshot.byUri[moved[it] ?: it] }
+        if (list.isEmpty()) return
+        c.setMediaItems(list.map(::mediaItem), list.indexOfFirst { it.uri == current }.coerceAtLeast(0), position)
+        c.prepare()
+    }
 
     private fun restoreQueue() {
         val c = controller ?: return
