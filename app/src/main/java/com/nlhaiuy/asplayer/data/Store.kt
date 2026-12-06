@@ -164,6 +164,16 @@ class Store(context: Context) {
         }.getOrDefault(emptyList())
         set(value) = edit().putString("queue", Json.write(value)).apply()
 
+    /** 看过的在线作品（站内接口结构的 JSON 数组），最近的在前。 */
+    var onlineHistory: String
+        get() = prefs.getString("onlineHistory", "[]") ?: "[]"
+        set(value) = edit().putString("onlineHistory", value).apply()
+
+    /** 上次在线播放的作品与所在目录，用来在重启后接着听。 */
+    var onlineResume: String?
+        get() = prefs.getString("onlineResume", null)
+        set(value) = edit().putString("onlineResume", value).apply()
+
     var lastTrack: String?
         get() = prefs.getString("last", null)
         set(value) = edit().putString("last", value).apply()

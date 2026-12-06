@@ -170,6 +170,23 @@ object OnlineTracks {
     }
 }
 
+/** 转成与站内接口相同的结构，便于存进历史记录后再用 fromMap 读出。 */
+fun OnlineWork.toMap(): Map<String, Any?> = mapOf(
+    "id" to id,
+    "title" to title,
+    "source_id" to code,
+    "circle" to mapOf("name" to circle),
+    "vas" to voices.map { mapOf("name" to it) },
+    "tags" to tags.map { mapOf("name" to it, "upvote" to 0, "downvote" to if (it in lowTags) 1 else 0) },
+    "release" to release,
+    "dl_count" to downloads,
+    "rate_average_2dp" to rating,
+    "rate_count" to ratingCount,
+    "has_subtitle" to hasSubtitle,
+    "duration" to durationSec,
+    "other_language_editions_in_db" to editions.map { mapOf("id" to it.second, "lang" to it.first) },
+)
+
 /** 发现页的筛选条件，拼成站内搜索语法（$rate:4.5$ 等）。 */
 data class OnlineFilters(
     val rate: Double? = null,

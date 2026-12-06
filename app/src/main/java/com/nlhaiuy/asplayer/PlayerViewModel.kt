@@ -2,6 +2,11 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.str
+import com.nlhaiuy.asplayer.core.list
+import com.nlhaiuy.asplayer.core.obj
+import com.nlhaiuy.asplayer.core.toMap
+import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.core.OnlinePage
@@ -245,6 +250,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlinePlaylist = playlist
         closeOnlineWork()
         when (source) {
+            "history" -> showHistory()
             "lists" -> {
                 onlineJob?.cancel()
                 onlineWorks.clear()
@@ -283,7 +289,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onlineMore() {
-        if (onlineSource == "lists") return
+        if (onlineSource == "lists" || onlineSource == "history") return
         if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size >= onlineTotal)) return
         val page = onlinePage + 1
         val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
@@ -320,7 +326,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
         ?: throw OnlineException("找不到收藏夹")
 
+    private fun historyWorks(): List<OnlineWork> =
+        runCatching { Json.parse(store.onlineHistory).list().mapNotNull { it.obj()?.let(OnlineWork::fromMap) } }
+            .getOrDefault(emptyList())
+
+    private fun recordHistory(work: OnlineWork) {
+        val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
+        store.onlineHistory = Json.write(list.map { it.toMap() })
+        if (onlineSource == "history") showHistory()
+    }
+
+    private fun showHistory() {
+        onlineJob?.cancel()
+        onlineLoading = false
+        onlineError = null
+        val list = historyWorks()
+        onlineWorks.clear()
+        onlineWorks += list
+        onlineTotal = list.size
+    }
+
+    fun clearOnlineHistory() {
+        store.onlineHistory = "[]"
+        showHistory()
+    }
+
     fun openOnlineWork(work: OnlineWork) {
+        recordHistory(work)
         onlineWork = work
         onlineGroups = null
         onlineWorkError = null
@@ -449,6 +481,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playOnline(group: OnlineGroup, index: Int) {
         LibraryRepository.register(group.tracks)
+        onlineWork?.let { store.onlineResume = Json.write(mapOf("work" to it.toMap(), "group" to group.path)) }
         play(group.tracks, index)
     }
 
@@ -896,13 +929,45 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         if (c.mediaItemCount > 0 || loading) return
         val list = store.queue.mapNotNull { snapshot.byUri[it] }
-        if (list.isEmpty()) return
+        if (list.isEmpty()) {
+            restoreOnline()
+            return
+        }
         // 权限被收回时先不恢复队列，否则一启动就报错
         if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(getApplication())) return
         val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
         c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
         c.setPlaybackSpeed(store.speed)
         c.prepare()
+    }
+
+    private var restoreJob: Job? = null
+
+    /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
+    private fun restoreOnline() {
+        if (restoreJob?.isActive == true || store.queue.none { it.startsWith("http") }) return
+        val saved = store.onlineResume?.let { runCatching { Json.parse(it).obj() }.getOrNull() } ?: return
+        val work = saved["work"].obj()?.let(OnlineWork::fromMap) ?: return
+        val path = saved.str("group").orEmpty()
+        restoreJob = viewModelScope.launch {
+            try {
+                val groups = withContext(Dispatchers.IO) {
+                    OnlineTracks.groups(work, OnlineClient.tracks(work.id), OnlineClient.cover(work.id))
+                }
+                val group = groups.firstOrNull { it.path == path } ?: return@launch
+                val c = controller ?: return@launch
+                if (c.mediaItemCount > 0) return@launch
+                LibraryRepository.register(group.tracks)
+                val index = group.tracks.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
+                store.queue = group.tracks.map { it.uri }
+                c.setMediaItems(group.tracks.map(::mediaItem), index, startPosition(group.tracks[index].uri))
+                c.setPlaybackSpeed(store.speed)
+                c.prepare()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun play(list: List<Track>, index: Int) {

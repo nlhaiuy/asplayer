@@ -100,7 +100,7 @@ import kotlinx.coroutines.launch
 
 private const val ASMR_SITE = "https://asmr.one/work/"
 
-private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表")
+private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表", "history" to "历史")
 
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
@@ -166,7 +166,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
                     PillTab(label, selected) {
                         when {
-                            source != "discover" && model.account == null -> account = true
+                            source !in setOf("discover", "history") && model.account == null -> account = true
                             else -> model.onlineShow(source)
                         }
                     }
@@ -193,6 +193,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
                         item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
                     }
+                    "history" -> item { PillTab("清空历史", false) { model.clearOnlineHistory() } }
                     else -> item { Spacer(Modifier.height(32.dp)) }
                 }
             }
@@ -213,6 +214,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
+                    "history" -> "还没有看过的作品，打开过的作品会记在这里"
                     else -> "没有找到作品"
                 },
             )
