@@ -90,6 +90,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.core.OnlineWork
+import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.data.OnlineClient
@@ -117,6 +118,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
     var searching by rememberSaveable { mutableStateOf(model.onlineQuery.isNotEmpty()) }
     var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
     var account by remember { mutableStateOf(false) }
+    var filterSheet by remember { mutableStateOf(false) }
     val works = model.onlineWorks
     val discover = model.onlineSource == "discover"
     BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
@@ -176,6 +178,10 @@ private fun OnlineScreen(model: PlayerViewModel) {
                     "discover" -> {
                         items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
                         item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
+                        item {
+                            val n = model.onlineFilters.count
+                            PillTab(if (n > 0) "筛选 · $n" else "筛选", n > 0) { filterSheet = true }
+                        }
                     }
                     "marks" -> items(PROGRESS) { (key, label) ->
                         val n = model.progressCounts[key]
@@ -212,6 +218,35 @@ private fun OnlineScreen(model: PlayerViewModel) {
         }
     }
     if (account) AccountSheet(model) { account = false }
+    if (filterSheet) FilterSheet(model) { filterSheet = false }
+}
+
+/** 发现页筛选：评分、销量、时长、分级；用站内搜索语法实现，可与关键字、标签叠加。 */
+@Composable
+private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+    var draft by remember { mutableStateOf(model.onlineFilters) }
+    Sheet("筛选", onDismiss) {
+        FilterGroup("评分", OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") }, draft.rate) { draft = draft.copy(rate = it) }
+        FilterGroup("销量", OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") }, draft.sell) { draft = draft.copy(sell = it) }
+        FilterGroup(
+            "时长",
+            OnlineFilters.DURATIONS.map { it to (it?.let { m -> if (m < 60) "≥ ${m}分钟" else "≥ ${m / 60}小时" } ?: "不限") },
+            draft.durationMin,
+        ) { draft = draft.copy(durationMin = it) }
+        FilterGroup("分级", OnlineFilters.AGES, draft.age) { draft = draft.copy(age = it) }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.material3.OutlinedButton({ draft = OnlineFilters() }, Modifier.weight(1f)) { Text("重置") }
+            Button({ model.onlineFilter(filters = draft); onDismiss() }, Modifier.weight(1f)) { Text("应用") }
+        }
+    }
+}
+
+@Composable
+private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, selected: T?, onSelect: (T?) -> Unit) {
+    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
+    }
 }
 
 @Composable
@@ -331,7 +366,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     if (work.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = Color(0xFFFFB300))
                         Text(
@@ -348,6 +383,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (work.downloads > 0) Text(
                         "售出 ${count(work.downloads)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -365,7 +401,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 AccountActions(model, work)
                 if (work.circle != null || work.voices.isNotEmpty()) {
                     DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             work.circle?.let { c -> Pill(c) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { model.onlineSearch("\$va:$v\$") } }
                         }
@@ -379,9 +415,13 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 if (work.tags.isNotEmpty()) {
-                    DetailSection("标签") { TagFlow(work.tags) { model.onlineSearch("\$tag:$it\$") } }
+                    DetailSection("标签") {
+                        TagFlow(work.tags, work.lowTags) { model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$") }
+                    }
                 }
-                work.release?.let { DetailSection("发售日") { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+                model.onlineInfo?.let { info ->
+                    Credits(info.scenario, info.illust) { model.onlineSearch(it) }
+                }
             }
         }
         when {

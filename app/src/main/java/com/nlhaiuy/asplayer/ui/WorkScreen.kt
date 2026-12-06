@@ -164,7 +164,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 }
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             entry.circle?.let { c -> Pill(c) { search(c) } }
                             entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { search(v) } }
                             info?.series?.let { s -> Pill("系列 $s") { search(s) } }
@@ -174,13 +174,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
                     DetailSection("标签") { TagFlow(tags) { search(it) } }
                 }
-                val credits = listOfNotNull(
-                    info?.scenario?.takeIf { it.isNotEmpty() }?.let { "剧本 ${it.joinToString("、")}" },
-                    info?.illust?.takeIf { it.isNotEmpty() }?.let { "插画 ${it.joinToString("、")}" },
-                ).joinToString("　")
-                if (credits.isNotEmpty()) {
-                    Text(credits, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Credits(info?.scenario.orEmpty(), info?.illust.orEmpty(), ::search)
                 info?.intro?.let {
                     Text(
                         it,
@@ -249,12 +243,22 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 @Composable
-internal fun Pill(text: String, color: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
+internal fun Pill(
+    text: String,
+    color: androidx.compose.ui.graphics.Color? = null,
+    dim: Boolean = false,
+    onClick: () -> Unit,
+) {
     val container = color ?: MaterialTheme.colorScheme.secondaryContainer
-    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = container, contentColor = MaterialTheme.colorScheme.contentColorFor(container)) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (dim) container.copy(alpha = 0.45f) else container,
+        contentColor = MaterialTheme.colorScheme.contentColorFor(container).let { if (dim) it.copy(alpha = 0.6f) else it },
+    ) {
         Text(
             text,
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
         )
@@ -270,16 +274,24 @@ internal fun DetailSection(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** 标签自动换行；超过一定数量先收起，点 “+” 展开。 */
+/** 标签自动换行，全部展开；被踩较多的淡色显示。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TagFlow(tags: List<String>, limit: Int = 8, onClick: (String) -> Unit) {
-    var open by remember(tags) { mutableStateOf(false) }
-    val shown = if (open || tags.size <= limit + 1) tags else tags.take(limit)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        shown.forEach { tag -> Pill(tag) { onClick(tag) } }
-        if (shown.size < tags.size) {
-            Pill("+${tags.size - shown.size}", MaterialTheme.colorScheme.surfaceContainerHigh) { open = true }
+internal fun TagFlow(tags: List<String>, dim: Set<String> = emptySet(), onClick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tags.forEach { tag -> Pill(tag, dim = tag in dim) { onClick(tag) } }
+    }
+}
+
+/** 剧本、插画作者。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Credits(scenario: List<String>, illust: List<String>, onClick: (String) -> Unit) {
+    if (scenario.isEmpty() && illust.isEmpty()) return
+    DetailSection("剧本 | 插画") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            scenario.forEach { Pill("剧本 $it") { onClick(it) } }
+            illust.forEach { Pill("插画 $it") { onClick(it) } }
         }
     }
 }
