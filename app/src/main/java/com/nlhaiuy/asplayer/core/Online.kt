@@ -27,11 +27,11 @@ data class OnlineWork(
         fun fromMap(m: Map<*, *>): OnlineWork? {
             val id = m.long("id").takeIf { it > 0 } ?: return null
             val own = m.str("source_id") ?: "RJ$id"
-            // 标签：显示用简体中文名（站内改过名），搜索用 name；被踩多于被赞的排到最后
+            // 标签：站内后来把不少名字改成了委婉的说法（如“啊哦淫叫”→“哦吼淫叫”），这里用原名；
+            // 被踩多于被赞的排到最后
             val tagItems = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { tag ->
                 val key = tag.str("name") ?: return@mapNotNull null
-                val shown = tag["i18n"].obj()?.get("zh-cn").obj()?.str("name") ?: key
-                Triple(shown, key, (tag.long("downvote") > tag.long("upvote")))
+                Triple(key, key, (tag.long("downvote") > tag.long("upvote")))
             }.distinctBy { it.first }.sortedBy { it.third }
             return OnlineWork(
                 id = id,
@@ -64,7 +64,7 @@ data class OnlineWork(
 data class OnlinePage(val works: List<OnlineWork>, val total: Int)
 
 /** 播放列表。系统列表的名字以 __SYS_ 开头。 */
-data class OnlinePlaylist(val id: String, val name: String, val count: Int) {
+data class OnlinePlaylist(val id: String, val name: String, val count: Int, val coverWork: Long = 0) {
     val system: Boolean get() = name.startsWith("__SYS_")
 
     /** “标记”列表是站内的默认收藏夹。 */
@@ -169,6 +169,23 @@ object OnlineTracks {
         return result.sortedWith { x, y -> Text.naturalOrder.compare(x.path, y.path) }
     }
 }
+
+/** 转成与站内接口相同的结构，便于存进历史记录后再用 fromMap 读出。 */
+fun OnlineWork.toMap(): Map<String, Any?> = mapOf(
+    "id" to id,
+    "title" to title,
+    "source_id" to code,
+    "circle" to mapOf("name" to circle),
+    "vas" to voices.map { mapOf("name" to it) },
+    "tags" to tags.map { mapOf("name" to it, "upvote" to 0, "downvote" to if (it in lowTags) 1 else 0) },
+    "release" to release,
+    "dl_count" to downloads,
+    "rate_average_2dp" to rating,
+    "rate_count" to ratingCount,
+    "has_subtitle" to hasSubtitle,
+    "duration" to durationSec,
+    "other_language_editions_in_db" to editions.map { mapOf("id" to it.second, "lang" to it.first) },
+)
 
 /** 发现页的筛选条件，拼成站内搜索语法（$rate:4.5$ 等）。 */
 data class OnlineFilters(

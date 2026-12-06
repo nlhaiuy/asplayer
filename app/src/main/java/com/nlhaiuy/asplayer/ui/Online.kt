@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -99,24 +100,34 @@ import kotlinx.coroutines.launch
 
 private const val ASMR_SITE = "https://asmr.one/work/"
 
-private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表")
+private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表", "history" to "历史")
 
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
 @Composable
-internal fun OnlineHost(model: PlayerViewModel) {
+internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     val work = model.onlineWork
     // 进作品页再返回时，列表停在原来的位置
     val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model) }
+    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model, onSettings) }
 }
 
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(model: PlayerViewModel) {
+private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var searching by rememberSaveable { mutableStateOf(model.onlineQuery.isNotEmpty()) }
     var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
+    // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
+    // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
+    var sent by remember { mutableStateOf(model.onlineQuery) }
+    LaunchedEffect(model.onlineQuery) {
+        if (model.onlineQuery != sent) {
+            sent = model.onlineQuery
+            text = model.onlineQuery
+            searching = text.isNotEmpty()
+        }
+    }
     var account by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     val works = model.onlineWorks
@@ -128,6 +139,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
     LaunchedEffect(text) {
         if (text != model.onlineQuery) {
             delay(450)
+            sent = text
             model.onlineFilter(query = text)
         }
     }
@@ -144,6 +156,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
                 }) {
                     Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索")
                 }
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 IconButton({ account = true }) {
                     Icon(
                         Icons.Rounded.AccountCircle,
@@ -164,7 +177,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
                     val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
                     PillTab(label, selected) {
                         when {
-                            source != "discover" && model.account == null -> account = true
+                            source !in setOf("discover", "history") && model.account == null -> account = true
                             else -> model.onlineShow(source)
                         }
                     }
@@ -191,6 +204,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
                         item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
                         item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
                     }
+                    "history" -> item { PillTab("清空历史", false) { model.clearOnlineHistory() } }
                     else -> item { Spacer(Modifier.height(32.dp)) }
                 }
             }
@@ -211,6 +225,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
+                    "history" -> "还没有看过的作品，打开过的作品会记在这里"
                     else -> "没有找到作品"
                 },
             )
@@ -420,7 +435,10 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 model.onlineInfo?.let { info ->
-                    Credits(info.scenario, info.illust) { model.onlineSearch(it) }
+                    // 站内没有剧本、插画的数据，点击改去 DLsite 按创作者搜索
+                    Credits(info.scenario, info.illust) {
+                        runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) }
+                    }
                 }
             }
         }
@@ -684,7 +702,10 @@ private fun PlaylistList(model: PlayerViewModel) {
                         .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    val coverId = if (list.system) null else model.playlistCovers[list.id]
+                    if (coverId != null) {
+                        Cover(OnlineClient.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
+                    } else Box(
                         Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
                         Alignment.Center,
                     ) {
