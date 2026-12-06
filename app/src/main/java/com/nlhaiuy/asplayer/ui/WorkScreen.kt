@@ -164,7 +164,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 }
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             entry.circle?.let { c -> Pill(c) { search(c) } }
                             entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { search(v) } }
                             info?.series?.let { s -> Pill("系列 $s") { search(s) } }
@@ -250,11 +250,14 @@ internal fun Pill(
     onClick: () -> Unit,
 ) {
     val container = color ?: MaterialTheme.colorScheme.secondaryContainer
+    // 低票标签：不填色，只留虚线感的细边框和淡色文字，一眼能和普通标签分开
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (dim) container.copy(alpha = 0.45f) else container,
-        contentColor = MaterialTheme.colorScheme.contentColorFor(container).let { if (dim) it.copy(alpha = 0.6f) else it },
+        color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
+        contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+        else MaterialTheme.colorScheme.contentColorFor(container),
+        border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
     ) {
         Text(
             text,
@@ -278,7 +281,7 @@ internal fun DetailSection(title: String, content: @Composable () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TagFlow(tags: List<String>, dim: Set<String> = emptySet(), onClick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         tags.forEach { tag -> Pill(tag, dim = tag in dim) { onClick(tag) } }
     }
 }
@@ -288,10 +291,11 @@ internal fun TagFlow(tags: List<String>, dim: Set<String> = emptySet(), onClick:
 @Composable
 internal fun Credits(scenario: List<String>, illust: List<String>, onClick: (String) -> Unit) {
     if (scenario.isEmpty() && illust.isEmpty()) return
+    // 与「社团 | 声优」一样，用颜色区分两种身份，不再在标签里重复写字
     DetailSection("剧本 | 插画") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            scenario.forEach { Pill("剧本 $it") { onClick(it) } }
-            illust.forEach { Pill("插画 $it") { onClick(it) } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            scenario.forEach { Pill(it) { onClick(it) } }
+            illust.forEach { Pill(it, MaterialTheme.colorScheme.tertiaryContainer) { onClick(it) } }
         }
     }
 }

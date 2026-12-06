@@ -401,7 +401,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 AccountActions(model, work)
                 if (work.circle != null || work.voices.isNotEmpty()) {
                     DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             work.circle?.let { c -> Pill(c) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { model.onlineSearch("\$va:$v\$") } }
                         }
