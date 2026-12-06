@@ -275,11 +275,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 列表封面：列表编号 → 封面作品的站内编号。 */
+    val playlistCovers = mutableStateMapOf<String, Long>()
+
     fun loadPlaylists() {
         playlistsError = null
         viewModelScope.launch {
             try {
-                playlists = withContext(Dispatchers.IO) { OnlineClient.playlists() }
+                val loaded = withContext(Dispatchers.IO) { OnlineClient.playlists() }
+                playlists = loaded
+                loaded.filter { !it.system && it.count > 0 }.forEach { list ->
+                    if (list.coverWork > 0) playlistCovers[list.id] = list.coverWork
+                    else if (list.id !in playlistCovers) launch {
+                        runCatching { withContext(Dispatchers.IO) { OnlineClient.playlistWorks(list.id, 1) } }
+                            .getOrNull()?.works?.firstOrNull()?.let { playlistCovers[list.id] = it.id }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -691,7 +691,10 @@ private fun PlaylistList(model: PlayerViewModel) {
                         .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
+                    val coverId = if (list.system) null else model.playlistCovers[list.id]
+                    if (coverId != null) {
+                        Cover(OnlineClient.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
+                    } else Box(
                         Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
                         Alignment.Center,
                     ) {

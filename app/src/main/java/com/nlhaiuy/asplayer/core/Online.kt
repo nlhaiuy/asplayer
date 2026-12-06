@@ -64,7 +64,7 @@ data class OnlineWork(
 data class OnlinePage(val works: List<OnlineWork>, val total: Int)
 
 /** 播放列表。系统列表的名字以 __SYS_ 开头。 */
-data class OnlinePlaylist(val id: String, val name: String, val count: Int) {
+data class OnlinePlaylist(val id: String, val name: String, val count: Int, val coverWork: Long = 0) {
     val system: Boolean get() = name.startsWith("__SYS_")
 
     /** “标记”列表是站内的默认收藏夹。 */

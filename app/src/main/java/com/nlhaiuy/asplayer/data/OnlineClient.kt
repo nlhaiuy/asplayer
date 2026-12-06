@@ -105,7 +105,14 @@ object OnlineClient {
             .mapNotNull { it.obj()?.let(::playlist) }
 
     private fun playlist(m: Map<*, *>): OnlinePlaylist? =
-        OnlinePlaylist(m.str("id") ?: return null, m.str("name") ?: return null, m.long("works_count").toInt())
+        OnlinePlaylist(
+            m.str("id") ?: return null,
+            m.str("name") ?: return null,
+            m.long("works_count").toInt(),
+            // 接口若直接给了封面作品就用它，否则界面会取列表里的第一部
+            m.long("latestWorkID").takeIf { it > 0 }
+                ?: m.str("mainCoverUrl")?.substringAfter("/cover/", "")?.takeWhile { it.isDigit() }?.toLongOrNull() ?: 0,
+        )
 
     fun playlistWorks(id: String, page: Int): OnlinePage =
         page(call("/playlist/get-playlist-works?id=$id&page=$page&pageSize=20"))
