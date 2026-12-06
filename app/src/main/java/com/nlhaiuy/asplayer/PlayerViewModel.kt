@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineMarks
@@ -23,6 +24,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -169,13 +172,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 浏览来源：discover 发现 / favorites 收藏 / marks 收听标记 / lists 播放列表一览 / playlist 某个列表。 */
     var onlineSource by mutableStateOf("discover")
         private set
+    var onlineFilters by mutableStateOf(OnlineFilters())
+        private set
     var onlineProgress by mutableStateOf("marked")
         private set
+    /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
+    val progressCounts = mutableStateMapOf<String, Int>()
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
     var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
         private set
     var playlistsError by mutableStateOf<String?>(null)
+        private set
+    /** 当前在线作品的 DLsite 资料，用来补剧本、插画等站内没有的信息。 */
+    var onlineInfo by mutableStateOf<WorkInfo?>(null)
         private set
     var workMarks by mutableStateOf<OnlineMarks?>(null)
         private set
@@ -199,10 +209,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (value && onlineWorks.isEmpty()) onlineReload()
     }
 
-    fun onlineFilter(query: String = onlineQuery, order: String = onlineOrder, subtitleOnly: Boolean = onlineSubtitleOnly) {
+    fun onlineFilter(
+        query: String = onlineQuery,
+        order: String = onlineOrder,
+        subtitleOnly: Boolean = onlineSubtitleOnly,
+        filters: OnlineFilters = onlineFilters,
+    ) {
         onlineQuery = query
         onlineOrder = order
         onlineSubtitleOnly = subtitleOnly
+        onlineFilters = filters
         onlineReload()
     }
 
@@ -238,6 +254,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             }
             else -> onlineReload()
         }
+        if (source == "marks") loadProgressCounts()
+    }
+
+    private fun loadProgressCounts() {
+        if (account == null) return
+        viewModelScope.launch {
+            PROGRESS.forEach { (key, _) ->
+                launch {
+                    runCatching { withContext(Dispatchers.IO) { OnlineClient.reviews(1, key).total } }
+                        .onSuccess { progressCounts[key] = it }
+                }
+            }
+        }
     }
 
     fun loadPlaylists() {
@@ -258,6 +287,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size >= onlineTotal)) return
         val page = onlinePage + 1
         val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
+        val filters = onlineFilters
         val (source, progress, list) = Triple(onlineSource, onlineProgress, onlinePlaylist)
         onlineJob = viewModelScope.launch {
             onlineLoading = true
@@ -268,7 +298,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         "favorites" -> OnlineClient.playlistWorks(favoriteList(), page)
                         "marks" -> OnlineClient.reviews(page, progress)
                         "playlist" -> OnlineClient.playlistWorks(list?.id ?: return@withContext OnlinePage(emptyList(), 0), page)
-                        else -> OnlineClient.works(page, order, subtitle, query)
+                        else -> OnlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
                     }
                 }
                 store.onlineHost = OnlineClient.preferred
@@ -295,8 +325,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineGroups = null
         onlineWorkError = null
         workMarks = null
+        onlineInfo = null
         workJob?.cancel()
         if (account != null) loadMarks(work)
+        if (settings.onlineInfo) viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) {
+                WorkInfoRepository.info(getApplication(), work.code, localeOf(work.code))
+            }
+            if (onlineWork?.id == work.id) onlineInfo = info
+        }
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
@@ -345,6 +382,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 // 收藏、标记列表里的内容已变化
                 if (onlineSource in setOf("favorites", "marks", "playlist")) onlineWorks.clear()
                 playlists = null
+                loadProgressCounts()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -439,6 +477,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         favoriteId = null
         playlists = null
         workMarks = null
+        progressCounts.clear()
         if (onlineSource != "discover") onlineShow("discover")
     }
 

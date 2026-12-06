@@ -64,6 +64,7 @@ object OnlineClient {
                     val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                     val json = runCatching { Json.parse(text) }.getOrNull()
                     preferred = base
+                    if (code == 401) throw OnlineException("登录状态已失效，请重新登录")
                     if (code !in 200..299) throw OnlineException(errorMessage(json) ?: "请求失败（$code）")
                     return json
                 } finally {
@@ -82,7 +83,7 @@ object OnlineClient {
     private fun errorMessage(json: Any?): String? {
         val map = json.obj() ?: return null
         val text = map.str("error")
-        if (text != null && (text.contains("jwt", true) || text.contains("authorization", true))) {
+        if (text != null && (text.contains("jwt", true) || text.contains("authorization", true) || text.contains("unauthorized", true))) {
             return "登录状态已失效，请重新登录"
         }
         return text
@@ -150,7 +151,12 @@ object OnlineClient {
         return page(call(path))
     }
 
-    fun work(id: Long): OnlineWork? = call("/work/$id").obj()?.let(OnlineWork::fromMap)
+    /** 部分线路只挂了 /work 或 /workInfo 其中一个，先试前者，失败再试后者。 */
+    fun work(id: Long): OnlineWork? = try {
+        call("/work/$id").obj()?.let(OnlineWork::fromMap)
+    } catch (e: OnlineException) {
+        runCatching { call("/workInfo/$id").obj()?.let(OnlineWork::fromMap) }.getOrNull() ?: throw e
+    }
 
     fun tracks(id: Long): List<OnlineNode> = OnlineNode.parse(call("/tracks/$id"))
 

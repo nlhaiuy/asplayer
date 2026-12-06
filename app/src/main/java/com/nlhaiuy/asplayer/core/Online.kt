@@ -18,31 +18,44 @@ data class OnlineWork(
     val editions: List<Pair<String, Long>>,
     /** 本人的收听标记：marked / listening / listened / replay / postponed，未标记为 null。 */
     val progress: String? = null,
+    /** 显示名到搜索名的对应：标签改过名，搜索仍用站内的原名。 */
+    val tagKeys: Map<String, String> = emptyMap(),
+    /** 被踩多于被赞的标签，界面上淡色显示并排在后面。 */
+    val lowTags: Set<String> = emptySet(),
 ) {
     companion object {
         fun fromMap(m: Map<*, *>): OnlineWork? {
             val id = m.long("id").takeIf { it > 0 } ?: return null
             val own = m.str("source_id") ?: "RJ$id"
+            // 标签：显示用简体中文名（站内改过名），搜索用 name；被踩多于被赞的排到最后
+            val tagItems = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { tag ->
+                val key = tag.str("name") ?: return@mapNotNull null
+                val shown = tag["i18n"].obj()?.get("zh-cn").obj()?.str("name") ?: key
+                Triple(shown, key, (tag.long("downvote") > tag.long("upvote")))
+            }.distinctBy { it.first }.sortedBy { it.third }
             return OnlineWork(
                 id = id,
                 title = m.str("title") ?: own,
                 code = own,
                 circle = m["circle"].obj()?.str("name") ?: m.str("name"),
                 voices = m["vas"].list().mapNotNull { it.obj()?.str("name") },
-                tags = m["tags"].list().mapNotNull { it.obj()?.str("name") },
+                tags = tagItems.map { it.first },
                 release = m.str("release"),
                 downloads = m.long("dl_count"),
                 rating = (m["rate_average_2dp"] as? Number)?.toDouble() ?: 0.0,
                 ratingCount = m.long("rate_count"),
                 hasSubtitle = m["has_subtitle"] == true,
                 durationSec = m.long("duration"),
-                editions = m["language_editions"].list().mapNotNull { edition ->
+                // language_editions 列的是 DLsite 上的全部语言版本，很多在站内并不存在；
+                // other_language_editions_in_db 才是站内能打开的
+                editions = m["other_language_editions_in_db"].list().mapNotNull { edition ->
                     val e = edition.obj() ?: return@mapNotNull null
-                    val other = e.str("workno")?.takeIf { it != own }?.filter { it.isDigit() }?.toLongOrNull()
-                        ?: return@mapNotNull null
-                    (e.str("label") ?: other.toString()) to other
+                    val other = e.long("id")?.takeIf { it != id } ?: return@mapNotNull null
+                    (e.str("lang") ?: other.toString()) to other
                 }.distinctBy { it.second },
                 progress = m.str("progress"),
+                tagKeys = tagItems.associate { it.first to it.second },
+                lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
             )
         }
     }
@@ -154,5 +167,29 @@ object OnlineTracks {
         visit(nodes, "")
         // 01_mp3、02_wav……按目录名排，默认先播最前面的版本
         return result.sortedWith { x, y -> Text.naturalOrder.compare(x.path, y.path) }
+    }
+}
+
+/** 发现页的筛选条件，拼成站内搜索语法（$rate:4.5$ 等）。 */
+data class OnlineFilters(
+    val rate: Double? = null,
+    val sell: Int? = null,
+    val durationMin: Int? = null,
+    val age: String? = null,
+) {
+    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size
+
+    fun tokens(): String = listOfNotNull(
+        rate?.let { "\$rate:$it\$" },
+        sell?.let { "\$sell:$it\$" },
+        durationMin?.let { "\$duration:${it * 60}\$" },
+        age?.let { "\$age:$it\$" },
+    ).joinToString(" ")
+
+    companion object {
+        val RATES = listOf(null, 4.0, 4.5, 4.8)
+        val SELLS = listOf(null, 100, 500, 1000, 5000)
+        val DURATIONS = listOf(null, 30, 60, 120, 240)
+        val AGES = listOf(null to "不限", "general" to "全年龄", "r15" to "R15", "adult" to "R18")
     }
 }

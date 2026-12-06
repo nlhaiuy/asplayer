@@ -50,6 +50,15 @@ object WorkInfoRepository {
         infoDir(context).listFiles()?.filter { it.name.startsWith("$code.") }?.forEach { it.delete() }
     }
 
+    /** 只取资料，不下载封面；在线作品页用它补充剧本、插画。 */
+    fun info(context: Context, code: String, locale: String): WorkInfo? = try {
+        cached(context, code, locale) ?: get("https://www.dlsite.com/maniax/api/=/product.json?workno=$code&locale=$locale")
+            ?.let { WorkInfo.fromProductJson(code, String(it)) }
+            ?.also { infoFile(context, code, locale).writeText(Json.write(it.toMap())) }
+    } catch (e: Exception) {
+        null
+    }
+
     fun fetch(context: Context, code: String, locale: String): Result = try {
         var info = cached(context, code, locale)
         if (info == null) {

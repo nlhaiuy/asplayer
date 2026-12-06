@@ -28,13 +28,16 @@ private fun TextStyle.sized(size: Float, line: Float, weight: FontWeight = fontW
 /** 全局字号：中文与日文在默认档位下偏大偏松，这里整体收紧。 */
 private val typography = Typography().let {
     it.copy(
-        headlineSmall = it.headlineSmall.sized(21f, 28f, FontWeight.Bold),
-        titleLarge = it.titleLarge.sized(18f, 25f, FontWeight.SemiBold),
-        titleMedium = it.titleMedium.sized(15f, 21f, FontWeight.SemiBold),
-        titleSmall = it.titleSmall.sized(14f, 20f, FontWeight.SemiBold),
-        bodyLarge = it.bodyLarge.sized(15f, 22f),
-        bodyMedium = it.bodyMedium.sized(13.5f, 20f),
-        bodySmall = it.bodySmall.sized(12.5f, 17f),
+        headlineSmall = it.headlineSmall.sized(20f, 27f, FontWeight.Bold),
+        titleLarge = it.titleLarge.sized(17f, 24f, FontWeight.SemiBold),
+        titleMedium = it.titleMedium.sized(14f, 20f, FontWeight.SemiBold),
+        titleSmall = it.titleSmall.sized(13f, 18f, FontWeight.SemiBold),
+        bodyLarge = it.bodyLarge.sized(14f, 20f),
+        bodyMedium = it.bodyMedium.sized(13f, 18f),
+        bodySmall = it.bodySmall.sized(12f, 16f),
+        labelLarge = it.labelLarge.sized(12.5f, 16f, FontWeight.Medium),
+        labelMedium = it.labelMedium.sized(11.5f, 15f, FontWeight.Medium),
+        labelSmall = it.labelSmall.sized(10.5f, 14f, FontWeight.Medium),
     )
 }
 

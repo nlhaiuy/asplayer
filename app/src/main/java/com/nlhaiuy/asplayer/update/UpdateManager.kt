@@ -36,7 +36,6 @@ sealed interface UpdateState {
 }
 
 /** 匿名访问 GitHub 接口有限流，切回前台时最短隔这么久才再查。 */
-private const val CHECK_INTERVAL_MS = 30 * 60 * 1000L
 private const val PERMISSION_REQUEST = 1001
 
 /**
@@ -62,7 +61,6 @@ class UpdateManager(
     private var checkJob: Job? = null
     private var backgroundInstall: Job? = null
     private var grantJob: Job? = null
-    private var checkedSinceStart = false
     var grantResult by mutableStateOf<String?>(null)
         private set
 
@@ -161,12 +159,8 @@ class UpdateManager(
         shizuku = ShizukuInstaller.state()
         allGranted = hasAllPermissions()
         onShizukuChanged()
-        val due = System.currentTimeMillis() - store.lastUpdateCheck > CHECK_INTERVAL_MS
-        // 冷启动总是查一次，之后按间隔
-        if (auto && (due || !checkedSinceStart) && BuildConfig.VERSION_CODE > 100) {
-            checkedSinceStart = true
-            check(manual = false)
-        }
+        // 每次打开软件都检查，没有间隔限制（正在检查或安装时 check 会自行跳过）
+        if (auto && BuildConfig.VERSION_CODE > 100) check(manual = false)
     }
 
     fun onBackground() {
@@ -183,7 +177,7 @@ class UpdateManager(
     fun check(manual: Boolean) {
         if (checkJob?.isActive == true || state is UpdateState.Installing) return
         checkJob = scope.launch {
-            if (!manual) delay(3_000)
+            if (!manual) delay(1_000)
             val previous = state
             // 自动检查时保留已下好的安装包状态，避免提示框闪掉
             val pending = (previous as? UpdateState.Ready)?.takeIf { !manual }
