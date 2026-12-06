@@ -172,9 +172,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var onlineSource by mutableStateOf("discover")
         private set
     var onlineProgress by mutableStateOf("marked")
+        private set
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
-        private set
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
     var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
