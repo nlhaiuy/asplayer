@@ -181,7 +181,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             controller = c
             c.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    message = "无法播放：${error.errorCodeName}"
+                    message = if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) {
+                        "没有访问这个文件的权限，请到设置里重新授权"
+                    } else {
+                        "无法播放：${error.errorCodeName}"
+                    }
                 }
 
                 override fun onTimelineChanged(timeline: Timeline, reason: Int) = readQueue(c)
@@ -518,6 +522,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (c.mediaItemCount > 0 || loading) return
         val list = store.queue.mapNotNull { snapshot.byUri[it] }
         if (list.isEmpty()) return
+        // 权限被收回时先不恢复队列，否则一启动就报错
+        if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(getApplication())) return
         val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
         c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
         c.setPlaybackSpeed(store.speed)

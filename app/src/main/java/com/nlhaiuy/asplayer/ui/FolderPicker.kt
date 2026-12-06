@@ -201,7 +201,7 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
                         coveredBy != null -> "已包含在“${File(coveredBy).name}”里"
                         atVolumeRoot -> "请进入存放音声的文件夹"
                         current == null -> " "
-                        else -> "本层 ${current.audio.size} 个音频 · ${current.folders.size} 个文件夹，子目录会一起扫描"
+                        else -> summary(current.audio.size, current.folders.size)
                     },
                     Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     style = MaterialTheme.typography.bodySmall,
@@ -226,6 +226,13 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
             }
         }
     }
+}
+
+private fun summary(audio: Int, folders: Int) = when {
+    audio > 0 && folders > 0 -> "本层 $audio 个音频，$folders 个子文件夹会一起扫描"
+    audio > 0 -> "本层 $audio 个音频"
+    folders > 0 -> "$folders 个子文件夹会一起扫描"
+    else -> "文件夹还是空的，之后放入的音频会自动收录"
 }
 
 @Composable

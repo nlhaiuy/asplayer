@@ -218,6 +218,8 @@ shell(f"am force-stop {PKG}")
 launch()
 time.sleep(4)
 shot("14-revoked-library")
+if find("无法播放|没有访问"):
+    failures.append("error dialog after revoke")
 if not find("RJ299717|悪魔|恶魔"):
     failures.append("library lost after revoke")
 tap("^设置$")
