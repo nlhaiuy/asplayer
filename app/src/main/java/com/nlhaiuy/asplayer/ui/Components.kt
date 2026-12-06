@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -130,15 +131,20 @@ internal fun Page(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, actions)
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
-            content = content,
-        )
+        val list: @Composable () -> Unit = {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+                content = content,
+            )
+        }
+        if (onRefresh == null) list() else PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) { list() }
     }
 }
 

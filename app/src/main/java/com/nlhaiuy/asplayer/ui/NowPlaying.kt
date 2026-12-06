@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import com.nlhaiuy.asplayer.core.SKIP_BACK
+import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -256,13 +258,12 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
 @Composable
 private fun Transport(model: PlayerViewModel) {
     val playing = model.state.playing
-    val seconds = model.settings.skipSeconds
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeekButton(seconds, forward = false) { model.skip(-seconds) }
+        SeekButton(SKIP_BACK, forward = false) { model.skip(-SKIP_BACK) }
         IconButton(model::previous, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
             Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(32.dp))
         }
@@ -270,7 +271,7 @@ private fun Transport(model: PlayerViewModel) {
         IconButton(model::next, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
             Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(32.dp))
         }
-        SeekButton(seconds, forward = true) { model.skip(seconds) }
+        SeekButton(SKIP_FORWARD, forward = true) { model.skip(SKIP_FORWARD) }
     }
 }
 

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.SKIP_BACK
+import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -107,6 +109,8 @@ class PlaybackService : MediaSessionService() {
                 true,
             )
             .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(SKIP_BACK * 1000L)
+            .setSeekForwardIncrementMs(SKIP_FORWARD * 1000L)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setPlaybackSpeed(store.speed)

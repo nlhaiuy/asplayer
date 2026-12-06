@@ -22,7 +22,6 @@ enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val hiRes: Boolean = true,
-    val skipSeconds: Int = 10,
     val resume: Boolean = true,
     val rewindSeconds: Int = 3,
     val keepScreenOn: Boolean = false,
@@ -47,20 +46,18 @@ class Store(context: Context) {
             return Settings(
                 theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
-                skipSeconds = prefs.getInt("skip", d.skipSeconds),
-                resume = prefs.getBoolean("resume", d.resume),
-                rewindSeconds = prefs.getInt("rewind", d.rewindSeconds),
+                resume = d.resume,
+                rewindSeconds = d.rewindSeconds,
                 keepScreenOn = prefs.getBoolean("screenOn", d.keepScreenOn),
                 lyricSize = prefs.getInt("lyricSize", d.lyricSize),
-                autoScan = prefs.getBoolean("autoScan", d.autoScan),
-                onlineInfo = prefs.getBoolean("onlineCovers", d.onlineInfo),
+                autoScan = d.autoScan,
+                onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
             )
         }
         set(v) = edit()
             .putInt("theme", v.theme.ordinal)
             .putBoolean("hiRes", v.hiRes)
-            .putInt("skip", v.skipSeconds)
             .putBoolean("resume", v.resume)
             .putInt("rewind", v.rewindSeconds)
             .putBoolean("screenOn", v.keepScreenOn)
@@ -69,6 +66,13 @@ class Store(context: Context) {
             .putBoolean("onlineCovers", v.onlineInfo)
             .putString("infoLocale", v.infoLocale)
             .apply()
+
+    /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */
+    fun locales(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith("locale:") && value is String) key.removePrefix("locale:") to value else null
+    }.toMap()
+
+    fun saveLocale(code: String, locale: String) = edit().putString("locale:$code", locale).apply()
 
     var dsp: DspSettings
         get() = DspSettings(

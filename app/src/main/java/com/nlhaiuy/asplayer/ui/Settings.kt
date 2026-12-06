@@ -53,34 +53,12 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                         Text(if (model.scanning) "扫描中…" else "重新扫描")
                     }
                 }
-                SwitchRow("自动更新资料库", settings.autoScan) { v -> model.updateSettings { it.copy(autoScan = v) } }
-                SwitchRow("联网获取作品资料", settings.onlineInfo, detail = "按 RJ 号从 DLsite 获取封面和信息，可能需要代理") { v ->
-                    model.updateSettings { it.copy(onlineInfo = v) }
-                }
-                if (settings.onlineInfo) {
-                    PickRow(
-                        "资料语言",
-                        listOf("zh_CN", "ja_JP", "zh_TW", "en_US"),
-                        settings.infoLocale,
-                        { mapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")[it] ?: it },
-                    ) { v -> model.updateSettings { it.copy(infoLocale = v) } }
-                }
             }
         }
         item {
             Section("播放") {
                 SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
                     model.updateSettings { it.copy(hiRes = v) }
-                }
-                SwitchRow("记忆播放进度", settings.resume) { v -> model.updateSettings { it.copy(resume = v) } }
-                PickRow(
-                    "久停后继续时回退",
-                    listOf(0, 3, 5, 10),
-                    settings.rewindSeconds,
-                    { if (it == 0) "关" else "$it 秒" },
-                ) { v -> model.updateSettings { it.copy(rewindSeconds = v) } }
-                PickRow("快进快退步长", listOf(5, 10, 15, 30), settings.skipSeconds, { "$it 秒" }) { v ->
-                    model.updateSettings { it.copy(skipSeconds = v) }
                 }
             }
         }

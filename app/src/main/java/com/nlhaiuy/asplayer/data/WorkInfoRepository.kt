@@ -28,8 +28,8 @@ object WorkInfoRepository {
         if (file.exists()) Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap) else null
     }.getOrNull()
 
-    fun cachedAll(context: Context, codes: Collection<String>, locale: String): Map<String, WorkInfo> =
-        codes.mapNotNull { code -> cached(context, code, locale)?.let { code to it } }.toMap()
+    fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> =
+        codes.mapNotNull { code -> cached(context, code, localeOf(code))?.let { code to it } }.toMap()
 
     fun covers(context: Context, codes: Collection<String>): Map<String, String> =
         codes.mapNotNull { code ->

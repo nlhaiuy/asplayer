@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +68,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) model.setCover(entry, it)
     }
+    val online = entry.code != null && model.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
 
     fun search(text: String) {
@@ -95,12 +94,11 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                         DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; model.setCover(entry, null) })
                     }
                     DropdownMenuItem({ Text("指定 RJ 号") }, { menu = false; binding = true })
-                    if (entry.code != null && model.settings.onlineInfo) {
-                        DropdownMenuItem({ Text("重新获取资料") }, { menu = false; model.refreshInfo(entry) })
-                    }
                 }
             }
         },
+        onRefresh = if (online) ({ model.refreshInfo(entry) }) else null,
+        refreshing = model.fetching,
     ) {
         item {
             Cover(
@@ -121,17 +119,33 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 ).joinToString(" · ")
                 Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ model.resumeWork(entry) }, Modifier.weight(1f).height(52.dp)) {
-                        Icon(Icons.Rounded.PlayArrow, null)
-                        Text("播放")
-                    }
-                    FilledTonalButton({ model.shufflePlay(entry.work.tracks) }, Modifier.weight(1f).height(52.dp)) {
-                        Icon(Icons.Rounded.Shuffle, null)
-                        Text("随机")
-                    }
+                Button({ model.resumeWork(entry) }, Modifier.fillMaxWidth().height(52.dp)) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Text("播放")
                 }
 
+                if (online) {
+                    val code = entry.code.orEmpty()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        var open by remember { mutableStateOf(false) }
+                        Box {
+                            Pill("资料语言：${LOCALES[model.localeOf(code)] ?: model.localeOf(code)} ▾") { open = true }
+                            DropdownMenu(open, { open = false }) {
+                                LOCALES.forEach { (locale, name) ->
+                                    DropdownMenuItem({ Text(name) }, { open = false; model.setLocale(entry, locale) })
+                                }
+                            }
+                        }
+                        // 同一作品的其他语言版本：已在资料库里就直接打开，否则去 DLsite
+                        info?.editions?.forEach { (label, other) ->
+                            Pill("$label $other") {
+                                val owned = model.works.firstOrNull { it.code == other }
+                                if (owned != null) model.openWork(owned.key)
+                                else runCatching { uriHandler.openUri(WorkCode.pageUrl(other)) }
+                            }
+                        }
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     entry.circle?.let { Pill("社团 $it") { search(it) } }
                     entry.voices.forEach { Pill("CV $it") { search(it) } }
@@ -214,6 +228,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     image?.let { start -> ImageViewer(entry.work.images, start) { image = null } }
     document?.let { extra -> DocumentViewer(model, extra) { document = null } }
 }
+
+private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 @Composable
 private fun Pill(text: String, onClick: () -> Unit) {

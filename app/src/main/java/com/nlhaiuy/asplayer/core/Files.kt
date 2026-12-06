@@ -82,3 +82,7 @@ object WorkCode {
 
     fun pageUrl(code: String) = "https://www.dlsite.com/${site(code)}/work/=/product_id/$code.html"
 }
+
+/** 快退、快进的固定秒数。 */
+const val SKIP_BACK = 5
+const val SKIP_FORWARD = 30

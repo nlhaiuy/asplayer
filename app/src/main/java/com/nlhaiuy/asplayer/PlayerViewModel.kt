@@ -125,6 +125,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var fetching by mutableStateOf(false)
         private set
+    /** 各作品单独选择的资料语言。 */
+    var locales by mutableStateOf(store.locales())
+        private set
+
+    fun localeOf(code: String) = locales[code] ?: settings.infoLocale
+
     var roots by mutableStateOf(store.roots)
         private set
     var finished by mutableStateOf(store.finishedSet())
@@ -218,17 +224,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun rebuild(): Job {
         catalogJob?.cancel()
         val source = snapshot
-        val locale = settings.infoLocale
+        val default = settings.infoLocale
+        val chosen = locales
         val online = settings.onlineInfo
         val job = viewModelScope.launch {
-            catalog = withContext(Dispatchers.IO) { buildCatalog(source, locale, online) }
+            catalog = withContext(Dispatchers.IO) { buildCatalog(source, { chosen[it] ?: default }, online) }
             trackKey = null
         }
         catalogJob = job
         return job
     }
 
-    private fun buildCatalog(source: Snapshot, locale: String, online: Boolean): Catalog {
+    private fun buildCatalog(source: Snapshot, locale: (String) -> String, online: Boolean): Catalog {
         val context = getApplication<Application>()
         val built = LibraryBuilder.works(source.tracks, source.extras)
         val codes = built.associate { it.key to (store.boundCode(it.key) ?: it.code) }
@@ -308,19 +315,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fetchInfo() {
         if (!settings.onlineInfo || fetchJob?.isActive == true) return
-        val locale = settings.infoLocale
         fetchJob = viewModelScope.launch {
             val context = getApplication<Application>()
             val codes = works.mapNotNull { it.code }.distinct()
             val pending = withContext(Dispatchers.IO) {
-                codes.filter { WorkInfoRepository.needsFetch(context, it, locale) }
+                codes.filter { WorkInfoRepository.needsFetch(context, it, localeOf(it)) }
             }
             if (pending.isEmpty()) return@launch
             fetching = true
             var failures = 0
             var fetched = 0
             for (code in pending) {
-                when (withContext(Dispatchers.IO) { WorkInfoRepository.fetch(context, code, locale) }) {
+                when (withContext(Dispatchers.IO) { WorkInfoRepository.fetch(context, code, localeOf(code)) }) {
                     WorkInfoRepository.Result.OK -> {
                         failures = 0
                         // 分批刷新界面，避免大量作品时反复重建
@@ -340,7 +346,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshInfo(item: WorkItem) {
         val code = item.code ?: return
-        val locale = settings.infoLocale
+        val locale = localeOf(code)
         viewModelScope.launch {
             fetching = true
             val result = withContext(Dispatchers.IO) {
@@ -354,6 +360,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
                 WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
             }
+        }
+    }
+
+    /** 切换某个作品的资料语言；该语言没有缓存时联网获取。 */
+    fun setLocale(item: WorkItem, locale: String) {
+        val code = item.code ?: return
+        if (localeOf(code) == locale) return
+        store.saveLocale(code, locale)
+        locales = store.locales()
+        viewModelScope.launch {
+            rebuild().join()
+            fetchInfo()
         }
     }
 

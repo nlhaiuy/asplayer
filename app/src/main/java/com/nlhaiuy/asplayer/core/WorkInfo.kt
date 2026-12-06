@@ -14,11 +14,14 @@ data class WorkInfo(
     val series: String? = null,
     val intro: String? = null,
     val coverUrl: String? = null,
+    /** 其他语言版本：名称与作品编号。 */
+    val editions: List<Pair<String, String>> = emptyList(),
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "code" to code, "title" to title, "circle" to circle, "voices" to voices,
         "scenario" to scenario, "illust" to illust, "tags" to tags, "date" to releaseDate,
         "age" to ageRating, "series" to series, "intro" to intro, "cover" to coverUrl,
+        "editions" to editions.map { "${it.first}\t${it.second}" },
     )
 
     companion object {
@@ -37,6 +40,9 @@ data class WorkInfo(
                 series = m.str("series"),
                 intro = m.str("intro"),
                 coverUrl = m.str("cover"),
+                editions = m.strings("editions").mapNotNull {
+                    it.split('\t').takeIf { p -> p.size == 2 }?.let { p -> p[0] to p[1] }
+                },
             )
         }
 
@@ -68,6 +74,11 @@ data class WorkInfo(
                 series = item.str("title_name"),
                 intro = item.str("intro_s"),
                 coverUrl = absolute(item["image_main"].obj()?.str("url")),
+                editions = item["language_editions"].list().mapNotNull { edition ->
+                    val map = edition.obj() ?: return@mapNotNull null
+                    val other = map.str("workno")?.takeIf { it != code } ?: return@mapNotNull null
+                    (map.str("label") ?: map.str("lang") ?: other) to other
+                }.distinctBy { it.second },
             )
         }
 
