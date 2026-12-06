@@ -117,6 +117,7 @@ object OnlineTracks {
             }
         }
         visit(nodes, "")
-        return result
+        // 01_mp3、02_wav……按目录名排，默认先播最前面的版本
+        return result.sortedWith { x, y -> Text.naturalOrder.compare(x.path, y.path) }
     }
 }
