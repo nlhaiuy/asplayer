@@ -6,19 +6,5 @@ jobs:
   p:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          H=https://api.asmr-200.com/api
-          echo "== tags of work"; curl -s -m 30 "$H/work/1683351" | jq -c '[.tags[] | {n:.name, zh:.i18n["zh-cn"].name, u:.upvote, d:.downvote, r:.voteRank, s:.voteStatus}]'
-          echo "== tag statuses over works"; curl -s -m 30 "$H/works?order=release&sort=desc&page=1&pageSize=20" | jq -c '[.works[].tags[] | .voteStatus] | group_by(.) | map({s:.[0], n:length})'
-          echo "== /tags"; curl -s -m 30 "$H/tags" | head -c 400
-          t() { echo "== $1"; curl -s -m 30 -G "$H/$2" "${@:3}" | jq -c "{total:.pagination.totalCount, n:(.works|length), first:(.works[0]|{source_id,rate_average_2dp,duration,age_category,price,dl_count})}'; }
-          t "rate>=4.5 search" "search/%24rate%3A4.5%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "age adult search" "search/%24age%3Aadult%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "age general" "search/%24age%3Ageneral%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "sell>=1000" "search/%24sell%3A1000%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "duration>=60" "search/%24duration%3A60%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "lang chinese" "search/%24lang%3Azh-cn%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "-tag" "search/%24-tag%3A%E8%80%B3%E6%8E%8F%24" --data-urlencode "order=release" --data-urlencode "page=1"
-          t "works tags=" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "tags=1" --data-urlencode "rate=4.5"
-          t "works rate param" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "rate=4.9"
-          t "works duration param" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "duration=300"
+      - uses: actions/checkout@v7
+      - run: bash .github/probe.sh
