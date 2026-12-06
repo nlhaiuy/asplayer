@@ -274,7 +274,7 @@ private fun Transport(model: PlayerViewModel) {
     }
 }
 
-/** 暂停时为淡色圆形，播放时变为实色圆角方形；按下时进一步收角。 */
+/** 暂停时为淡色圆形，播放时为实色圆形；按下时短暂收成圆角。 */
 @Composable
 private fun PlayButton(playing: Boolean, onToggle: () -> Unit) {
     val motion = MaterialTheme.motionScheme
@@ -284,7 +284,7 @@ private fun PlayButton(playing: Boolean, onToggle: () -> Unit) {
         shapes = IconButtonDefaults.toggleableShapes(
             shape = CircleShape,
             pressedShape = RoundedCornerShape(14.dp),
-            checkedShape = RoundedCornerShape(22.dp),
+            checkedShape = CircleShape,
         ),
         modifier = Modifier.size(66.dp),
         colors = IconButtonDefaults.filledIconToggleButtonColors(
