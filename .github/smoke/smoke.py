@@ -109,7 +109,7 @@ for _ in range(8):
         break
     time.sleep(3)
 shot("04-work")
-tap("\\d+:\\d\\d", wait=10)
+tap("Track01", wait=12)
 shell("input tap 540 2150")
 time.sleep(4)
 shot("05-player")
