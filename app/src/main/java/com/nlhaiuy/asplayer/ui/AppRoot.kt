@@ -124,6 +124,7 @@ fun AppRoot(model: PlayerViewModel) {
     }
 
     UpdateDialog(model)
+    Box(Modifier.fillMaxSize()) { UpdateBanner(model, Modifier.align(Alignment.TopCenter)) }
 
     model.message?.let { message ->
         AlertDialog(

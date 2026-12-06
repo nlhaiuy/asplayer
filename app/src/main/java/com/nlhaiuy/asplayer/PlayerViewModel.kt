@@ -199,7 +199,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val fav = Favorite(kind, name)
         if (!favorites.remove(fav)) favorites.add(0, fav)
         store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name) })
-        message = if (fav in favorites) "已收藏 $name" else "已取消收藏"
+        android.widget.Toast.makeText(getApplication(), if (fav in favorites) "已收藏 $name" else "已取消收藏", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */

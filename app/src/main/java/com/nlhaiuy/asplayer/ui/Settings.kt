@@ -56,6 +56,9 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
         }
         item {
             Section("播放") {
+                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
+                    model.updateSettings { it.copy(pauseOnSpeaker = v) }
+                }
                 SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
                     model.updateSettings { it.copy(hiRes = v) }
                 }

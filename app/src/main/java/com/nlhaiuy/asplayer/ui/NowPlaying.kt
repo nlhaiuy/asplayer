@@ -181,7 +181,7 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 track.title,
                 style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(),
+                modifier = Modifier.basicMarquee().copyable(track.title),
             )
             Text(
                 work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist.orEmpty(),
@@ -189,6 +189,7 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.copyable(work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist),
             )
         }
         IconButton(onMore, IconButtonDefaults.shapes(), Modifier.offset(x = 12.dp)) { Icon(Icons.Rounded.MoreVert, "更多") }
