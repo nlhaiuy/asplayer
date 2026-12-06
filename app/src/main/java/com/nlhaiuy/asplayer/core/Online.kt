@@ -36,11 +36,12 @@ data class OnlineWork(
                 ratingCount = m.long("rate_count"),
                 hasSubtitle = m["has_subtitle"] == true,
                 durationSec = m.long("duration"),
-                editions = m["language_editions"].list().mapNotNull { edition ->
+                // language_editions 列的是 DLsite 上的全部语言版本，很多在站内并不存在；
+                // other_language_editions_in_db 才是站内能打开的
+                editions = m["other_language_editions_in_db"].list().mapNotNull { edition ->
                     val e = edition.obj() ?: return@mapNotNull null
-                    val other = e.str("workno")?.takeIf { it != own }?.filter { it.isDigit() }?.toLongOrNull()
-                        ?: return@mapNotNull null
-                    (e.str("label") ?: other.toString()) to other
+                    val other = e.long("id")?.takeIf { it != id } ?: return@mapNotNull null
+                    (e.str("lang") ?: other.toString()) to other
                 }.distinctBy { it.second },
                 progress = m.str("progress"),
             )

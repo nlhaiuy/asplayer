@@ -169,7 +169,8 @@ private fun OnlineScreen(model: PlayerViewModel) {
                         item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
                     }
                     "marks" -> items(PROGRESS) { (key, label) ->
-                        PillTab(label, model.onlineProgress == key) { model.onlineShow("marks", key) }
+                        val n = model.progressCounts[key]
+                        PillTab(if (n == null) label else "$label $n", model.onlineProgress == key) { model.onlineShow("marks", key) }
                     }
                     "playlist" -> {
                         item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
@@ -304,14 +305,14 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
         item {
             Cover(
                 OnlineClient.cover(work.id),
-                Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(4f / 3f),
-                corner = 28.dp,
+                Modifier.fillMaxWidth().padding(top = 4.dp).aspectRatio(16f / 10f),
+                corner = 20.dp,
                 scale = ContentScale.Fit,
             )
         }
         item {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(work.title, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(work.title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     listOfNotNull(
                         work.release,
@@ -319,22 +320,23 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         work.downloads.takeIf { it > 0 }?.let { "${count(it)} 下载" },
                         work.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
                     ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(
                     { groups?.firstOrNull()?.let { model.playOnline(it, 0) } },
-                    Modifier.fillMaxWidth().height(52.dp),
+                    Modifier.fillMaxWidth().height(44.dp),
                     enabled = !groups.isNullOrEmpty(),
                 ) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
                 AccountActions(model, work)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    work.circle?.let { Pill("社团 $it") { model.onlineSearch("\$circle:$it\$") } }
-                    work.voices.forEach { Pill("CV $it") { model.onlineSearch("\$va:$it\$") } }
-                    // 同一作品的其他语言版本
-                    work.editions.forEach { (label, id) -> Pill(label) { model.openOnlineById(id) } }
+                // 社团、声优、其他语言版本合并成一行横滑，不再折成好几行
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    work.circle?.let { c -> item { Pill(c) { model.onlineSearch("\$circle:$c\$") } } }
+                    items(work.voices) { v -> Pill("CV $v") { model.onlineSearch("\$va:$v\$") } }
+                    items(work.editions) { (label, id) -> Pill("🌐 $label") { model.openOnlineById(id) } }
                 }
                 if (work.tags.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,9 +489,9 @@ private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, te
         color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(18.dp))
-            Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(16.dp))
+            Text(text, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -505,11 +507,6 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
         if (model.account == null) {
             ActionPill(Icons.Rounded.AccountCircle, "登录后可标记、记录进度", false) { account = true }
         } else if (marks != null) {
-            ActionPill(
-                if (marks.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (marks.liked) "已喜欢" else "喜欢",
-                marks.liked,
-            ) { model.toggleSystemList(work, "__SYS_PLAYLIST_LIKED") }
             ActionPill(
                 if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 if (marks.favorite) "已标记" else "标记",

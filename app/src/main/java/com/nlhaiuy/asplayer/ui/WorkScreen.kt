@@ -103,23 +103,23 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         item {
             Cover(
                 entry.cover,
-                Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(4f / 3f),
-                corner = 28.dp,
+                Modifier.fillMaxWidth().padding(top = 4.dp).aspectRatio(16f / 10f),
+                corner = 20.dp,
                 scale = ContentScale.Fit,
             )
         }
         item {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(entry.title, style = MaterialTheme.typography.titleMedium)
                 val facts = listOfNotNull(
                     info?.releaseDate,
                     info?.ageRating,
                     "${entry.work.tracks.size} 个音频",
                     entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                 ).joinToString(" · ")
-                Text(facts, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Button({ model.resumeWork(entry) }, Modifier.fillMaxWidth().height(52.dp)) {
+                Button({ model.resumeWork(entry) }, Modifier.fillMaxWidth().height(44.dp)) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
@@ -146,10 +146,10 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                         }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    entry.circle?.let { Pill("社团 $it") { search(it) } }
-                    entry.voices.forEach { Pill("CV $it") { search(it) } }
-                    info?.series?.let { Pill("系列 $it") { search(it) } }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entry.circle?.let { c -> item { Pill(c) { search(c) } } }
+                    items(entry.voices) { v -> Pill("CV $v") { search(v) } }
+                    info?.series?.let { s -> item { Pill("系列 $s") { search(s) } } }
                 }
                 // 标签很多时横向滑动，不占版面
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -236,8 +236,9 @@ internal fun Pill(text: String, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(
             text,
-            Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }

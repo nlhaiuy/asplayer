@@ -23,6 +23,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -170,6 +172,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var onlineSource by mutableStateOf("discover")
         private set
     var onlineProgress by mutableStateOf("marked")
+    /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
+    val progressCounts = mutableStateMapOf<String, Int>()
         private set
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
@@ -237,6 +241,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 loadPlaylists()
             }
             else -> onlineReload()
+        }
+        if (source == "marks") loadProgressCounts()
+    }
+
+    private fun loadProgressCounts() {
+        if (account == null) return
+        viewModelScope.launch {
+            PROGRESS.forEach { (key, _) ->
+                launch {
+                    runCatching { withContext(Dispatchers.IO) { OnlineClient.reviews(1, key).total } }
+                        .onSuccess { progressCounts[key] = it }
+                }
+            }
         }
     }
 
@@ -345,6 +362,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 // 收藏、标记列表里的内容已变化
                 if (onlineSource in setOf("favorites", "marks", "playlist")) onlineWorks.clear()
                 playlists = null
+                loadProgressCounts()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -439,6 +457,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         favoriteId = null
         playlists = null
         workMarks = null
+        progressCounts.clear()
         if (onlineSource != "discover") onlineShow("discover")
     }
 
