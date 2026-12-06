@@ -40,6 +40,7 @@ import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Scanner
+import com.nlhaiuy.asplayer.data.Storage
 import com.nlhaiuy.asplayer.data.Settings
 import com.nlhaiuy.asplayer.data.Snapshot
 import com.nlhaiuy.asplayer.data.Store
@@ -55,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 界面展示用的作品：本地文件加上 DLsite 资料。 */
 data class WorkItem(
@@ -380,6 +382,27 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun addRoot(uri: Uri) {
         persistRead(uri)
         roots = roots + uri.toString()
+        store.roots = roots
+        rescan()
+    }
+
+    var pickerDir: String?
+        get() = store.pickerDir
+        set(value) { store.pickerDir = value }
+
+    /** 应用内选择器添加的目录。同一位置原先经系统选择器添加的记录会被它替换。 */
+    fun addFolder(dir: File) {
+        val path = dir.absolutePath
+        fun inside(other: String) = other == path || other.startsWith("$path/")
+        val replaced = roots.filter { root -> Storage.pathOf(root)?.let(::inside) == true }.toSet()
+        store.migrate(
+            snapshot.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
+                val file = Storage.pathOf(track.uri)?.takeIf(::inside) ?: return@mapNotNull null
+                track.uri to Uri.fromFile(File(file)).toString()
+            }.toMap(),
+        )
+        finished = store.finishedSet()
+        roots = roots - replaced + path
         store.roots = roots
         rescan()
     }

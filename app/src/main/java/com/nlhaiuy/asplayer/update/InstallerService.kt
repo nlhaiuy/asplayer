@@ -23,6 +23,11 @@ class InstallerService : IInstaller.Stub() {
         if (Build.VERSION.SDK_INT >= 33) {
             commands += "通知" to listOf("pm", "grant", "--user", user, app, "android.permission.POST_NOTIFICATIONS")
         }
+        commands += "文件访问" to if (Build.VERSION.SDK_INT >= 30) {
+            listOf("appops", "set", "--user", user, "--uid", app, "MANAGE_EXTERNAL_STORAGE", "allow")
+        } else {
+            listOf("pm", "grant", "--user", user, app, "android.permission.READ_EXTERNAL_STORAGE")
+        }
         return commands.filterNot { (_, command) -> succeeds(command) }.joinToString("、") { it.first }
     }
 

@@ -1,5 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
+import com.nlhaiuy.asplayer.data.Storage
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -27,8 +32,18 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
     Page("设置", onBack) {
         item {
             Section("资料库") {
+                val context = LocalContext.current
+                val access = rememberStorageAccess(model)
+                if (!access.granted && model.roots.any(Storage::isPath)) {
+                    SettingRow("未获得文件访问权限", detail = "授权后才能扫描和播放已添加的文件夹") {
+                        TextButton(access.request) { Text("授权") }
+                    }
+                }
+                val volumes = remember { Storage.volumes(context) }
                 model.roots.forEach { root ->
-                    SettingRow(folderLabel(root)) {
+                    val path = Storage.pathOf(root)
+                    val shown = path?.let { Storage.display(it, volumes) }
+                    SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
                         IconButton({ model.removeRoot(root) }) { Icon(Icons.Rounded.Close, "移除文件夹") }
                     }
                 }

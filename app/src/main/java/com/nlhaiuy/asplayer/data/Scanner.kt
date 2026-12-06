@@ -18,7 +18,10 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.security.MessageDigest
 
-/** 通过系统文件访问框架递归扫描用户选择的目录。须在后台线程调用。 */
+/**
+ * 递归扫描用户添加的目录。须在后台线程调用。
+ * 根目录是绝对路径时直接读文件；是 content 地址时走系统文件访问框架。
+ */
 object Scanner {
     private data class Entry(val id: String, val name: String, val isDir: Boolean, val size: Long, val modified: Long)
 
@@ -32,6 +35,12 @@ object Scanner {
     fun scan(context: Context, roots: Collection<String>, previous: Snapshot): Snapshot {
         val run = Run(context, previous.byUri)
         for (root in roots) {
+            if (Storage.isPath(root)) {
+                val dir = File(root)
+                // 权限被收回时保留上次的结果，避免资料库被清空
+                if (Storage.hasAccess(context)) walk(run, dir, dir.name, 0) else keep(run, previous, dir)
+                continue
+            }
             val tree = Uri.parse(root)
             val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: continue
             val rootName = displayName(context, tree, rootId) ?: rootId.substringAfterLast('/').substringAfterLast(':')
@@ -51,26 +60,46 @@ object Scanner {
                 continue
             }
             val uri = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id).toString()
-            when {
-                Files.isAudio(entry.name) -> {
-                    val old = run.previous[uri]
-                    run.tracks[uri] = if (old != null && old.size == entry.size && old.modified == entry.modified) {
-                        old.copy(folderPath = path)
-                    } else {
-                        read(run.context, uri, entry, path)
-                    }
-                }
-                else -> {
-                    val kind = when {
-                        Files.isImage(entry.name) -> ExtraKind.IMAGE
-                        Files.isSubtitle(entry.name) -> ExtraKind.SUBTITLE
-                        Files.isDocument(entry.name) -> ExtraKind.TEXT
-                        else -> continue
-                    }
-                    run.extras[uri] = Extra(uri, entry.name, path, kind)
-                }
-            }
+            add(run, uri, entry, path)
         }
+    }
+
+    private fun walk(run: Run, dir: File, path: String, depth: Int) {
+        if (depth > 8 || !run.visited.add(runCatching { dir.canonicalPath }.getOrDefault(dir.path))) return
+        for (file in dir.listFiles().orEmpty().sortedBy { it.name }) {
+            if (file.name.startsWith(".")) continue
+            if (file.isDirectory) {
+                walk(run, file, "$path/${file.name}", depth + 1)
+                continue
+            }
+            val entry = Entry(file.path, file.name, false, file.length(), file.lastModified())
+            add(run, Uri.fromFile(file).toString(), entry, path)
+        }
+    }
+
+    private fun add(run: Run, uri: String, entry: Entry, path: String) {
+        if (Files.isAudio(entry.name)) {
+            val old = run.previous[uri]
+            run.tracks[uri] = if (old != null && old.size == entry.size && old.modified == entry.modified) {
+                old.copy(folderPath = path)
+            } else {
+                read(run.context, uri, entry, path)
+            }
+            return
+        }
+        val kind = when {
+            Files.isImage(entry.name) -> ExtraKind.IMAGE
+            Files.isSubtitle(entry.name) -> ExtraKind.SUBTITLE
+            Files.isDocument(entry.name) -> ExtraKind.TEXT
+            else -> return
+        }
+        run.extras[uri] = Extra(uri, entry.name, path, kind)
+    }
+
+    private fun keep(run: Run, previous: Snapshot, dir: File) {
+        val prefix = "${Uri.fromFile(dir)}/"
+        previous.tracks.filter { it.uri.startsWith(prefix) }.forEach { run.tracks[it.uri] = it }
+        previous.extras.filter { it.uri.startsWith(prefix) }.forEach { run.extras[it.uri] = it }
     }
 
     private fun read(context: Context, uri: String, entry: Entry, path: String): Track {

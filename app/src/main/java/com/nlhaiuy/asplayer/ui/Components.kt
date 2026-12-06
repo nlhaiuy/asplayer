@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
 import kotlin.math.sin
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
@@ -361,6 +360,3 @@ internal fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ()
         }
     }
 }
-
-/** 文件夹的可读名称。 */
-internal fun folderLabel(root: String): String = Uri.decode(root).substringAfterLast(':').ifEmpty { "根目录" }

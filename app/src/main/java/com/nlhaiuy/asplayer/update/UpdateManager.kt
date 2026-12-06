@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.nlhaiuy.asplayer.BuildConfig
+import com.nlhaiuy.asplayer.data.Storage
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CancellationException
@@ -53,7 +54,7 @@ class UpdateManager(
         private set
     var shizuku by mutableStateOf(ShizukuState.UNAVAILABLE)
         private set
-    /** 悬浮窗、通知、安装、后台权限是否都已具备。 */
+    /** 悬浮窗、通知、安装、后台、文件访问权限是否都已具备。 */
     var allGranted by mutableStateOf(hasAllPermissions())
         private set
     var prompt by mutableStateOf(false)
@@ -120,6 +121,7 @@ class UpdateManager(
         Settings.canDrawOverlays(context) &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() &&
             context.packageManager.canRequestPackageInstalls() &&
+            Storage.hasAccess(context) &&
             context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     fun grantPermissions() {

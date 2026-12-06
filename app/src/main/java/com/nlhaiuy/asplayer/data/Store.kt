@@ -126,6 +126,24 @@ class Store(context: Context) {
     fun saveManualSubtitle(uri: String, subtitle: String, name: String) =
         edit().putString("sub:$uri", subtitle).putString("subName:$uri", name).apply()
 
+    /** 同一批文件换了地址时，把进度、已听、字幕设置和队列带过去。 */
+    fun migrate(moved: Map<String, String>) {
+        if (moved.isEmpty()) return
+        for ((old, new) in moved) {
+            position(old).takeIf { it > 0 }?.let { savePosition(new, it) }
+            if (isFinished(old)) markFinished(new)
+            lyricOffset(old).takeIf { it != 0L }?.let { saveLyricOffset(new, it) }
+            manualSubtitle(old)?.let { saveManualSubtitle(new, it.first, it.second) }
+        }
+        queue = queue.map { moved[it] ?: it }
+        lastTrack = lastTrack?.let { moved[it] ?: it }
+    }
+
+    /** 文件夹选择器上次停留的位置。 */
+    var pickerDir: String?
+        get() = prefs.getString("pickerDir", null)
+        set(value) = edit().putString("pickerDir", value).apply()
+
     private fun putOrRemove(prefix: String, key: String, value: String?) =
         edit().apply { if (value == null) remove("$prefix$key") else putString("$prefix$key", value) }.apply()
 

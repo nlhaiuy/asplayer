@@ -190,7 +190,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
 }
 
 @Composable
-private fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         selected = selected,
         onClick = onClick,

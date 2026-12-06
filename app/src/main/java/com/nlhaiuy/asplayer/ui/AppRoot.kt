@@ -62,23 +62,30 @@ private val MINI_PLAYER_HEIGHT = 92.dp
 fun AppRoot(model: PlayerViewModel) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
-        if (it != null) model.addRoot(it)
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        if (it != null) {
+            model.addRoot(it)
+            picking = false
+        }
     }
     val openWork = model.openWorks.lastOrNull()?.let(model::work)
     // 离开首页再回来时保留分页与滚动位置
     val screens = rememberSaveableStateHolder()
-    val mini = model.state.track != null
+    val mini = model.state.track != null && !picking
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                 when {
-                    settings -> SettingsScreen(model, { settings = false }) { pickFolder.launch(null) }
+                    picking -> FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
+                    settings -> screens.SaveableStateProvider("settings") {
+                        SettingsScreen(model, { settings = false }) { picking = true }
+                    }
                     openWork != null -> WorkScreen(model, openWork)
                     else -> screens.SaveableStateProvider("library") {
-                        LibraryScreen(model, onSettings = { settings = true }) { pickFolder.launch(null) }
+                        LibraryScreen(model, onSettings = { settings = true }) { picking = true }
                     }
                 }
             }
@@ -92,8 +99,8 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && settings) { settings = false }
-            BackHandler(enabled = !expanded && !settings && openWork != null) { model.closeWork() }
+            BackHandler(enabled = !expanded && !picking && settings) { settings = false }
+            BackHandler(enabled = !expanded && !picking && !settings && openWork != null) { model.closeWork() }
 
             AnimatedVisibility(
                 visible = expanded && model.state.track != null,
