@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import android.net.Uri
+import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
