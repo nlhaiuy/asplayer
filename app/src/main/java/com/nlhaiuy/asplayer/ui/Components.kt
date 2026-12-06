@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -102,6 +103,7 @@ internal fun Header(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    onTitleClick: (() -> Unit)? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface {
@@ -111,13 +113,32 @@ internal fun Header(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                Text(
-                    title,
-                    Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (onTitleClick == null) {
+                    Text(
+                        title,
+                        Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    // 标题可点：带切换图标，提示这里能换到另一个音声库
+                    Row(Modifier.weight(1f)) {
+                        Row(
+                            Modifier.clip(CircleShape).clickable(onClick = onTitleClick)
+                                .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                            Icon(
+                                Icons.Rounded.UnfoldMore,
+                                "切换音声库",
+                                Modifier.padding(start = 4.dp).size(22.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
                 actions()
             }
             below()

@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.guava)
     implementation(libs.coroutines.android)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     testImplementation(libs.junit)

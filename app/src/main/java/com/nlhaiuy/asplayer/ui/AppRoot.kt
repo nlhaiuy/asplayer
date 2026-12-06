@@ -80,6 +80,7 @@ fun AppRoot(model: PlayerViewModel) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                 when {
                     picking -> FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
+                    model.online -> OnlineHost(model)
                     settings -> screens.SaveableStateProvider("settings") {
                         SettingsScreen(model, { settings = false }) { picking = true }
                     }
@@ -99,8 +100,9 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && !picking && settings) { settings = false }
-            BackHandler(enabled = !expanded && !picking && !settings && openWork != null) { model.closeWork() }
+            BackHandler(enabled = !expanded && !picking && model.online && model.onlineWork != null) { model.closeOnlineWork() }
+            BackHandler(enabled = !expanded && !picking && !model.online && settings) { settings = false }
+            BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork != null) { model.closeWork() }
 
             AnimatedVisibility(
                 visible = expanded && model.state.track != null,
@@ -161,7 +163,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    model.workOf(track.uri)?.title.orEmpty(),
+                    (model.workOf(track.uri)?.title ?: track.album).orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

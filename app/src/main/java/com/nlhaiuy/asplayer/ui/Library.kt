@@ -102,6 +102,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     Column(Modifier.fillMaxSize()) {
         Header(
             "音声库",
+            onTitleClick = { model.setOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 IconButton({ if (searchOpen) closeSearch() else searching = true }) {
@@ -208,7 +209,7 @@ internal fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchField(query: String, focus: Boolean, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     TextField(
@@ -216,7 +217,7 @@ private fun SearchField(query: String, focus: Boolean, onChange: (String) -> Uni
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).focusRequester(requester),
         singleLine = true,
-        placeholder = { Text("标题、RJ 号、社团、声优、标签") },
+        placeholder = { Text(hint) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         shape = CircleShape,
         colors = TextFieldDefaults.colors(

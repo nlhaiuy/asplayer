@@ -230,7 +230,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun markPlayed(uri: String) {
-        LibraryRepository.snapshot.value.byUri[uri]?.let { store.markPlayed(it.workKey) }
+        LibraryRepository.find(uri)?.let { store.markPlayed(it.workKey) }
     }
 
     private fun finish(uri: String) {

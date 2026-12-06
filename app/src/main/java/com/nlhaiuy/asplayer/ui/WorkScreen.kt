@@ -232,7 +232,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 @Composable
-private fun Pill(text: String, onClick: () -> Unit) {
+internal fun Pill(text: String, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(
             text,

@@ -1,5 +1,10 @@
 package com.nlhaiuy.asplayer
 
+import kotlinx.coroutines.CancellationException
+import com.nlhaiuy.asplayer.data.OnlineClient
+import com.nlhaiuy.asplayer.core.OnlineTracks
+import com.nlhaiuy.asplayer.core.OnlineGroup
+import com.nlhaiuy.asplayer.core.OnlineWork
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
@@ -130,6 +135,163 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun localeOf(code: String) = locales[code] ?: settings.infoLocale
+
+    // ---- 在线（asmr.one） ----
+
+    var online by mutableStateOf(store.onlineMode)
+        private set
+    var onlineQuery by mutableStateOf("")
+        private set
+    var onlineOrder by mutableStateOf("release")
+        private set
+    var onlineSubtitleOnly by mutableStateOf(false)
+        private set
+    val onlineWorks = mutableStateListOf<OnlineWork>()
+    var onlineTotal by mutableStateOf(0)
+        private set
+    var onlineLoading by mutableStateOf(false)
+        private set
+    var onlineError by mutableStateOf<String?>(null)
+        private set
+    var onlineWork by mutableStateOf<OnlineWork?>(null)
+        private set
+    var onlineGroups by mutableStateOf<List<OnlineGroup>?>(null)
+        private set
+    var onlineWorkError by mutableStateOf<String?>(null)
+        private set
+    var account by mutableStateOf(store.onlineUser)
+        private set
+    private var onlinePage = 0
+    private var onlineJob: Job? = null
+    private var workJob: Job? = null
+
+    init {
+        OnlineClient.token = store.onlineToken
+        OnlineClient.preferred = store.onlineHost
+    }
+
+    val onlineHost: String get() = OnlineClient.preferred ?: OnlineClient.defaults.first()
+
+    fun setOnline(value: Boolean) {
+        online = value
+        store.onlineMode = value
+        if (value && onlineWorks.isEmpty()) onlineReload()
+    }
+
+    fun onlineFilter(query: String = onlineQuery, order: String = onlineOrder, subtitleOnly: Boolean = onlineSubtitleOnly) {
+        onlineQuery = query
+        onlineOrder = order
+        onlineSubtitleOnly = subtitleOnly
+        onlineReload()
+    }
+
+    /** 搜索站内关键字，同时回到列表。 */
+    fun onlineSearch(query: String) {
+        closeOnlineWork()
+        onlineFilter(query = query)
+    }
+
+    fun onlineReload() {
+        onlineJob?.cancel()
+        onlinePage = 0
+        onlineWorks.clear()
+        onlineTotal = 0
+        onlineMore()
+    }
+
+    fun onlineMore() {
+        if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size >= onlineTotal)) return
+        val page = onlinePage + 1
+        val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
+        onlineJob = viewModelScope.launch {
+            onlineLoading = true
+            onlineError = null
+            try {
+                val result = withContext(Dispatchers.IO) { OnlineClient.works(page, order, subtitle, query) }
+                store.onlineHost = OnlineClient.preferred
+                val known = onlineWorks.map { it.id }.toSet()
+                onlineWorks += result.works.filter { it.id !in known }
+                onlineTotal = result.total
+                onlinePage = page
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onlineError = e.message ?: "加载失败"
+            }
+            onlineLoading = false
+        }
+    }
+
+    fun openOnlineWork(work: OnlineWork) {
+        onlineWork = work
+        onlineGroups = null
+        onlineWorkError = null
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            try {
+                val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
+                onlineGroups = OnlineTracks.groups(work, nodes, OnlineClient.cover(work.id))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onlineWorkError = e.message ?: "加载失败"
+            }
+        }
+    }
+
+    /** 通过其他语言版本的站内编号打开。 */
+    fun openOnlineById(id: Long) {
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            try {
+                val work = withContext(Dispatchers.IO) { OnlineClient.work(id) }
+                if (work != null) openOnlineWork(work) else message = "站内没有这个版本"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message
+            }
+        }
+    }
+
+    fun closeOnlineWork() {
+        workJob?.cancel()
+        onlineWork = null
+        onlineGroups = null
+    }
+
+    fun playOnline(group: OnlineGroup, index: Int) {
+        LibraryRepository.register(group.tracks)
+        play(group.tracks, index)
+    }
+
+    /** 返回错误提示，成功时为 null。 */
+    suspend fun login(name: String, password: String): String? = try {
+        val result = withContext(Dispatchers.IO) { OnlineClient.login(name.trim(), password) }
+        OnlineClient.token = result.token
+        store.onlineToken = result.token
+        store.onlineUser = result.name
+        account = result.name
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: "登录失败"
+    }
+
+    fun logout() {
+        OnlineClient.token = null
+        store.onlineToken = null
+        store.onlineUser = null
+        account = null
+    }
+
+    fun setOnlineHost(address: String) {
+        val value = address.trim().trimEnd('/').takeIf { it.startsWith("http") }
+        OnlineClient.preferred = value
+        store.onlineHost = value
+        onlineReload()
+    }
 
     var roots by mutableStateOf(store.roots)
         private set
@@ -269,7 +431,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
-    fun coverOf(uri: String): String? = catalog.trackCovers[uri]
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
     fun openWork(key: String) {
@@ -455,7 +617,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun refresh() {
         val c = controller ?: return
         val uri = c.currentMediaItem?.mediaId
-        val track = uri?.let { snapshot.byUri[it] }
+        val track = uri?.let(LibraryRepository::find)
         state = PlayerState(
             track = track,
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
@@ -510,7 +672,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(track.title)
-                    .setArtist(item?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: item?.circle)
+                    .setArtist(item?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: item?.circle ?: track.artist)
                     .setAlbumTitle(item?.title ?: track.album)
                     .setArtworkUri(coverOf(track.uri)?.let(Uri::parse))
                     .build()
@@ -619,7 +781,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         saveQueue()
     }
 
-    fun trackByUri(uri: String): Track? = snapshot.byUri[uri]
+    fun trackByUri(uri: String): Track? = LibraryRepository.find(uri)
 
     fun toggle() {
         val c = controller ?: return

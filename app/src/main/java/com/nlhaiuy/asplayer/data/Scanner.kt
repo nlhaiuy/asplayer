@@ -200,7 +200,12 @@ object Scanner {
     }.getOrNull()
 
     fun readText(context: Context, uri: String): String? = runCatching {
-        context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+        val stream = if (uri.startsWith("http")) {
+            java.net.URL(uri).openConnection().apply { connectTimeout = 8_000; readTimeout = 15_000 }.getInputStream()
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(uri))
+        }
+        stream?.use { input ->
             // 台本和字幕都很小，超大文件视为选错
             val bytes = input.readBytes()
             if (bytes.size > 2_000_000) null else Text.decode(bytes)

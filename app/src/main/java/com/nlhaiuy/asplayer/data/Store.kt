@@ -172,6 +172,23 @@ class Store(context: Context) {
         get() = prefs.getBoolean("autoUpdate", true)
         set(value) = edit().putBoolean("autoUpdate", value).apply()
 
+    /** 是否停留在在线（asmr.one）模式。 */
+    var onlineMode: Boolean
+        get() = prefs.getBoolean("online", false)
+        set(value) = edit().putBoolean("online", value).apply()
+
+    var onlineToken: String?
+        get() = prefs.getString("onlineToken", null)
+        set(value) = edit().putString("onlineToken", value).apply()
+
+    var onlineUser: String?
+        get() = prefs.getString("onlineUser", null)
+        set(value) = edit().putString("onlineUser", value).apply()
+
+    var onlineHost: String?
+        get() = prefs.getString("onlineHost", null)
+        set(value) = edit().putString("onlineHost", value).apply()
+
     var permissionsGranted: Boolean
         get() = prefs.getBoolean("granted", false)
         set(value) = edit().putBoolean("granted", value).apply()

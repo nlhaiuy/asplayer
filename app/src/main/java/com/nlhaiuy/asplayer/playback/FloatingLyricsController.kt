@@ -67,7 +67,7 @@ class FloatingLyricsController(
     }
 
     private fun load(id: String) {
-        val track = LibraryRepository.snapshot.value.byUri[id]
+        val track = LibraryRepository.find(id)
         val source = store.manualSubtitle(id)
             ?: track?.subtitleUri?.let { it to (track.subtitleName ?: "subtitle.vtt") }
         val key = "$id|${source?.first}"

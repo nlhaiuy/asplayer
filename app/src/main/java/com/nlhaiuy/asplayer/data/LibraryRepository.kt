@@ -16,6 +16,13 @@ data class Snapshot(val tracks: List<Track> = emptyList(), val extras: List<Extr
 /** 界面和播放服务共享的资料库缓存。load / save 须在后台线程调用。 */
 object LibraryRepository {
     val snapshot = MutableStateFlow(Snapshot())
+
+    /** 正在播放或排队的在线曲目，不写入资料库。 */
+    private val online = java.util.concurrent.ConcurrentHashMap<String, Track>()
+
+    fun register(tracks: List<Track>) = tracks.forEach { online[it.uri] = it }
+
+    fun find(uri: String): Track? = snapshot.value.byUri[uri] ?: online[uri]
     private var loaded = false
 
     private fun file(context: Context) = File(context.filesDir, "library.json")
