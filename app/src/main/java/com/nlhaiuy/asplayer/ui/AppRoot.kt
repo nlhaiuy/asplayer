@@ -80,10 +80,10 @@ fun AppRoot(model: PlayerViewModel) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                 when {
                     picking -> FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
-                    model.online -> OnlineHost(model)
                     settings -> screens.SaveableStateProvider("settings") {
                         SettingsScreen(model, { settings = false }) { picking = true }
                     }
+                    model.online -> OnlineHost(model) { settings = true }
                     openWork != null -> WorkScreen(model, openWork)
                     else -> screens.SaveableStateProvider("library") {
                         LibraryScreen(model, onSettings = { settings = true }) { picking = true }
@@ -101,7 +101,7 @@ fun AppRoot(model: PlayerViewModel) {
             }
 
             BackHandler(enabled = !expanded && !picking && model.online && model.onlineWork != null) { model.closeOnlineWork() }
-            BackHandler(enabled = !expanded && !picking && !model.online && settings) { settings = false }
+            BackHandler(enabled = !expanded && !picking && settings) { settings = false }
             BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork != null) { model.closeWork() }
 
             AnimatedVisibility(

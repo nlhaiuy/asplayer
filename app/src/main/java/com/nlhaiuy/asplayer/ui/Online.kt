@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -104,17 +105,17 @@ private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
 @Composable
-internal fun OnlineHost(model: PlayerViewModel) {
+internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     val work = model.onlineWork
     // 进作品页再返回时，列表停在原来的位置
     val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model) }
+    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model, onSettings) }
 }
 
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(model: PlayerViewModel) {
+private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var searching by rememberSaveable { mutableStateOf(model.onlineQuery.isNotEmpty()) }
     var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
     var account by remember { mutableStateOf(false) }
@@ -144,6 +145,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
                 }) {
                     Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索")
                 }
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 IconButton({ account = true }) {
                     Icon(
                         Icons.Rounded.AccountCircle,
