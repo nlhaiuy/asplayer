@@ -420,7 +420,10 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 model.onlineInfo?.let { info ->
-                    Credits(info.scenario, info.illust) { model.onlineSearch(it) }
+                    // 站内没有剧本、插画的数据，点击改去 DLsite 按创作者搜索
+                    Credits(info.scenario, info.illust) {
+                        runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) }
+                    }
                 }
             }
         }

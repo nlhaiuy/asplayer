@@ -27,11 +27,11 @@ data class OnlineWork(
         fun fromMap(m: Map<*, *>): OnlineWork? {
             val id = m.long("id").takeIf { it > 0 } ?: return null
             val own = m.str("source_id") ?: "RJ$id"
-            // 标签：显示用简体中文名（站内改过名），搜索用 name；被踩多于被赞的排到最后
+            // 标签：站内后来把不少名字改成了委婉的说法（如“啊哦淫叫”→“哦吼淫叫”），这里用原名；
+            // 被踩多于被赞的排到最后
             val tagItems = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { tag ->
                 val key = tag.str("name") ?: return@mapNotNull null
-                val shown = tag["i18n"].obj()?.get("zh-cn").obj()?.str("name") ?: key
-                Triple(shown, key, (tag.long("downvote") > tag.long("upvote")))
+                Triple(key, key, (tag.long("downvote") > tag.long("upvote")))
             }.distinctBy { it.first }.sortedBy { it.third }
             return OnlineWork(
                 id = id,
