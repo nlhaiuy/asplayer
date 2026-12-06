@@ -132,13 +132,13 @@ private fun SearchAssist(model: PlayerViewModel, text: String) {
     val items: List<Pair<String, String>> = if (text.isBlank()) {
         model.favorites.map { it.kind to it.name }
     } else {
-        model.catalog?.let { OnlineKinds.suggest(it, text, 4) }.orEmpty().map { it.kind to it.name }
+        model.onlineCatalog?.let { OnlineKinds.suggest(it, text, 4) }.orEmpty().map { it.kind to it.name }
     }
     if (items.isEmpty()) {
         val hint = when {
             text.isBlank() -> if (model.favorites.isEmpty()) "长按作品页里的标签、声优、社团可以收藏，收藏的会显示在这里" else null
             model.account == null -> "登录后输入时会联想标签、声优、社团"
-            model.catalog == null -> "正在加载联想…"
+            model.onlineCatalog == null -> "正在加载联想…"
             else -> null
         }
         if (hint != null) Text(hint, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -312,7 +312,7 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             draft = draft.copy(chips = draft.chips.filter { !(it.kind == kind && it.name == name) } + OnlineToken(kind, name, exclude))
             input = ""
         }
-        val found = if (input.isBlank()) emptyList() else model.catalog?.let { OnlineKinds.suggest(it, input, 4) }.orEmpty()
+        val found = if (input.isBlank()) emptyList() else model.onlineCatalog?.let { OnlineKinds.suggest(it, input, 4) }.orEmpty()
         if (found.isNotEmpty()) {
             FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 found.forEach { Pill("${OnlineKinds.label(it.kind)} · ${it.name}") { add(it.kind, it.name) } }
@@ -320,7 +320,7 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
         } else if (input.isNotBlank()) {
             Text(
                 if (model.account == null) "登录后可联想；也可以直接添加为标签"
-                else if (model.catalog == null) "正在加载联想…" else "没有匹配的，可直接添加为标签",
+                else if (model.onlineCatalog == null) "正在加载联想…" else "没有匹配的，可直接添加为标签",
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

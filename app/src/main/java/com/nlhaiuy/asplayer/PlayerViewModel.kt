@@ -203,14 +203,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */
-    var catalog by mutableStateOf<List<CatalogItem>?>(null)
+    var onlineCatalog by mutableStateOf<List<CatalogItem>?>(null)
         private set
     private var catalogJob: Job? = null
 
     fun loadCatalog() {
-        if (catalog != null || account == null || catalogJob?.isActive == true) return
+        if (onlineCatalog != null || account == null || catalogJob?.isActive == true) return
         catalogJob = viewModelScope.launch {
-            catalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
+            onlineCatalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
         }
     }
 
