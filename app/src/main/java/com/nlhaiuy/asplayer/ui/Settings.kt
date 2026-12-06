@@ -27,7 +27,6 @@ import com.nlhaiuy.asplayer.playback.PlaybackBus
 @Composable
 fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -> Unit) {
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val setFloating = rememberFloatingToggle(model)
     val settings = model.settings
     Page("设置", onBack) {
         item {
@@ -76,7 +75,6 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                 SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
                     model.updateSettings { it.copy(keepScreenOn = v) }
                 }
-                SwitchRow("悬浮歌词", floating.enabled, detail = "在其他应用上显示") { setFloating(it) }
                 if (floating.enabled) {
                     SwitchRow("锁定悬浮歌词", floating.locked, detail = "触摸穿透") { locked ->
                         model.updateFloating { it.copy(locked = locked) }

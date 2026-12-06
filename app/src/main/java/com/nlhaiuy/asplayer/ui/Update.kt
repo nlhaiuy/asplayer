@@ -18,17 +18,22 @@ import com.nlhaiuy.asplayer.update.UpdateState
 @Composable
 fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
     SwitchRow("自动更新", updates.auto) { updates.updateAuto(it) }
-    SettingRow("Shizuku 静默安装") {
-        when (updates.shizuku) {
-            ShizukuState.READY -> Note("已授权")
-            ShizukuState.NEEDS_PERMISSION -> RowButton("授权", updates::requestShizuku)
-            ShizukuState.UNAVAILABLE -> Note("未运行")
+    // 授权完成后不再占位
+    if (updates.shizuku != ShizukuState.READY) {
+        SettingRow("Shizuku 静默安装") {
+            when (updates.shizuku) {
+                ShizukuState.NEEDS_PERMISSION -> RowButton("授权", updates::requestShizuku)
+                else -> Note("未运行")
+            }
         }
     }
-    if (updates.allGranted || updates.shizuku == ShizukuState.READY) {
+    if (!updates.allGranted) {
         SettingRow("悬浮窗、通知、安装、后台、文件权限") {
-            if (updates.allGranted) Note("已授权")
-            else RowButton(updates.grantResult?.takeIf { it != "已授权" } ?: "一键授权", updates::grantPermissions)
+            if (updates.shizuku == ShizukuState.READY) {
+                RowButton(updates.grantResult?.takeIf { it != "已授权" } ?: "一键授权", updates::grantPermissions)
+            } else {
+                Note("未授权")
+            }
         }
     }
     val state = updates.state

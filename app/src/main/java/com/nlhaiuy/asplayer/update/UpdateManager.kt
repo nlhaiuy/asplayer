@@ -112,9 +112,21 @@ class UpdateManager(
         runCatching { Shizuku.requestPermission(PERMISSION_REQUEST) }
     }
 
-    /** 首次拿到 Shizuku 权限时自动授权一次；之后用户手动撤销的权限不会被反复授予。 */
+    private var askedShizuku = false
+    private var autoGranted = false
+
+    /** Shizuku 可用时自动申请并授权；每次启动只自动尝试一次，失败的项目可在设置里手动再试。 */
     private fun onShizukuChanged() {
-        if (shizuku == ShizukuState.READY && !store.permissionsGranted) grantPermissions()
+        when {
+            shizuku == ShizukuState.NEEDS_PERMISSION && !askedShizuku && !allGranted -> {
+                askedShizuku = true
+                requestShizuku()
+            }
+            shizuku == ShizukuState.READY && !allGranted && !autoGranted -> {
+                autoGranted = true
+                grantPermissions()
+            }
+        }
     }
 
     private fun hasAllPermissions(): Boolean =
