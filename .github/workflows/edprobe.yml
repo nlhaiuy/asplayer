@@ -1,0 +1,16 @@
+name: edprobe
+on:
+  push:
+    branches: [edprobe]
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          H=https://api.asmr-200.com/api
+          for id in 1683351 1707990 1684485; do
+            echo "== work $id"
+            curl -s -m 30 "$H/work/$id" | jq -c '{source_id, language_editions, original_workno, other_language_editions_in_db, translation_info, lang: .translation_info.lang}'
+          done
+          echo "== translation works list"
+          curl -s -m 30 "$H/works?order=release&sort=desc&page=1&pageSize=20&subtitle=0&includeTranslationWorks=true" | jq -c '.works[] | {id, source_id, n:(.language_editions|length), o:(.other_language_editions_in_db|length), t:.translation_info.lang, orig:.translation_info.original_workno, parent:.translation_info.parent_workno, child:.translation_info.child_worknos}' | head -20
