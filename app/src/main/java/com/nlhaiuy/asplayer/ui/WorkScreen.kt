@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -30,11 +31,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +89,10 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         DropdownMenuItem(
+                            { Text("在 asmr.one 打开") },
+                            { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
+                        )
+                        DropdownMenuItem(
                             { Text("打开 DLsite 页面") },
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         )
@@ -110,7 +118,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(entry.title, Modifier.weight(1f).padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
+                    entry.code?.let { code ->
+                        IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
                 val facts = listOfNotNull(
                     info?.releaseDate,
                     info?.ageRating,
@@ -137,25 +152,27 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                             }
                         }
                         // 同一作品的其他语言版本：已在资料库里就直接打开，否则去 DLsite
+                        // 其他语言版本：资料库里有就直接打开，否则去 asmr.one
                         info?.editions?.forEach { (label, other) ->
                             Pill("$label $other") {
                                 val owned = model.works.firstOrNull { it.code == other }
                                 if (owned != null) model.openWork(owned.key)
-                                else runCatching { uriHandler.openUri(WorkCode.pageUrl(other)) }
+                                else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
                             }
                         }
                     }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    entry.circle?.let { c -> item { Pill(c) { search(c) } } }
-                    items(entry.voices) { v -> Pill("CV $v") { search(v) } }
-                    info?.series?.let { s -> item { Pill("系列 $s") { search(s) } } }
-                }
-                // 标签很多时横向滑动，不占版面
-                info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(tags) { Pill("#$it") { search(it) } }
+                if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
+                    DetailSection("社团 | 声优") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            entry.circle?.let { c -> Pill(c) { search(c) } }
+                            entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { search(v) } }
+                            info?.series?.let { s -> Pill("系列 $s") { search(s) } }
+                        }
                     }
+                }
+                info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
+                    DetailSection("标签") { TagFlow(tags) { search(it) } }
                 }
                 val credits = listOfNotNull(
                     info?.scenario?.takeIf { it.isNotEmpty() }?.let { "剧本 ${it.joinToString("、")}" },
@@ -232,15 +249,38 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 @Composable
-internal fun Pill(text: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+internal fun Pill(text: String, color: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
+    val container = color ?: MaterialTheme.colorScheme.secondaryContainer
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = container, contentColor = MaterialTheme.colorScheme.contentColorFor(container)) {
         Text(
             text,
-            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
+    }
+}
+
+/** 详情页的分段：小标题加内容。 */
+@Composable
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        content()
+    }
+}
+
+/** 标签自动换行；超过一定数量先收起，点 “+” 展开。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TagFlow(tags: List<String>, limit: Int = 8, onClick: (String) -> Unit) {
+    var open by remember(tags) { mutableStateOf(false) }
+    val shown = if (open || tags.size <= limit + 1) tags else tags.take(limit)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        shown.forEach { tag -> Pill(tag) { onClick(tag) } }
+        if (shown.size < tags.size) {
+            Pill("+${tags.size - shown.size}", MaterialTheme.colorScheme.surfaceContainerHigh) { open = true }
+        }
     }
 }
 

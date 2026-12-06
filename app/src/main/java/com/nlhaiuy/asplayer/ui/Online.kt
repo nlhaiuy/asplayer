@@ -83,6 +83,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.Text as TextRules
@@ -91,6 +96,8 @@ import com.nlhaiuy.asplayer.data.OnlineClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val ASMR_SITE = "https://asmr.one/work/"
+
 private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表")
 
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
@@ -98,7 +105,9 @@ private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate
 @Composable
 internal fun OnlineHost(model: PlayerViewModel) {
     val work = model.onlineWork
-    if (work != null) OnlineWorkScreen(model, work) else OnlineScreen(model)
+    // 进作品页再返回时，列表停在原来的位置
+    val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model) }
 }
 
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
@@ -295,6 +304,10 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
+                        { Text("在 asmr.one 打开") },
+                        { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                    )
+                    DropdownMenuItem(
                         { Text("打开 DLsite 页面") },
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     )
@@ -312,17 +325,35 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(work.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    listOfNotNull(
-                        work.release,
-                        work.rating.takeIf { it > 0 }?.let { "★ %.2f（%d）".format(it, work.ratingCount) },
-                        work.downloads.takeIf { it > 0 }?.let { "${count(it)} 下载" },
-                        work.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(work.title, Modifier.weight(1f).padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
+                    IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, Modifier.size(32.dp)) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (work.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = Color(0xFFFFB300))
+                        Text(
+                            " %.1f".format(work.rating),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Text("（${work.ratingCount}）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (work.durationSec > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            " " + TextRules.time(work.durationSec * 1000),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (work.downloads > 0) Text(
+                        "售出 ${count(work.downloads)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Button(
                     { groups?.firstOrNull()?.let { model.playOnline(it, 0) } },
                     Modifier.fillMaxWidth().height(44.dp),
@@ -332,17 +363,25 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     Text("播放")
                 }
                 AccountActions(model, work)
-                // 社团、声优、其他语言版本合并成一行横滑，不再折成好几行
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    work.circle?.let { c -> item { Pill(c) { model.onlineSearch("\$circle:$c\$") } } }
-                    items(work.voices) { v -> Pill("CV $v") { model.onlineSearch("\$va:$v\$") } }
-                    items(work.editions) { (label, id) -> Pill("🌐 $label") { model.openOnlineById(id) } }
-                }
-                if (work.tags.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(work.tags) { tag -> Pill("#$tag") { model.onlineSearch("\$tag:$tag\$") } }
+                if (work.circle != null || work.voices.isNotEmpty()) {
+                    DetailSection("社团 | 声优") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            work.circle?.let { c -> Pill(c) { model.onlineSearch("\$circle:$c\$") } }
+                            work.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { model.onlineSearch("\$va:$v\$") } }
+                        }
                     }
                 }
+                if (work.editions.isNotEmpty()) {
+                    DetailSection("其他语言") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            work.editions.forEach { (label, id) -> Pill(label) { model.openOnlineById(id) } }
+                        }
+                    }
+                }
+                if (work.tags.isNotEmpty()) {
+                    DetailSection("标签") { TagFlow(work.tags) { model.onlineSearch("\$tag:$it\$") } }
+                }
+                work.release?.let { DetailSection("发售日") { Text(it, style = MaterialTheme.typography.bodyMedium) } }
             }
         }
         when {
@@ -506,7 +545,16 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.account == null) {
             ActionPill(Icons.Rounded.AccountCircle, "登录后可标记、记录进度", false) { account = true }
-        } else if (marks != null) {
+        } else if (marks == null) {
+            // 状态还在加载：先摆出占位，免得这一行突然冒出来
+            Box(Modifier.alpha(0.5f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionPill(Icons.Rounded.BookmarkBorder, "标记", false) {}
+                    ActionPill(Icons.Rounded.Flag, "进度", false) {}
+                    ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", false) {}
+                }
+            }
+        } else {
             ActionPill(
                 if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 if (marks.favorite) "已标记" else "标记",

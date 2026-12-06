@@ -13,6 +13,7 @@ data class Release(val versionCode: Int, val name: String, val url: String)
 
 /** 阻塞式网络操作，须在后台线程调用。 */
 object ReleaseClient {
+    private const val SITE = "https://github.com/nlhaiuy/asplayer"
     private const val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
 
     private fun open(url: String): HttpURLConnection =
@@ -22,23 +23,51 @@ object ReleaseClient {
             setRequestProperty("User-Agent", "ASPlayer")
         }
 
-    /** 尚无任何发布时返回 null。 */
-    fun latest(): Release? {
+    /** 尚无任何发布时返回 null。API 被限流时改走网页上的最新发布页。 */
+    fun latest(): Release? = try {
+        fromApi()
+    } catch (e: IOException) {
+        runCatching { fromRedirect() }.getOrNull() ?: throw e
+    }
+
+    private fun fromApi(): Release? {
         val connection = open(LATEST)
         try {
-            if (connection.responseCode == 404) return null
-            if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
+            val code = connection.responseCode
+            if (code == 404) return null
+            if (code != 200) throw IOException(if (code == 403 || code == 429) "请求过于频繁（$code）" else "HTTP $code")
             val json = JSONObject(connection.inputStream.bufferedReader().readText())
             val assets = json.getJSONArray("assets")
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
-                val code = Files.apkVersionCode(asset.getString("name")) ?: continue
-                return Release(code, json.getString("tag_name"), asset.getString("browser_download_url"))
+                val apk = Files.apkVersionCode(asset.getString("name")) ?: continue
+                return Release(apk, json.getString("tag_name"), asset.getString("browser_download_url"))
             }
             return null
         } finally {
             connection.disconnect()
         }
+    }
+
+    /** 不经过 API：/releases/latest 会跳转到 /tag/<版本>，再从资源列表里找安装包。 */
+    private fun fromRedirect(): Release? {
+        val head = open("$SITE/releases/latest").apply { instanceFollowRedirects = false }
+        val tag = try {
+            head.getHeaderField("Location")?.substringAfterLast("/tag/", "")?.takeIf { it.isNotEmpty() }
+        } finally {
+            head.disconnect()
+        } ?: return null
+        val page = open("$SITE/releases/expanded_assets/$tag")
+        val html = try {
+            if (page.responseCode != 200) return null
+            page.inputStream.bufferedReader().readText()
+        } finally {
+            page.disconnect()
+        }
+        val match = Regex("""href="([^"]*/(asplayer-\d+\.apk))"""").find(html) ?: return null
+        val code = Files.apkVersionCode(match.groupValues[2]) ?: return null
+        val href = match.groupValues[1]
+        return Release(code, tag, if (href.startsWith("http")) href else "https://github.com$href")
     }
 
     private fun updatesDir(context: Context) = File(context.cacheDir, "updates")
@@ -57,21 +86,57 @@ object ReleaseClient {
         return null
     }
 
+    /** 断点续传：数据写在 .part 里，旁边的 .tag 记录服务器给的校验值，续传时用 If-Range 确认文件没变。 */
     fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File {
         val dir = updatesDir(context).apply { mkdirs() }
         val target = File(dir, "asplayer-${release.versionCode}.apk")
         if (target.exists() && isValid(context, target, release)) return target
-        dir.listFiles()?.forEach { it.delete() }
-        val temp = File(dir, "download.tmp")
-        val connection = open(release.url)
+        val part = File(dir, "${target.name}.part")
+        val tag = File(dir, "${target.name}.part.tag")
+        // 其他版本的残留没用了；本版本的半成品留着续传
+        dir.listFiles()?.forEach { if (it != part && it != tag) it.delete() }
+
+        var offset = if (part.exists() && tag.exists()) part.length() else 0L
+        val validator = if (offset > 0) tag.readText() else null
+        if (validator == null) offset = 0
+
+        fun request(start: Long): HttpURLConnection = open(release.url).apply {
+            setRequestProperty("Accept-Encoding", "identity")
+            if (start > 0) {
+                setRequestProperty("Range", "bytes=$start-")
+                setRequestProperty("If-Range", validator.orEmpty())
+            }
+        }
+
+        var connection = request(offset)
         try {
-            if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
-            val total = connection.contentLengthLong
+            if (connection.responseCode == 416 && offset > 0) {
+                connection.disconnect()
+                part.delete(); tag.delete()
+                offset = 0
+                connection = request(0)
+            }
+            val status = connection.responseCode
+            if (status != 200 && status != 206) throw IOException("HTTP $status")
+            if (status == 200) offset = 0
+            var total = connection.contentLengthLong
+            if (status == 206) {
+                val range = Regex("""bytes (\d+)-(\d+)/(\d+)""").find(connection.getHeaderField("Content-Range").orEmpty())
+                if (range == null || range.groupValues[1].toLong() != offset) {
+                    part.delete(); tag.delete()
+                    throw IOException("服务器返回了不匹配的下载范围，请重试")
+                }
+                total = range.groupValues[3].toLong()
+            }
+            val etag = connection.getHeaderField("ETag")?.takeIf { !it.startsWith("W/") }
+                ?: connection.getHeaderField("Last-Modified")
+            if (etag != null) tag.writeText(etag) else tag.delete()
+
             connection.inputStream.use { input ->
-                temp.outputStream().use { output ->
+                java.io.FileOutputStream(part, offset > 0).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var done = 0L
-                    var shown = 0
+                    var done = offset
+                    var shown = -1
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
@@ -85,10 +150,12 @@ object ReleaseClient {
                     }
                 }
             }
+            if (total > 0 && part.length() != total) throw IOException("下载不完整，请重试")
         } finally {
             connection.disconnect()
         }
-        if (!temp.renameTo(target) || !isValid(context, target, release)) {
+        tag.delete()
+        if (!part.renameTo(target) || !isValid(context, target, release)) {
             target.delete()
             throw IOException("安装包校验失败")
         }
