@@ -8,9 +8,16 @@ jobs:
     steps:
       - run: |
           H=https://api.asmr-200.com/api
-          for id in 1683351 1707990 1684485; do
-            echo "== work $id"
-            curl -s -m 30 "$H/work/$id" | jq -c '{source_id, language_editions, original_workno, other_language_editions_in_db, translation_info, lang: .translation_info.lang}'
-          done
-          echo "== translation works list"
-          curl -s -m 30 "$H/works?order=release&sort=desc&page=1&pageSize=20&subtitle=0&includeTranslationWorks=true" | jq -c '.works[] | {id, source_id, n:(.language_editions|length), o:(.other_language_editions_in_db|length), t:.translation_info.lang, orig:.translation_info.original_workno, parent:.translation_info.parent_workno, child:.translation_info.child_worknos}' | head -20
+          echo "== tags of work"; curl -s -m 30 "$H/work/1683351" | jq -c '.tags, (keys)'
+          echo "== /tags"; curl -s -m 30 "$H/tags" | jq -c '.[0:3]' 
+          t() { echo "== $1"; curl -s -m 30 -G "$H/$2" "${@:3}" | jq -c '{total:.pagination.totalCount, n:(.works|length), first:(.works[0]|{source_id,rate_average_2dp,duration,age_category,price,dl_count})}'; }
+          t "rate>=4.5 search" "search/%24rate%3A4.5%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "age adult search" "search/%24age%3Aadult%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "age general" "search/%24age%3Ageneral%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "sell>=1000" "search/%24sell%3A1000%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "duration>=60" "search/%24duration%3A60%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "lang chinese" "search/%24lang%3Azh-cn%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "-tag" "search/%24-tag%3A%E8%80%B3%E6%8E%8F%24" --data-urlencode "order=release" --data-urlencode "page=1"
+          t "works tags=" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "tags=1" --data-urlencode "rate=4.5"
+          t "works rate param" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "rate=4.9"
+          t "works duration param" "works" --data-urlencode "order=release" --data-urlencode "page=1" --data-urlencode "duration=300"
