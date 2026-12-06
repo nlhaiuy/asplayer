@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -122,7 +123,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(entry.title, Modifier.weight(1f).padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(entry.title, Modifier.weight(1f).padding(top = 2.dp).copyable(entry.title), style = MaterialTheme.typography.titleMedium)
                     entry.code?.let { code ->
                         IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
@@ -168,8 +169,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entry.circle?.let { c -> Pill(c) { search(c) } }
-                            entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { search(v) } }
+                            entry.circle?.let { c -> Pill(c, actions = favAction(model, "circle", c)) { search(c) } }
+                            entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = favAction(model, "va", v)) { search(v) } }
                             info?.series?.let { s -> Pill("系列 $s") { search(s) } }
                         }
                     }
@@ -245,34 +246,48 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
 
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun Pill(
     text: String,
     color: androidx.compose.ui.graphics.Color? = null,
     dim: Boolean = false,
+    /** 长按菜单里除“复制”外的操作。 */
+    actions: List<Pair<String, () -> Unit>> = emptyList(),
     onClick: () -> Unit,
 ) {
     val container = color ?: MaterialTheme.colorScheme.secondaryContainer
-    // 低票标签：不填色，只留细边框和淡色文字，一眼能和普通标签分开。
-    // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白。
+    val copy = rememberCopier()
+    var menu by remember { mutableStateOf(false) }
+    // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(12.dp),
-            color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
-            contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-            else MaterialTheme.colorScheme.contentColorFor(container),
-            border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-        ) {
-            Text(
-                text,
-                Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
+        Box {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
+                contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                else MaterialTheme.colorScheme.contentColorFor(container),
+                border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+            ) {
+                Text(
+                    text,
+                    Modifier
+                        .combinedClickable(onClick = onClick, onLongClick = { if (actions.isEmpty()) copy(text) else menu = true })
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("复制") }, { menu = false; copy(text) })
+                actions.forEach { (label, action) -> DropdownMenuItem({ Text(label) }, { menu = false; action() }) }
+            }
         }
     }
 }
+
+private fun favAction(model: PlayerViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
+    listOf((if (model.isFavorite(kind, name)) "取消收藏" else "收藏") to { model.toggleFavorite(kind, name) })
 
 /** 详情页的分段：小标题加内容。 */
 @Composable
@@ -286,9 +301,14 @@ internal fun DetailSection(title: String, content: @Composable () -> Unit) {
 /** 标签自动换行，全部展开；被踩较多的淡色显示。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TagFlow(tags: List<String>, dim: Set<String> = emptySet(), onClick: (String) -> Unit) {
+internal fun TagFlow(
+    tags: List<String>,
+    dim: Set<String> = emptySet(),
+    actions: (String) -> List<Pair<String, () -> Unit>> = { emptyList() },
+    onClick: (String) -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        tags.forEach { tag -> Pill(tag, dim = tag in dim) { onClick(tag) } }
+        tags.forEach { tag -> Pill(tag, dim = tag in dim, actions = actions(tag)) { onClick(tag) } }
     }
 }
 

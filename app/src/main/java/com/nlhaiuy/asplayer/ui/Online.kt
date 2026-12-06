@@ -92,6 +92,8 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineFilters
+import com.nlhaiuy.asplayer.core.OnlineToken
+import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.data.OnlineClient
@@ -112,12 +114,62 @@ internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model, onSettings) }
 }
 
+/** 长按芯片的菜单：收藏或取消收藏，以及从搜索里排除。 */
+private fun PlayerViewModel.pillActions(kind: String, name: String): List<Pair<String, () -> Unit>> = listOf(
+    (if (isFavorite(kind, name)) "取消收藏" else "收藏") to { toggleFavorite(kind, name) },
+    "排除这个${OnlineKinds.label(kind)}" to { onlineAddToken(OnlineToken(kind, name, true)) },
+)
+
+private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =
+    tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/").ifEmpty { "音频" }
+
+private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
+
+/** 搜索框下面的联想：没输入时是收藏，输入后是匹配的标签、声优、社团。 */
+@Composable
+private fun SearchAssist(model: PlayerViewModel, text: String) {
+    LaunchedEffect(model.account) { model.loadCatalog() }
+    val items: List<Pair<String, String>> = if (text.isBlank()) {
+        model.favorites.map { it.kind to it.name }
+    } else {
+        model.catalog?.let { OnlineKinds.suggest(it, text, 4) }.orEmpty().map { it.kind to it.name }
+    }
+    if (items.isEmpty()) {
+        val hint = when {
+            text.isBlank() -> if (model.favorites.isEmpty()) "长按作品页里的标签、声优、社团可以收藏，收藏的会显示在这里" else null
+            model.account == null -> "登录后输入时会联想标签、声优、社团"
+            model.catalog == null -> "正在加载联想…"
+            else -> null
+        }
+        if (hint != null) Text(hint, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    LazyRow(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(items) { (kind, name) ->
+            Pill(
+                "${OnlineKinds.label(kind)} · $name",
+                if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
+                actions = listOf(
+                    (if (model.isFavorite(kind, name)) "取消收藏" else "收藏") to { model.toggleFavorite(kind, name) },
+                    "排除这个${OnlineKinds.label(kind)}" to { model.onlineAddToken(OnlineToken(kind, name, true)) },
+                ),
+            ) { model.onlineSearch(searchToken(kind, name)) }
+        }
+    }
+}
+
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
 private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
-    var searching by rememberSaveable { mutableStateOf(model.onlineQuery.isNotEmpty()) }
-    var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
+    // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
+    var text by remember { mutableStateOf(model.onlineQuery) }
+    val searching = searchOpen || text.isNotEmpty()
     // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(model.onlineQuery) }
@@ -125,7 +177,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         if (model.onlineQuery != sent) {
             sent = model.onlineQuery
             text = model.onlineQuery
-            searching = text.isNotEmpty()
         }
     }
     var account by remember { mutableStateOf(false) }
@@ -152,7 +203,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 if (discover) IconButton({
                     if (searching) text = ""
-                    searching = !searching
+                    searchOpen = !searching
                 }) {
                     Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索")
                 }
@@ -168,9 +219,10 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         ) {
             if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
+                SearchAssist(model, text)
             }
             LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(SOURCES) { (source, label) ->
@@ -183,7 +235,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     }
                 }
             }
-            LazyRow(
+            if (model.onlineSource != "lists") LazyRow(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -193,7 +245,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
                         item {
                             val n = model.onlineFilters.count
-                            PillTab(if (n > 0) "筛选 · $n" else "筛选", n > 0) { filterSheet = true }
+                            PillTab(if (n > 0) "高级 · $n" else "高级搜索", n > 0) { filterSheet = true }
                         }
                     }
                     "marks" -> items(PROGRESS) { (key, label) ->
@@ -205,7 +257,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
                     }
                     "history" -> item { PillTab("清空历史", false) { model.clearOnlineHistory() } }
-                    else -> item { Spacer(Modifier.height(32.dp)) }
+                    else -> Unit
                 }
             }
         }
@@ -236,11 +288,66 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     if (filterSheet) FilterSheet(model) { filterSheet = false }
 }
 
-/** 发现页筛选：评分、销量、时长、分级；用站内搜索语法实现，可与关键字、标签叠加。 */
+/** 高级搜索：评分、销量、时长、分级，以及包含或排除的标签、声优、社团；用站内搜索语法实现，可与关键字叠加。 */
 @Composable
 private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(model.onlineFilters) }
-    Sheet("筛选", onDismiss) {
+    var exclude by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf("") }
+    LaunchedEffect(model.account) { model.loadCatalog() }
+    Sheet("高级搜索", onDismiss) {
+        Text("标签 · 声优 · 社团", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PillTab("包含", !exclude) { exclude = false }
+            PillTab("排除", exclude) { exclude = true }
+        }
+        androidx.compose.material3.OutlinedTextField(
+            input,
+            { input = it },
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            singleLine = true,
+            placeholder = { Text(if (exclude) "输入要排除的名称" else "输入要包含的名称") },
+        )
+        fun add(kind: String, name: String) {
+            draft = draft.copy(chips = draft.chips.filter { !(it.kind == kind && it.name == name) } + OnlineToken(kind, name, exclude))
+            input = ""
+        }
+        val found = if (input.isBlank()) emptyList() else model.catalog?.let { OnlineKinds.suggest(it, input, 4) }.orEmpty()
+        if (found.isNotEmpty()) {
+            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                found.forEach { Pill("${OnlineKinds.label(it.kind)} · ${it.name}") { add(it.kind, it.name) } }
+            }
+        } else if (input.isNotBlank()) {
+            Text(
+                if (model.account == null) "登录后可联想；也可以直接添加为标签"
+                else if (model.catalog == null) "正在加载联想…" else "没有匹配的，可直接添加为标签",
+                Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Pill("添加标签 · ${input.trim()}") { add("tag", input.trim()) }
+        }
+        if (draft.chips.isNotEmpty()) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                draft.chips.forEach { chip ->
+                    Pill(
+                        (if (chip.exclude) "排除 " else "") + chip.name,
+                        if (chip.exclude) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                    ) { draft = draft.copy(chips = draft.chips - chip) }
+                }
+            }
+            Text("点条件可以移除", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (model.favorites.isNotEmpty()) {
+            Text("我收藏的", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                model.favorites.forEach { fav ->
+                    Pill("${OnlineKinds.label(fav.kind)} · ${fav.name}", actions = listOf("取消收藏" to { model.toggleFavorite(fav.kind, fav.name) })) {
+                        add(fav.kind, fav.name)
+                    }
+                }
+            }
+        }
         FilterGroup("评分", OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") }, draft.rate) { draft = draft.copy(rate = it) }
         FilterGroup("销量", OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") }, draft.sell) { draft = draft.copy(sell = it) }
         FilterGroup(
@@ -376,7 +483,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(work.title, Modifier.weight(1f).padding(top = 2.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(work.title, Modifier.weight(1f).padding(top = 2.dp).copyable(work.title), style = MaterialTheme.typography.titleMedium)
                     IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, Modifier.size(32.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
@@ -417,8 +524,10 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 if (work.circle != null || work.voices.isNotEmpty()) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c) { model.onlineSearch("\$circle:$c\$") } }
-                            work.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer) { model.onlineSearch("\$va:$v\$") } }
+                            work.circle?.let { c -> Pill(c, actions = model.pillActions("circle", c)) { model.onlineSearch("\$circle:$c\$") } }
+                            work.voices.forEach { v ->
+                                Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = model.pillActions("va", v)) { model.onlineSearch("\$va:$v\$") }
+                            }
                         }
                     }
                 }
@@ -431,7 +540,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 }
                 if (work.tags.isNotEmpty()) {
                     DetailSection("标签") {
-                        TagFlow(work.tags, work.lowTags) { model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$") }
+                        TagFlow(work.tags, work.lowTags, { model.pillActions("tag", work.tagKeys[it] ?: it) }) {
+                            model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$")
+                        }
                     }
                 }
                 model.onlineInfo?.let { info ->
@@ -454,16 +565,16 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
             }
             groups.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
             else -> groups.forEach { group ->
-                val closed = collapsed[group.path] == true
+                val closed = collapsed[group.path] != false
                 item(key = "h:${group.path}") {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                            .clickable { collapsed[group.path] = !closed }
+                            .clickable { collapsed[group.path] = closed }
                             .padding(horizontal = 4.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            group.path.ifEmpty { "音频" } + " · ${group.tracks.size}",
+                            (group.path.ifEmpty { "音频" } + " · ${formatsOf(group.tracks)} · ${group.tracks.size}"),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -497,6 +608,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val line = listOfNotNull(
+                                    track.fileName.substringAfterLast('.', "").uppercase().takeIf { it.isNotEmpty() },
                                     track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                                     "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                                 ).joinToString(" · ")

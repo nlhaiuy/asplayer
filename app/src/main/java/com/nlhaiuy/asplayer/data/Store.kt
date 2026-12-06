@@ -174,6 +174,11 @@ class Store(context: Context) {
         get() = prefs.getString("onlineResume", null)
         set(value) = edit().putString("onlineResume", value).apply()
 
+    /** 收藏的标签、声优、社团（JSON 数组）。 */
+    var favorites: String
+        get() = prefs.getString("favorites", "[]") ?: "[]"
+        set(value) = edit().putString("favorites", value).apply()
+
     var lastTrack: String?
         get() = prefs.getString("last", null)
         set(value) = edit().putString("last", value).apply()

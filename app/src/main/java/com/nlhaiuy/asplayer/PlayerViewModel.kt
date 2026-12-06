@@ -2,6 +2,9 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.OnlineToken
+import com.nlhaiuy.asplayer.core.CatalogItem
+import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.obj
@@ -181,6 +184,46 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineProgress by mutableStateOf("marked")
         private set
+    val favorites = mutableStateListOf<Favorite>().also { list ->
+        runCatching {
+            Json.parse(store.favorites).list().forEach { item ->
+                val m = item.obj() ?: return@forEach
+                list += Favorite(m.str("kind") ?: return@forEach, m.str("name") ?: return@forEach)
+            }
+        }
+    }
+
+    fun isFavorite(kind: String, name: String) = favorites.any { it.kind == kind && it.name == name }
+
+    fun toggleFavorite(kind: String, name: String) {
+        val fav = Favorite(kind, name)
+        if (!favorites.remove(fav)) favorites.add(0, fav)
+        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name) })
+        message = if (fav in favorites) "已收藏 $name" else "已取消收藏"
+    }
+
+    /** 站内标签、声优、社团目录，登录后才取得到。 */
+    var catalog by mutableStateOf<List<CatalogItem>?>(null)
+        private set
+    private var catalogJob: Job? = null
+
+    fun loadCatalog() {
+        if (catalog != null || account == null || catalogJob?.isActive == true) return
+        catalogJob = viewModelScope.launch {
+            catalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
+        }
+    }
+
+    /** 回到列表，并加上一个包含或排除的条件。 */
+    fun onlineAddToken(token: OnlineToken) {
+        closeOnlineWork()
+        onlineSource = "discover"
+        onlinePlaylist = null
+        val f = onlineFilters
+        val chips = f.chips.filter { !(it.kind == token.kind && it.name == token.name) } + token
+        onlineFilter(filters = f.copy(chips = chips))
+    }
+
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)

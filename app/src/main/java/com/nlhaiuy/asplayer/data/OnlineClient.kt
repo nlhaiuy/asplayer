@@ -158,6 +158,19 @@ object OnlineClient {
         return page(call(path))
     }
 
+    /** 标签、声优、社团目录（需要登录），用于搜索联想。 */
+    fun catalog(): List<CatalogItem> = buildList {
+        fun load(path: String, kind: String) {
+            call(path).list().forEach { item ->
+                val m = item.obj() ?: return@forEach
+                m.str("name")?.let { add(CatalogItem(kind, it, m.long("count"))) }
+            }
+        }
+        load("/tags", "tag")
+        load("/vas", "va")
+        load("/circles", "circle")
+    }
+
     /** 部分线路只挂了 /work 或 /workInfo 其中一个，先试前者，失败再试后者。 */
     fun work(id: Long): OnlineWork? = try {
         call("/work/$id").obj()?.let(OnlineWork::fromMap)
