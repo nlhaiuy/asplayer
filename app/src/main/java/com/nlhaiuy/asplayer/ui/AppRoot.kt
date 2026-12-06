@@ -146,19 +146,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
         shadowElevation = 3.dp,
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 封面外圈兼作进度条
-            Box(Modifier.size(56.dp), Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = {
-                        if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-                        else 0f
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 3.dp,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                )
-                Cover(model.coverOf(track.uri), Modifier.size(44.dp), corner = 22.dp)
-            }
+            Cover(model.coverOf(track.uri), Modifier.size(52.dp), corner = 26.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,11 +158,23 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(48.dp)) {
-                Icon(
-                    if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (state.playing) "暂停" else "播放",
+            // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
+            Box(Modifier.size(54.dp), Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = {
+                        if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                        else 0f
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    strokeWidth = 2.5.dp,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
+                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(44.dp)) {
+                    Icon(
+                        if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (state.playing) "暂停" else "播放",
+                    )
+                }
             }
             Spacer(Modifier.width(6.dp))
             FilledTonalIconButton(

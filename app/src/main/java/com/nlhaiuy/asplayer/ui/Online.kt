@@ -118,6 +118,16 @@ private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 1
 private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var searching by rememberSaveable { mutableStateOf(model.onlineQuery.isNotEmpty()) }
     var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
+    // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
+    // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
+    var sent by remember { mutableStateOf(model.onlineQuery) }
+    LaunchedEffect(model.onlineQuery) {
+        if (model.onlineQuery != sent) {
+            sent = model.onlineQuery
+            text = model.onlineQuery
+            searching = text.isNotEmpty()
+        }
+    }
     var account by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     val works = model.onlineWorks
@@ -129,6 +139,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     LaunchedEffect(text) {
         if (text != model.onlineQuery) {
             delay(450)
+            sent = text
             model.onlineFilter(query = text)
         }
     }
