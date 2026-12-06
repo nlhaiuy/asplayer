@@ -57,8 +57,8 @@ data class OnlinePlaylist(val id: String, val name: String, val count: Int) {
     /** “标记”列表是站内的默认收藏夹。 */
     val label: String
         get() = when (name) {
-            "__SYS_PLAYLIST_MARKED" -> "我的收藏"
-            "__SYS_PLAYLIST_LIKED" -> "我的喜欢"
+            "__SYS_PLAYLIST_MARKED" -> "我标记的"
+            "__SYS_PLAYLIST_LIKED" -> "我喜欢的"
             else -> name
         }
 }

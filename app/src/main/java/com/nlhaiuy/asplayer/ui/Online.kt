@@ -91,7 +91,7 @@ import com.nlhaiuy.asplayer.data.OnlineClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val SOURCES = listOf("discover" to "发现", "marks" to "标记", "lists" to "列表")
+private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表")
 
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
@@ -192,7 +192,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
             works.isEmpty() && model.onlineLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
             works.isEmpty() -> Hint(
                 when (model.onlineSource) {
-                    "favorites" -> "还没有收藏，在作品页点“收藏”就会出现在这里"
+                    "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
                     else -> "没有找到作品"
@@ -503,7 +503,7 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
     val marks = model.workMarks
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.account == null) {
-            ActionPill(Icons.Rounded.AccountCircle, "登录后可收藏、标记", false) { account = true }
+            ActionPill(Icons.Rounded.AccountCircle, "登录后可标记、记录进度", false) { account = true }
         } else if (marks != null) {
             ActionPill(
                 if (marks.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -512,13 +512,13 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
             ) { model.toggleSystemList(work, "__SYS_PLAYLIST_LIKED") }
             ActionPill(
                 if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                if (marks.favorite) "已收藏" else "收藏",
+                if (marks.favorite) "已标记" else "标记",
                 marks.favorite,
             ) { model.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {
                 ActionPill(
                     Icons.Rounded.Flag,
-                    PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "标记",
+                    PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
@@ -530,7 +530,7 @@ private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
                         )
                     }
                     if (marks.progress != null) {
-                        DropdownMenuItem({ Text("清除标记") }, { menu = false; model.setProgress(work, null) })
+                        DropdownMenuItem({ Text("清除进度") }, { menu = false; model.setProgress(work, null) })
                     }
                 }
             }
