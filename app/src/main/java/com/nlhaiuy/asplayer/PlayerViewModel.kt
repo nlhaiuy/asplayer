@@ -405,6 +405,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         showHistory()
     }
 
+    /** 从正在播放的在线曲目回到它所属的作品页。 */
+    fun openOnlineFromTrack(uri: String) {
+        val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
+        if (!online) switchOnline(true)
+        openOnlineById(id)
+    }
+
     fun openOnlineWork(work: OnlineWork) {
         recordHistory(work)
         onlineWork = work

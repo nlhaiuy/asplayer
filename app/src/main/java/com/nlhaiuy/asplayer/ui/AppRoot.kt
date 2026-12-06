@@ -118,6 +118,11 @@ fun AppRoot(model: PlayerViewModel) {
                         settings = false
                         expanded = false
                     },
+                    onOpenOnline = {
+                        model.state.track?.let { track -> model.openOnlineFromTrack(track.uri) }
+                        settings = false
+                        expanded = false
+                    },
                 )
             }
         }
@@ -147,7 +152,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
         shadowElevation = 3.dp,
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(model.coverOf(track.uri), Modifier.size(52.dp), corner = 26.dp)
+            Cover(model.coverOf(track.uri), Modifier.size(54.dp), corner = 27.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -170,7 +175,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     strokeWidth = 2.5.dp,
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(44.dp)) {
+                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(46.dp)) {
                     Icon(
                         if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (state.playing) "暂停" else "播放",
@@ -181,7 +186,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             FilledTonalIconButton(
                 model::next,
                 IconButtonDefaults.shapes(),
-                Modifier.size(48.dp),
+                Modifier.size(54.dp),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ),

@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,6 +81,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     }
     val online = entry.code != null && model.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
+    // 目录默认折叠
+    val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
     fun search(text: String) {
         model.query = text
@@ -217,12 +222,29 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
             }
         }
         folders.forEach { (path, tracks) ->
+            val open = opened[path] == true
             item(key = "folder:$path") {
                 // 只显示作品目录以下的部分，如 “mp3 / SEなし”
                 val relative = path.substringAfter(entry.work.folderName, path).trim('/')
-                SectionTitle(relative.ifEmpty { "音频" }.replace("/", " / "))
+                val formats = tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/")
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                        .clickable { opened[path] = !open }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else "") + " · ${tracks.size}",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                }
             }
-            itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
+            if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
                 TrackItem(model, tracks, index, showCover = false)
             }
         }

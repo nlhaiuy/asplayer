@@ -99,15 +99,13 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Header(
             "音声库",
             onTitleClick = { model.switchOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
-                IconButton({ if (searchOpen) closeSearch() else searching = true }) {
-                    Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search, if (searchOpen) "关闭搜索" else "搜索")
-                }
                 Box {
                     IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -160,17 +158,9 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
                     }
                 }
-                Box(Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
-                        if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
-                        tracks(model, matched)
-                    }
-                    if (matched.isNotEmpty()) {
-                        FloatingActionButton(
-                            { model.shufflePlay(matched) },
-                            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 8.dp),
-                        ) { Icon(Icons.Rounded.Shuffle, "随机播放") }
-                    }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+                    if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
+                    tracks(model, matched)
                 }
             }
             else -> {
@@ -187,6 +177,14 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                 }
             }
         }
+    }
+    // 悬浮搜索按钮：所有分类页都能用，点开后再点一次关闭
+    if (works.isNotEmpty()) {
+        FloatingActionButton(
+            { if (searchOpen) closeSearch() else searching = true },
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 8.dp),
+        ) { Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search, if (searchOpen) "关闭搜索" else "搜索") }
+    }
     }
 }
 
