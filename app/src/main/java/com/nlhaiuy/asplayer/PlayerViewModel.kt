@@ -1,5 +1,9 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.data.OnlineException
+import com.nlhaiuy.asplayer.core.OnlinePage
+import com.nlhaiuy.asplayer.core.OnlineMarks
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import kotlinx.coroutines.CancellationException
 import com.nlhaiuy.asplayer.data.OnlineClient
 import com.nlhaiuy.asplayer.core.OnlineTracks
@@ -159,6 +163,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineWorkError by mutableStateOf<String?>(null)
         private set
+
+    /** 浏览来源：discover 发现 / favorites 收藏 / marks 收听标记 / lists 播放列表一览 / playlist 某个列表。 */
+    var onlineSource by mutableStateOf("discover")
+        private set
+    var onlineProgress by mutableStateOf("marked")
+        private set
+    var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
+        private set
+    var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
+        private set
+    var playlistsError by mutableStateOf<String?>(null)
+        private set
+    var workMarks by mutableStateOf<OnlineMarks?>(null)
+        private set
+    private var favoriteId: String? = null
     var account by mutableStateOf(store.onlineUser)
         private set
     private var onlinePage = 0
@@ -188,6 +207,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 搜索站内关键字，同时回到列表。 */
     fun onlineSearch(query: String) {
         closeOnlineWork()
+        onlineSource = "discover"
+        onlinePlaylist = null
         onlineFilter(query = query)
     }
 
@@ -199,15 +220,55 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineMore()
     }
 
+    /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
+    fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
+        onlineSource = source
+        onlineProgress = progress
+        onlinePlaylist = playlist
+        closeOnlineWork()
+        when (source) {
+            "lists" -> {
+                onlineJob?.cancel()
+                onlineWorks.clear()
+                onlineLoading = false
+                onlineError = null
+                loadPlaylists()
+            }
+            else -> onlineReload()
+        }
+    }
+
+    fun loadPlaylists() {
+        playlistsError = null
+        viewModelScope.launch {
+            try {
+                playlists = withContext(Dispatchers.IO) { OnlineClient.playlists() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                playlistsError = e.message ?: "加载失败"
+            }
+        }
+    }
+
     fun onlineMore() {
+        if (onlineSource == "lists") return
         if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size >= onlineTotal)) return
         val page = onlinePage + 1
         val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
+        val (source, progress, list) = Triple(onlineSource, onlineProgress, onlinePlaylist)
         onlineJob = viewModelScope.launch {
             onlineLoading = true
             onlineError = null
             try {
-                val result = withContext(Dispatchers.IO) { OnlineClient.works(page, order, subtitle, query) }
+                val result = withContext(Dispatchers.IO) {
+                    when (source) {
+                        "favorites" -> OnlineClient.playlistWorks(favoriteList(), page)
+                        "marks" -> OnlineClient.reviews(page, progress)
+                        "playlist" -> OnlineClient.playlistWorks(list?.id ?: return@withContext OnlinePage(emptyList(), 0), page)
+                        else -> OnlineClient.works(page, order, subtitle, query)
+                    }
+                }
                 store.onlineHost = OnlineClient.preferred
                 val known = onlineWorks.map { it.id }.toSet()
                 onlineWorks += result.works.filter { it.id !in known }
@@ -222,11 +283,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 默认收藏夹（站内的“标记”列表）。 */
+    private fun favoriteList(): String = favoriteId ?: OnlineClient.playlists()
+        .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
+        ?: throw OnlineException("找不到收藏夹")
+
     fun openOnlineWork(work: OnlineWork) {
         onlineWork = work
         onlineGroups = null
         onlineWorkError = null
+        workMarks = null
         workJob?.cancel()
+        if (account != null) loadMarks(work)
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
@@ -254,6 +322,84 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun loadMarks(work: OnlineWork) {
+        viewModelScope.launch {
+            try {
+                val marks = withContext(Dispatchers.IO) { OnlineClient.marks(work.id) }
+                if (onlineWork?.id == work.id) workMarks = marks
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 在后台执行账号操作，成功后更新本作品的状态；失败时提示原因。 */
+    private fun mutateMarks(work: OnlineWork, change: (OnlineMarks) -> OnlineMarks, request: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { request() }
+                workMarks = workMarks?.let(change)
+                // 收藏、标记列表里的内容已变化
+                if (onlineSource in setOf("favorites", "marks", "playlist")) onlineWorks.clear()
+                playlists = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "操作失败"
+            }
+        }
+    }
+
+    fun setProgress(work: OnlineWork, progress: String?) =
+        mutateMarks(work, { it.copy(progress = progress) }) { OnlineClient.setProgress(work.id, progress) }
+
+    fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
+        val has = workMarks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
+        mutateMarks(
+            work,
+            { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
+        ) {
+            if (has) OnlineClient.removeFromPlaylist(list.id, work.id) else OnlineClient.addToPlaylist(list.id, work.code)
+        }
+    }
+
+    fun toggleFavorite(work: OnlineWork) {
+        val list = workMarks?.lists?.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first ?: return
+        toggleList(work, list)
+    }
+
+    /** 新建播放列表并把当前作品放进去。 */
+    fun createPlaylist(name: String, work: OnlineWork?) {
+        viewModelScope.launch {
+            try {
+                val created = withContext(Dispatchers.IO) {
+                    OnlineClient.createPlaylist(name.trim()).also { if (work != null) OnlineClient.addToPlaylist(it.id, work.code) }
+                }
+                if (work != null) workMarks = workMarks?.let { it.copy(lists = it.lists + (created to true)) }
+                playlists = null
+                loadPlaylists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "创建失败"
+            }
+        }
+    }
+
+    fun deletePlaylist(list: OnlinePlaylist) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { OnlineClient.deletePlaylist(list.id) }
+                playlists = playlists?.filter { it.id != list.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "删除失败"
+            }
+        }
+    }
+
     fun closeOnlineWork() {
         workJob?.cancel()
         onlineWork = null
@@ -272,6 +418,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.onlineToken = result.token
         store.onlineUser = result.name
         account = result.name
+        favoriteId = null
+        playlists = null
+        onlineWork?.let(::loadMarks)
         null
     } catch (e: CancellationException) {
         throw e
@@ -284,6 +433,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.onlineToken = null
         store.onlineUser = null
         account = null
+        favoriteId = null
+        playlists = null
+        workMarks = null
+        if (onlineSource != "discover") onlineShow("discover")
     }
 
     fun setOnlineHost(address: String) {

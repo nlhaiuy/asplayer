@@ -1,5 +1,18 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.foundation.lazy.LazyColumn
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
+import com.nlhaiuy.asplayer.core.PROGRESS
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Add
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +89,8 @@ import com.nlhaiuy.asplayer.data.OnlineClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val SOURCES = listOf("discover" to "发现", "favorites" to "收藏", "marks" to "标记", "lists" to "列表")
+
 private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
 
 @Composable
@@ -92,6 +107,8 @@ private fun OnlineScreen(model: PlayerViewModel) {
     var text by rememberSaveable { mutableStateOf(model.onlineQuery) }
     var account by remember { mutableStateOf(false) }
     val works = model.onlineWorks
+    val discover = model.onlineSource == "discover"
+    BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
 
     LaunchedEffect(Unit) { if (works.isEmpty() && !model.onlineLoading && model.onlineError == null) model.onlineReload() }
     // 输入停顿后再搜，避免每个字都请求
@@ -108,7 +125,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                IconButton({
+                if (discover) IconButton({
                     if (searching) text = ""
                     searching = !searching
                 }) {
@@ -123,19 +140,46 @@ private fun OnlineScreen(model: PlayerViewModel) {
                 }
             },
         ) {
-            if (searching) {
+            if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
+            }
+            LazyRow(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(SOURCES) { (source, label) ->
+                    val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
+                    PillTab(label, selected) {
+                        when {
+                            source != "discover" && model.account == null -> account = true
+                            else -> model.onlineShow(source)
+                        }
+                    }
+                }
             }
             LazyRow(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-                item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
+                when (model.onlineSource) {
+                    "discover" -> {
+                        items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
+                        item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
+                    }
+                    "marks" -> items(PROGRESS) { (key, label) ->
+                        PillTab(label, model.onlineProgress == key) { model.onlineShow("marks", key) }
+                    }
+                    "playlist" -> {
+                        item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
+                        item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
+                    }
+                    else -> item { Spacer(Modifier.height(32.dp)) }
+                }
             }
         }
 
         when {
+            model.onlineSource == "lists" -> PlaylistList(model)
             works.isEmpty() && model.onlineError != null -> Column(
                 Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,7 +188,14 @@ private fun OnlineScreen(model: PlayerViewModel) {
                 Button(model::onlineReload) { Text("重试") }
             }
             works.isEmpty() && model.onlineLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
-            works.isEmpty() -> Hint("没有找到作品")
+            works.isEmpty() -> Hint(
+                when (model.onlineSource) {
+                    "favorites" -> "还没有收藏，在作品页点“收藏”就会出现在这里"
+                    "marks" -> "这个状态下还没有作品"
+                    "playlist" -> "这个列表还是空的"
+                    else -> "没有找到作品"
+                },
+            )
             else -> WorkGrid(model)
         }
     }
@@ -279,6 +330,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
+                AccountActions(model, work)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     work.circle?.let { Pill("社团 $it") { model.onlineSearch("\$circle:$it\$") } }
                     work.voices.forEach { Pill("CV $it") { model.onlineSearch("\$va:$it\$") } }
@@ -403,6 +455,7 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     scope.launch {
                         error = model.login(name, password)
                         busy = false
+                        if (error == null) onDismiss()
                     }
                 },
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
@@ -423,5 +476,157 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             TextButton({ model.setOnlineHost(""); host = model.onlineHost }) { Text("恢复默认") }
             TextButton({ model.setOnlineHost(host) }) { Text("应用") }
         }
+    }
+}
+
+
+@Composable
+private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp))
+            Text(text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** 收藏、收听标记、加入播放列表；未登录时给出登录入口。 */
+@Composable
+private fun AccountActions(model: PlayerViewModel, work: OnlineWork) {
+    var account by remember { mutableStateOf(false) }
+    var lists by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val marks = model.workMarks
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (model.account == null) {
+            ActionPill(Icons.Rounded.AccountCircle, "登录后可收藏、标记", false) { account = true }
+        } else if (marks != null) {
+            ActionPill(
+                if (marks.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (marks.favorite) "已收藏" else "收藏",
+                marks.favorite,
+            ) { model.toggleFavorite(work) }
+            Box {
+                ActionPill(
+                    Icons.Rounded.Bookmark,
+                    PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "标记",
+                    marks.progress != null,
+                ) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    PROGRESS.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            { Text(label) },
+                            { menu = false; model.setProgress(work, key) },
+                            trailingIcon = { if (marks.progress == key) Icon(Icons.Rounded.Check, null) },
+                        )
+                    }
+                    if (marks.progress != null) {
+                        DropdownMenuItem({ Text("清除标记") }, { menu = false; model.setProgress(work, null) })
+                    }
+                }
+            }
+            ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", marks.lists.any { !it.first.system && it.second }) { lists = true }
+        }
+    }
+    if (account) AccountSheet(model) { account = false }
+    if (lists) ListsSheet(model, work) { lists = false }
+}
+
+@Composable
+private fun ListsSheet(model: PlayerViewModel, work: OnlineWork, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    Sheet("加入播放列表", onDismiss) {
+        model.workMarks?.lists.orEmpty().forEach { (list, exist) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { model.toggleList(work, list) }
+                    .heightIn(min = 52.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(exist, { model.toggleList(work, list) })
+                Text(list.label, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge)
+                Text("${list.count}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
+            label = { Text("新建播放列表") },
+            trailingIcon = {
+                IconButton({ model.createPlaylist(name, work); name = "" }, enabled = name.isNotBlank()) {
+                    Icon(Icons.Rounded.Add, "创建并加入")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistList(model: PlayerViewModel) {
+    var name by remember { mutableStateOf("") }
+    var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
+    LaunchedEffect(model.account) { if (model.playlists == null && model.account != null) model.loadPlaylists() }
+    val lists = model.playlists
+    when {
+        lists == null && model.playlistsError != null -> Column(
+            Modifier.fillMaxWidth().padding(top = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Hint(model.playlistsError.orEmpty())
+            Button(model::loadPlaylists) { Text("重试") }
+        }
+        lists == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+        else -> LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+        ) {
+            items(lists, key = { it.id }) { list ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .clickable { model.onlineShow("playlist", playlist = list) }
+                        .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                        Alignment.Center,
+                    ) {
+                        Icon(
+                            if (list.name == "__SYS_PLAYLIST_MARKED") Icons.Rounded.Favorite else Icons.Rounded.PlaylistAdd,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!list.system) IconButton({ delete = list }) { Icon(Icons.Rounded.Delete, "删除列表") }
+                }
+            }
+            item {
+                OutlinedTextField(
+                    name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
+                    label = { Text("新建播放列表") },
+                    trailingIcon = {
+                        IconButton({ model.createPlaylist(name, null); name = "" }, enabled = name.isNotBlank()) {
+                            Icon(Icons.Rounded.Add, "创建")
+                        }
+                    },
+                )
+            }
+        }
+    }
+    delete?.let { list ->
+        AlertDialog(
+            onDismissRequest = { delete = null },
+            title = { Text("删除“${list.name}”？") },
+            text = { Text("列表里的作品不会被删除。") },
+            confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }) { Text("删除") } },
+            dismissButton = { TextButton({ delete = null }) { Text("取消") } },
+        )
     }
 }

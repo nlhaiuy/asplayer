@@ -2,7 +2,9 @@ package com.nlhaiuy.asplayer.data
 
 import android.net.Uri
 import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.list
@@ -79,8 +81,65 @@ object OnlineClient {
 
     private fun errorMessage(json: Any?): String? {
         val map = json.obj() ?: return null
-        return map.str("error")
+        val text = map.str("error")
+        if (text != null && (text.contains("jwt", true) || text.contains("authorization", true))) {
+            return "登录状态已失效，请重新登录"
+        }
+        return text
             ?: map["errors"].list().firstNotNullOfOrNull { it.obj()?.str("msg") }
+    }
+
+    private fun page(root: Any?): OnlinePage {
+        val map = root.obj() ?: throw OnlineException("返回内容无法识别")
+        val works = map["works"].list().mapNotNull { it.obj()?.let(OnlineWork::fromMap) }
+        return OnlinePage(works, map["pagination"].obj()?.long("totalCount")?.toInt() ?: works.size)
+    }
+
+    /** 本人按收听状态标记的作品。 */
+    fun reviews(page: Int, progress: String): OnlinePage =
+        page(call("/review?order=updated_at&sort=desc&page=$page&filter=$progress"))
+
+    fun playlists(): List<OnlinePlaylist> =
+        call("/playlist/get-playlists?page=1&pageSize=100&filterBy=all").obj()?.get("playlists").list()
+            .mapNotNull { it.obj()?.let(::playlist) }
+
+    private fun playlist(m: Map<*, *>): OnlinePlaylist? =
+        OnlinePlaylist(m.str("id") ?: return null, m.str("name") ?: return null, m.long("works_count").toInt())
+
+    fun playlistWorks(id: String, page: Int): OnlinePage =
+        page(call("/playlist/get-playlist-works?id=$id&page=$page&pageSize=20"))
+
+    /** 作品在本人各播放列表里的情况。 */
+    fun marks(workId: Long): OnlineMarks {
+        val lists = call("/playlist/get-work-exist-status-in-my-playlists?workID=$workId").list().mapNotNull { item ->
+            val m = item.obj() ?: return@mapNotNull null
+            playlist(m)?.let { it to (m["exist"] == true) }
+        }
+        return OnlineMarks(work(workId)?.progress, lists)
+    }
+
+    /** 传 null 清除标记。 */
+    fun setProgress(workId: Long, progress: String?) {
+        if (progress == null) call("/review?work_id=$workId", "DELETE")
+        else call("/review", "PUT", Json.write(mapOf("work_id" to workId, "progress" to progress)))
+    }
+
+    fun addToPlaylist(id: String, code: String) {
+        call("/playlist/add-works-to-playlist", "POST", Json.write(mapOf("id" to id, "works" to listOf(code))))
+    }
+
+    fun removeFromPlaylist(id: String, workId: Long) {
+        call("/playlist/remove-works-from-playlist", "POST", Json.write(mapOf("id" to id, "works" to listOf(workId))))
+    }
+
+    fun createPlaylist(name: String): OnlinePlaylist {
+        val body = Json.write(mapOf("name" to name, "description" to "", "privacy" to 0, "locale" to "zh-CN"))
+        return call("/playlist/create-playlist", "POST", body).obj()?.let(::playlist)
+            ?: throw OnlineException("创建失败")
+    }
+
+    fun deletePlaylist(id: String) {
+        call("/playlist/delete-playlist", "POST", Json.write(mapOf("id" to id)))
     }
 
     /** 关键字为空时列出全部；支持 `$va:名字$`、`$tag:标签$`、`$circle:社团$` 等站内语法。 */
@@ -88,10 +147,7 @@ object OnlineClient {
         val query = "order=$order&sort=desc&page=$page&pageSize=20&subtitle=${if (subtitleOnly) 1 else 0}" +
             "&includeTranslationWorks=true"
         val path = if (keyword.isBlank()) "/works?$query" else "/search/${Uri.encode(keyword.trim())}?$query"
-        val root = call(path).obj() ?: throw OnlineException("返回内容无法识别")
-        val works = root["works"].list().mapNotNull { it.obj()?.let(OnlineWork::fromMap) }
-        val total = root["pagination"].obj()?.long("totalCount")?.toInt() ?: works.size
-        return OnlinePage(works, total)
+        return page(call(path))
     }
 
     fun work(id: Long): OnlineWork? = call("/work/$id").obj()?.let(OnlineWork::fromMap)

@@ -16,6 +16,8 @@ data class OnlineWork(
     val durationSec: Long,
     /** 其他语言版本：名称与站内编号。 */
     val editions: List<Pair<String, Long>>,
+    /** 本人的收听标记：marked / listening / listened / replay / postponed，未标记为 null。 */
+    val progress: String? = null,
 ) {
     companion object {
         fun fromMap(m: Map<*, *>): OnlineWork? {
@@ -40,12 +42,39 @@ data class OnlineWork(
                         ?: return@mapNotNull null
                     (e.str("label") ?: other.toString()) to other
                 }.distinctBy { it.second },
+                progress = m.str("progress"),
             )
         }
     }
 }
 
 data class OnlinePage(val works: List<OnlineWork>, val total: Int)
+
+/** 播放列表。系统列表的名字以 __SYS_ 开头。 */
+data class OnlinePlaylist(val id: String, val name: String, val count: Int) {
+    val system: Boolean get() = name.startsWith("__SYS_")
+
+    /** “标记”列表是站内的默认收藏夹。 */
+    val label: String
+        get() = when (name) {
+            "__SYS_PLAYLIST_MARKED" -> "我的收藏"
+            "__SYS_PLAYLIST_LIKED" -> "我的喜欢"
+            else -> name
+        }
+}
+
+/** 一部作品在账号下的状态：收听标记与所在的播放列表。 */
+data class OnlineMarks(val progress: String?, val lists: List<Pair<OnlinePlaylist, Boolean>>) {
+    val favorite: Boolean get() = lists.any { (list, exist) -> exist && list.name == "__SYS_PLAYLIST_MARKED" }
+}
+
+val PROGRESS = listOf(
+    "marked" to "想听",
+    "listening" to "在听",
+    "listened" to "听过",
+    "replay" to "重听",
+    "postponed" to "搁置",
+)
 
 /** 作品的文件树：目录或文件。 */
 sealed interface OnlineNode {
