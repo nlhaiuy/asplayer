@@ -562,15 +562,20 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 
 @Composable
 private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick,
-        shape = RoundedCornerShape(50),
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+    // 去掉 48dp 最小触控高度，行与行之间不再多出空白
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(16.dp))
-            Text(text, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelLarge)
+        Surface(
+            onClick,
+            shape = RoundedCornerShape(50),
+            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        ) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(16.dp))
+                Text(text, Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
