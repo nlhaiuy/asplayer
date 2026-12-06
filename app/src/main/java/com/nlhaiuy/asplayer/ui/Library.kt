@@ -102,7 +102,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     Column(Modifier.fillMaxSize()) {
         Header(
             "音声库",
-            onTitleClick = { model.setOnline(true) },
+            onTitleClick = { model.switchOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 IconButton({ if (searchOpen) closeSearch() else searching = true }) {

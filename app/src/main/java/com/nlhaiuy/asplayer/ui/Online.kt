@@ -105,7 +105,7 @@ private fun OnlineScreen(model: PlayerViewModel) {
     Column(Modifier.fillMaxSize()) {
         Header(
             "asmr.one",
-            onTitleClick = { model.setOnline(false) },
+            onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 IconButton({

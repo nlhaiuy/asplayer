@@ -172,7 +172,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     val onlineHost: String get() = OnlineClient.preferred ?: OnlineClient.defaults.first()
 
-    fun setOnline(value: Boolean) {
+    fun switchOnline(value: Boolean) {
         online = value
         store.onlineMode = value
         if (value && onlineWorks.isEmpty()) onlineReload()
