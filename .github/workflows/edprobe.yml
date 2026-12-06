@@ -8,9 +8,10 @@ jobs:
     steps:
       - run: |
           H=https://api.asmr-200.com/api
-          echo "== tags of work"; curl -s -m 30 "$H/work/1683351" | jq -c '.tags, (keys)'
-          echo "== /tags"; curl -s -m 30 "$H/tags" | jq -c '.[0:3]' 
-          t() { echo "== $1"; curl -s -m 30 -G "$H/$2" "${@:3}" | jq -c '{total:.pagination.totalCount, n:(.works|length), first:(.works[0]|{source_id,rate_average_2dp,duration,age_category,price,dl_count})}'; }
+          echo "== tags of work"; curl -s -m 30 "$H/work/1683351" | jq -c '[.tags[] | {n:.name, zh:.i18n["zh-cn"].name, u:.upvote, d:.downvote, r:.voteRank, s:.voteStatus}]'
+          echo "== tag statuses over works"; curl -s -m 30 "$H/works?order=release&sort=desc&page=1&pageSize=20" | jq -c '[.works[].tags[] | .voteStatus] | group_by(.) | map({s:.[0], n:length})'
+          echo "== /tags"; curl -s -m 30 "$H/tags" | head -c 400
+          t() { echo "== $1"; curl -s -m 30 -G "$H/$2" "${@:3}" | jq -c "{total:.pagination.totalCount, n:(.works|length), first:(.works[0]|{source_id,rate_average_2dp,duration,age_category,price,dl_count})}'; }
           t "rate>=4.5 search" "search/%24rate%3A4.5%24" --data-urlencode "order=release" --data-urlencode "page=1"
           t "age adult search" "search/%24age%3Aadult%24" --data-urlencode "order=release" --data-urlencode "page=1"
           t "age general" "search/%24age%3Ageneral%24" --data-urlencode "order=release" --data-urlencode "page=1"
