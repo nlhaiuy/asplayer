@@ -205,11 +205,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 站内标签、声优、社团目录，登录后才取得到。 */
     var onlineCatalog by mutableStateOf<List<CatalogItem>?>(null)
         private set
-    private var catalogJob: Job? = null
+    private var onlineCatalogJob: Job? = null
 
     fun loadCatalog() {
-        if (onlineCatalog != null || account == null || catalogJob?.isActive == true) return
-        catalogJob = viewModelScope.launch {
+        if (onlineCatalog != null || account == null || onlineCatalogJob?.isActive == true) return
+        onlineCatalogJob = viewModelScope.launch {
             onlineCatalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
         }
     }
