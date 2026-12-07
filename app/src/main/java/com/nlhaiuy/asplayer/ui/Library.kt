@@ -221,26 +221,18 @@ internal fun PillTab(
     interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
     onClick: () -> Unit,
 ) {
-    // 去掉 48dp 最小触控高度，顶部几排选项不再被撑高
+    // 官方 FilterChip；去掉 48dp 最小触控高度，几排选项不会被撑高
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
-        Surface(
+        androidx.compose.material3.FilterChip(
             selected = selected,
             onClick = onClick,
+            label = { Text(label, maxLines = 1) },
             modifier = modifier,
-            shape = CircleShape,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            shape = androidx.compose.material3.FilterChipDefaults.shape,
             interactionSource = interactionSource,
-        ) {
-            Text(
-                label,
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.titleSmall,
-                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        )
     }
 }
 

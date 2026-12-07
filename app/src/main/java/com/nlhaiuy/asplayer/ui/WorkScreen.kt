@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
@@ -283,21 +284,22 @@ internal fun Pill(
     // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Box {
+            // 按 Material 3 的 Chip 规格：高 32dp、8dp 圆角、labelLarge 文字
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.heightIn(min = androidx.compose.material3.AssistChipDefaults.Height),
+                shape = androidx.compose.material3.AssistChipDefaults.shape,
                 color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
                 contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 else MaterialTheme.colorScheme.contentColorFor(container),
                 border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
             ) {
-                Text(
-                    text,
-                    Modifier
-                        .combinedClickable(onClick = onClick, onLongClick = { if (actions.isEmpty()) copy(text) else menu = true })
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
+                Box(
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = { if (actions.isEmpty()) copy(text) else menu = true })
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
             }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("复制") }, { menu = false; copy(text) })
