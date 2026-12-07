@@ -52,6 +52,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,7 +185,11 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     if (works.isNotEmpty()) {
         FloatingActionButton(
             { if (searchOpen) closeSearch() else searching = true },
-            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 8.dp),
+            // 弹出输入法时跟着抬高，不被键盘盖住
+            Modifier.align(Alignment.BottomEnd).padding(
+                end = 16.dp,
+                bottom = maxOf(WindowInsets.ime.asPaddingValues().calculateBottomPadding(), bottom) + 8.dp,
+            ),
         ) { Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search, if (searchOpen) "关闭搜索" else "搜索") }
     }
     }

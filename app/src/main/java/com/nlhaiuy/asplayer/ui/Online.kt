@@ -66,6 +66,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -92,7 +96,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineFilters
-import com.nlhaiuy.asplayer.core.OnlineToken
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
@@ -114,10 +118,10 @@ internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model, onSettings) }
 }
 
-/** 长按芯片的菜单：收藏或取消收藏，以及从搜索里排除。 */
+/** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
 private fun PlayerViewModel.pillActions(kind: String, name: String): List<Pair<String, () -> Unit>> = listOf(
     (if (isFavorite(kind, name)) "取消收藏" else "收藏") to { toggleFavorite(kind, name) },
-    "排除这个${OnlineKinds.label(kind)}" to { onlineAddToken(OnlineToken(kind, name, true)) },
+    "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
 )
 
 private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =
@@ -125,18 +129,22 @@ private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =
 
 private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
 
-/** 搜索框下面的联想：没输入时是收藏，输入后是匹配的标签、声优、社团。 */
+/**
+ * 搜索框下面的联想：没输入（或刚输完一个词）时是收藏，输入时按正在输的最后一个词联想标签、声优、社团。
+ * 点中后把那个词换成 `$类型:名称$` 并留一个空格，可以接着输入下一个词条。
+ */
 @Composable
-private fun SearchAssist(model: PlayerViewModel, text: String) {
+private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) -> Unit) {
     LaunchedEffect(model.account) { model.loadCatalog() }
-    val items: List<Pair<String, String>> = if (text.isBlank()) {
+    val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
+    val items: List<Pair<String, String>> = if (last.isBlank()) {
         model.favorites.map { it.kind to it.name }
     } else {
-        model.onlineCatalog?.let { OnlineKinds.suggest(it, text, 4) }.orEmpty().map { it.kind to it.name }
+        model.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { it.kind to it.name }
     }
     if (items.isEmpty()) {
         val hint = when {
-            text.isBlank() -> if (model.favorites.isEmpty()) "长按作品页里的标签、声优、社团可以收藏，收藏的会显示在这里" else null
+            last.isBlank() -> if (model.favorites.isEmpty()) "多个词条用空格分隔；长按作品页里的标签、声优、社团可以收藏" else null
             model.account == null -> "登录后输入时会联想标签、声优、社团"
             model.onlineCatalog == null -> "正在加载联想…"
             else -> null
@@ -152,11 +160,8 @@ private fun SearchAssist(model: PlayerViewModel, text: String) {
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
-                actions = listOf(
-                    (if (model.isFavorite(kind, name)) "取消收藏" else "收藏") to { model.toggleFavorite(kind, name) },
-                    "排除这个${OnlineKinds.label(kind)}" to { model.onlineAddToken(OnlineToken(kind, name, true)) },
-                ),
-            ) { model.onlineSearch(searchToken(kind, name)) }
+                actions = model.pillActions(kind, name),
+            ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
         }
     }
 }
@@ -195,18 +200,13 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Header(
             "asmr.one",
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                if (discover) IconButton({
-                    if (searching) text = ""
-                    searchOpen = !searching
-                }) {
-                    Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索")
-                }
                 IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 IconButton({ account = true }) {
                     Icon(
@@ -219,7 +219,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         ) {
             if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
-                SearchAssist(model, text)
+                SearchAssist(model, text) { text = it }
             }
             LazyRow(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
@@ -242,10 +242,9 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 when (model.onlineSource) {
                     "discover" -> {
                         items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-                        item { PillTab("仅字幕", model.onlineSubtitleOnly) { model.onlineFilter(subtitleOnly = !model.onlineSubtitleOnly) } }
                         item {
-                            val n = model.onlineFilters.count
-                            PillTab(if (n > 0) "高级 · $n" else "高级搜索", n > 0) { filterSheet = true }
+                            val n = model.onlineFilters.count + if (model.onlineSubtitleOnly) 1 else 0
+                            PillTab(if (n > 0) "筛选 · $n" else "筛选", n > 0) { filterSheet = true }
                         }
                     }
                     "marks" -> items(PROGRESS) { (key, label) ->
@@ -284,81 +283,49 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             else -> WorkGrid(model)
         }
     }
+    if (discover) {
+        // 悬浮搜索按钮：弹出输入法时跟着抬高，不被键盘盖住
+        val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        FloatingActionButton(
+            {
+                if (searching) text = ""
+                searchOpen = !searching
+            },
+            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = maxOf(ime, LocalBottomInset.current) + 8.dp),
+        ) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索") }
+    }
+    }
     if (account) AccountSheet(model) { account = false }
     if (filterSheet) FilterSheet(model) { filterSheet = false }
 }
 
-/** 高级搜索：评分、销量、时长、分级，以及包含或排除的标签、声优、社团；用站内搜索语法实现，可与关键字叠加。 */
+/** 筛选：改一项就立即生效，列表在后面刷新；字幕、评分、销量、时长、分级都用站内搜索语法实现，可与关键字叠加。 */
 @Composable
 private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
-    var draft by remember { mutableStateOf(model.onlineFilters) }
-    var exclude by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("") }
-    LaunchedEffect(model.account) { model.loadCatalog() }
-    Sheet("高级搜索", onDismiss) {
-        Text("标签 · 声优 · 社团", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PillTab("包含", !exclude) { exclude = false }
-            PillTab("排除", exclude) { exclude = true }
+    val f = model.onlineFilters
+    Sheet("筛选", onDismiss) {
+        FilterGroup("字幕", listOf(false to "不限", true to "有字幕"), model.onlineSubtitleOnly) {
+            model.onlineFilter(subtitleOnly = it == true)
         }
-        androidx.compose.material3.OutlinedTextField(
-            input,
-            { input = it },
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            singleLine = true,
-            placeholder = { Text(if (exclude) "输入要排除的名称" else "输入要包含的名称") },
-        )
-        fun add(kind: String, name: String) {
-            draft = draft.copy(chips = draft.chips.filter { !(it.kind == kind && it.name == name) } + OnlineToken(kind, name, exclude))
-            input = ""
+        FilterGroup("评分", OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") }, f.rate) {
+            model.onlineFilter(filters = f.copy(rate = it))
         }
-        val found = if (input.isBlank()) emptyList() else model.onlineCatalog?.let { OnlineKinds.suggest(it, input, 4) }.orEmpty()
-        if (found.isNotEmpty()) {
-            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                found.forEach { Pill("${OnlineKinds.label(it.kind)} · ${it.name}") { add(it.kind, it.name) } }
-            }
-        } else if (input.isNotBlank()) {
-            Text(
-                if (model.account == null) "登录后可联想；也可以直接添加为标签"
-                else if (model.onlineCatalog == null) "正在加载联想…" else "没有匹配的，可直接添加为标签",
-                Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Pill("添加标签 · ${input.trim()}") { add("tag", input.trim()) }
+        FilterGroup("销量", OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") }, f.sell) {
+            model.onlineFilter(filters = f.copy(sell = it))
         }
-        if (draft.chips.isNotEmpty()) {
-            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                draft.chips.forEach { chip ->
-                    Pill(
-                        (if (chip.exclude) "排除 " else "") + chip.name,
-                        if (chip.exclude) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                    ) { draft = draft.copy(chips = draft.chips - chip) }
-                }
-            }
-            Text("点条件可以移除", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (model.favorites.isNotEmpty()) {
-            Text("我收藏的", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                model.favorites.forEach { fav ->
-                    Pill("${OnlineKinds.label(fav.kind)} · ${fav.name}", actions = listOf("取消收藏" to { model.toggleFavorite(fav.kind, fav.name) })) {
-                        add(fav.kind, fav.name)
-                    }
-                }
-            }
-        }
-        FilterGroup("评分", OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") }, draft.rate) { draft = draft.copy(rate = it) }
-        FilterGroup("销量", OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") }, draft.sell) { draft = draft.copy(sell = it) }
         FilterGroup(
             "时长",
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> if (m < 60) "≥ ${m}分钟" else "≥ ${m / 60}小时" } ?: "不限") },
-            draft.durationMin,
-        ) { draft = draft.copy(durationMin = it) }
-        FilterGroup("分级", OnlineFilters.AGES, draft.age) { draft = draft.copy(age = it) }
+            f.durationMin,
+        ) { model.onlineFilter(filters = f.copy(durationMin = it)) }
+        FilterGroup("分级", OnlineFilters.AGES, f.age) { model.onlineFilter(filters = f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            androidx.compose.material3.OutlinedButton({ draft = OnlineFilters() }, Modifier.weight(1f)) { Text("重置") }
-            Button({ model.onlineFilter(filters = draft); onDismiss() }, Modifier.weight(1f)) { Text("应用") }
+            androidx.compose.material3.OutlinedButton(
+                { model.onlineFilter(filters = OnlineFilters(), subtitleOnly = false) },
+                Modifier.weight(1f),
+                enabled = f.count > 0 || model.onlineSubtitleOnly,
+            ) { Text("重置") }
+            Button(onDismiss, Modifier.weight(1f)) { Text("完成") }
         }
     }
 }
