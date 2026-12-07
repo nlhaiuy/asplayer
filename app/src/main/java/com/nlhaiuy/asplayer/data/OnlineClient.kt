@@ -162,7 +162,7 @@ object OnlineClient {
                     "keyword" to keyword.trim().ifEmpty { " " },
                     "page" to page,
                     "pageSize" to 20,
-                    "subtitle" to subtitleOnly,
+                    "subtitle" to (if (subtitleOnly) 1 else 0),
                     "localSubtitledWorks" to emptyList<Any>(),
                     "withPlaylistStatus" to emptyList<Any>(),
                 ),
