@@ -202,9 +202,9 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
 internal fun PillTab(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
+    onClick: () -> Unit,
 ) {
     // 去掉 48dp 最小触控高度，顶部几排选项不再被撑高
     androidx.compose.runtime.CompositionLocalProvider(

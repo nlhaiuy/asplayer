@@ -457,7 +457,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.pillItem(label: String,
     customItem(
         buttonGroupContent = {
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            PillTab(label, selected, onClick, Modifier.animateWidth(source), source)
+            PillTab(label, selected, Modifier.animateWidth(source), source, onClick)
         },
         menuContent = {},
     )
