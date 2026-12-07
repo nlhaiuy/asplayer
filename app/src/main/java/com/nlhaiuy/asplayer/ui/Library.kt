@@ -112,19 +112,33 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
             onTitleClick = { model.switchOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
-                Box {
-                    IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
-                        SortMode.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                { Text(mode.label) },
-                                { sort = mode; sortMenu = false },
-                                trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
-                            )
-                        }
-                    }
+                // 排序和设置是一组图标按钮：按下一个，相邻的让位
+                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
+                    customItem(
+                        buttonGroupContent = {
+                            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            Box {
+                                IconButton(
+                                    { sortMenu = true },
+                                    androidx.compose.material3.IconButtonDefaults.shapes(),
+                                    Modifier.animateWidth(source),
+                                    interactionSource = source,
+                                ) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
+                                DropdownMenu(sortMenu, { sortMenu = false }) {
+                                    SortMode.entries.forEach { mode ->
+                                        DropdownMenuItem(
+                                            { Text(mode.label) },
+                                            { sort = mode; sortMenu = false },
+                                            trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        menuContent = {},
+                    )
+                    iconItem(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 }
-                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }

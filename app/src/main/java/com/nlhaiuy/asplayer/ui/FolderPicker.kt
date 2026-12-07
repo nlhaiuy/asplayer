@@ -161,7 +161,13 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
             onBack = up,
             actions = { IconButton(onClose) { Icon(Icons.Rounded.Close, "关闭") } },
         ) {
-            if (volumes.size > 1) {
+            if (volumes.size in 2..4) {
+                ConnectedTabs(
+                    volumes.map { it to it.name },
+                    { it == volume },
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                ) { path = it.dir.path }
+            } else if (volumes.size > 4) {
                 LazyRow(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
