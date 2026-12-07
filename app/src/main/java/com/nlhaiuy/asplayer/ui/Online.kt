@@ -334,12 +334,19 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         FloatingActionButton(
             {
-                // 关闭搜索会清除搜索条件
-                if (searching) {
-                    text = ""
-                    filterText = ""
+                // 关闭搜索：直接回到搜索之前的页面，不刷新
+                when {
+                    local -> {
+                        if (searching) filterText = ""
+                        model.onlineSearchOpen = !searching
+                    }
+                    !searching -> model.openOnlineSearch()
+                    model.onlineBackStack.isNotEmpty() -> model.onlineBack()
+                    else -> {
+                        text = ""
+                        model.onlineSearchOpen = false
+                    }
                 }
-                model.onlineSearchOpen = !searching
             },
             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = maxOf(ime, LocalBottomInset.current) + 8.dp),
         ) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索") }

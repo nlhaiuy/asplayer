@@ -285,6 +285,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 搜索站内关键字，同时回到列表。 */
+    /** 记下现在所在的页面（含列表内容、打开着的作品和滚动位置），返回键或关闭搜索时原样回到这里。 */
+    private fun pushBack() {
+        onlineBackStack += OnlineBack(
+            onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
+            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll, onlineSearchOpen,
+        )
+        if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
+    }
+
+    /** 点搜索按钮展开搜索框；先记下当前页面，关闭搜索时不刷新直接回到这里。 */
+    fun openOnlineSearch() {
+        pushBack()
+        onlineSearchOpen = true
+    }
+
     /** 搜索框是否展开：点标签搜索时展开，让人看到条件并能继续叠加。 */
     var onlineSearchOpen by mutableStateOf(false)
 
@@ -292,12 +307,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onlineSearch(token: String) {
         val base = if (onlineSource == "discover") onlineQuery.trim() else ""
         val query = if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
-        // 记下现在所在的页面（含列表内容、打开着的作品和滚动位置），返回键原样回到这里
-        onlineBackStack += OnlineBack(
-            onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
-            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll, onlineSearchOpen,
-        )
-        if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
+        pushBack()
         closeOnlineWork()
         onlineSource = "discover"
         onlinePlaylist = null
