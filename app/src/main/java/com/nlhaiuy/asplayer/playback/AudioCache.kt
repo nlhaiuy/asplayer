@@ -73,14 +73,19 @@ object AudioCache {
 
     /** 把一个地址整个下载进缓存。run() 会阻塞，cancel() 可以从别的线程中断。 */
     class Prefetch(context: Context, uri: String) {
-        private val writer = CacheWriter(
-            cached(context).createDataSource(),
-            DataSpec(Uri.parse(uri)),
-            null,
-        ) { requestLength, _, _ -> if (requestLength > PREFETCH_MAX) cancel() }
+        private var writer: CacheWriter? = null
 
-        fun run() = writer.cache()
-        fun cancel() = writer.cancel()
+        init {
+            writer = CacheWriter(
+                cached(context).createDataSource(),
+                DataSpec(Uri.parse(uri)),
+                null,
+                CacheWriter.ProgressListener { requestLength, _, _ -> if (requestLength > PREFETCH_MAX) writer?.cancel() },
+            )
+        }
+
+        fun run() = writer!!.cache()
+        fun cancel() = writer?.cancel()
     }
 
     private class Routing(private val local: DataSource, private val remote: DataSource) : DataSource {
