@@ -405,14 +405,27 @@ private fun <T : Any> FilterGroup(
     var input by remember(selected) { mutableStateOf("") }
     val parsed = custom.parse(input.trim())
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+        // 紧凑的输入框：高度 36dp，提示文字放在框里
+        androidx.compose.foundation.text.BasicTextField(
             input,
             { input = it },
-            Modifier.weight(1f),
+            Modifier.weight(1f).height(36.dp),
             singleLine = true,
-            label = { Text(custom.label) },
-            isError = input.isNotBlank() && parsed == null,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = if (input.isNotBlank() && parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number),
+            decorationBox = { inner ->
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
+                    Alignment.CenterStart,
+                ) {
+                    if (input.isEmpty()) Text(custom.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    inner()
+                }
+            },
         )
         TextButton({ parsed?.let(onSelect) }, enabled = parsed != null) { Text("应用") }
     }
