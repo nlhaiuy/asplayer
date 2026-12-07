@@ -568,7 +568,21 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFFFB300), "%.1f".format(work.rating), "(${work.ratingCount})")
                     if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, MaterialTheme.colorScheme.primary, TextRules.time(work.durationSec * 1000))
                     if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, MaterialTheme.colorScheme.primary, count(work.downloads))
-                    work.ageLabel?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
+                    work.ageLabel?.let { label ->
+                        // 分级用不同颜色：全年龄绿、R15 橙、R18 红
+                        val color = when (label) {
+                            "全年龄" -> Color(0xFF2E9E5B)
+                            "R15" -> Color(0xFFF08C00)
+                            "R18" -> Color(0xFFE53935)
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
+                        Text(
+                            label,
+                            Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = color,
+                        )
+                    }
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Button(
