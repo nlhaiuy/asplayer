@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ButtonGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -103,16 +104,20 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).then(back)) { Lines(model) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
-            }
-            Text(
-                "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+            val minus = remember { MutableInteractionSource() }
+            val plus = remember { MutableInteractionSource() }
+            ButtonGroup {
+                IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(minus), interactionSource = minus) {
+                    Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+                }
+                Text(
+                    "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(plus), interactionSource = plus) {
+                    Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+                }
             }
             Spacer(Modifier.weight(1f))
             TextButton(pick) { Text("更换字幕") }

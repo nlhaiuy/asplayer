@@ -29,6 +29,9 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -167,8 +170,12 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // 播放和下一曲是一组按钮：按下一个，另一个让位
+            val playSource = remember { MutableInteractionSource() }
+            val nextSource = remember { MutableInteractionSource() }
+            ButtonGroup(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
-            Box(Modifier.size(46.dp), Alignment.Center) {
+            Box(Modifier.animateWidth(playSource).size(46.dp), Alignment.Center) {
                 CircularProgressIndicator(
                     progress = {
                         if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
@@ -178,23 +185,24 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     strokeWidth = 2.5.dp,
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(39.dp)) {
+                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(39.dp), interactionSource = playSource) {
                     Icon(
                         if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (state.playing) "暂停" else "播放",
                     )
                 }
             }
-            Spacer(Modifier.width(6.dp))
             FilledTonalIconButton(
                 model::next,
                 IconButtonDefaults.shapes(),
-                Modifier.size(46.dp),
+                Modifier.animateWidth(nextSource).size(46.dp),
+                interactionSource = nextSource,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ),
             ) {
                 Icon(Icons.Rounded.SkipNext, "下一曲")
+            }
             }
         }
     }

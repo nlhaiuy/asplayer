@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.basicMarquee
@@ -269,26 +271,38 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
 @Composable
 private fun Transport(model: PlayerViewModel) {
     val playing = model.state.playing
-    Row(
+    // 按钮组：按下一个按钮时，它会变宽，相邻的按钮跟着让位
+    val sources = remember { List(5) { MutableInteractionSource() } }
+    ButtonGroup(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SeekButton(SKIP_BACK, forward = false) { model.skip(-SKIP_BACK) }
-        IconButton(model::previous, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
+        SeekButton(SKIP_BACK, forward = false, sources[0], Modifier.animateWidth(sources[0])) { model.skip(-SKIP_BACK) }
+        IconButton(
+            model::previous,
+            IconButtonDefaults.shapes(),
+            Modifier.animateWidth(sources[1]).size(56.dp),
+            interactionSource = sources[1],
+        ) {
             Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(32.dp))
         }
-        PlayButton(playing, model::toggle)
-        IconButton(model::next, IconButtonDefaults.shapes(), Modifier.size(56.dp)) {
+        PlayButton(playing, sources[2], Modifier.animateWidth(sources[2]), model::toggle)
+        IconButton(
+            model::next,
+            IconButtonDefaults.shapes(),
+            Modifier.animateWidth(sources[3]).size(56.dp),
+            interactionSource = sources[3],
+        ) {
             Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(32.dp))
         }
-        SeekButton(SKIP_FORWARD, forward = true) { model.skip(SKIP_FORWARD) }
+        SeekButton(SKIP_FORWARD, forward = true, sources[4], Modifier.animateWidth(sources[4])) { model.skip(SKIP_FORWARD) }
     }
 }
 
 /** 暂停时为淡色圆形，播放时为实色圆形；按下时短暂收成圆角。 */
 @Composable
-private fun PlayButton(playing: Boolean, onToggle: () -> Unit) {
+private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modifier: Modifier, onToggle: () -> Unit) {
     val motion = MaterialTheme.motionScheme
     FilledIconToggleButton(
         checked = playing,
@@ -298,7 +312,8 @@ private fun PlayButton(playing: Boolean, onToggle: () -> Unit) {
             pressedShape = RoundedCornerShape(14.dp),
             checkedShape = CircleShape,
         ),
-        modifier = Modifier.size(66.dp),
+        modifier = modifier.size(66.dp),
+        interactionSource = source,
         colors = IconButtonDefaults.filledIconToggleButtonColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -325,9 +340,14 @@ private fun PlayButton(playing: Boolean, onToggle: () -> Unit) {
 
 /** 环形箭头里写秒数；快进是后退图标的镜像。 */
 @Composable
-private fun SeekButton(seconds: Int, forward: Boolean, onClick: () -> Unit) {
+private fun SeekButton(seconds: Int, forward: Boolean, source: MutableInteractionSource, modifier: Modifier, onClick: () -> Unit) {
     val label = "${if (forward) "前进" else "后退"} $seconds 秒"
-    IconButton(onClick, IconButtonDefaults.shapes(), Modifier.size(48.dp).semantics { contentDescription = label }) {
+    IconButton(
+        onClick,
+        IconButtonDefaults.shapes(),
+        modifier.size(48.dp).semantics { contentDescription = label },
+        interactionSource = source,
+    ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Replay, null, Modifier.size(34.dp).scale(if (forward) -1f else 1f, 1f))
             Text("$seconds", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp)
