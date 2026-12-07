@@ -189,7 +189,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var filterText by remember { mutableStateOf("") }
     val discoverNow = model.onlineSource == "discover"
     val local = !discoverNow && model.onlineSource != "lists"
-    // 关闭搜索只收起输入框，当前结果原样保留，不刷新；条件显示在下面的芯片里，点它才清除
+    // 关闭搜索只收起输入框，当前结果原样保留，不刷新；再次打开搜索时输入框里还是原来的内容
     val searching = searchOpen
     LaunchedEffect(model.onlineSource) {
         filterText = ""
@@ -275,12 +275,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 contentPadding = PaddingValues(start = 16.dp, end = if (discover) 4.dp else 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (!searching && discover && model.onlineQuery.isNotEmpty()) item {
-                    PillTab("搜索：${model.onlineQuery}  ✕", true) { text = "" }
-                }
-                if (!searching && local && filterText.isNotEmpty()) item {
-                    PillTab("筛选：$filterText  ✕", true) { filterText = "" }
-                }
                 when (model.onlineSource) {
                     "discover" -> {
                         items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
