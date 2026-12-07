@@ -84,10 +84,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) {
-        model.query = text
-        model.openWorks.clear()
-    }
+    fun search(text: String) = model.localSearch(text)
 
     Page(
         entry.code ?: "作品",

@@ -646,6 +646,23 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val openWorks = mutableStateListOf<String>()
     var query by mutableStateOf("")
 
+    /** 点标签、声优等搜索之前的本地页面（搜索词和打开着的作品），按返回键依次回去。 */
+    val localBackStack = mutableStateListOf<Pair<String, List<String>>>()
+
+    fun localSearch(text: String) {
+        localBackStack += query to openWorks.toList()
+        if (localBackStack.size > 20) localBackStack.removeAt(0)
+        query = text
+        openWorks.clear()
+    }
+
+    fun localBack() {
+        val (previous, works) = localBackStack.removeLastOrNull() ?: return
+        query = previous
+        openWorks.clear()
+        openWorks.addAll(works)
+    }
+
     private var trackKey: String? = null
     private var subtitleKey: String? = null
     private var catalogJob: Job? = null
