@@ -371,10 +371,12 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 
 /** 作品页信息行里的一项：图标和文字间距、字号统一。 */
 @Composable
-private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String) {
+private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String, suffix: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(icon, null, Modifier.size(16.dp), tint = tint)
         Text(text, style = MaterialTheme.typography.labelLarge, color = tint.takeIf { it != Color(0xFFFFB300) } ?: MaterialTheme.colorScheme.onSurface)
+        // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
+        if (suffix != null) Text(suffix, Modifier.padding(start = 0.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -563,7 +565,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFFFB300), "%.1f（${work.ratingCount}）".format(work.rating))
+                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFFFB300), "%.1f".format(work.rating), "(${work.ratingCount})")
                     if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, MaterialTheme.colorScheme.primary, TextRules.time(work.durationSec * 1000))
                     if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, MaterialTheme.colorScheme.primary, count(work.downloads))
                     work.ageLabel?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
