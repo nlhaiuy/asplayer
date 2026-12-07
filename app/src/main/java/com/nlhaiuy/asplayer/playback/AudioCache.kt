@@ -1,7 +1,6 @@
 package com.nlhaiuy.asplayer.playback
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -22,7 +21,7 @@ import java.io.File
 @OptIn(UnstableApi::class)
 object AudioCache {
     private const val LIMIT = 2L * 1024 * 1024 * 1024
-    private const val PREFETCH_MAX = 400L * 1024 * 1024
+    private const val PREFETCH_BYTES = 8L * 1024 * 1024
 
     @Volatile private var cache: SimpleCache? = null
 
@@ -67,25 +66,17 @@ object AudioCache {
         return DataSource.Factory { Routing(DefaultDataSource.Factory(app).createDataSource(), remote.createDataSource()) }
     }
 
-    /** 按流量计费的网络（移动数据）上不整首预下载。 */
-    fun metered(context: Context): Boolean =
-        context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: false
-
-    /** 把一个地址整个下载进缓存。run() 会阻塞，cancel() 可以从别的线程中断。 */
+    /** 把一个地址开头的一段（约 8 MB）下载进缓存。run() 会阻塞，cancel() 可以从别的线程中断。 */
     class Prefetch(context: Context, uri: String) {
-        private var writer: CacheWriter? = null
+        private val writer = CacheWriter(
+            cached(context).createDataSource(),
+            DataSpec.Builder().setUri(Uri.parse(uri)).setLength(PREFETCH_BYTES).build(),
+            null,
+            null,
+        )
 
-        init {
-            writer = CacheWriter(
-                cached(context).createDataSource(),
-                DataSpec(Uri.parse(uri)),
-                null,
-                CacheWriter.ProgressListener { requestLength, _, _ -> if (requestLength > PREFETCH_MAX) writer?.cancel() },
-            )
-        }
-
-        fun run() = writer!!.cache()
-        fun cancel() = writer?.cancel()
+        fun run() = writer.cache()
+        fun cancel() = writer.cancel()
     }
 
     private class Routing(private val local: DataSource, private val remote: DataSource) : DataSource {

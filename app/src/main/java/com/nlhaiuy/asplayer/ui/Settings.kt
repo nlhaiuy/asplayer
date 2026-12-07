@@ -160,7 +160,7 @@ private fun CacheSection(model: PlayerViewModel) {
         SwitchRow(
             "预加载下一首",
             model.settings.preloadNext,
-            detail = "提前缓冲下一首；在 Wi-Fi 等非流量计费网络下会整首下载，听过的在线音频也会缓存",
+            detail = "当前这首快播完时，先把下一首的开头下载好；听过的在线音频也会缓存",
         ) { v -> model.updateSettings { it.copy(preloadNext = v) } }
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
         SettingRow(

@@ -173,6 +173,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineError by mutableStateOf<String?>(null)
         private set
+    /** 点标签、声优等搜索之前的页面，按返回键依次回去。 */
+    val onlineBackStack = mutableStateListOf<OnlineBack>()
     var onlineWork by mutableStateOf<OnlineWork?>(null)
         private set
     var onlineGroups by mutableStateOf<List<OnlineGroup>?>(null)
@@ -284,11 +286,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 搜索站内关键字，同时回到列表。 */
     fun onlineSearch(query: String) {
+        // 记下现在所在的页面（含打开着的作品），返回键可以回到这里
+        onlineBackStack += OnlineBack(onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineWork)
+        if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
         closeOnlineWork()
         onlineSource = "discover"
         onlinePlaylist = null
         onlineFilter(query = query)
     }
+
+    /** 返回到点标签搜索之前的页面；没有可返回的页面时什么也不做。 */
+    fun onlineBack() {
+        val s = onlineBackStack.removeLastOrNull() ?: return
+        restoringBack = true
+        if (s.source == "discover") {
+            closeOnlineWork()
+            onlineSource = "discover"
+            onlinePlaylist = null
+            onlineFilter(query = s.query)
+        } else {
+            onlineShow(s.source, s.progress, s.playlist)
+        }
+        restoringBack = false
+        s.work?.let { openOnlineWork(it) }
+    }
+
+    private var restoringBack = false
 
     fun onlineReload() {
         onlineJob?.cancel()
@@ -301,6 +324,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
+        if (!restoringBack) onlineBackStack.clear()
         onlineSource = source
         onlineProgress = progress
         onlinePlaylist = playlist
@@ -1307,3 +1331,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         MediaController.releaseFuture(controllerFuture)
     }
 }
+
+/** 在线页的一个可返回位置：来源、关键字，以及当时打开的作品（没有则为 null）。 */
+class OnlineBack(
+    val source: String,
+    val progress: String,
+    val playlist: OnlinePlaylist?,
+    val query: String,
+    val work: OnlineWork?,
+)

@@ -185,7 +185,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
     // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
     var text by remember { mutableStateOf(model.onlineQuery) }
-    val searching = searchOpen || text.isNotEmpty()
+    // 进度、历史、某个列表里的搜索只在已加载的作品里筛选，不去请求站内
+    var filterText by remember { mutableStateOf("") }
+    val discoverNow = model.onlineSource == "discover"
+    val local = !discoverNow && model.onlineSource != "lists"
+    val searching = searchOpen || (if (discoverNow) text.isNotEmpty() else filterText.isNotEmpty())
+    LaunchedEffect(model.onlineSource) {
+        filterText = ""
+        if (!discoverNow) searchOpen = false
+    }
     // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(model.onlineQuery) }
@@ -204,7 +212,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     LaunchedEffect(Unit) { if (works.isEmpty() && !model.onlineLoading && model.onlineError == null) model.onlineReload() }
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
-        if (text != model.onlineQuery) {
+        if (model.onlineSource == "discover" && text != model.onlineQuery) {
             delay(450)
             sent = text
             model.onlineFilter(query = text)
@@ -231,6 +239,8 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
                 SearchAssist(model, text) { text = it }
+            } else if (searching && local) {
+                SearchField(filterText, focus = filterText.isEmpty(), hint = "在已加载的作品里筛选") { filterText = it }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(
@@ -315,15 +325,18 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model)
+            else -> WorkGrid(model, if (local) filterText else "")
         }
     }
-    if (discover) {
+    if (discover || local) {
         // 悬浮搜索按钮：弹出输入法时跟着抬高，不被键盘盖住
         val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         FloatingActionButton(
             {
-                if (searching) text = ""
+                if (searching) {
+                    text = ""
+                    filterText = ""
+                }
                 searchOpen = !searching
             },
             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = maxOf(ime, LocalBottomInset.current) + 8.dp),
@@ -374,7 +387,7 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
 private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String, suffix: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(icon, null, Modifier.size(16.dp), tint = tint)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = tint.takeIf { it != Color(0xFFFFB300) } ?: MaterialTheme.colorScheme.onSurface)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
         // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
         if (suffix != null) Text(suffix, Modifier.padding(start = 0.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -458,10 +471,14 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel) {
+private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
     val state = rememberLazyGridState()
-    val works = model.onlineWorks
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= works.size - 6 } }
+    val all = model.onlineWorks
+    val terms = remember(filter) { SearchSyntax.parse(filter) }
+    val works = if (terms.isEmpty()) all else all.filter {
+        SearchSyntax.matches(terms, com.nlhaiuy.asplayer.core.Fields(it.title, it.code, it.circle, it.voices, it.tags))
+    }
+    val nearEnd by remember(works.size) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= works.size - 6 } }
     LaunchedEffect(nearEnd, works.size) { if (nearEnd) model.onlineMore() }
 
     LazyVerticalGrid(
@@ -510,8 +527,8 @@ private fun WorkGrid(model: PlayerViewModel) {
                         TextButton(model::onlineMore) { Text("重试") }
                     }
                     model.onlineLoading -> LoadingIndicator(Modifier.size(40.dp))
-                    works.size >= model.onlineTotal -> Text(
-                        "共 ${model.onlineTotal} 部",
+                    all.size >= model.onlineTotal -> Text(
+                        if (works.isEmpty() && terms.isNotEmpty()) "没有匹配的作品" else "共 ${model.onlineTotal} 部",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -565,9 +582,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFFFB300), "%.1f".format(work.rating), "(${work.ratingCount})")
-                    if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, MaterialTheme.colorScheme.primary, TextRules.time(work.durationSec * 1000))
-                    if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, MaterialTheme.colorScheme.primary, count(work.downloads))
+                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(work.rating), "(${work.ratingCount})")
+                    if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(work.durationSec * 1000))
+                    if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), count(work.downloads))
                     work.ageLabel?.let { label ->
                         // 分级用不同颜色：全年龄绿、R15 橙、R18 红
                         val color = when (label) {

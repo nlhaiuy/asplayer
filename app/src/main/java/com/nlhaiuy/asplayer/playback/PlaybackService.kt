@@ -61,6 +61,11 @@ private class AsRenderersFactory(context: Context) : DefaultRenderersFactory(con
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    private companion object {
+        /** 距离结束还剩这么久时开始预加载下一首。 */
+        const val PRELOAD_BEFORE_END_MS = 30_000L
+    }
+
     private var session: MediaSession? = null
     private lateinit var player: ExoPlayer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -100,6 +105,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch(Dispatchers.IO) { LibraryRepository.load(this@PlaybackService) }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         scope.launch { monitor() }
+        scope.launch { watchEnd() }
     }
 
     private fun createPlayer(hiRes: Boolean): ExoPlayer {
@@ -122,8 +128,6 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setPlaybackSpeed(store.speed)
-        // 提前缓冲下一首的开头；整首预下载见 prefetchNext
-        if (store.settings.preloadNext) player.preloadConfiguration = ExoPlayer.PreloadConfiguration(15_000_000L)
         player.addListener(playerListener(player))
         player.addAnalyticsListener(analytics)
         return player
@@ -182,12 +186,23 @@ class PlaybackService : MediaSessionService() {
     private var prefetchJob: kotlinx.coroutines.Job? = null
     private var prefetched: String? = null
 
-    /** 把下一首在线音频整首下载进缓存（流量计费网络下跳过，只靠播放器的提前缓冲）。 */
+    /** 当前这首只剩最后一小段时，预加载下一首。 */
+    private suspend fun watchEnd() {
+        while (scope.isActive) {
+            delay(2_000)
+            val p = player
+            if (!p.isPlaying || !store.settings.preloadNext) continue
+            val left = p.duration - p.currentPosition
+            if (p.duration > 0 && left <= PRELOAD_BEFORE_END_MS) prefetchNext(p)
+        }
+    }
+
+    /** 把下一首在线音频的开头一段下载进缓存，切歌时直接从缓存起播。 */
     private fun prefetchNext(source: ExoPlayer) {
-        if (source !== player || !store.settings.preloadNext) return
+        if (source !== player) return
         val next = source.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: return
         val uri = source.getMediaItemAt(next).mediaId
-        if (!uri.startsWith("http") || uri == prefetched || AudioCache.metered(this)) return
+        if (!uri.startsWith("http") || uri == prefetched) return
         prefetched = uri
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
@@ -210,7 +225,6 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            prefetchNext(source)
             PlaybackBus.abLoop.value = AbLoop()
             mediaItem?.let {
                 store.lastTrack = it.mediaId
@@ -242,7 +256,6 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) prefetchNext(source)
             if (playbackState == Player.STATE_ENDED) {
                 source.currentMediaItem?.let { finish(it.mediaId) }
                 PlaybackBus.sleep.value = SleepMode.Off
