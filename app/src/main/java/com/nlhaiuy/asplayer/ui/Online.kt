@@ -188,8 +188,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var filterText by remember { mutableStateOf("") }
     val discoverNow = model.onlineSource == "discover"
     val local = !discoverNow && model.onlineSource != "lists"
-    // 关闭搜索只收起输入框，当前结果原样保留，不刷新；再次打开搜索时输入框里还是原来的内容
-    val searching = model.onlineSearchOpen
+        val searching = model.onlineSearchOpen
     LaunchedEffect(model.onlineSource) {
         filterText = ""
         if (!discoverNow) model.onlineSearchOpen = false
@@ -335,6 +334,11 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         FloatingActionButton(
             {
+                // 关闭搜索会清除搜索条件
+                if (searching) {
+                    text = ""
+                    filterText = ""
+                }
                 model.onlineSearchOpen = !searching
             },
             Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = maxOf(ime, LocalBottomInset.current) + 8.dp),
