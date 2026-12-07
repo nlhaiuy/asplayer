@@ -199,7 +199,13 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
 }
 
 @Composable
-internal fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun PillTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
+) {
     // 去掉 48dp 最小触控高度，顶部几排选项不再被撑高
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
@@ -207,8 +213,10 @@ internal fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
         Surface(
             selected = selected,
             onClick = onClick,
+            modifier = modifier,
             shape = CircleShape,
             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            interactionSource = interactionSource,
         ) {
             Text(
                 label,

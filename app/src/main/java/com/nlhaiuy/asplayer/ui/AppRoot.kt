@@ -178,16 +178,14 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             item {
             // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
             Box(Modifier.animateWidth(playSource).size(46.dp), Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = {
-                        if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-                        else 0f
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    strokeWidth = 2.5.dp,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                // 进度环是一圈沿按钮外缘的轮廓：按钮变宽时一起变成胶囊形
+                ProgressOutline(
+                    if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
+                    Modifier.fillMaxSize(),
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(39.dp), interactionSource = playSource) {
+                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.fillMaxSize().padding(4.dp), interactionSource = playSource) {
                     Icon(
                         if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (state.playing) "暂停" else "播放",
@@ -209,6 +207,26 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             }
             }
             }
+        }
+    }
+}
+
+/** 沿圆角矩形（高度的一半为圆角，即圆或胶囊）外缘画进度：淡色轨道加实色进度。 */
+@Composable
+private fun ProgressOutline(progress: Float, modifier: Modifier, color: Color, track: Color) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val stroke = 2.5.dp.toPx()
+        val rect = androidx.compose.ui.geometry.Rect(stroke / 2, stroke / 2, size.width - stroke / 2, size.height - stroke / 2)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(rect, androidx.compose.ui.geometry.CornerRadius(rect.height / 2)))
+        }
+        drawPath(path, track, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        if (progress > 0f) {
+            val measure = androidx.compose.ui.graphics.PathMeasure()
+            measure.setPath(path, false)
+            val part = androidx.compose.ui.graphics.Path()
+            measure.getSegment(0f, measure.length * progress, part, true)
+            drawPath(part, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
     }
 }

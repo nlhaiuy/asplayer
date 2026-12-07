@@ -226,14 +226,17 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                IconButton({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
-                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
-                IconButton({ account = true }) {
-                    Icon(
-                        Icons.Rounded.AccountCircle,
-                        if (model.account == null) "登录" else "账号",
-                        tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                    )
+                // 三个图标按钮是一组：按下一个，相邻的让位
+                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
+                    iconItem({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
+                    iconItem(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
+                    iconItem({ account = true }) {
+                        Icon(
+                            Icons.Rounded.AccountCircle,
+                            if (model.account == null) "登录" else "账号",
+                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             },
         ) {
@@ -244,14 +247,14 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 SearchField(filterText, focus = filterText.isEmpty(), hint = "在已加载的作品里筛选") { filterText = it }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(
-                Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
+            androidx.compose.material3.ButtonGroup(
+                overflowIndicator = {},
+                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(SOURCES) { (source, label) ->
+                SOURCES.forEach { (source, label) ->
                     val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
-                    PillTab(label, selected) {
+                    pillItem(label, selected) {
                         when {
                             source !in setOf("discover", "history") && model.account == null -> account = true
                             else -> model.onlineShow(source)
@@ -270,15 +273,19 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             }
             }
             if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(
+            if (discover) androidx.compose.material3.ButtonGroup(
+                overflowIndicator = {},
+                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 4.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ORDERS.forEach { (order, label) -> pillItem(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
+            } else LazyRow(
                 Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = if (discover) 4.dp else 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (model.onlineSource) {
-                    "discover" -> {
-                        items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-                    }
+                    "discover" -> Unit
                     "marks" -> items(PROGRESS) { (key, label) ->
                         val n = model.progressCounts[key]
                         PillTab(if (n == null) label else "$label $n", model.onlineProgress == key) { model.onlineShow("marks", key) }

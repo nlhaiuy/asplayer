@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -440,3 +441,23 @@ fun Modifier.copyable(text: String?): Modifier {
 /** 按钮组里的一项：不需要溢出菜单，所以菜单内容留空。 */
 internal fun androidx.compose.material3.ButtonGroupScope.item(content: @Composable () -> Unit) =
     customItem(buttonGroupContent = content, menuContent = {})
+
+/** 按钮组里的图标按钮：按下时变宽，相邻按钮让位。 */
+internal fun androidx.compose.material3.ButtonGroupScope.iconItem(onClick: () -> Unit, content: @Composable () -> Unit) =
+    customItem(
+        buttonGroupContent = {
+            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            IconButton(onClick, IconButtonDefaults.shapes(), Modifier.animateWidth(source), interactionSource = source) { content() }
+        },
+        menuContent = {},
+    )
+
+/** 按钮组里的文字选项（发现、进度、最新、热门等）。 */
+internal fun androidx.compose.material3.ButtonGroupScope.pillItem(label: String, selected: Boolean, onClick: () -> Unit) =
+    customItem(
+        buttonGroupContent = {
+            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            PillTab(label, selected, onClick, Modifier.animateWidth(source), source)
+        },
+        menuContent = {},
+    )

@@ -367,32 +367,46 @@ private fun Toolbar(model: PlayerViewModel, onPanel: (Panel) -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
+    val sources = remember { List(5) { MutableInteractionSource() } }
     HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 12.dp).height(64.dp)) {
-        ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词") { setFloating(it) }
-        ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场与音量") { onPanel(Panel.SOUND) }
-        ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭") { onPanel(Panel.SLEEP) }
+      // 五个按钮是一组：按下一个，相邻的让位
+      ButtonGroup(overflowIndicator = {}) {
+        item { ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词", sources[0], Modifier.animateWidth(sources[0])) { setFloating(it) } }
+        item { ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场与音量", sources[1], Modifier.animateWidth(sources[1])) { onPanel(Panel.SOUND) } }
+        item { ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭", sources[2], Modifier.animateWidth(sources[2])) { onPanel(Panel.SLEEP) } }
         // 依次点按：设起点、设终点、清除
         val label = when {
             loop.startMs == null -> "A-B 循环：设置起点"
             loop.endMs == null -> "A-B 循环：设置终点"
             else -> "A-B 循环：清除"
         }
-        FilledIconToggleButton(
-            loop.startMs != null,
-            { model.cycleAbLoop() },
-            IconButtonDefaults.toggleableShapes(),
-            Modifier.semantics { contentDescription = label },
-        ) {
-            Text(
-                if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
-                style = MaterialTheme.typography.titleSmall,
-            )
+        item {
+            FilledIconToggleButton(
+                loop.startMs != null,
+                { model.cycleAbLoop() },
+                IconButtonDefaults.toggleableShapes(),
+                Modifier.animateWidth(sources[3]).semantics { contentDescription = label },
+                interactionSource = sources[3],
+            ) {
+                Text(
+                    if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
         }
-        ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放队列") { onPanel(Panel.QUEUE) }
+        item { ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", sources[4], Modifier.animateWidth(sources[4])) { onPanel(Panel.QUEUE) } }
+      }
     }
 }
 
 @Composable
-private fun ToolbarToggle(checked: Boolean, icon: ImageVector, label: String, onChange: (Boolean) -> Unit) {
-    FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes()) { Icon(icon, label) }
+private fun ToolbarToggle(
+    checked: Boolean,
+    icon: ImageVector,
+    label: String,
+    source: MutableInteractionSource,
+    modifier: Modifier,
+    onChange: (Boolean) -> Unit,
+) {
+    FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes(), modifier, interactionSource = source) { Icon(icon, label) }
 }
