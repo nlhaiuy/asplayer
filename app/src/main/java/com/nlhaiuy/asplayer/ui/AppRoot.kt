@@ -55,7 +55,7 @@ import com.nlhaiuy.asplayer.PlayerViewModel
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
-private val MINI_PLAYER_HEIGHT = 92.dp
+private val MINI_PLAYER_HEIGHT = 76.dp
 
 /** 没有底栏：音声库是首页，设置和作品页叠在其上。 */
 @Composable
@@ -148,16 +148,17 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
     val track = state.track ?: return
     Surface(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(36.dp),
+        // 下沿贴着导航栏区域：播放栏到小白条的间距，和小白条到屏幕底边的间距大致相等
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        shape = RoundedCornerShape(32.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 3.dp,
     ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(model.coverOf(track.uri), Modifier.size(54.dp), corner = 27.dp)
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(model.coverOf(track.uri), Modifier.size(46.dp), corner = 23.dp)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     (model.workOf(track.uri)?.title ?: track.album).orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
@@ -167,7 +168,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                 )
             }
             // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
-            Box(Modifier.size(54.dp), Alignment.Center) {
+            Box(Modifier.size(46.dp), Alignment.Center) {
                 CircularProgressIndicator(
                     progress = {
                         if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
@@ -177,7 +178,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     strokeWidth = 2.5.dp,
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(46.dp)) {
+                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.size(39.dp)) {
                     Icon(
                         if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (state.playing) "暂停" else "播放",
@@ -188,7 +189,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             FilledTonalIconButton(
                 model::next,
                 IconButtonDefaults.shapes(),
-                Modifier.size(54.dp),
+                Modifier.size(46.dp),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ),
