@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.remember
@@ -140,7 +141,7 @@ fun AppRoot(model: PlayerViewModel) {
     model.message?.let { message ->
         AlertDialog(
             onDismissRequest = { model.message = null },
-            confirmButton = { TextButton({ model.message = null }) { Text("好") } },
+            confirmButton = { TextButton({ model.message = null }, shapes = ButtonDefaults.shapes()) { Text("好") } },
             text = { Text(message) },
         )
     }

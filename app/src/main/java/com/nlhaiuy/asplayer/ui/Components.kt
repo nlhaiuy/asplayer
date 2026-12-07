@@ -135,7 +135,7 @@ internal fun Header(
                 Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack == null) 24.dp else 8.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
                 if (onTitleClick == null) {
                     Text(
                         title,

@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -159,7 +161,7 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose) { Icon(Icons.Rounded.Close, "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "关闭") } },
         ) {
             if (volumes.size in 2..4) {
                 ConnectedTabs(
@@ -223,8 +225,7 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
                         onClose()
                     },
                     enabled = !atVolumeRoot && coveredBy == null && current?.readable == true,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) {
+                    modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.Check, null)
                     Spacer(Modifier.width(8.dp))
                     Text("添加此文件夹", style = MaterialTheme.typography.titleMedium)
@@ -394,18 +395,17 @@ private fun AccessRequest(model: PlayerViewModel, access: StorageAccess, onClose
                             updates.requestShizuku()
                         }
                     },
-                    modifier = button,
-                ) { Text("用 Shizuku 一键授权", style = MaterialTheme.typography.titleMedium) }
+                    modifier = button, shapes = ButtonDefaults.shapes()) { Text("用 Shizuku 一键授权", style = MaterialTheme.typography.titleMedium) }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(access.request, button) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
+                OutlinedButton(access.request, button, shapes = ButtonDefaults.shapes()) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
             } else {
-                Button(access.request, button) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
+                Button(access.request, button, shapes = ButtonDefaults.shapes()) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
             }
             updates.grantResult?.takeIf { it != "已授权" }?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
-            TextButton(onSystemPicker) { Text("改用系统文件选择器") }
+            TextButton(onSystemPicker, shapes = ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
         }
     }
 }

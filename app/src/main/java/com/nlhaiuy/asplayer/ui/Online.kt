@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -38,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.FlowRow
@@ -263,8 +266,8 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 val on = model.onlineSubtitleOnly
                 val toggle = { model.onlineFilter(subtitleOnly = !on) }
                 Box(Modifier.padding(end = 4.dp)) {
-                    if (on) FilledTonalIconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
-                    else IconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
+                    if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
+                    else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
                 }
             }
             }
@@ -297,7 +300,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             if (discover) {
                 // 筛选图标固定在最右侧，右上角的数字是已设的条件数
                 val n = model.onlineFilters.count
-                IconButton({ filterSheet = true }, Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+                IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp, bottom = 4.dp)) {
                     BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
                         Icon(
                             Icons.Rounded.FilterList,
@@ -317,7 +320,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Hint(model.onlineError.orEmpty())
-                Button(model::onlineReload) { Text("重试") }
+                Button(model::onlineReload, shapes = ButtonDefaults.shapes()) { Text("重试") }
             }
             works.isEmpty() && model.onlineLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
             works.isEmpty() -> Hint(
@@ -406,30 +409,29 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     Sheet("筛选", onDismiss) {
         FilterGroup(
             "评分",
-            OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") },
+            OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
             f.rate,
-            custom = CustomInput("0-5", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥ $it" }),
+            custom = CustomInput("评分 0-5", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
         ) { model.onlineFilter(filters = f.copy(rate = it)) }
         FilterGroup(
             "销量",
-            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") },
+            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: "不限") },
             f.sell,
-            custom = CustomInput("销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥ $it" }),
+            custom = CustomInput("销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
         ) { model.onlineFilter(filters = f.copy(sell = it)) }
         FilterGroup(
             "时长",
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: "不限") },
             f.durationMin,
-            custom = CustomInput("分钟", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
+            custom = CustomInput("时长（分钟）", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
         ) { model.onlineFilter(filters = f.copy(durationMin = it)) }
         FilterGroup("分级", OnlineFilters.AGES, f.age) { model.onlineFilter(filters = f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.material3.OutlinedButton(
                 { model.onlineFilter(filters = OnlineFilters()) },
                 Modifier.weight(1f),
-                enabled = f.count > 0,
-            ) { Text("重置") }
-            Button(onDismiss, Modifier.weight(1f)) { Text("完成") }
+                enabled = f.count > 0, shapes = ButtonDefaults.shapes()) { Text("重置") }
+            Button(onDismiss, Modifier.weight(1f), shapes = ButtonDefaults.shapes()) { Text("完成") }
         }
     }
 }
@@ -445,7 +447,7 @@ private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint
     }
 }
 
-private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥ ${minutes}分钟" else "≥ ${minutes / 60}小时"
+private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥${minutes}分" else "≥${minutes / 60}小时"
 
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
 private class CustomInput<T : Any>(
@@ -455,6 +457,7 @@ private class CustomInput<T : Any>(
     val show: (T) -> String,
 )
 
+/** 筛选的一组：标题加一行连接式按钮组（预设值、当前自定义值、“自定义”），点“自定义”才出现输入框。 */
 @Composable
 private fun <T : Any> FilterGroup(
     title: String,
@@ -463,27 +466,35 @@ private fun <T : Any> FilterGroup(
     custom: CustomInput<T>,
     onSelect: (T?) -> Unit,
 ) {
-    // 标题和选项排在同一行；“自定义”点开后在原地变成一个小输入框，回车确定
     val extra = selected?.takeIf { s -> options.none { it.first == s } }
     var editing by remember(selected) { mutableStateOf(false) }
     var input by remember(selected) { mutableStateOf("") }
     val parsed = custom.parse(input.trim())
-    FlowRow(
-        Modifier.padding(top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.width(36.dp), style = MaterialTheme.typography.titleSmall)
-        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
-        if (extra != null) PillTab(custom.show(extra), true) { onSelect(null) }
+    // 键：0 起是预设项，-2 是当前的自定义值，-1 是“自定义”开关
+    val keys = options.mapIndexed { i, o -> i to o.second } +
+        listOfNotNull(extra?.let { -2 to custom.show(it) }) + (-1 to "自定义")
+    Column(Modifier.padding(top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+            ConnectedTabs(
+                keys,
+                { k -> if (k >= 0) options[k].first == selected else if (k == -2) true else editing },
+                Modifier.weight(1f),
+            ) { k ->
+                when {
+                    k >= 0 -> onSelect(options[k].first)
+                    k == -2 -> onSelect(null)
+                    else -> editing = !editing
+                }
+            }
+        }
         if (editing) {
             val requester = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(Unit) { requester.requestFocus() }
             androidx.compose.foundation.text.BasicTextField(
                 input,
                 { input = it },
-                Modifier.width(96.dp).height(32.dp).focusRequester(requester),
+                Modifier.padding(start = 40.dp, top = 6.dp).width(160.dp).height(36.dp).focusRequester(requester),
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = if (input.isNotBlank() && parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -496,29 +507,26 @@ private fun <T : Any> FilterGroup(
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { parsed?.let(onSelect) ?: run { editing = false } }),
                 decorationBox = { inner ->
                     Box(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp),
+                        Modifier.fillMaxSize().clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
                         Alignment.CenterStart,
                     ) {
-                        if (input.isEmpty()) Text(custom.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (input.isEmpty()) Text("输入${custom.label}，回车确定", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         inner()
                     }
                 },
             )
-        } else PillTab("自定义", false) { editing = true }
+        }
     }
 }
 
 @Composable
 private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, selected: T?, onSelect: (T?) -> Unit) {
-    FlowRow(
-        Modifier.padding(top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.width(36.dp), style = MaterialTheme.typography.titleSmall)
-        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+        ConnectedTabs(options.mapIndexed { i, o -> i to o.second }, { options[it].first == selected }, Modifier.weight(1f)) {
+            onSelect(options[it].first)
+        }
     }
 }
 
@@ -576,7 +584,7 @@ private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
                 when {
                     model.onlineError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(model.onlineError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        TextButton(model::onlineMore) { Text("重试") }
+                        TextButton(model::onlineMore, shapes = ButtonDefaults.shapes()) { Text("重试") }
                     }
                     model.onlineLoading -> LoadingIndicator(Modifier.size(40.dp))
                     all.size >= model.onlineTotal -> Text(
@@ -611,7 +619,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
         listState = listState,
         actions = {
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "作品选项") }
+                IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
                         { Text("在 asmr.one 打开") },
@@ -637,7 +645,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(work.title, Modifier.weight(1f).padding(top = 2.dp).copyable(work.title), style = MaterialTheme.typography.titleMedium)
-                    IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, Modifier.size(32.dp)) {
+                    IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -665,8 +673,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 Button(
                     { groups?.firstOrNull()?.let { model.playOnline(it, 0) } },
                     Modifier.fillMaxWidth().height(44.dp),
-                    enabled = !groups.isNullOrEmpty(),
-                ) {
+                    enabled = !groups.isNullOrEmpty(), shapes = ButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
@@ -707,7 +714,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
             model.onlineWorkError != null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Hint(model.onlineWorkError.orEmpty())
-                    Button({ model.openOnlineWork(work) }) { Text("重试") }
+                    Button({ model.openOnlineWork(work) }, shapes = ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
             groups == null -> item {
@@ -790,7 +797,7 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
         val user = model.account
         if (user != null) {
             Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
-            OutlinedButton({ model.logout() }, Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
+            OutlinedButton({ model.logout() }, Modifier.fillMaxWidth().height(52.dp), shapes = ButtonDefaults.shapes()) { Text("退出登录") }
         } else {
             Text(
                 "登录后可使用账号功能；不登录也能浏览和收听。",
@@ -819,8 +826,7 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     }
                 },
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                enabled = !busy && name.isNotBlank() && password.isNotEmpty(),
-            ) { Text(if (busy) "登录中…" else "登录") }
+                enabled = !busy && name.isNotBlank() && password.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text(if (busy) "登录中…" else "登录") }
         }
         Text(
             "接口地址",
@@ -833,8 +839,8 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             supportingText = { Text("默认自动选用可用的镜像；无法连接时可手动填写") },
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            TextButton({ model.setOnlineHost(""); host = model.onlineHost }) { Text("恢复默认") }
-            TextButton({ model.setOnlineHost(host) }) { Text("应用") }
+            TextButton({ model.setOnlineHost(""); host = model.onlineHost }, shapes = ButtonDefaults.shapes()) { Text("恢复默认") }
+            TextButton({ model.setOnlineHost(host) }, shapes = ButtonDefaults.shapes()) { Text("应用") }
         }
     }
 }
@@ -930,7 +936,7 @@ private fun ListsSheet(model: PlayerViewModel, work: OnlineWork, onDismiss: () -
             name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
             label = { Text("新建播放列表") },
             trailingIcon = {
-                IconButton({ model.createPlaylist(name, work); name = "" }, enabled = name.isNotBlank()) {
+                IconButton({ model.createPlaylist(name, work); name = "" }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
                     Icon(Icons.Rounded.Add, "创建并加入")
                 }
             },
@@ -950,7 +956,7 @@ private fun PlaylistList(model: PlayerViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Hint(model.playlistsError.orEmpty())
-            Button(model::loadPlaylists) { Text("重试") }
+            Button(model::loadPlaylists, shapes = ButtonDefaults.shapes()) { Text("重试") }
         }
         lists == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
         else -> LazyColumn(
@@ -985,7 +991,7 @@ private fun PlaylistList(model: PlayerViewModel) {
                         Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (!list.system) IconButton({ delete = list }) { Icon(Icons.Rounded.Delete, "删除列表") }
+                    if (!list.system) IconButton({ delete = list }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, "删除列表") }
                 }
             }
             item {
@@ -993,7 +999,7 @@ private fun PlaylistList(model: PlayerViewModel) {
                     name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
                     label = { Text("新建播放列表") },
                     trailingIcon = {
-                        IconButton({ model.createPlaylist(name, null); name = "" }, enabled = name.isNotBlank()) {
+                        IconButton({ model.createPlaylist(name, null); name = "" }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
                             Icon(Icons.Rounded.Add, "创建")
                         }
                     },
@@ -1006,8 +1012,8 @@ private fun PlaylistList(model: PlayerViewModel) {
             onDismissRequest = { delete = null },
             title = { Text("删除“${list.name}”？") },
             text = { Text("列表里的作品不会被删除。") },
-            confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }) { Text("删除") } },
-            dismissButton = { TextButton({ delete = null }) { Text("取消") } },
+            confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }, shapes = ButtonDefaults.shapes()) { Text("删除") } },
+            dismissButton = { TextButton({ delete = null }, shapes = ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
 }

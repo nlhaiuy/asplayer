@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +61,7 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
 /** 行尾的文字按钮：抵消按钮内边距，让文字与“已授权”和开关右缘对齐。 */
 @Composable
 private fun RowButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick, Modifier.offset(x = 12.dp)) { Text(text) }
+    TextButton(onClick, Modifier.offset(x = 12.dp), shapes = ButtonDefaults.shapes()) { Text(text) }
 }
 
 @Composable
@@ -79,8 +80,8 @@ fun UpdateDialog(model: PlayerViewModel) {
         text = {
             Text(if (model.state.playing) "安装时应用会关闭，正在播放的音频将停止。" else "安装时应用会关闭。")
         },
-        confirmButton = { TextButton(updates::installNow) { Text("安装") } },
-        dismissButton = { TextButton({ updates.prompt = false }) { Text("稍后") } },
+        confirmButton = { TextButton(updates::installNow, shapes = ButtonDefaults.shapes()) { Text("安装") } },
+        dismissButton = { TextButton({ updates.prompt = false }, shapes = ButtonDefaults.shapes()) { Text("稍后") } },
     )
 }
 

@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
@@ -132,7 +134,7 @@ internal fun SoundSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton({ model.updateDsp { DspSettings() } }, enabled = !dsp.bypass) { Text("全部复位") }
+        TextButton({ model.updateDsp { DspSettings() } }, enabled = !dsp.bypass, shapes = ButtonDefaults.shapes()) { Text("全部复位") }
     }
 }
 
@@ -167,7 +169,7 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             )
         }
         // 按钮常驻：点完就移除会丢失焦点，返回键要多按一次
-        TextButton({ model.setSleep(SleepMode.Off) }, enabled = current != SleepMode.Off) { Text("取消定时") }
+        TextButton({ model.setSleep(SleepMode.Off) }, enabled = current != SleepMode.Off, shapes = ButtonDefaults.shapes()) { Text("取消定时") }
     }
 }
 
@@ -179,14 +181,14 @@ internal fun QueueSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
         val state = model.state
         Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("播放队列 ${queue.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(model::toggleShuffle) {
+            IconButton(model::toggleShuffle, IconButtonDefaults.shapes()) {
                 Icon(
                     Icons.Rounded.Shuffle,
                     if (state.shuffle) "关闭随机播放" else "随机播放",
                     tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 )
             }
-            IconButton(model::cycleRepeat) {
+            IconButton(model::cycleRepeat, IconButtonDefaults.shapes()) {
                 Icon(
                     if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     when (state.repeatMode) {
@@ -214,7 +216,7 @@ internal fun QueueSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    IconButton({ model.removeQueueItem(index) }, enabled = !current) {
+                    IconButton({ model.removeQueueItem(index) }, IconButtonDefaults.shapes(), enabled = !current) {
                         Icon(Icons.Rounded.Close, "移出队列")
                     }
                 }

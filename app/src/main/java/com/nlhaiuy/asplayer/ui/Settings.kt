@@ -2,6 +2,8 @@ package com.nlhaiuy.asplayer.ui
 
 import com.nlhaiuy.asplayer.data.Storage
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
@@ -37,7 +39,7 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                 val access = rememberStorageAccess(model)
                 if (!access.granted && model.roots.any(Storage::isPath)) {
                     SettingRow("未获得文件访问权限", detail = "授权后才能扫描和播放已添加的文件夹") {
-                        TextButton(access.request) { Text("授权") }
+                        TextButton(access.request, shapes = ButtonDefaults.shapes()) { Text("授权") }
                     }
                 }
                 val volumes = remember { Storage.volumes(context) }
@@ -45,12 +47,12 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                     val path = Storage.pathOf(root)
                     val shown = path?.let { Storage.display(it, volumes) }
                     SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
-                        IconButton({ model.removeRoot(root) }) { Icon(Icons.Rounded.Close, "移除文件夹") }
+                        IconButton({ model.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "移除文件夹") }
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onAddFolder) { Text("添加文件夹") }
-                    OutlinedButton(model::rescan, enabled = !model.scanning) {
+                    FilledTonalButton(onAddFolder, shapes = ButtonDefaults.shapes()) { Text("添加文件夹") }
+                    OutlinedButton(model::rescan, enabled = !model.scanning, shapes = ButtonDefaults.shapes()) {
                         Text(if (model.scanning) "扫描中…" else "重新扫描")
                     }
                 }
@@ -138,9 +140,9 @@ private fun BlockWordsRow(model: PlayerViewModel) {
                     model.updateSettings { it.copy(blockWords = draft.trim()) }
                     model.onlineReload()
                     edit = false
-                }) { Text("保存") }
+                }, shapes = ButtonDefaults.shapes()) { Text("保存") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ edit = false }) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ edit = false }, shapes = ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
 }
@@ -175,7 +177,7 @@ private fun CacheSection(model: PlayerViewModel) {
                     com.nlhaiuy.asplayer.playback.AudioCache.clear(context)
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
-            }) { Text("清除") }
+            }, shapes = ButtonDefaults.shapes()) { Text("清除") }
         }
     }
 }

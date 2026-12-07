@@ -9,6 +9,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
@@ -159,7 +161,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                     if (model.scanning) "正在扫描…"
                     else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
                 )
-                Button(onAddFolder) { Text("选择文件夹") }
+                Button(onAddFolder, shapes = ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
             view == LibraryView.WORKS -> {
                 val shown = remember(works, query, sort, model.playedAt) {
@@ -394,7 +396,7 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
             )
         }
         Box {
-            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
+            IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(
                     { Text("下一首播放") },
