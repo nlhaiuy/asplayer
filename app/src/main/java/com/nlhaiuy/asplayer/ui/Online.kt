@@ -247,19 +247,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 SearchField(filterText, focus = filterText.isEmpty(), hint = "在已加载的作品里筛选") { filterText = it }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.ButtonGroup(
-                overflowIndicator = {},
-                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SOURCES.forEach { (source, label) ->
-                    val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
-                    pillItem(label, selected) {
-                        when {
-                            source !in setOf("discover", "history") && model.account == null -> account = true
-                            else -> model.onlineShow(source)
-                        }
-                    }
+            // 连接式按钮组（Material 3 用来替代分段按钮）：单选，按下时形状变化
+            ConnectedTabs(
+                SOURCES,
+                { source -> model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist") },
+                Modifier.weight(1f).padding(start = 16.dp, end = if (discover) 8.dp else 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
+            ) { source ->
+                when {
+                    source !in setOf("discover", "history") && model.account == null -> account = true
+                    else -> model.onlineShow(source)
                 }
             }
                 if (discover) {
@@ -273,23 +269,23 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             }
             }
             if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
-            if (discover) androidx.compose.material3.ButtonGroup(
-                overflowIndicator = {},
-                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 4.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ORDERS.forEach { (order, label) -> pillItem(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-            } else LazyRow(
+            if (discover) ConnectedTabs(
+                ORDERS,
+                { order -> model.onlineOrder == order },
+                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
+            ) { order -> model.onlineFilter(order = order) }
+            else if (model.onlineSource == "marks") ConnectedTabs(
+                PROGRESS.map { (key, label) -> key to (model.progressCounts[key]?.let { "$label $it" } ?: label) },
+                { key -> model.onlineProgress == key },
+                Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            ) { key -> model.onlineShow("marks", key) }
+            else LazyRow(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = if (discover) 4.dp else 16.dp, bottom = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (model.onlineSource) {
                     "discover" -> Unit
-                    "marks" -> items(PROGRESS) { (key, label) ->
-                        val n = model.progressCounts[key]
-                        PillTab(if (n == null) label else "$label $n", model.onlineProgress == key) { model.onlineShow("marks", key) }
-                    }
                     "playlist" -> {
                         item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
                         item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }

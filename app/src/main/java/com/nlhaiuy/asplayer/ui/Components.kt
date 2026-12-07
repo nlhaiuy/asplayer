@@ -452,12 +452,27 @@ internal fun androidx.compose.material3.ButtonGroupScope.iconItem(onClick: () ->
         menuContent = {},
     )
 
-/** 按钮组里的文字选项（发现、进度、最新、热门等）。 */
-internal fun androidx.compose.material3.ButtonGroupScope.pillItem(label: String, selected: Boolean, onClick: () -> Unit) =
-    customItem(
-        buttonGroupContent = {
-            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            PillTab(label, selected, Modifier.animateWidth(source), source, onClick)
-        },
-        menuContent = {},
-    )
+/** 连接式按钮组单选：一行等分，用来切换页签或排序（Material 3 里替代分段按钮）。 */
+@Composable
+internal fun <T> ConnectedTabs(
+    options: List<Pair<T, String>>,
+    isSelected: (T) -> Boolean,
+    modifier: Modifier = Modifier,
+    onSelect: (T) -> Unit,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        options.forEachIndexed { index, (key, label) ->
+            ToggleButton(
+                checked = isSelected(key),
+                onCheckedChange = { onSelect(key) },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}

@@ -128,12 +128,11 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
-            LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(LibraryView.entries) { PillTab(it.label, view == it) { view = it } }
-            }
+            ConnectedTabs(
+                LibraryView.entries.map { it to it.label },
+                { view == it },
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            ) { view = it }
         }
 
         val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
