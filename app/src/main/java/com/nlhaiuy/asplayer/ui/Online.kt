@@ -225,20 +225,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
-                // 只看有字幕的作品：和下面的筛选图标上下对齐，在最右侧
-                if (discover) {
-                    val on = model.onlineSubtitleOnly
-                    val toggle = { model.onlineFilter(subtitleOnly = !on) }
-                    if (on) FilledTonalIconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
-                    else IconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
-                }
             },
         ) {
             if (searching && discover) {
                 SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
                 SearchAssist(model, text) { text = it }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(
+                Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -251,6 +246,16 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         }
                     }
                 }
+            }
+                if (discover) {
+                // 只看有字幕的作品：在“发现”这一行最右，正好在下面的筛选图标上方
+                val on = model.onlineSubtitleOnly
+                val toggle = { model.onlineFilter(subtitleOnly = !on) }
+                Box(Modifier.padding(end = 4.dp)) {
+                    if (on) FilledTonalIconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
+                    else IconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
+                }
+            }
             }
             if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(
@@ -363,6 +368,15 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     }
 }
 
+/** 作品页信息行里的一项：图标和文字间距、字号统一。 */
+@Composable
+private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tint.takeIf { it != Color(0xFFFFB300) } ?: MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥ ${minutes}分钟" else "≥ ${minutes / 60}小时"
 
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
@@ -432,25 +446,13 @@ private fun WorkGrid(model: PlayerViewModel) {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                     // 编号（有字幕时后面带图标）在左下，销量和评分叠在右下，下面只留标题和社团
-                    Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         CoverTag(work.code)
-                        if (work.hasSubtitle) Icon(
-                            Icons.Rounded.Subtitles,
-                            "有字幕",
-                            Modifier.padding(start = 4.dp).size(22.dp).clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.tertiaryContainer).padding(3.dp),
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
+                        if (work.hasSubtitle) CoverTag(null, icon = Icons.Rounded.Subtitles)
                     }
-                    Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (work.downloads > 0) Row(
-                            Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.ShoppingCart, "销量", Modifier.size(12.dp), tint = Color.White)
-                            Text(" ${count(work.downloads)}", style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
-                        }
-                        if (work.rating > 0) CoverTag("★ %.2f".format(work.rating))
+                    Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (work.downloads > 0) CoverTag(count(work.downloads), icon = Icons.Rounded.ShoppingCart)
+                        if (work.rating > 0) CoverTag("%.2f".format(work.rating), icon = Icons.Rounded.Star)
                     }
                 }
                 Text(
@@ -531,30 +533,12 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (work.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = Color(0xFFFFB300))
-                        Text(
-                            " %.1f".format(work.rating),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text("（${work.ratingCount}）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (work.durationSec > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Schedule, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            " " + TextRules.time(work.durationSec * 1000),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFFFB300), "%.1f（${work.ratingCount}）".format(work.rating))
+                    if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, MaterialTheme.colorScheme.primary, TextRules.time(work.durationSec * 1000))
+                    if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, MaterialTheme.colorScheme.primary, count(work.downloads))
                     work.ageLabel?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    if (work.downloads > 0) Text(
-                        "销量 ${count(work.downloads)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 Button(
                     { groups?.firstOrNull()?.let { model.playOnline(it, 0) } },

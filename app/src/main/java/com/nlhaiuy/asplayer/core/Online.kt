@@ -189,12 +189,15 @@ object OnlineTracks {
     private val withoutEffects = Regex("($se).{0,2}(なし|無し|无し|无|無|off|抜き|カット|少)|(なし|無し|无|無|no|without).{0,2}($se)", RegexOption.IGNORE_CASE)
     private val withEffects = Regex("($se).{0,2}(あり|有り|有|on|付)|(あり|有り|有|with).{0,2}($se)", RegexOption.IGNORE_CASE)
 
-    /** 目录的音质：看里面最好的格式，无损最高。 */
+    /** 目录的音质：看里面最好的格式，flac > wav > mp3 > opus > m4a > aac。 */
     fun quality(group: OnlineGroup): Int = group.tracks.maxOf {
         when (it.fileName.substringAfterLast('.', "").lowercase()) {
-            "flac", "wav", "wave", "alac", "ape", "aiff" -> 4
-            "m4a", "aac", "ogg", "opus" -> 3
-            "mp3" -> 2
+            "flac" -> 7
+            "wav", "wave" -> 6
+            "mp3" -> 5
+            "opus" -> 4
+            "m4a" -> 3
+            "aac" -> 2
             else -> 1
         }
     }

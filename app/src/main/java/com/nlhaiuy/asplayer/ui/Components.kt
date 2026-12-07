@@ -81,15 +81,22 @@ import coil3.compose.AsyncImage
 
 /** 盖在封面上的小标签。 */
 @Composable
-fun CoverTag(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = Color.White,
-        maxLines = 1,
-    )
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致
+    androidx.compose.foundation.layout.Row(
+        modifier.height(20.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f))
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(13.dp), tint = Color.White)
+        if (text != null) Text(
+            text,
+            Modifier.padding(start = if (icon != null) 3.dp else 0.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+        )
+    }
 }
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
