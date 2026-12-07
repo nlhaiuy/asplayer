@@ -246,8 +246,8 @@ data class OnlineFilters(
 
     companion object {
         val RATES = listOf(null, 4.0, 4.5, 4.8)
-        val SELLS = listOf(null, 100, 500, 1000, 5000)
-        val DURATIONS = listOf(null, 30, 60, 120, 240)
+        val SELLS = listOf(null, 100, 1000, 5000)
+        val DURATIONS = listOf(null, 30, 60, 120)
         val AGES = listOf(null to "不限", "general" to "全年龄", "r15" to "R15", "adult" to "R18")
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.Badge
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Subtitles
@@ -342,19 +343,19 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             "评分",
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") },
             f.rate,
-            custom = CustomInput("自定义评分（0-5）", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥ $it" }),
+            custom = CustomInput("0-5", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥ $it" }),
         ) { model.onlineFilter(filters = f.copy(rate = it)) }
         FilterGroup(
             "销量",
             OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") },
             f.sell,
-            custom = CustomInput("自定义销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥ $it" }),
+            custom = CustomInput("销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥ $it" }),
         ) { model.onlineFilter(filters = f.copy(sell = it)) }
         FilterGroup(
             "时长",
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: "不限") },
             f.durationMin,
-            custom = CustomInput("自定义时长（分钟）", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
+            custom = CustomInput("分钟", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
         ) { model.onlineFilter(filters = f.copy(durationMin = it)) }
         FilterGroup("分级", OnlineFilters.AGES, f.age) { model.onlineFilter(filters = f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -395,46 +396,61 @@ private fun <T : Any> FilterGroup(
     custom: CustomInput<T>,
     onSelect: (T?) -> Unit,
 ) {
-    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
-    // 当前值不在预设里时，补一个选中的芯片，点它可以取消
+    // 标题和选项排在同一行；“自定义”点开后在原地变成一个小输入框，回车确定
     val extra = selected?.takeIf { s -> options.none { it.first == s } }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
-        if (extra != null) PillTab(custom.show(extra), true) { onSelect(null) }
-    }
+    var editing by remember(selected) { mutableStateOf(false) }
     var input by remember(selected) { mutableStateOf("") }
     val parsed = custom.parse(input.trim())
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        // 紧凑的输入框：高度 36dp，提示文字放在框里
-        androidx.compose.foundation.text.BasicTextField(
-            input,
-            { input = it },
-            Modifier.weight(1f).height(36.dp),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                color = if (input.isNotBlank() && parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            ),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number),
-            decorationBox = { inner ->
-                Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
-                    Alignment.CenterStart,
-                ) {
-                    if (input.isEmpty()) Text(custom.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    inner()
-                }
-            },
-        )
-        TextButton({ parsed?.let(onSelect) }, enabled = parsed != null) { Text("应用") }
+    FlowRow(
+        Modifier.padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.width(36.dp), style = MaterialTheme.typography.titleSmall)
+        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
+        if (extra != null) PillTab(custom.show(extra), true) { onSelect(null) }
+        if (editing) {
+            val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { requester.requestFocus() }
+            androidx.compose.foundation.text.BasicTextField(
+                input,
+                { input = it },
+                Modifier.width(96.dp).height(32.dp).focusRequester(requester),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = if (input.isNotBlank() && parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { parsed?.let(onSelect) ?: run { editing = false } }),
+                decorationBox = { inner ->
+                    Box(
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp),
+                        Alignment.CenterStart,
+                    ) {
+                        if (input.isEmpty()) Text(custom.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        inner()
+                    }
+                },
+            )
+        } else PillTab("自定义", false) { editing = true }
     }
 }
 
 @Composable
 private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, selected: T?, onSelect: (T?) -> Unit) {
-    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(
+        Modifier.padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.width(36.dp), style = MaterialTheme.typography.titleSmall)
         options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
     }
 }
