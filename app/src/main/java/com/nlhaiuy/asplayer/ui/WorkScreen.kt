@@ -142,7 +142,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 ).joinToString(" · ")
                 Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Button({ model.resumeWork(entry) }, Modifier.fillMaxWidth().height(44.dp), shapes = ButtonDefaults.shapes()) {
+                Button({ model.resumeWork(entry) }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(44.dp)) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
@@ -212,7 +212,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 Column {
                     SectionTitle("台本与说明")
                     entry.work.texts.forEach { extra ->
-                        TextButton({ document = extra }, shapes = ButtonDefaults.shapes()) {
+                        TextButton({ document = extra }, ButtonDefaults.shapes()) {
                             Icon(Icons.Rounded.Description, null)
                             Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -257,8 +257,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
             text = {
                 TextField(input, { input = it }, singleLine = true, placeholder = { Text("例如 RJ299717") })
             },
-            confirmButton = { TextButton({ model.bindCode(entry, input); binding = false }, shapes = ButtonDefaults.shapes()) { Text("确定") } },
-            dismissButton = { TextButton({ binding = false }, shapes = ButtonDefaults.shapes()) { Text("取消") } },
+            confirmButton = { TextButton({ model.bindCode(entry, input); binding = false }, ButtonDefaults.shapes()) { Text("确定") } },
+            dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
     image?.let { start -> ImageViewer(entry.work.images, start) { image = null } }
@@ -363,9 +363,9 @@ private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
                     Modifier.fillMaxWidth().height(64.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    TextButton({ index = (index - 1 + images.size) % images.size }, shapes = ButtonDefaults.shapes()) { Text("上一张") }
-                    TextButton(onClose, shapes = ButtonDefaults.shapes()) { Text("关闭 ${index + 1}/${images.size}") }
-                    TextButton({ index = (index + 1) % images.size }, shapes = ButtonDefaults.shapes()) { Text("下一张") }
+                    TextButton({ index = (index - 1 + images.size) % images.size }, ButtonDefaults.shapes()) { Text("上一张") }
+                    TextButton(onClose, ButtonDefaults.shapes()) { Text("关闭 ${index + 1}/${images.size}") }
+                    TextButton({ index = (index + 1) % images.size }, ButtonDefaults.shapes()) { Text("下一张") }
                 }
             }
         }
@@ -379,7 +379,7 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.padding(16.dp)) {
-                TextButton(onClose, shapes = ButtonDefaults.shapes()) { Text("关闭") }
+                TextButton(onClose, ButtonDefaults.shapes()) { Text("关闭") }
                 Text(extra.name, style = MaterialTheme.typography.titleMedium)
                 LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
                     items(lines.orEmpty()) { Text(it) }

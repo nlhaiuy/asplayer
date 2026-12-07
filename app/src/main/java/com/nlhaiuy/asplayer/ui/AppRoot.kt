@@ -141,7 +141,7 @@ fun AppRoot(model: PlayerViewModel) {
     model.message?.let { message ->
         AlertDialog(
             onDismissRequest = { model.message = null },
-            confirmButton = { TextButton({ model.message = null }, shapes = ButtonDefaults.shapes()) { Text("好") } },
+            confirmButton = { TextButton({ model.message = null }, ButtonDefaults.shapes()) { Text("好") } },
             text = { Text(message) },
         )
     }

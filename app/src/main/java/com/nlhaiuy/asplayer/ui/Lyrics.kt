@@ -97,7 +97,7 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(pick, shapes = ButtonDefaults.shapes()) { Text("选择字幕文件") }
+            TextButton(pick, ButtonDefaults.shapes()) { Text("选择字幕文件") }
         }
         return
     }
@@ -127,7 +127,7 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(pick, shapes = ButtonDefaults.shapes()) { Text("更换字幕") }
+            TextButton(pick, ButtonDefaults.shapes()) { Text("更换字幕") }
         }
     }
 }
@@ -205,8 +205,8 @@ private fun Lines(model: PlayerViewModel) {
         }
         if (browsing) {
             FilledTonalButton(
-                { browsing = false },
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), shapes = ButtonDefaults.shapes()) { Text("回到当前句") }
+                { browsing = false }, ButtonDefaults.shapes(),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) { Text("回到当前句") }
         }
     }
 }

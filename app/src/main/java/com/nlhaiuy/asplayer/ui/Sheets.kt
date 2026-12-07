@@ -134,7 +134,7 @@ internal fun SoundSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton({ model.updateDsp { DspSettings() } }, enabled = !dsp.bypass, shapes = ButtonDefaults.shapes()) { Text("全部复位") }
+        TextButton({ model.updateDsp { DspSettings() } }, ButtonDefaults.shapes(), enabled = !dsp.bypass) { Text("全部复位") }
     }
 }
 
@@ -169,7 +169,7 @@ internal fun SleepSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             )
         }
         // 按钮常驻：点完就移除会丢失焦点，返回键要多按一次
-        TextButton({ model.setSleep(SleepMode.Off) }, enabled = current != SleepMode.Off, shapes = ButtonDefaults.shapes()) { Text("取消定时") }
+        TextButton({ model.setSleep(SleepMode.Off) }, ButtonDefaults.shapes(), enabled = current != SleepMode.Off) { Text("取消定时") }
     }
 }
 

@@ -161,7 +161,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                     if (model.scanning) "正在扫描…"
                     else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
                 )
-                Button(onAddFolder, shapes = ButtonDefaults.shapes()) { Text("选择文件夹") }
+                Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
             view == LibraryView.WORKS -> {
                 val shown = remember(works, query, sort, model.playedAt) {

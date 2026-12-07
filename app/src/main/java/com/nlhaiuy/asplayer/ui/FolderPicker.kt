@@ -397,15 +397,15 @@ private fun AccessRequest(model: PlayerViewModel, access: StorageAccess, onClose
                     },
                     modifier = button, shapes = ButtonDefaults.shapes()) { Text("用 Shizuku 一键授权", style = MaterialTheme.typography.titleMedium) }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(access.request, button, shapes = ButtonDefaults.shapes()) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
+                OutlinedButton(access.request, ButtonDefaults.shapes(), button) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
             } else {
-                Button(access.request, button, shapes = ButtonDefaults.shapes()) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
+                Button(access.request, ButtonDefaults.shapes(), button) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
             }
             updates.grantResult?.takeIf { it != "已授权" }?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
-            TextButton(onSystemPicker, shapes = ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
+            TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
         }
     }
 }

@@ -320,7 +320,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Hint(model.onlineError.orEmpty())
-                Button(model::onlineReload, shapes = ButtonDefaults.shapes()) { Text("重试") }
+                Button(model::onlineReload, ButtonDefaults.shapes()) { Text("重试") }
             }
             works.isEmpty() && model.onlineLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
             works.isEmpty() -> Hint(
@@ -428,10 +428,10 @@ private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
         FilterGroup("分级", OnlineFilters.AGES, f.age) { model.onlineFilter(filters = f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.material3.OutlinedButton(
-                { model.onlineFilter(filters = OnlineFilters()) },
+                { model.onlineFilter(filters = OnlineFilters()) }, ButtonDefaults.shapes(),
                 Modifier.weight(1f),
-                enabled = f.count > 0, shapes = ButtonDefaults.shapes()) { Text("重置") }
-            Button(onDismiss, Modifier.weight(1f), shapes = ButtonDefaults.shapes()) { Text("完成") }
+                enabled = f.count > 0) { Text("重置") }
+            Button(onDismiss, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
         }
     }
 }
@@ -584,7 +584,7 @@ private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
                 when {
                     model.onlineError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(model.onlineError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        TextButton(model::onlineMore, shapes = ButtonDefaults.shapes()) { Text("重试") }
+                        TextButton(model::onlineMore, ButtonDefaults.shapes()) { Text("重试") }
                     }
                     model.onlineLoading -> LoadingIndicator(Modifier.size(40.dp))
                     all.size >= model.onlineTotal -> Text(
@@ -671,9 +671,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Button(
-                    { groups?.firstOrNull()?.let { model.playOnline(it, 0) } },
+                    { groups?.firstOrNull()?.let { model.playOnline(it, 0) } }, ButtonDefaults.shapes(),
                     Modifier.fillMaxWidth().height(44.dp),
-                    enabled = !groups.isNullOrEmpty(), shapes = ButtonDefaults.shapes()) {
+                    enabled = !groups.isNullOrEmpty()) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
@@ -714,7 +714,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
             model.onlineWorkError != null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Hint(model.onlineWorkError.orEmpty())
-                    Button({ model.openOnlineWork(work) }, shapes = ButtonDefaults.shapes()) { Text("重试") }
+                    Button({ model.openOnlineWork(work) }, ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
             groups == null -> item {
@@ -797,7 +797,7 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
         val user = model.account
         if (user != null) {
             Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
-            OutlinedButton({ model.logout() }, Modifier.fillMaxWidth().height(52.dp), shapes = ButtonDefaults.shapes()) { Text("退出登录") }
+            OutlinedButton({ model.logout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
         } else {
             Text(
                 "登录后可使用账号功能；不登录也能浏览和收听。",
@@ -824,9 +824,9 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                         busy = false
                         if (error == null) onDismiss()
                     }
-                },
+                }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                enabled = !busy && name.isNotBlank() && password.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text(if (busy) "登录中…" else "登录") }
+                enabled = !busy && name.isNotBlank() && password.isNotEmpty()) { Text(if (busy) "登录中…" else "登录") }
         }
         Text(
             "接口地址",
@@ -839,8 +839,8 @@ private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             supportingText = { Text("默认自动选用可用的镜像；无法连接时可手动填写") },
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            TextButton({ model.setOnlineHost(""); host = model.onlineHost }, shapes = ButtonDefaults.shapes()) { Text("恢复默认") }
-            TextButton({ model.setOnlineHost(host) }, shapes = ButtonDefaults.shapes()) { Text("应用") }
+            TextButton({ model.setOnlineHost(""); host = model.onlineHost }, ButtonDefaults.shapes()) { Text("恢复默认") }
+            TextButton({ model.setOnlineHost(host) }, ButtonDefaults.shapes()) { Text("应用") }
         }
     }
 }
@@ -956,7 +956,7 @@ private fun PlaylistList(model: PlayerViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Hint(model.playlistsError.orEmpty())
-            Button(model::loadPlaylists, shapes = ButtonDefaults.shapes()) { Text("重试") }
+            Button(model::loadPlaylists, ButtonDefaults.shapes()) { Text("重试") }
         }
         lists == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
         else -> LazyColumn(
@@ -1012,8 +1012,8 @@ private fun PlaylistList(model: PlayerViewModel) {
             onDismissRequest = { delete = null },
             title = { Text("删除“${list.name}”？") },
             text = { Text("列表里的作品不会被删除。") },
-            confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }, shapes = ButtonDefaults.shapes()) { Text("删除") } },
-            dismissButton = { TextButton({ delete = null }, shapes = ButtonDefaults.shapes()) { Text("取消") } },
+            confirmButton = { TextButton({ model.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text("删除") } },
+            dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
 }

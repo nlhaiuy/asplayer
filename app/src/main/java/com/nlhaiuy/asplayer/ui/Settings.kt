@@ -39,7 +39,7 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                 val access = rememberStorageAccess(model)
                 if (!access.granted && model.roots.any(Storage::isPath)) {
                     SettingRow("未获得文件访问权限", detail = "授权后才能扫描和播放已添加的文件夹") {
-                        TextButton(access.request, shapes = ButtonDefaults.shapes()) { Text("授权") }
+                        TextButton(access.request, ButtonDefaults.shapes()) { Text("授权") }
                     }
                 }
                 val volumes = remember { Storage.volumes(context) }
@@ -51,8 +51,8 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onAddFolder, shapes = ButtonDefaults.shapes()) { Text("添加文件夹") }
-                    OutlinedButton(model::rescan, enabled = !model.scanning, shapes = ButtonDefaults.shapes()) {
+                    FilledTonalButton(onAddFolder, ButtonDefaults.shapes()) { Text("添加文件夹") }
+                    OutlinedButton(model::rescan, ButtonDefaults.shapes(), enabled = !model.scanning) {
                         Text(if (model.scanning) "扫描中…" else "重新扫描")
                     }
                 }
@@ -140,9 +140,9 @@ private fun BlockWordsRow(model: PlayerViewModel) {
                     model.updateSettings { it.copy(blockWords = draft.trim()) }
                     model.onlineReload()
                     edit = false
-                }, shapes = ButtonDefaults.shapes()) { Text("保存") }
+                }, ButtonDefaults.shapes()) { Text("保存") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ edit = false }, shapes = ButtonDefaults.shapes()) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ edit = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
 }
@@ -177,7 +177,7 @@ private fun CacheSection(model: PlayerViewModel) {
                     com.nlhaiuy.asplayer.playback.AudioCache.clear(context)
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
-            }, shapes = ButtonDefaults.shapes()) { Text("清除") }
+            }, ButtonDefaults.shapes()) { Text("清除") }
         }
     }
 }
