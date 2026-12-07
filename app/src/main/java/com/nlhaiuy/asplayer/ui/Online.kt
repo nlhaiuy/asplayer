@@ -206,6 +206,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     }
     var account by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
+    var favSheet by remember { mutableStateOf(false) }
     val works = model.onlineWorks
     val discover = model.onlineSource == "discover"
     BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
@@ -227,6 +228,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
+                IconButton({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
                 IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 IconButton({ account = true }) {
                     Icon(
@@ -342,6 +344,46 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     }
     if (account) AccountSheet(model) { account = false }
     if (filterSheet) FilterSheet(model) { filterSheet = false }
+    if (favSheet) FavoritesSheet(model) { favSheet = false }
+}
+
+/** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
+@Composable
+private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+    Sheet("我的标签收藏", onDismiss) {
+        if (model.favorites.isEmpty()) {
+            Hint("还没有收藏。长按作品页里的标签、声优、社团，选“收藏”就会出现在这里")
+            return@Sheet
+        }
+        Text(
+            "点一下按它搜索，长按可取消收藏或屏蔽",
+            Modifier.padding(bottom = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        listOf("circle", "va", "tag").forEach { kind ->
+            val items = model.favorites.filter { it.kind == kind }
+            if (items.isEmpty()) return@forEach
+            Text(
+                "${OnlineKinds.label(kind)} · ${items.size}",
+                Modifier.padding(top = 14.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items.forEach { fav ->
+                    Pill(
+                        fav.name,
+                        if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
+                        actions = model.pillActions(kind, fav.name),
+                    ) {
+                        onDismiss()
+                        model.onlineSearch(SearchSyntax.token(kind, fav.name))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 筛选：改一项就立即生效，列表在后面刷新；字幕、评分、销量、时长、分级都用站内搜索语法实现，可与关键字叠加。 */
