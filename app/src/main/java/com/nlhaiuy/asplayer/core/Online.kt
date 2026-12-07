@@ -193,12 +193,10 @@ data class OnlineFilters(
     val sell: Int? = null,
     val durationMin: Int? = null,
     val age: String? = null,
-    /** 指定包含或排除的标签、声优、社团。 */
-    val chips: List<OnlineToken> = emptyList(),
 ) {
-    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size + chips.size
+    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size
 
-    fun tokens(): String = (chips.map { it.syntax } + listOfNotNull(
+    fun tokens(): String = (listOfNotNull(
         rate?.let { "\$rate:$it\$" },
         sell?.let { "\$sell:$it\$" },
         durationMin?.let { "\$duration:${it * 60}\$" },
@@ -211,11 +209,6 @@ data class OnlineFilters(
         val DURATIONS = listOf(null, 30, 60, 120, 240)
         val AGES = listOf(null to "不限", "general" to "全年龄", "r15" to "R15", "adult" to "R18")
     }
-}
-
-/** 站内搜索语法里的一个条件：$tag:名称$，排除时是 $-tag:名称$。kind 为 tag、va、circle。 */
-data class OnlineToken(val kind: String, val name: String, val exclude: Boolean = false) {
-    val syntax: String get() = "\$${if (exclude) "-" else ""}$kind:$name\$"
 }
 
 /** 收藏的标签、声优、社团。 */

@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlayerViewModel
@@ -55,6 +56,11 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
             }
         }
         item {
+            Section("在线") {
+                BlockWordsRow(model)
+            }
+        }
+        item {
             Section("播放") {
                 SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
                     model.updateSettings { it.copy(pauseOnSpeaker = v) }
@@ -87,5 +93,50 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
             }
         }
         item { Section("软件更新") { UpdateSettings(model.updates) { model.state.playing } } }
+    }
+}
+
+/** 屏蔽关键词：语法与搜索相同，命中的作品不出现在在线搜索结果里。 */
+@Composable
+private fun BlockWordsRow(model: PlayerViewModel) {
+    val words = model.settings.blockWords
+    var edit by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val count = com.nlhaiuy.asplayer.core.SearchSyntax.parse(words).count { !it.exclude }
+    SettingRow(
+        "屏蔽关键词",
+        detail = if (count == 0) "未设置；长按作品页里的标签、声优、社团也能屏蔽" else "$count 条",
+        onClick = { edit = true },
+    ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
+    if (edit) {
+        var draft by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(words) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { edit = false },
+            title = { Text("屏蔽关键词") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        draft,
+                        { draft = it },
+                        Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
+                    )
+                    Text(
+                        "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团屏蔽，普通关键词匹配标题、编号、社团、声优和标签。只作用于发现页的搜索结果。",
+                        Modifier.padding(top = 8.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    model.updateSettings { it.copy(blockWords = draft.trim()) }
+                    model.onlineReload()
+                    edit = false
+                }) { Text("保存") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ edit = false }) { Text("取消") } },
+        )
     }
 }

@@ -31,6 +31,8 @@ data class Settings(
     val infoLocale: String = "zh_CN",
     /** 没有连接耳机（外放）时不播放，并提示。 */
     val pauseOnSpeaker: Boolean = true,
+    /** 屏蔽关键词，语法与搜索相同；命中的作品不出现在在线搜索结果里。 */
+    val blockWords: String = "",
 )
 
 class Store(context: Context) {
@@ -56,6 +58,7 @@ class Store(context: Context) {
                 onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
                 pauseOnSpeaker = prefs.getBoolean("pauseOnSpeaker", d.pauseOnSpeaker),
+                blockWords = prefs.getString("blockWords", d.blockWords) ?: d.blockWords,
             )
         }
         set(v) = edit()
@@ -69,6 +72,7 @@ class Store(context: Context) {
             .putBoolean("onlineCovers", v.onlineInfo)
             .putString("infoLocale", v.infoLocale)
             .putBoolean("pauseOnSpeaker", v.pauseOnSpeaker)
+            .putString("blockWords", v.blockWords)
             .apply()
 
     /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */

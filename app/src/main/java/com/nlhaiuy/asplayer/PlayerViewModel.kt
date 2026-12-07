@@ -2,7 +2,8 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.OnlineNode
-import com.nlhaiuy.asplayer.core.OnlineToken
+import com.nlhaiuy.asplayer.core.Fields
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.str
@@ -101,13 +102,15 @@ data class WorkItem(
             .ifEmpty { "${work.tracks.size} 首" }
     val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
 
-    fun matches(query: String): Boolean = title.contains(query, true) ||
-        work.folderName.contains(query, true) ||
-        code?.contains(query, true) == true ||
-        circle?.contains(query, true) == true ||
-        voices.any { it.contains(query, true) } ||
-        info?.tags?.any { it.contains(query, true) } == true ||
-        info?.series?.contains(query, true) == true
+    /** 支持多个词条（空格分隔），语法见 [SearchSyntax]。 */
+    fun matches(query: String): Boolean {
+        val terms = SearchSyntax.parse(query)
+        if (terms.isEmpty()) return true
+        return SearchSyntax.matches(
+            terms,
+            Fields(title, code, circle, voices, info?.tags.orEmpty(), listOfNotNull(work.folderName, info?.series)),
+        )
+    }
 }
 
 private data class Catalog(
@@ -214,15 +217,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 回到列表，并加上一个包含或排除的条件。 */
-    fun onlineAddToken(token: OnlineToken) {
-        closeOnlineWork()
-        onlineSource = "discover"
-        onlinePlaylist = null
-        val f = onlineFilters
-        val chips = f.chips.filter { !(it.kind == token.kind && it.name == token.name) } + token
-        onlineFilter(filters = f.copy(chips = chips))
+    private fun onlineFields(work: OnlineWork) =
+        Fields(work.title, work.code, work.circle, work.voices, work.tags)
+
+    private fun isBlocked(work: OnlineWork): Boolean {
+        val terms = SearchSyntax.parse(settings.blockWords)
+        return terms.isNotEmpty() && SearchSyntax.blocked(terms, onlineFields(work))
     }
+
+    /** 屏蔽一个标签、声优或社团：写进设置里的屏蔽关键词，并立刻从当前列表里去掉。 */
+    fun blockWord(kind: String, name: String) {
+        updateSettings { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
+        val before = onlineWorks.size
+        if (onlineSource == "discover") onlineWorks.removeAll { isBlocked(it) }
+        onlineBlocked += before - onlineWorks.size
+        android.widget.Toast.makeText(getApplication(), "已屏蔽 $name，可在设置里修改", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private var onlineBlocked = 0
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
@@ -281,6 +293,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onlineReload() {
         onlineJob?.cancel()
         onlinePage = 0
+        onlineBlocked = 0
         onlineWorks.clear()
         onlineTotal = 0
         onlineMore()
@@ -344,7 +357,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onlineMore() {
         if (onlineSource == "lists" || onlineSource == "history") return
-        if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size >= onlineTotal)) return
+        if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size + onlineBlocked >= onlineTotal)) return
         val page = onlinePage + 1
         val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
         val filters = onlineFilters
@@ -363,7 +376,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 store.onlineHost = OnlineClient.preferred
                 val known = onlineWorks.map { it.id }.toSet()
-                onlineWorks += result.works.filter { it.id !in known }
+                val fresh = result.works.filter { it.id !in known }
+                // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
+                val kept = if (source == "discover") fresh.filter { !isBlocked(it) } else fresh
+                onlineBlocked += fresh.size - kept.size
+                onlineWorks += kept
                 onlineTotal = result.total
                 onlinePage = page
             } catch (e: CancellationException) {
