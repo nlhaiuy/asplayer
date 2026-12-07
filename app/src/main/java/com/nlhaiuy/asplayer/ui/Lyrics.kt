@@ -106,17 +106,23 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val minus = remember { MutableInteractionSource() }
             val plus = remember { MutableInteractionSource() }
-            ButtonGroup {
-                IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(minus), interactionSource = minus) {
-                    Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+            ButtonGroup(overflowIndicator = {}) {
+                item {
+                    IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(minus), interactionSource = minus) {
+                        Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+                    }
                 }
-                Text(
-                    "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(plus), interactionSource = plus) {
-                    Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+                item {
+                    Text(
+                        "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                item {
+                    IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(plus), interactionSource = plus) {
+                        Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))

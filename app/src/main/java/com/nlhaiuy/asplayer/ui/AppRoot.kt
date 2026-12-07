@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Icon
@@ -173,7 +174,8 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             // 播放和下一曲是一组按钮：按下一个，另一个让位
             val playSource = remember { MutableInteractionSource() }
             val nextSource = remember { MutableInteractionSource() }
-            ButtonGroup(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            ButtonGroup(overflowIndicator = {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
             // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
             Box(Modifier.animateWidth(playSource).size(46.dp), Alignment.Center) {
                 CircularProgressIndicator(
@@ -192,6 +194,8 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     )
                 }
             }
+            }
+            item {
             FilledTonalIconButton(
                 model::next,
                 IconButtonDefaults.shapes(),
@@ -202,6 +206,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                 ),
             ) {
                 Icon(Icons.Rounded.SkipNext, "下一曲")
+            }
             }
             }
         }

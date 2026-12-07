@@ -436,3 +436,7 @@ fun Modifier.copyable(text: String?): Modifier {
     if (text.isNullOrEmpty()) return this
     return this.combinedClickable(onClick = {}, onLongClick = { copy(text) })
 }
+
+/** 按钮组里的一项：不需要溢出菜单，所以菜单内容留空。 */
+internal fun androidx.compose.material3.ButtonGroupScope.item(content: @Composable () -> Unit) =
+    customItem(buttonGroupContent = content, menuContent = {})
