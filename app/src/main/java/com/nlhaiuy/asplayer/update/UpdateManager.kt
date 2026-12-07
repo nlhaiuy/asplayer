@@ -206,32 +206,15 @@ class UpdateManager(
                     // 没有静默安装权限，或手动检查时正在播放，需要用户确认
                     !silent || (manual && isPlaying()) -> prompt = true
                     manual -> install(ready)
-                    // 自动检查：没在播放就直接装；正在播放则等播放停下，或应用退到后台后再装
+                    // 自动检查：没在播放就直接装；正在播放则弹窗让用户确认
                     !isPlaying() -> install(ready)
-                    else -> installWhenIdle(ready)
+                    else -> prompt = true
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // 自动检查失败保持安静
                 state = if (manual) UpdateState.Failed(e.message ?: "网络错误") else previous
-            }
-        }
-    }
-
-    private var idleInstall: Job? = null
-
-    /** 正在播放时不打断：每隔几秒看一次，一旦停下就安装，最多等半小时。 */
-    private fun installWhenIdle(ready: UpdateState.Ready) {
-        idleInstall?.cancel()
-        idleInstall = scope.launch {
-            repeat(180) {
-                delay(10_000)
-                if (!auto || state !is UpdateState.Ready) return@launch
-                if (!isPlaying()) {
-                    install(ready)
-                    return@launch
-                }
             }
         }
     }

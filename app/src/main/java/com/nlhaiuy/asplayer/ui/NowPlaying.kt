@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -82,10 +83,11 @@ import kotlin.math.roundToInt
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO }
 
 @Composable
-fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit) {
+fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit, onOpenOnline: () -> Unit) {
     val state = model.state
     val track = state.track ?: return
     val work = model.workOf(track.uri)
+    val isOnline = track.uri.startsWith("http")
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -115,7 +117,9 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                 IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.KeyboardArrowDown, "收起") }
                 Column(
                     Modifier.weight(1f).padding(horizontal = 8.dp)
-                        .clickable(enabled = work != null) { work?.let { onOpenWork(it.key) } },
+                        .clickable(enabled = work != null || isOnline) {
+                            if (isOnline) onOpenOnline() else work?.let { onOpenWork(it.key) }
+                        },
                 ) {
                     Text(
                         (work?.title ?: track.album).orEmpty(),
@@ -129,6 +133,12 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // 回到这首曲子所属的作品页（本地或在线）
+                IconButton(
+                    { if (isOnline) onOpenOnline() else work?.let { onOpenWork(it.key) } },
+                    IconButtonDefaults.shapes(),
+                    enabled = isOnline || work != null,
+                ) { Icon(Icons.Rounded.Album, "作品页") }
             }
 
             if (lyrics) {
@@ -158,7 +168,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
         Panel.NONE -> Unit
         Panel.OPTIONS -> OptionsSheet(
             model,
-            onOpenWork = work?.let { item -> { close(); onOpenWork(item.key) } },
+            onOpenWork = if (isOnline) { { close(); onOpenOnline() } } else work?.let { item -> { close(); onOpenWork(item.key) } },
             onDismiss = close,
         )
         Panel.SOUND -> SoundSheet(model, close)
@@ -181,7 +191,7 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 track.title,
                 style = MaterialTheme.typography.headlineSmall,
                 maxLines = 1,
-                modifier = Modifier.basicMarquee(),
+                modifier = Modifier.basicMarquee().copyable(track.title),
             )
             Text(
                 work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist.orEmpty(),
@@ -189,6 +199,7 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.copyable(work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist),
             )
         }
         IconButton(onMore, IconButtonDefaults.shapes(), Modifier.offset(x = 12.dp)) { Icon(Icons.Rounded.MoreVert, "更多") }

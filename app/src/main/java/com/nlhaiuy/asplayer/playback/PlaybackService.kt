@@ -5,7 +5,13 @@ import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -69,6 +75,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackBus.dsp.value = store.dsp
         PlaybackBus.hiRes.value = store.settings.hiRes
         player = createPlayer(PlaybackBus.hiRes.value)
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         lyrics = FloatingLyricsController(this, store, { player }, scope)
         val activity = PendingIntent.getActivity(
             this,
@@ -119,6 +126,34 @@ class PlaybackService : MediaSessionService() {
         return player
     }
 
+    /** 当前音频输出里没有耳机、蓝牙、USB 等外接设备，只剩手机自己的扬声器。 */
+    private fun speakerOnly(): Boolean {
+        val external = intArrayOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_HEARING_AID, AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL,
+            AudioDeviceInfo.TYPE_DOCK, AudioDeviceInfo.TYPE_AUX_LINE,
+        )
+        val outputs = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        return outputs.none { it.type in external }
+    }
+
+    private fun notifySpeaker() {
+        Toast.makeText(this, "当前是外放，已暂停播放。连接耳机后再播放", Toast.LENGTH_LONG).show()
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            // 耳机被拔掉或蓝牙断开后，声音会转到扬声器
+            if (store.settings.pauseOnSpeaker && player.playWhenReady && speakerOnly()) {
+                player.playWhenReady = false
+                notifySpeaker()
+            }
+        }
+    }
+
     /** 输出模式只能在创建播放器时指定，切换时原地换一个播放器。 */
     private fun rebuild(hiRes: Boolean) {
         val old = player
@@ -161,6 +196,11 @@ class PlaybackService : MediaSessionService() {
             if (!playWhenReady) {
                 pausedAt = SystemClock.elapsedRealtime()
                 savePosition()
+                return
+            }
+            if (source === player && store.settings.pauseOnSpeaker && speakerOnly()) {
+                source.playWhenReady = false
+                notifySpeaker()
                 return
             }
             source.currentMediaItem?.let { markPlayed(it.mediaId) }
@@ -292,6 +332,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
         savePosition()
         scope.cancel()
         lyrics?.release()

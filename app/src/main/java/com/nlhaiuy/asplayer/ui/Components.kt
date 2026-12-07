@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -400,4 +401,29 @@ internal fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ()
             content()
         }
     }
+}
+
+/** 复制到剪贴板并提示。 */
+@Composable
+fun rememberCopier(): (String) -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(context) {
+        { text: String ->
+            runCatching {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
+                android.widget.Toast.makeText(context, "已复制：" + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+            }
+            Unit
+        }
+    }
+}
+
+/** 长按复制这段文字，点按不受影响。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.copyable(text: String?): Modifier {
+    val copy = rememberCopier()
+    if (text.isNullOrEmpty()) return this
+    return this.combinedClickable(onClick = {}, onLongClick = { copy(text) })
 }

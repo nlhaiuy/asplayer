@@ -1,6 +1,9 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
@@ -80,3 +83,41 @@ fun UpdateDialog(model: PlayerViewModel) {
         dismissButton = { TextButton({ updates.prompt = false }) { Text("稍后") } },
     )
 }
+
+/** 下载、安装更新时在顶部给一个不挡内容的提示。 */
+@Composable
+fun UpdateBanner(model: PlayerViewModel, modifier: Modifier = Modifier) {
+    val state = model.updates.state
+    val text = when (state) {
+        is UpdateState.Downloading -> "正在下载更新 ${(state.progress * 100).toInt()}%"
+        UpdateState.Installing -> "正在安装更新…"
+        else -> return
+    }
+    androidx.compose.material3.Surface(
+        modifier.androidx_statusBarsPadding().padding(top = 8.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shadowElevation = 4.dp,
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            if (state is UpdateState.Downloading) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.inversePrimary,
+                    trackColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.3f),
+                )
+            } else {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inversePrimary)
+            }
+            Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+private fun Modifier.androidx_statusBarsPadding(): Modifier = this.then(Modifier.statusBarsPadding())

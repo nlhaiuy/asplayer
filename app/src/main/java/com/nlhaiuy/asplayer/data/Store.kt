@@ -29,6 +29,8 @@ data class Settings(
     val autoScan: Boolean = true,
     val onlineInfo: Boolean = true,
     val infoLocale: String = "zh_CN",
+    /** 没有连接耳机（外放）时不播放，并提示。 */
+    val pauseOnSpeaker: Boolean = true,
 )
 
 class Store(context: Context) {
@@ -53,6 +55,7 @@ class Store(context: Context) {
                 autoScan = d.autoScan,
                 onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
+                pauseOnSpeaker = prefs.getBoolean("pauseOnSpeaker", d.pauseOnSpeaker),
             )
         }
         set(v) = edit()
@@ -65,6 +68,7 @@ class Store(context: Context) {
             .putBoolean("autoScan", v.autoScan)
             .putBoolean("onlineCovers", v.onlineInfo)
             .putString("infoLocale", v.infoLocale)
+            .putBoolean("pauseOnSpeaker", v.pauseOnSpeaker)
             .apply()
 
     /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */
@@ -173,6 +177,11 @@ class Store(context: Context) {
     var onlineResume: String?
         get() = prefs.getString("onlineResume", null)
         set(value) = edit().putString("onlineResume", value).apply()
+
+    /** 收藏的标签、声优、社团（JSON 数组）。 */
+    var favorites: String
+        get() = prefs.getString("favorites", "[]") ?: "[]"
+        set(value) = edit().putString("favorites", value).apply()
 
     var lastTrack: String?
         get() = prefs.getString("last", null)

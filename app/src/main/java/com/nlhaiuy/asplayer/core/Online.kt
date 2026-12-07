@@ -193,20 +193,54 @@ data class OnlineFilters(
     val sell: Int? = null,
     val durationMin: Int? = null,
     val age: String? = null,
+    /** 指定包含或排除的标签、声优、社团。 */
+    val chips: List<OnlineToken> = emptyList(),
 ) {
-    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size
+    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size + chips.size
 
-    fun tokens(): String = listOfNotNull(
+    fun tokens(): String = (chips.map { it.syntax } + listOfNotNull(
         rate?.let { "\$rate:$it\$" },
         sell?.let { "\$sell:$it\$" },
         durationMin?.let { "\$duration:${it * 60}\$" },
         age?.let { "\$age:$it\$" },
-    ).joinToString(" ")
+    )).joinToString(" ")
 
     companion object {
         val RATES = listOf(null, 4.0, 4.5, 4.8)
         val SELLS = listOf(null, 100, 500, 1000, 5000)
         val DURATIONS = listOf(null, 30, 60, 120, 240)
         val AGES = listOf(null to "不限", "general" to "全年龄", "r15" to "R15", "adult" to "R18")
+    }
+}
+
+/** 站内搜索语法里的一个条件：$tag:名称$，排除时是 $-tag:名称$。kind 为 tag、va、circle。 */
+data class OnlineToken(val kind: String, val name: String, val exclude: Boolean = false) {
+    val syntax: String get() = "\$${if (exclude) "-" else ""}$kind:$name\$"
+}
+
+/** 收藏的标签、声优、社团。 */
+data class Favorite(val kind: String, val name: String)
+
+/** 站内的标签、声优、社团目录里的一项，用来做联想。 */
+data class CatalogItem(val kind: String, val name: String, val count: Long)
+
+object OnlineKinds {
+    fun label(kind: String) = when (kind) {
+        "tag" -> "标签"
+        "va" -> "声优"
+        else -> "社团"
+    }
+
+    /** 按输入联想：前缀匹配优先，其次包含；同一类型里作品多的在前，每类最多 limit 项。 */
+    fun suggest(items: List<CatalogItem>, text: String, limit: Int = 4): List<CatalogItem> {
+        val key = text.trim().lowercase()
+        if (key.isEmpty()) return emptyList()
+        return listOf("tag", "va", "circle").flatMap { kind ->
+            items.asSequence()
+                .filter { it.kind == kind && it.name.lowercase().contains(key) }
+                .sortedWith(compareBy<CatalogItem> { !it.name.lowercase().startsWith(key) }.thenByDescending { it.count })
+                .take(limit)
+                .toList()
+        }
     }
 }
