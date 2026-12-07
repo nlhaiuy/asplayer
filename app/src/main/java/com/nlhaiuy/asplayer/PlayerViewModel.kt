@@ -286,32 +286,51 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 搜索站内关键字，同时回到列表。 */
     fun onlineSearch(query: String) {
-        // 记下现在所在的页面（含打开着的作品），返回键可以回到这里
-        onlineBackStack += OnlineBack(onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineWork)
+        // 记下现在所在的页面（含列表内容、打开着的作品和滚动位置），返回键原样回到这里
+        onlineBackStack += OnlineBack(
+            onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
+            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll,
+        )
         if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
         closeOnlineWork()
         onlineSource = "discover"
         onlinePlaylist = null
+        onlineEpoch++
         onlineFilter(query = query)
     }
 
-    /** 返回到点标签搜索之前的页面；没有可返回的页面时什么也不做。 */
+    /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
+    var onlineWorkScroll: Pair<Int, Int> = 0 to 0
+
+    /** 每次换一批列表就加一，列表的滚动位置按它分开保存。 */
+    var onlineEpoch by mutableStateOf(0)
+        private set
+
+    /** 返回到点标签搜索之前的页面：列表内容、滚动位置和作品页位置都原样还原，不重新加载。 */
     fun onlineBack() {
         val s = onlineBackStack.removeLastOrNull() ?: return
-        restoringBack = true
-        if (s.source == "discover") {
-            closeOnlineWork()
-            onlineSource = "discover"
-            onlinePlaylist = null
-            onlineFilter(query = s.query)
-        } else {
-            onlineShow(s.source, s.progress, s.playlist)
+        onlineJob?.cancel()
+        onlineLoading = false
+        onlineError = null
+        closeOnlineWork()
+        onlineSource = s.source
+        onlineProgress = s.progress
+        onlinePlaylist = s.playlist
+        onlineQuery = s.query
+        onlineOrder = s.order
+        onlineSubtitleOnly = s.subtitleOnly
+        onlineFilters = s.filters
+        onlineWorks.clear()
+        onlineWorks.addAll(s.works)
+        onlinePage = s.page
+        onlineTotal = s.total
+        onlineBlocked = s.blocked
+        onlineEpoch = s.epoch
+        s.work?.let {
+            openOnlineWork(it, record = false)
+            onlineWorkScroll = s.scroll
         }
-        restoringBack = false
-        s.work?.let { openOnlineWork(it) }
     }
-
-    private var restoringBack = false
 
     fun onlineReload() {
         onlineJob?.cancel()
@@ -324,7 +343,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
-        if (!restoringBack) onlineBackStack.clear()
+        onlineBackStack.clear()
+        onlineEpoch++
         onlineSource = source
         onlineProgress = progress
         onlinePlaylist = playlist
@@ -454,8 +474,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         openOnlineById(id)
     }
 
-    fun openOnlineWork(work: OnlineWork) {
-        recordHistory(work)
+    fun openOnlineWork(work: OnlineWork, record: Boolean = true) {
+        if (record) recordHistory(work)
+        onlineWorkScroll = 0 to 0
         onlineWork = work
         onlineGroups = null
         onlineWorkError = null
@@ -1355,5 +1376,14 @@ class OnlineBack(
     val progress: String,
     val playlist: OnlinePlaylist?,
     val query: String,
+    val order: String,
+    val subtitleOnly: Boolean,
+    val filters: OnlineFilters,
+    val works: List<OnlineWork>,
+    val page: Int,
+    val total: Int,
+    val blocked: Int,
+    val epoch: Int,
     val work: OnlineWork?,
+    val scroll: Pair<Int, Int>,
 )

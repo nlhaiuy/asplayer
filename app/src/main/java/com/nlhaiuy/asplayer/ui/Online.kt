@@ -126,7 +126,7 @@ internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     val work = model.onlineWork
     // 进作品页再返回时，列表停在原来的位置
     val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list") { OnlineScreen(model, onSettings) }
+    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list-${model.onlineEpoch}") { OnlineScreen(model, onSettings) }
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
@@ -549,9 +549,17 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
     val groups = model.onlineGroups
     val current = model.state.track?.uri
 
+    // 返回时回到离开时的滚动位置
+    val listState = remember(work.id) { androidx.compose.foundation.lazy.LazyListState(model.onlineWorkScroll.first, model.onlineWorkScroll.second) }
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { model.onlineWorkScroll = it }
+    }
+
     Page(
         work.code,
         onBack = model::closeOnlineWork,
+        listState = listState,
         actions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "作品选项") }

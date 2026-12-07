@@ -176,6 +176,7 @@ internal fun Page(
     actions: @Composable RowScope.() -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -183,6 +184,7 @@ internal fun Page(
         val list: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
                 content = content,
             )
