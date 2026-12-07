@@ -285,17 +285,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 搜索站内关键字，同时回到列表。 */
-    fun onlineSearch(query: String) {
+    /** 搜索框是否展开：点标签搜索时展开，让人看到条件并能继续叠加。 */
+    var onlineSearchOpen by mutableStateOf(false)
+
+    /** 点标签、声优、社团：和发现页里已有的搜索条件叠加（同时满足），已经有就不重复。 */
+    fun onlineSearch(token: String) {
+        val base = if (onlineSource == "discover") onlineQuery.trim() else ""
+        val query = if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
         // 记下现在所在的页面（含列表内容、打开着的作品和滚动位置），返回键原样回到这里
         onlineBackStack += OnlineBack(
             onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
-            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll,
+            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll, onlineSearchOpen,
         )
         if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
         closeOnlineWork()
         onlineSource = "discover"
         onlinePlaylist = null
         onlineEpoch++
+        onlineSearchOpen = true
         onlineFilter(query = query)
     }
 
@@ -326,6 +333,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineTotal = s.total
         onlineBlocked = s.blocked
         onlineEpoch = s.epoch
+        onlineSearchOpen = s.searchOpen
         s.work?.let {
             openOnlineWork(it, record = false)
             onlineWorkScroll = s.scroll
@@ -345,6 +353,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
         onlineBackStack.clear()
         onlineEpoch++
+        onlineSearchOpen = false
         onlineSource = source
         onlineProgress = progress
         onlinePlaylist = playlist
@@ -1386,4 +1395,5 @@ class OnlineBack(
     val epoch: Int,
     val work: OnlineWork?,
     val scroll: Pair<Int, Int>,
+    val searchOpen: Boolean,
 )
