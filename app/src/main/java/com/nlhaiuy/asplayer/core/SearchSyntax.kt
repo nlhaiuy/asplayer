@@ -52,7 +52,12 @@ object SearchSyntax {
     fun matches(terms: List<Term>, f: Fields): Boolean =
         terms.all { hit(it, f, exact = false) != it.exclude }
 
-    /** 屏蔽：命中任何一个词条就屏蔽（标签、声优、社团按名称完全匹配）。 */
-    fun blocked(terms: List<Term>, f: Fields): Boolean =
-        terms.any { !it.exclude && hit(it, f, exact = it.kind != null) }
+    /**
+     * 屏蔽：命中任何一个词条就屏蔽（标签、声优、社团按名称完全匹配）。
+     * 带排除标记的词条（`$-tag:名称$`、`-关键词`）是例外：作品命中其中任何一个就不屏蔽。
+     */
+    fun blocked(terms: List<Term>, f: Fields): Boolean {
+        if (terms.any { it.exclude && hit(it, f, exact = it.kind != null) }) return false
+        return terms.any { !it.exclude && hit(it, f, exact = it.kind != null) }
+    }
 }

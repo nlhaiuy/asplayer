@@ -151,8 +151,24 @@ object OnlineClient {
         call("/playlist/delete-playlist", "POST", Json.write(mapOf("id" to id)))
     }
 
+    const val POPULAR = "popular"
+
     /** 关键字为空时列出全部；支持 `$va:名字$`、`$tag:标签$`、`$circle:社团$` 等站内语法。 */
     fun works(page: Int, order: String, subtitleOnly: Boolean, keyword: String): OnlinePage {
+        // 近期热门：站内专门的推荐接口，最多 100 部，不支持排序参数
+        if (order == POPULAR) {
+            val body = Json.write(
+                mapOf(
+                    "keyword" to keyword.trim().ifEmpty { " " },
+                    "page" to page,
+                    "pageSize" to 20,
+                    "subtitle" to subtitleOnly,
+                    "localSubtitledWorks" to emptyList<Any>(),
+                    "withPlaylistStatus" to emptyList<Any>(),
+                ),
+            )
+            return page(call("/recommender/popular", "POST", body))
+        }
         val query = "order=$order&sort=desc&page=$page&pageSize=20&subtitle=${if (subtitleOnly) 1 else 0}" +
             "&includeTranslationWorks=true"
         val path = if (keyword.isBlank()) "/works?$query" else "/search/${Uri.encode(keyword.trim())}?$query"

@@ -52,6 +52,11 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -108,7 +113,12 @@ private const val ASMR_SITE = "https://asmr.one/work/"
 
 private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表", "history" to "历史")
 
-private val ORDERS = listOf("release" to "最新", "dl_count" to "热门", "rate_average_2dp" to "评分")
+private val ORDERS = listOf(
+    "release" to "最新",
+    OnlineClient.POPULAR to "热门",
+    "dl_count" to "销量",
+    "rate_average_2dp" to "评分",
+)
 
 @Composable
 internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
@@ -215,6 +225,13 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
+                // 只看有字幕的作品：和下面的筛选图标上下对齐，在最右侧
+                if (discover) {
+                    val on = model.onlineSubtitleOnly
+                    val toggle = { model.onlineFilter(subtitleOnly = !on) }
+                    if (on) FilledTonalIconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
+                    else IconButton(toggle) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
+                }
             },
         ) {
             if (searching && discover) {
@@ -235,17 +252,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     }
                 }
             }
-            if (model.onlineSource != "lists") LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = if (discover) 4.dp else 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when (model.onlineSource) {
                     "discover" -> {
                         items(ORDERS) { (order, label) -> PillTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
-                        item {
-                            val n = model.onlineFilters.count + if (model.onlineSubtitleOnly) 1 else 0
-                            PillTab(if (n > 0) "筛选 · $n" else "筛选", n > 0) { filterSheet = true }
-                        }
                     }
                     "marks" -> items(PROGRESS) { (key, label) ->
                         val n = model.progressCounts[key]
@@ -258,6 +273,20 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     "history" -> item { PillTab("清空历史", false) { model.clearOnlineHistory() } }
                     else -> Unit
                 }
+            }
+            if (discover) {
+                // 筛选图标固定在最右侧，右上角的数字是已设的条件数
+                val n = model.onlineFilters.count
+                IconButton({ filterSheet = true }, Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+                    BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
+                        Icon(
+                            Icons.Rounded.FilterList,
+                            "筛选",
+                            tint = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
             }
         }
 
@@ -304,29 +333,74 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
 private fun FilterSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val f = model.onlineFilters
     Sheet("筛选", onDismiss) {
-        FilterGroup("字幕", listOf(false to "不限", true to "有字幕"), model.onlineSubtitleOnly) {
-            model.onlineFilter(subtitleOnly = it == true)
-        }
-        FilterGroup("评分", OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") }, f.rate) {
-            model.onlineFilter(filters = f.copy(rate = it))
-        }
-        FilterGroup("销量", OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") }, f.sell) {
-            model.onlineFilter(filters = f.copy(sell = it))
-        }
+        FilterGroup(
+            "评分",
+            OnlineFilters.RATES.map { it to (it?.let { r -> "≥ $r" } ?: "不限") },
+            f.rate,
+            custom = CustomInput("自定义评分（0-5）", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥ $it" }),
+        ) { model.onlineFilter(filters = f.copy(rate = it)) }
+        FilterGroup(
+            "销量",
+            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥ $n" } ?: "不限") },
+            f.sell,
+            custom = CustomInput("自定义销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥ $it" }),
+        ) { model.onlineFilter(filters = f.copy(sell = it)) }
         FilterGroup(
             "时长",
-            OnlineFilters.DURATIONS.map { it to (it?.let { m -> if (m < 60) "≥ ${m}分钟" else "≥ ${m / 60}小时" } ?: "不限") },
+            OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: "不限") },
             f.durationMin,
+            custom = CustomInput("自定义时长（分钟）", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
         ) { model.onlineFilter(filters = f.copy(durationMin = it)) }
         FilterGroup("分级", OnlineFilters.AGES, f.age) { model.onlineFilter(filters = f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.material3.OutlinedButton(
-                { model.onlineFilter(filters = OnlineFilters(), subtitleOnly = false) },
+                { model.onlineFilter(filters = OnlineFilters()) },
                 Modifier.weight(1f),
-                enabled = f.count > 0 || model.onlineSubtitleOnly,
+                enabled = f.count > 0,
             ) { Text("重置") }
             Button(onDismiss, Modifier.weight(1f)) { Text("完成") }
         }
+    }
+}
+
+private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥ ${minutes}分钟" else "≥ ${minutes / 60}小时"
+
+/** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
+private class CustomInput<T : Any>(
+    val label: String,
+    val decimal: Boolean = false,
+    val parse: (String) -> T?,
+    val show: (T) -> String,
+)
+
+@Composable
+private fun <T : Any> FilterGroup(
+    title: String,
+    options: List<Pair<T?, String>>,
+    selected: T?,
+    custom: CustomInput<T>,
+    onSelect: (T?) -> Unit,
+) {
+    Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+    // 当前值不在预设里时，补一个选中的芯片，点它可以取消
+    val extra = selected?.takeIf { s -> options.none { it.first == s } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEach { (value, label) -> PillTab(label, value == selected) { onSelect(value) } }
+        if (extra != null) PillTab(custom.show(extra), true) { onSelect(null) }
+    }
+    var input by remember(selected) { mutableStateOf("") }
+    val parsed = custom.parse(input.trim())
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            input,
+            { input = it },
+            Modifier.weight(1f),
+            singleLine = true,
+            label = { Text(custom.label) },
+            isError = input.isNotBlank() && parsed == null,
+            keyboardOptions = KeyboardOptions(keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number),
+        )
+        TextButton({ parsed?.let(onSelect) }, enabled = parsed != null) { Text("应用") }
     }
 }
 
@@ -356,24 +430,27 @@ private fun WorkGrid(model: PlayerViewModel) {
             Column(Modifier.clickable { model.openOnlineWork(work) }) {
                 Box {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
-                    if (work.hasSubtitle) {
-                        Surface(
-                            Modifier.padding(8.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                        ) {
-                            Text(
-                                "字幕",
-                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                        }
+                    work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+                    // 编号（有字幕时后面带图标）在左下，销量和评分叠在右下，下面只留标题和社团
+                    Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CoverTag(work.code)
+                        if (work.hasSubtitle) Icon(
+                            Icons.Rounded.Subtitles,
+                            "有字幕",
+                            Modifier.padding(start = 4.dp).size(22.dp).clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer).padding(3.dp),
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
                     }
-                    // 编号和评分放在封面上，下面只留标题和社团
-                    CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
-                    if (work.rating > 0) {
-                        CoverTag("★ %.2f".format(work.rating), Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                    Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (work.downloads > 0) Row(
+                            Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.ShoppingCart, "销量", Modifier.size(12.dp), tint = Color.White)
+                            Text(" ${count(work.downloads)}", style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+                        }
+                        if (work.rating > 0) CoverTag("★ %.2f".format(work.rating))
                     }
                 }
                 Text(
@@ -384,8 +461,7 @@ private fun WorkGrid(model: PlayerViewModel) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(work.circle, work.downloads.takeIf { it > 0 }?.let { "${count(it)} 下载" })
-                        .joinToString(" · "),
+                    work.circle.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -472,9 +548,10 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                    work.ageLabel?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) }
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (work.downloads > 0) Text(
-                        "售出 ${count(work.downloads)}",
+                        "销量 ${count(work.downloads)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -536,12 +613,12 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 item(key = "h:${group.path}") {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                            .clickable { collapsed[group.path] = closed }
+                            .clickable { collapsed[group.path] = !closed }
                             .padding(horizontal = 4.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            (group.path.ifEmpty { "音频" } + " · ${formatsOf(group.tracks)} · ${group.tracks.size}"),
+                            (group.path.ifEmpty { "音频" }.replace("/", " / ") + " · ${group.tracks.size}"),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,

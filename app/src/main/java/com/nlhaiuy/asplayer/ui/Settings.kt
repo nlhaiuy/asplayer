@@ -123,7 +123,7 @@ private fun BlockWordsRow(model: PlayerViewModel) {
                         placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
                     )
                     Text(
-                        "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团屏蔽，普通关键词匹配标题、编号、社团、声优和标签。只作用于发现页的搜索结果。",
+                        "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团屏蔽，普通关键词匹配标题、编号、社团、声优和标签。只作用于发现页的搜索结果。\n例外：写成 \$-tag:名称\$（或 -关键词）的条目表示“包含它就不屏蔽”，比如屏蔽 \$tag:A\$ 但保留同时带 \$tag:B\$ 的作品。",
                         Modifier.padding(top = 8.dp),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,

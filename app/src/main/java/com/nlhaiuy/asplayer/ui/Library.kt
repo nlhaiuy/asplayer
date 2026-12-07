@@ -222,9 +222,15 @@ internal fun PillTab(label: String, selected: Boolean, onClick: () -> Unit) {
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
+    // 外部改了内容（比如点联想填入词条）时，光标放到末尾，方便接着输入
+    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
+    if (value.text != query) value = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
     TextField(
-        value = query,
-        onValueChange = onChange,
+        value = value,
+        onValueChange = {
+            value = it
+            if (it.text != query) onChange(it.text)
+        },
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).focusRequester(requester),
         singleLine = true,
         placeholder = { Text(hint) },

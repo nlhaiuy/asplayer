@@ -22,7 +22,18 @@ data class OnlineWork(
     val tagKeys: Map<String, String> = emptyMap(),
     /** 被踩多于被赞的标签，界面上淡色显示并排在后面。 */
     val lowTags: Set<String> = emptySet(),
+    /** 分级：general、r15、adult，站内没给就是 null。 */
+    val age: String? = null,
 ) {
+    /** 界面上显示的分级。 */
+    val ageLabel: String? get() = when (age?.lowercase()) {
+        null, "" -> null
+        "general", "all" -> "全年龄"
+        "r15" -> "R15"
+        "adult", "r18" -> "R18"
+        else -> age
+    }
+
     companion object {
         fun fromMap(m: Map<*, *>): OnlineWork? {
             val id = m.long("id").takeIf { it > 0 } ?: return null
@@ -56,6 +67,7 @@ data class OnlineWork(
                 progress = m.str("progress"),
                 tagKeys = tagItems.associate { it.first to it.second },
                 lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
+                age = m.str("age_category_string") ?: m.str("age"),
             )
         }
     }
@@ -165,8 +177,33 @@ object OnlineTracks {
             }
         }
         visit(nodes, "")
-        // 01_mp3、02_wav……按目录名排，默认先播最前面的版本
-        return result.sortedWith { x, y -> Text.naturalOrder.compare(x.path, y.path) }
+        // 音质高的在前；同样音质先有音效、再没标注的、最后没音效；默认先播最前面的版本
+        return result.sortedWith(
+            compareByDescending<OnlineGroup> { quality(it) }
+                .thenBy { effects(it.path) }
+                .thenComparator { x, y -> Text.naturalOrder.compare(x.path, y.path) },
+        )
+    }
+
+    private val se = "(?<![a-z])se(?![a-z])|効果音|音效|音效"
+    private val withoutEffects = Regex("($se).{0,2}(なし|無し|无し|无|無|off|抜き|カット|少)|(なし|無し|无|無|no|without).{0,2}($se)", RegexOption.IGNORE_CASE)
+    private val withEffects = Regex("($se).{0,2}(あり|有り|有|on|付)|(あり|有り|有|with).{0,2}($se)", RegexOption.IGNORE_CASE)
+
+    /** 目录的音质：看里面最好的格式，无损最高。 */
+    fun quality(group: OnlineGroup): Int = group.tracks.maxOf {
+        when (it.fileName.substringAfterLast('.', "").lowercase()) {
+            "flac", "wav", "wave", "alac", "ape", "aiff" -> 4
+            "m4a", "aac", "ogg", "opus" -> 3
+            "mp3" -> 2
+            else -> 1
+        }
+    }
+
+    /** 0 有音效，1 没写，2 没音效。 */
+    fun effects(path: String): Int = when {
+        withoutEffects.containsMatchIn(path) -> 2
+        withEffects.containsMatchIn(path) -> 0
+        else -> 1
     }
 }
 
@@ -184,6 +221,7 @@ fun OnlineWork.toMap(): Map<String, Any?> = mapOf(
     "rate_count" to ratingCount,
     "has_subtitle" to hasSubtitle,
     "duration" to durationSec,
+    "age_category_string" to age,
     "other_language_editions_in_db" to editions.map { mapOf("id" to it.second, "lang" to it.first) },
 )
 
