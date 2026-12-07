@@ -33,6 +33,8 @@ data class Settings(
     val pauseOnSpeaker: Boolean = true,
     /** 屏蔽关键词，语法与搜索相同；命中的作品不出现在在线搜索结果里。 */
     val blockWords: String = "",
+    /** 预加载下一首：提前缓冲，并在非流量计费网络下把整首下载进缓存。 */
+    val preloadNext: Boolean = true,
 )
 
 class Store(context: Context) {
@@ -59,6 +61,7 @@ class Store(context: Context) {
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
                 pauseOnSpeaker = prefs.getBoolean("pauseOnSpeaker", d.pauseOnSpeaker),
                 blockWords = prefs.getString("blockWords", d.blockWords) ?: d.blockWords,
+                preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
             )
         }
         set(v) = edit()
@@ -73,6 +76,7 @@ class Store(context: Context) {
             .putString("infoLocale", v.infoLocale)
             .putBoolean("pauseOnSpeaker", v.pauseOnSpeaker)
             .putString("blockWords", v.blockWords)
+            .putBoolean("preloadNext", v.preloadNext)
             .apply()
 
     /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */

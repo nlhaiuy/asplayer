@@ -62,6 +62,9 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
             }
         }
         item {
+            CacheSection(model)
+        }
+        item {
             Section("播放") {
                 SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
                     model.updateSettings { it.copy(pauseOnSpeaker = v) }
@@ -139,5 +142,40 @@ private fun BlockWordsRow(model: PlayerViewModel) {
             },
             dismissButton = { androidx.compose.material3.TextButton({ edit = false }) { Text("取消") } },
         )
+    }
+}
+
+@Composable
+private fun CacheSection(model: PlayerViewModel) {
+    val context = LocalContext.current
+    var sizes by remember { androidx.compose.runtime.mutableStateOf<Pair<Long, Long>?>(null) }
+    var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(tick) {
+        sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val image = coil3.SingletonImageLoader.get(context).diskCache?.size ?: 0L
+            image to com.nlhaiuy.asplayer.playback.AudioCache.size(context)
+        }
+    }
+    Section("缓存") {
+        SwitchRow(
+            "预加载下一首",
+            model.settings.preloadNext,
+            detail = "提前缓冲下一首；在 Wi-Fi 等非流量计费网络下会整首下载，听过的在线音频也会缓存",
+        ) { v -> model.updateSettings { it.copy(preloadNext = v) } }
+        fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+        SettingRow(
+            "图片与音频缓存",
+            detail = sizes?.let { "图片 ${fmt(it.first)} · 音频 ${fmt(it.second)}" } ?: "计算中…",
+        ) {
+            TextButton({
+                val loader = coil3.SingletonImageLoader.get(context)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+                Thread {
+                    com.nlhaiuy.asplayer.playback.AudioCache.clear(context)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
+                }.start()
+            }) { Text("清除") }
+        }
     }
 }

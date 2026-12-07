@@ -108,6 +108,7 @@ class PlaybackService : MediaSessionService() {
             .setEnableAudioOutputPlaybackParameters(hiRes)
             .setEnableDecoderFallback(true)
         val player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(AudioCache.factory(this)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -121,6 +122,8 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.setPlaybackSpeed(store.speed)
+        // 提前缓冲下一首的开头；整首预下载见 prefetchNext
+        if (store.settings.preloadNext) player.preloadConfiguration = ExoPlayer.PreloadConfiguration(15_000_000L)
         player.addListener(playerListener(player))
         player.addAnalyticsListener(analytics)
         return player
@@ -176,12 +179,38 @@ class PlaybackService : MediaSessionService() {
         new.playWhenReady = playing
     }
 
+    private var prefetchJob: kotlinx.coroutines.Job? = null
+    private var prefetched: String? = null
+
+    /** 把下一首在线音频整首下载进缓存（流量计费网络下跳过，只靠播放器的提前缓冲）。 */
+    private fun prefetchNext(source: ExoPlayer) {
+        if (source !== player || !store.settings.preloadNext) return
+        val next = source.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: return
+        val uri = source.getMediaItemAt(next).mediaId
+        if (!uri.startsWith("http") || uri == prefetched || AudioCache.metered(this)) return
+        prefetched = uri
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            val task = AudioCache.Prefetch(this@PlaybackService, uri)
+            val handle = coroutineContext[kotlinx.coroutines.Job]!!.invokeOnCompletion { task.cancel() }
+            try {
+                task.run()
+            } catch (_: Exception) {
+                // 网络中断或被取消：下次切歌时会重试
+                if (prefetched == uri) prefetched = null
+            } finally {
+                handle.dispose()
+            }
+        }
+    }
+
     private fun playerListener(source: ExoPlayer) = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             lyrics?.refresh()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            prefetchNext(source)
             PlaybackBus.abLoop.value = AbLoop()
             mediaItem?.let {
                 store.lastTrack = it.mediaId
@@ -213,6 +242,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) prefetchNext(source)
             if (playbackState == Player.STATE_ENDED) {
                 source.currentMediaItem?.let { finish(it.mediaId) }
                 PlaybackBus.sleep.value = SleepMode.Off
@@ -332,6 +362,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        prefetchJob?.cancel()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
         savePosition()
         scope.cancel()
