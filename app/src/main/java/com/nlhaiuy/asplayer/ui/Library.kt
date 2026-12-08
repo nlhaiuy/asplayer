@@ -110,7 +110,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
 
-    val collapse = rememberHeaderCollapse()
+    val collapse = rememberCollapsingHeaderState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(

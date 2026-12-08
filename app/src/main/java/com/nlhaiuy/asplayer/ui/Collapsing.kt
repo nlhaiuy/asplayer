@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package com.nlhaiuy.asplayer.ui
 
@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -62,62 +66,64 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * 移植自 Sona 的 CollapsingHeaderState：列表上滑时先收起头部、再滚列表；
- * 下滑时先把列表滚回顶部、再展开头部；松手停在一半时弹到更近的一端。头部边收边淡出。
+ * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
+ * 上滑先收头部再滚列表，下滑先把列表滚回顶再展开头部，松手停在一半时自动吸附。
+ * 滚动联动、吸附、惯性都是官方实现，这里只把头部的高度告诉它，并把它的偏移换算成收起了多少像素。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Stable
-internal class CollapsingHeaderState(private val scope: CoroutineScope) {
+internal class CollapsingHeaderState(
+    private val behavior: TopAppBarScrollBehavior,
+    private val scope: CoroutineScope,
+) {
     var heightPx by mutableIntStateOf(0)
-    private var collapsedPx by mutableFloatStateOf(0f)
-    private var settleJob: Job? = null
+        private set
+    private var job: Job? = null
 
-    val rangePx: Float get() = heightPx.toFloat()
-    val offsetPx: Float get() = collapsedPx.coerceIn(0f, rangePx)
-    val fraction: Float get() = if (rangePx == 0f) 0f else offsetPx / rangePx
+    val connection: NestedScrollConnection get() = behavior.nestedScrollConnection
 
-    /** 列表能滚动时才允许收起：内容不够长或没有作品时收起了就没法再展开。 */
-    var canCollapse: () -> Boolean = { true }
-
-    fun collapseBy(delta: Float): Float {
-        settleJob?.cancel()
-        if (delta < 0f && !canCollapse()) return 0f
-        val before = offsetPx
-        collapsedPx = (before - delta).coerceIn(0f, rangePx)
-        return before - collapsedPx
+    /** 头部完全展开时的高度，同时作为滚动行为的收起上限。 */
+    fun measured(px: Int) {
+        if (px == heightPx) return
+        heightPx = px
+        behavior.state.heightOffsetLimit = -px.toFloat()
     }
 
+    val offsetPx: Float get() = (-behavior.state.heightOffset).coerceIn(0f, heightPx.toFloat())
+    val fraction: Float get() = if (heightPx == 0) 0f else offsetPx / heightPx
+
+    /** 手动拖动头部时用：负数是收起，返回实际用掉的量，符号和传入一致。 */
+    fun collapseBy(delta: Float): Float {
+        job?.cancel()
+        val bar = behavior.state
+        val before = bar.heightOffset
+        bar.heightOffset = before + delta
+        return bar.heightOffset - before
+    }
+
+    private fun animateTo(target: Float) {
+        job?.cancel()
+        val from = offsetPx
+        if (from == target) return
+        job = scope.launch { animate(from, target) { value, _ -> behavior.state.heightOffset = -value } }
+    }
+
+    /** 松手时停在一半：吸附到更近的一端。 */
     fun settle() {
         val from = offsetPx
-        val range = rangePx
-        if (from <= 0f || from >= range) return
-        val target = if (from < range / 2) 0f else range
-        settleJob = scope.launch { animate(from, target) { value, _ -> collapsedPx = value } }
+        if (from <= 0f || from >= heightPx) return
+        animateTo(if (from < heightPx / 2f) 0f else heightPx.toFloat())
     }
 
-    fun open() {
-        settleJob?.cancel()
-        val from = offsetPx
-        if (from > 0f) settleJob = scope.launch { animate(from, 0f) { value, _ -> collapsedPx = value } }
-    }
-
-    val connection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-            if (available.y < 0f) Offset(0f, collapseBy(available.y)) else Offset.Zero
-
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-            if (available.y > 0f) Offset(0f, collapseBy(available.y)) else Offset.Zero
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            settle()
-            return Velocity.Zero
-        }
-    }
+    fun open() = animateTo(0f)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     val scope = rememberCoroutineScope()
-    return remember(scope) { CollapsingHeaderState(scope) }
+    val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    return remember(scope, behavior) { CollapsingHeaderState(behavior, scope) }
 }
 
 /** 头部随 [state] 收起：高度缩小、内容在剩下的高度里被裁掉，前半程淡出。 */
@@ -125,7 +131,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
     clipToBounds()
         .layout { measurable, constraints ->
             val placeable = if (state.offsetPx == 0f) {
-                measurable.measure(constraints.copy(maxHeight = Constraints.Infinity)).also { state.heightPx = it.height }
+                measurable.measure(constraints.copy(maxHeight = Constraints.Infinity)).also { state.measured(it.height) }
             } else {
                 val height = (state.heightPx - state.offsetPx.roundToInt()).coerceAtLeast(0)
                 measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
@@ -284,22 +290,21 @@ private fun ButtonGroupScope.tileItem(
     menuContent = {},
 )
 
-/** Sona 的文字页签：选中是整块药丸，没选中只有文字。 */
+/** 页签：Material 3 的 [FilterChip]，去掉描边和未选中的底色，只有选中的是整块药丸，和 Sona 的页签一致。 */
 @Composable
 internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
-    ) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier.height(36.dp),
-            shape = CircleShape,
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        ) {
-            Box(Modifier.padding(horizontal = 18.dp), Alignment.Center) {
-                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-        }
-    }
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1) },
+        modifier = modifier,
+        shape = CircleShape,
+        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            containerColor = Color.Transparent,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        border = null,
+    )
 }
