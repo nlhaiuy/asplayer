@@ -384,6 +384,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineSource = source
         onlineProgress = progress
         onlinePlaylist = playlist
+        // 点进某个目录，“列表”卡片的封面马上换成这个目录的封面
+        playlist?.let { p -> (p.coverWork.takeIf { it > 0 } ?: playlistCovers[p.id])?.let { noteTileCover("lists", it) } }
         closeOnlineWork()
         when (source) {
             "history" -> showHistory()
@@ -427,12 +429,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         runCatching { withContext(Dispatchers.IO) { OnlineClient.playlistWorks(list.id, 1) } }
                             .getOrNull()?.works?.firstOrNull()?.let {
                                 playlistCovers[list.id] = it.id
-                                if (list.id == shown.first().id) noteTileCover("lists", it.id)
+                                // 目录里的封面慢一步才取到：正好是当前打开的目录，就把卡片封面换成它
+                                if (list.id == onlinePlaylist?.id) noteTileCover("lists", it.id)
                             }
                     }
                 }
-                // 列表卡片用第一个列表的封面
-                shown.firstOrNull()?.let { first -> playlistCovers[first.id]?.let { noteTileCover("lists", it) } }
+                // 还没打开过任何目录时，列表卡片先用第一个目录的封面；打开过的以最近打开的为准
+                if ("lists" !in tileCovers) shown.firstOrNull()?.let { first -> playlistCovers[first.id]?.let { noteTileCover("lists", it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -470,8 +473,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 onlineTotal = result.total
                 onlinePage = page
                 // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表
-                if (page == 1 && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
-                    kept.firstOrNull()?.let { noteTileCover(if (source == "playlist") "lists" else source, it.id) }
+                // 目录里的作品不用来当封面：“列表”卡片的封面由打开的目录自己决定
+                if (source != "playlist" && page == 1 && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
+                    kept.firstOrNull()?.let { noteTileCover(source, it.id) }
                 }
             } catch (e: CancellationException) {
                 throw e
