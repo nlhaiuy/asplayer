@@ -3,7 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.constrainHeight
@@ -75,8 +75,12 @@ internal class CollapsingHeaderState(private val scope: CoroutineScope) {
     val offsetPx: Float get() = collapsedPx.coerceIn(0f, rangePx)
     val fraction: Float get() = if (rangePx == 0f) 0f else offsetPx / rangePx
 
+    /** 列表能滚动时才允许收起：内容不够长或没有作品时收起了就没法再展开。 */
+    var canCollapse: () -> Boolean = { true }
+
     fun collapseBy(delta: Float): Float {
         settleJob?.cancel()
+        if (delta < 0f && !canCollapse()) return 0f
         val before = offsetPx
         collapsedPx = (before - delta).coerceIn(0f, rangePx)
         return before - collapsedPx
@@ -135,27 +139,21 @@ internal class Tile(val label: String, val icon: ImageVector, val selected: Bool
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
 internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: () -> androidx.compose.foundation.gestures.ScrollableState?): Modifier {
-    val scroll = androidx.compose.foundation.gestures.rememberScrollableState { delta ->
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
         fun scrollList(amount: Float) = if (amount == 0f) 0f else -(list()?.dispatchRawDelta(-amount) ?: 0f)
         if (delta < 0f) {
             val collapsed = state.collapseBy(delta)
-            collapsed + scrollList(delta - collapsed)
+            scrollList(delta - collapsed)
         } else {
             val scrolled = scrollList(delta)
-            scrolled + state.collapseBy(delta - scrolled)
+            state.collapseBy(delta - scrolled)
         }
     }
-    val fling = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
-    val flingThenSettle = remember(fling, state) {
-        object : androidx.compose.foundation.gestures.FlingBehavior {
-            override suspend fun androidx.compose.foundation.gestures.ScrollScope.performFling(initialVelocity: Float): Float =
-                with(fling) { performFling(initialVelocity) }.also { state.settle() }
-        }
-    }
-    return this.scrollable(
-        state = scroll,
+    // 用 draggable 而不是 scrollable：scrollable 会让里面的按下反馈延迟，卡片的按钮组效果就看不到了
+    return this.draggable(
+        state = drag,
         orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
-        flingBehavior = flingThenSettle,
+        onDragStopped = { state.settle() },
     )
 }
 

@@ -239,6 +239,11 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
     LaunchedEffect(Unit) { model.seedTileCovers() }
+    collapse.canCollapse = { listRef?.let { it.canScrollForward || it.canScrollBackward } == true }
+    LaunchedEffect(works.size, filterText, model.onlineSource) {
+        delay(150)
+        if (works.isEmpty() || !collapse.canCollapse()) collapse.open()
+    }
     LaunchedEffect(model.onlineSource, works.firstOrNull()?.id) {
         val key = if (model.onlineSource == "playlist") "lists" else model.onlineSource
         works.firstOrNull()?.let { if (key in setOf("marks", "lists", "history")) model.tileCovers[key] = it.id }
