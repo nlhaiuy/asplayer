@@ -235,7 +235,7 @@ private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int, resting
             else -> MaterialShapes.Pentagon
         }
         val base = MaterialTheme.colorScheme.surfaceContainer
-        val chosen = MaterialTheme.colorScheme.secondaryContainer
+        val chosen = MaterialTheme.colorScheme.primaryContainer
         val tileColor = if (tile.selected) chosen else base
         Surface(
             onClick = tile.onClick,
@@ -256,14 +256,15 @@ private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int, resting
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Box(
-                        Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
+                        Modifier.size(28.dp).background(if (tile.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Icon(tile.icon, null, Modifier.size(16.dp), tint = if (tile.selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                     Text(
                         tile.label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (tile.selected) FontWeight.Bold else FontWeight.Medium),
+                        color = if (tile.selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
