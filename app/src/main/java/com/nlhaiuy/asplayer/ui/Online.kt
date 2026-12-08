@@ -239,11 +239,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
     LaunchedEffect(Unit) { model.seedTileCovers() }
-    collapse.canCollapse = { listRef?.let { it.canScrollForward || it.canScrollBackward } == true }
-    LaunchedEffect(works.size, filterText, model.onlineSource) {
-        delay(150)
-        if (works.isEmpty() || !collapse.canCollapse()) collapse.open()
-    }
     LaunchedEffect(model.onlineSource, works.firstOrNull()?.id) {
         val key = if (model.onlineSource == "playlist") "lists" else model.onlineSource
         works.firstOrNull()?.let { if (key in setOf("marks", "lists", "history")) model.tileCovers[key] = it.id }
@@ -352,6 +347,8 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             }
         }
 
+        // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
+        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
         when {
             model.onlineSource == "lists" -> PlaylistList(model)
             works.isEmpty() && model.onlineError != null -> Column(
@@ -372,6 +369,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 },
             )
             else -> WorkGrid(model, collapse, { listRef = it }, if (local) filterText else "")
+        }
         }
     }
     }
