@@ -260,10 +260,17 @@ private fun ButtonGroupScope.tileItem(
             color = Color.Transparent,
         ) {
             Box(Modifier.drawBehind { drawRect(tileColor) }) {
-                if (tile.coverId != null) {
-                    Box(Modifier.matchParentSize().stretchedFromWidth(restingWidthPx)) {
-                        Cover(OnlineClient.cover(tile.coverId), Modifier.matchParentSize(), corner = 0.dp)
-                        Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
+                // 封面换了、有了或没了都淡入淡出，不生硬跳变（和 Sona 一样用 Crossfade）
+                androidx.compose.animation.Crossfade(
+                    targetState = tile.coverId,
+                    modifier = Modifier.matchParentSize(),
+                    label = "tileCover",
+                ) { id ->
+                    if (id != null) {
+                        Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
+                            Cover(OnlineClient.cover(id), Modifier.matchParentSize(), corner = 0.dp)
+                            Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
+                        }
                     }
                 }
                 Column(
