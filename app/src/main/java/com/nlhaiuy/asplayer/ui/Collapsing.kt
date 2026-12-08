@@ -255,7 +255,7 @@ private fun ButtonGroupScope.tileItem(
         ) {
             Box(Modifier.drawBehind { drawRect(tileColor) }) {
                 if (tile.coverId != null) {
-                    Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
+                    Box(Modifier.matchParentSize().stretchedFromWidth(restingWidthPx)) {
                         Cover(OnlineClient.cover(tile.coverId), Modifier.matchParentSize(), corner = 0.dp)
                         Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
                     }
