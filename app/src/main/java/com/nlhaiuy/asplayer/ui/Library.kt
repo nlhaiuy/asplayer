@@ -67,6 +67,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,10 +120,18 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
             onTitleClick = { model.switchOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
-                // 排序和设置是一组图标按钮：按下一个，相邻的让位
-                run {
+                // 排序和设置是一组图标按钮：按下一个，相邻的让位；线条镂空的图标
+                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
+                    customItem(
+                        buttonGroupContent = {
+                            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             Box {
-                                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
+                                IconButton(
+                                    { sortMenu = true },
+                                    androidx.compose.material3.IconButtonDefaults.shapes(),
+                                    Modifier.animateWidth(source),
+                                    interactionSource = source,
+                                ) { Icon(Icons.AutoMirrored.Outlined.Sort, "排序") }
                                 DropdownMenu(sortMenu, { sortMenu = false }) {
                                     SortMode.entries.forEach { mode ->
                                         DropdownMenuItem(
@@ -131,8 +142,11 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                                     }
                                 }
                             }
+                        },
+                        menuContent = {},
+                    )
+                    iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
                 }
-                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
@@ -229,20 +243,21 @@ internal fun PillTab(
 }
 
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     // 外部改了内容（比如点联想填入词条）时，光标放到末尾，方便接着输入
     var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
     if (value.text != query) value = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
     // 紧凑的搜索框：高 40dp
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (trailing == null) 16.dp else 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     androidx.compose.foundation.text.BasicTextField(
         value = value,
         onValueChange = {
             value = it
             if (it.text != query) onChange(it.text)
         },
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).height(40.dp).focusRequester(requester),
+        modifier = Modifier.weight(1f).height(40.dp).focusRequester(requester),
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
@@ -259,6 +274,8 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
             }
         },
     )
+    trailing?.invoke()
+    }
 }
 
 private fun facets(works: List<WorkItem>, view: LibraryView, query: String): List<Pair<String, Int>> =

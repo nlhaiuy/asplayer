@@ -89,6 +89,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
@@ -116,7 +126,11 @@ import kotlinx.coroutines.launch
 
 private const val ASMR_SITE = "https://asmr.one/work/"
 
-private val SOURCES = listOf("discover" to "发现", "marks" to "进度", "lists" to "列表", "history" to "历史")
+private val TILES = listOf(
+    Triple("marks", "进度", Icons.Outlined.Checklist),
+    Triple("lists", "列表", Icons.AutoMirrored.Outlined.QueueMusic),
+    Triple("history", "历史", Icons.Outlined.History),
+)
 
 private val ORDERS = listOf(
     "release" to "最新",
@@ -152,14 +166,12 @@ private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
 private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) -> Unit) {
     LaunchedEffect(model.account) { model.loadCatalog() }
     val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
-    val items: List<Pair<String, String>> = if (last.isBlank()) {
-        model.favorites.map { it.kind to it.name }
-    } else {
+    val items: List<Pair<String, String>> = if (last.isBlank()) emptyList() else {
         model.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { it.kind to it.name }
     }
     if (items.isEmpty()) {
         val hint = when {
-            last.isBlank() -> if (model.favorites.isEmpty()) "多个词条用空格分隔；长按作品页里的标签、声优、社团可以收藏" else null
+            last.isBlank() -> null
             model.account == null -> "登录后输入时会联想标签、声优、社团"
             model.onlineCatalog == null -> "正在加载联想…"
             else -> null
@@ -223,94 +235,108 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         }
     }
 
-    val collapse = rememberHeaderCollapse()
+    val collapse = rememberCollapsingHeaderState()
+    LaunchedEffect(model.onlineSource) { collapse.open() }
+    // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
+    fun toggleSearch() {
+        when {
+            local -> {
+                if (searching) filterText = ""
+                model.onlineSearchOpen = !searching
+            }
+            !discover -> Unit
+            !searching -> model.openOnlineSearch()
+            model.onlineBackStack.isNotEmpty() -> model.onlineBack()
+            else -> {
+                text = ""
+                model.onlineSearchOpen = false
+            }
+        }
+    }
+    BackHandler(enabled = !discover && model.onlineSource != "playlist") { model.onlineShow("discover") }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "在线",
-            collapse = collapse,
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                // 无底色的单个图标，和 Sona 右上角一致
-                IconButton({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
-                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
-                IconButton({ account = true }) {
-                    Icon(
-                        Icons.Rounded.AccountCircle,
-                        if (model.account == null) "登录" else "账号",
-                        tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                    )
+                // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位
+                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
+                    iconItem({ toggleSearch() }) {
+                        if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
+                    }
+                    iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+                    iconItem({ account = true }) {
+                        Icon(
+                            Icons.Outlined.AccountCircle,
+                            if (model.account == null) "登录" else "账号",
+                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             },
         ) {
             if (searching && discover) {
-                SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
+                SearchField(
+                    text,
+                    focus = text.isEmpty(),
+                    hint = "标题、RJ 号、社团、声优、标签",
+                    trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.Bookmark, "我的标签收藏") } },
+                ) { text = it }
                 SearchAssist(model, text) { text = it }
             } else if (searching && local) {
                 SearchField(filterText, focus = filterText.isEmpty(), hint = "在已加载的作品里筛选") { filterText = it }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-            // 连接式按钮组（Material 3 用来替代分段按钮）：单选，按下时形状变化
-            ConnectedTabs(
-                SOURCES,
-                { source -> model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist") },
-                Modifier.weight(1f).padding(start = 16.dp, end = if (discover) 8.dp else 16.dp, bottom = if (model.onlineSource == "lists") 4.dp else 8.dp),
-            ) { source ->
-                when {
-                    source !in setOf("discover", "history") && model.account == null -> account = true
-                    else -> model.onlineShow(source)
-                }
-            }
-                if (discover) {
-                // 只看有字幕的作品：在“发现”这一行最右，正好在下面的筛选图标上方
-                val on = model.onlineSubtitleOnly
-                val toggle = { model.onlineFilter(subtitleOnly = !on) }
-                Box(Modifier.padding(end = 4.dp)) {
-                    if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
-                    else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕") }
-                }
-            }
-            }
+            ShortcutRow(
+                TILES.map { (source, label, icon) ->
+                    val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
+                    Tile(label, icon, selected) {
+                        when {
+                            selected -> model.onlineShow("discover")
+                            source != "history" && model.account == null -> account = true
+                            else -> model.onlineShow(source)
+                        }
+                    }
+                },
+                Modifier.collapsingHeader(collapse),
+            )
             if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
-            if (discover) ConnectedTabs(
-                ORDERS,
-                { order -> model.onlineOrder == order },
-                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, bottom = 12.dp),
-            ) { order -> model.onlineFilter(order = order) }
-            else if (model.onlineSource == "marks") ConnectedTabs(
-                PROGRESS.map { (key, label) -> key to (model.progressCounts[key]?.let { "$label $it" } ?: label) },
-                { key -> model.onlineProgress == key },
-                Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            ) { key -> model.onlineShow("marks", key) }
-            else LazyRow(
-                Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                when (model.onlineSource) {
-                    "discover" -> Unit
-                    "playlist" -> {
-                        item { PillTab("‹ 全部列表", false) { model.onlineShow("lists") } }
-                        item { PillTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
-                    }
-                    "history" -> item { PillTab("清空历史", false) { model.clearOnlineHistory() } }
-                    else -> Unit
-                }
-            }
-            if (discover) {
-                // 筛选图标固定在最右侧，右上角的数字是已设的条件数
-                val n = model.onlineFilters.count
-                IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp, bottom = 4.dp)) {
-                    BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
-                        Icon(
-                            Icons.Rounded.FilterList,
-                            "筛选",
-                            tint = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
+                LazyRow(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    when (model.onlineSource) {
+                        "discover" -> items(ORDERS) { (order, label) -> SonaTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
+                        "marks" -> items(PROGRESS) { (key, label) ->
+                            SonaTab(model.progressCounts[key]?.let { "$label $it" } ?: label, model.onlineProgress == key) { model.onlineShow("marks", key) }
+                        }
+                        "playlist" -> {
+                            item { SonaTab("‹ 全部列表", false) { model.onlineShow("lists") } }
+                            item { SonaTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
+                        }
+                        "history" -> item { SonaTab("清空历史", false) { model.clearOnlineHistory() } }
+                        else -> Unit
                     }
                 }
-            }
+                if (discover) {
+                    // 只看有字幕、筛选：固定在最右
+                    val on = model.onlineSubtitleOnly
+                    val toggle = { model.onlineFilter(subtitleOnly = !on) }
+                    if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
+                    else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Subtitles, "只看有字幕") }
+                    val n = model.onlineFilters.count
+                    IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
+                        BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
+                            Icon(
+                                Icons.Outlined.FilterList,
+                                "筛选",
+                                tint = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -335,28 +361,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             )
             else -> WorkGrid(model, if (local) filterText else "")
         }
-    }
-    if (discover || local) {
-        // 悬浮搜索按钮：弹出输入法时跟着抬高，不被键盘盖住
-        val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-        FloatingActionButton(
-            {
-                // 关闭搜索：直接回到搜索之前的页面，不刷新
-                when {
-                    local -> {
-                        if (searching) filterText = ""
-                        model.onlineSearchOpen = !searching
-                    }
-                    !searching -> model.openOnlineSearch()
-                    model.onlineBackStack.isNotEmpty() -> model.onlineBack()
-                    else -> {
-                        text = ""
-                        model.onlineSearchOpen = false
-                    }
-                }
-            },
-            Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = maxOf(ime, LocalBottomInset.current) + 8.dp),
-        ) { Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "关闭搜索" else "搜索") }
     }
     }
     if (account) AccountSheet(model) { account = false }
