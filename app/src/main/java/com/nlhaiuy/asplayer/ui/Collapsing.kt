@@ -174,7 +174,7 @@ private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurab
 }
 
 /**
- * 快捷入口：完全按 Material 3 标准——ButtonGroup 里放 ToggleButton，每个用 Modifier.weight + animateWidth(interactionSource)，
+ * 快捷入口：完全按 Material 3 标准——ButtonGroup 自带的 toggleableItem（内部已处理 weight 和 animateWidth），
  * 形状用 ToggleButton 默认的。按下变宽、相邻让位、选中形状变化都是 Material 自己的行为。
  */
 @Composable
@@ -184,21 +184,12 @@ internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         tiles.forEach { tile ->
-            customItem(
-                buttonGroupContent = {
-                    val source = remember { MutableInteractionSource() }
-                    androidx.compose.material3.ToggleButton(
-                        checked = tile.selected,
-                        onCheckedChange = { tile.onClick() },
-                        modifier = Modifier.weight(1f).animateWidth(source),
-                        interactionSource = source,
-                    ) {
-                        Icon(tile.icon, null, Modifier.size(androidx.compose.material3.ToggleButtonDefaults.IconSize))
-                        androidx.compose.foundation.layout.Spacer(Modifier.size(androidx.compose.material3.ToggleButtonDefaults.IconSpacing))
-                        Text(tile.label, maxLines = 1)
-                    }
-                },
-                menuContent = {},
+            toggleableItem(
+                checked = tile.selected,
+                label = tile.label,
+                onCheckedChange = { tile.onClick() },
+                icon = { Icon(tile.icon, null, Modifier.size(androidx.compose.material3.ToggleButtonDefaults.IconSize)) },
+                weight = 1f,
             )
         }
     }
