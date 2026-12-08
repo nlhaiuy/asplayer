@@ -6,6 +6,11 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawBehind
+import com.nlhaiuy.asplayer.data.OnlineClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,7 +129,50 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-internal class Tile(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
+internal class Tile(val label: String, val icon: ImageVector, val selected: Boolean, val coverId: Long?, val onClick: () -> Unit)
+
+/** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
+@Composable
+internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: () -> androidx.compose.foundation.gestures.ScrollableState?): Modifier {
+    val scroll = androidx.compose.foundation.gestures.rememberScrollableState { delta ->
+        fun scrollList(amount: Float) = if (amount == 0f) 0f else -(list()?.dispatchRawDelta(-amount) ?: 0f)
+        if (delta < 0f) {
+            val collapsed = state.collapseBy(delta)
+            collapsed + scrollList(delta - collapsed)
+        } else {
+            val scrolled = scrollList(delta)
+            scrolled + state.collapseBy(delta - scrolled)
+        }
+    }
+    val fling = androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
+    val flingThenSettle = remember(fling, state) {
+        object : androidx.compose.foundation.gestures.FlingBehavior {
+            override suspend fun androidx.compose.foundation.gestures.ScrollScope.performFling(initialVelocity: Float): Float =
+                with(fling) { performFling(initialVelocity) }.also { state.settle() }
+        }
+    }
+    return androidx.compose.foundation.gestures.scrollable(
+        state = scroll,
+        orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+        flingBehavior = flingThenSettle,
+    )
+}
+
+/** 封面按静止宽度排版再横向拉伸到卡片现在的宽度，按压变宽时封面跟着拉，不重新裁切。 */
+private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurable, constraints ->
+    if (restingWidthPx <= 0) {
+        val p = measurable.measure(constraints)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val p = measurable.measure(constraints.copy(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val width = constraints.constrainWidth(restingWidthPx)
+    layout(width, p.height) {
+        p.placeWithLayer(0, 0) {
+            scaleX = width / restingWidthPx.toFloat()
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+        }
+    }
+}
 
 /** Sona 首页的一排快捷入口：连接的按钮组，按住的卡片变宽，相邻的让位；行宽和内容位置都不变。 */
 @Composable
@@ -135,9 +183,9 @@ internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
     val resting = (rowWidthPx - gapPx * (tiles.size - 1)) / tiles.size
     ButtonGroup(
         overflowIndicator = {},
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(64.dp)
             .onSizeChanged { rowWidthPx = it.width },
-        expandedRatio = 0.15f,
+        expandedRatio = 0.12f,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, resting) }
@@ -152,7 +200,7 @@ private class TileShape(val index: Int, val last: Int, val press: () -> Float) :
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
         density: androidx.compose.ui.unit.Density,
     ): androidx.compose.ui.graphics.Outline {
-        val outer = androidx.compose.ui.unit.lerp(20.dp, 12.dp, press())
+        val outer = androidx.compose.ui.unit.lerp(20.dp, 8.dp, press())
         val inner = 6.dp
         val shape = when (index) {
             0 -> RoundedCornerShape(outer, inner, inner, outer)
@@ -180,36 +228,47 @@ private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int, resting
     buttonGroupContent = {
         val source = remember { MutableInteractionSource() }
         val pressed by source.collectIsPressedAsState()
-        val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "tilePress")
+        val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tilePress")
         val shape = remember(index, last) { TileShape(index, last) { press } }
         val poly = when (index) {
             0 -> MaterialShapes.Clover4Leaf
             1 -> MaterialShapes.Square
             else -> MaterialShapes.Pentagon
         }
+        val base = MaterialTheme.colorScheme.surfaceContainer
+        val chosen = MaterialTheme.colorScheme.secondaryContainer
+        val tileColor = if (tile.selected) chosen else base
         Surface(
             onClick = tile.onClick,
             interactionSource = source,
-            modifier = Modifier.weight(1f).height(64.dp).animateWidth(source),
+            modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(source),
             shape = shape,
-            color = if (tile.selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            color = Color.Transparent,
         ) {
-            Column(
-                Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(
-                    Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Box(Modifier.drawBehind { drawRect(tileColor) }) {
+                if (tile.coverId != null) {
+                    Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
+                        Cover(OnlineClient.cover(tile.coverId), Modifier.matchParentSize(), corner = 0.dp)
+                        Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
+                    }
                 }
-                Text(
-                    tile.label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(
+                        Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Text(
+                        tile.label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     },

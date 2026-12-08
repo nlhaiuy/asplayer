@@ -237,6 +237,12 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     }
 
     val collapse = rememberCollapsingHeaderState()
+    var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
+    LaunchedEffect(Unit) { model.seedTileCovers() }
+    LaunchedEffect(model.onlineSource, works.firstOrNull()?.id) {
+        val key = if (model.onlineSource == "playlist") "lists" else model.onlineSource
+        works.firstOrNull()?.let { if (key in setOf("marks", "lists", "history")) model.tileCovers[key] = it.id }
+    }
     LaunchedEffect(model.onlineSource) { collapse.open() }
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {
@@ -292,7 +298,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
                     val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
-                    Tile(label, icon, selected) {
+                    Tile(label, icon, selected, model.tileCovers[source]) {
                         when {
                             selected -> model.onlineShow("discover")
                             source != "history" && model.account == null -> account = true
@@ -300,7 +306,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         }
                     }
                 },
-                Modifier.collapsingHeader(collapse),
+                Modifier.collapsingHeader(collapse).collapsingHeaderDrag(collapse) { listRef },
             )
             if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
                 LazyRow(
@@ -360,7 +366,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model, collapse, if (local) filterText else "")
+            else -> WorkGrid(model, collapse, { listRef = it }, if (local) filterText else "")
         }
     }
     }
@@ -537,8 +543,12 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, filter: String = "") {
+private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit, filter: String = "") {
     val state = rememberLazyGridState()
+    androidx.compose.runtime.DisposableEffect(state) {
+        onList(state)
+        onDispose { onList(null) }
+    }
     val all = model.onlineWorks
     val terms = remember(filter) { SearchSyntax.parse(filter) }
     val works = if (terms.isEmpty()) all else all.filter {
@@ -608,22 +618,19 @@ private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, fi
     // 头部收起时，右下角出现一个不显眼的回到顶部按钮（在播放栏上方）
     androidx.compose.animation.AnimatedVisibility(
         showTop,
-        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = LocalBottomInset.current + 12.dp),
+        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = LocalBottomInset.current - 4.dp),
         enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
         exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
     ) {
-        androidx.compose.material3.Surface(
-            onClick = {
+        IconButton(
+            {
                 scope.launch {
                     collapse.open()
                     state.animateScrollToItem(0)
                 }
             },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(40.dp),
-        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.KeyboardArrowUp, "回到顶部", Modifier.size(24.dp)) } }
+            Modifier.size(40.dp),
+        ) { Icon(Icons.Rounded.KeyboardArrowUp, "回到顶部", Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     }
 }

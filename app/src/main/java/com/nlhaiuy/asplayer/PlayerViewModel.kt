@@ -240,6 +240,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
+    /** 在线页快捷卡片的封面：各来源最近一次看到的第一部作品。 */
+    val tileCovers = mutableStateMapOf<String, Long>()
+    fun seedTileCovers() { if ("history" !in tileCovers) historyWorks().firstOrNull()?.let { tileCovers["history"] = it.id } }
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
     var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
