@@ -238,11 +238,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
 
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
-    LaunchedEffect(Unit) { model.seedTileCovers() }
-    LaunchedEffect(model.onlineSource, works.firstOrNull()?.id) {
-        val key = if (model.onlineSource == "playlist") "lists" else model.onlineSource
-        works.firstOrNull()?.let { if (key in setOf("marks", "lists", "history")) model.tileCovers[key] = it.id }
-    }
     LaunchedEffect(model.onlineSource) { collapse.open() }
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {

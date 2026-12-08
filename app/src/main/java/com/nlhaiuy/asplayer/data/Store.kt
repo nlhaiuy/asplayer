@@ -79,6 +79,14 @@ class Store(context: Context) {
             .putBoolean("preloadNext", v.preloadNext)
             .apply()
 
+    /** 在线页快捷卡片的封面：来源 → 作品编号。 */
+    fun tileCovers(): Map<String, Long> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith("tileCover:") && value is Long) key.removePrefix("tileCover:") to value else null
+    }.toMap()
+
+    fun saveTileCover(source: String, id: Long?) =
+        (if (id == null) edit().remove("tileCover:$source") else edit().putLong("tileCover:$source", id)).apply()
+
     /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */
     fun locales(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
         if (key.startsWith("locale:") && value is String) key.removePrefix("locale:") to value else null

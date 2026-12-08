@@ -240,9 +240,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
-    /** 在线页快捷卡片的封面：各来源最近一次看到的第一部作品。 */
-    val tileCovers = mutableStateMapOf<String, Long>()
-    fun seedTileCovers() { if ("history" !in tileCovers) historyWorks().firstOrNull()?.let { tileCovers["history"] = it.id } }
+    /**
+     * 在线页快捷卡片的封面：来源 → 作品编号。状态在这里，由各来源加载数据时更新并存盘，
+     * 界面只读、不再自己写入；下次启动直接用存下来的，不用先进一遍对应页面。
+     */
+    val tileCovers = mutableStateMapOf<String, Long>().also { it.putAll(store.tileCovers()) }
+
+    private fun noteTileCover(source: String, id: Long?) {
+        if (tileCovers[source] == id) return
+        if (id == null) tileCovers.remove(source) else tileCovers[source] = id
+        store.saveTileCover(source, id)
+    }
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
     var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
@@ -262,6 +270,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var workJob: Job? = null
 
     init {
+        noteTileCover("history", historyWorks().firstOrNull()?.id)
         OnlineClient.token = store.onlineToken
         OnlineClient.preferred = store.onlineHost
     }
@@ -411,13 +420,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val loaded = withContext(Dispatchers.IO) { OnlineClient.playlists() }
                 playlists = loaded
-                loaded.filter { !it.system && it.count > 0 }.forEach { list ->
+                val shown = loaded.filter { !it.system && it.count > 0 }
+                shown.forEach { list ->
                     if (list.coverWork > 0) playlistCovers[list.id] = list.coverWork
                     else if (list.id !in playlistCovers) launch {
                         runCatching { withContext(Dispatchers.IO) { OnlineClient.playlistWorks(list.id, 1) } }
-                            .getOrNull()?.works?.firstOrNull()?.let { playlistCovers[list.id] = it.id }
+                            .getOrNull()?.works?.firstOrNull()?.let {
+                                playlistCovers[list.id] = it.id
+                                if (list.id == shown.first().id) noteTileCover("lists", it.id)
+                            }
                     }
                 }
+                // 列表卡片用第一个列表的封面
+                shown.firstOrNull()?.let { first -> playlistCovers[first.id]?.let { noteTileCover("lists", it) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -454,6 +469,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 onlineWorks += kept
                 onlineTotal = result.total
                 onlinePage = page
+                // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表
+                if (page == 1 && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
+                    kept.firstOrNull()?.let { noteTileCover(if (source == "playlist") "lists" else source, it.id) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -475,6 +494,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun recordHistory(work: OnlineWork) {
         val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
         store.onlineHistory = Json.write(list.map { it.toMap() })
+        noteTileCover("history", list.firstOrNull()?.id)
         if (onlineSource == "history") showHistory()
     }
 
@@ -486,6 +506,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineWorks.clear()
         onlineWorks += list
         onlineTotal = list.size
+        noteTileCover("history", list.firstOrNull()?.id)
     }
 
     fun clearOnlineHistory() {
