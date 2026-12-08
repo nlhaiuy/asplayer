@@ -153,7 +153,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                androidx.compose.foundation.lazy.items(LibraryView.entries.toList()) { v -> SonaTab(v.label, view == v) { view = v } }
+                LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { view = v } } }
             }
         }
 

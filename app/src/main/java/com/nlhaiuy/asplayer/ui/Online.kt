@@ -99,6 +99,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
@@ -359,7 +360,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model, if (local) filterText else "")
+            else -> WorkGrid(model, collapse, if (local) filterText else "")
         }
     }
     }
@@ -536,7 +537,7 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
+private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, filter: String = "") {
     val state = rememberLazyGridState()
     val all = model.onlineWorks
     val terms = remember(filter) { SearchSyntax.parse(filter) }
@@ -546,6 +547,9 @@ private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
     val nearEnd by remember(works.size) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= works.size - 6 } }
     LaunchedEffect(nearEnd, works.size) { if (nearEnd) model.onlineMore() }
 
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
         state = state,
@@ -600,6 +604,27 @@ private fun WorkGrid(model: PlayerViewModel, filter: String = "") {
                 }
             }
         }
+    }
+    // 头部收起时，右下角出现一个不显眼的回到顶部按钮（在播放栏上方）
+    androidx.compose.animation.AnimatedVisibility(
+        showTop,
+        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = LocalBottomInset.current + 12.dp),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
+    ) {
+        androidx.compose.material3.Surface(
+            onClick = {
+                scope.launch {
+                    collapse.open()
+                    state.animateScrollToItem(0)
+                }
+            },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(40.dp),
+        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.KeyboardArrowUp, "回到顶部", Modifier.size(24.dp)) } }
+    }
     }
 }
 
