@@ -91,7 +91,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
@@ -284,7 +284,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     text,
                     focus = text.isEmpty(),
                     hint = "标题、RJ 号、社团、声优、标签",
-                    trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.Bookmark, "我的标签收藏") } },
+                    trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
                 ) { text = it }
                 SearchAssist(model, text) { text = it }
             } else if (searching && local) {
