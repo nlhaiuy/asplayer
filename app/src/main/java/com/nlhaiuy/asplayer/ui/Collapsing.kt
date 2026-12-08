@@ -173,22 +173,6 @@ private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurab
     }
 }
 
-/** 封面按静止宽度排版再横向拉伸到卡片现在的宽度，按压变宽时封面跟着拉，不重新裁切。 */
-private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurable, constraints ->
-    if (restingWidthPx <= 0) {
-        val p = measurable.measure(constraints)
-        return@layout layout(p.width, p.height) { p.place(0, 0) }
-    }
-    val p = measurable.measure(constraints.copy(minWidth = restingWidthPx, maxWidth = restingWidthPx))
-    val width = constraints.constrainWidth(restingWidthPx)
-    layout(width, p.height) {
-        p.placeWithLayer(0, 0) {
-            scaleX = width / restingWidthPx.toFloat()
-            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-        }
-    }
-}
-
 /**
  * Sona 首页的一排快捷入口，按 Material 3 的标准按钮组：每张卡片 customItem + weight + animateWidth，
  * 按住的卡片变宽、相邻的让位，松手后等变宽走到 75% 再回弹（所以点一下也看得到）。
