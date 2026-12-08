@@ -94,6 +94,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
@@ -128,6 +129,7 @@ import kotlinx.coroutines.launch
 private const val ASMR_SITE = "https://asmr.one/work/"
 
 private val TILES = listOf(
+    Triple("discover", "发现", Icons.Outlined.Explore),
     Triple("marks", "进度", Icons.Outlined.Checklist),
     Triple("lists", "列表", Icons.AutoMirrored.Outlined.QueueMusic),
     Triple("history", "历史", Icons.Outlined.History),
@@ -297,11 +299,9 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
-                    val selected = model.onlineSource == source || (source == "lists" && model.onlineSource == "playlist")
-                    Tile(label, icon, selected, model.tileCovers[source]) {
+                    Tile(label, icon) {
                         when {
-                            selected -> model.onlineShow("discover")
-                            source != "history" && model.account == null -> account = true
+                            source != "discover" && source != "history" && model.account == null -> account = true
                             else -> model.onlineShow(source)
                         }
                     }

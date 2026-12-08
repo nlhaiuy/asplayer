@@ -134,7 +134,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-internal class Tile(val label: String, val icon: ImageVector, val selected: Boolean, val coverId: Long?, val onClick: () -> Unit)
+internal class Tile(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
@@ -174,7 +174,7 @@ private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurab
 }
 
 /**
- * 快捷入口：完全按 Material 3 标准——ButtonGroup 自带的 toggleableItem（内部已处理 weight 和 animateWidth），
+ * 快捷入口：完全按 Material 3 标准——ButtonGroup 自带的 clickableItem（内部已处理 weight 和 animateWidth），没有选中状态，
  * 形状用 ToggleButton 默认的。按下变宽、相邻让位、选中形状变化都是 Material 自己的行为。
  */
 @Composable
@@ -184,11 +184,10 @@ internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         tiles.forEach { tile ->
-            toggleableItem(
-                checked = tile.selected,
+            clickableItem(
+                onClick = tile.onClick,
                 label = tile.label,
-                onCheckedChange = { tile.onClick() },
-                icon = { Icon(tile.icon, null, Modifier.size(androidx.compose.material3.ToggleButtonDefaults.IconSize)) },
+                icon = { Icon(tile.icon, null, Modifier.size(androidx.compose.material3.ButtonDefaults.IconSize)) },
                 weight = 1f,
             )
         }
