@@ -4,6 +4,8 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -123,28 +126,62 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
 
 internal class Tile(val label: String, val icon: ImageVector, val selected: Boolean, val onClick: () -> Unit)
 
-/** Sona 首页的一排快捷入口：连接的按钮组，按住的卡片变宽，相邻的让位。 */
+/** Sona 首页的一排快捷入口：连接的按钮组，按住的卡片变宽，相邻的让位；行宽和内容位置都不变。 */
 @Composable
 internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
+    // 行宽是按压时唯一不变的宽度，卡片静止时的宽度从它算，内容按这个宽度排版
+    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
+    val resting = (rowWidthPx - gapPx * (tiles.size - 1)) / tiles.size
     ButtonGroup(
         overflowIndicator = {},
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .onSizeChanged { rowWidthPx = it.width },
+        expandedRatio = 0.15f,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex) }
+        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, resting) }
     }
 }
 
-private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int) = customItem(
-    buttonGroupContent = {
-        val source = remember { MutableInteractionSource() }
-        val outer = 20.dp
+
+
+private class TileShape(val index: Int, val last: Int, val press: () -> Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val outer = androidx.compose.ui.unit.lerp(20.dp, 12.dp, press())
         val inner = 6.dp
         val shape = when (index) {
             0 -> RoundedCornerShape(outer, inner, inner, outer)
             last -> RoundedCornerShape(inner, outer, outer, inner)
             else -> RoundedCornerShape(inner)
         }
+        return shape.createOutline(size, layoutDirection, density)
+    }
+}
+
+/** 内容按静止宽度排版，再随卡片宽度变化平移一半，所以图标和文字跟着卡片中心走，不拉伸、不重排。 */
+private fun Modifier.shiftedWithWidth(restingWidthPx: Int) = layout { measurable, constraints ->
+    if (restingWidthPx <= 0) {
+        val p = measurable.measure(constraints)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val p = measurable.measure(Constraints(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val width = constraints.maxWidth
+    layout(width, constraints.constrainHeight(p.height)) {
+        p.placeWithLayer(0, 0) { translationX = (width - restingWidthPx) / 2f }
+    }
+}
+
+private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int, restingWidthPx: Int) = customItem(
+    buttonGroupContent = {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val press by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, label = "tilePress")
+        val shape = remember(index, last) { TileShape(index, last) { press } }
         val poly = when (index) {
             0 -> MaterialShapes.Clover4Leaf
             1 -> MaterialShapes.Square
@@ -157,7 +194,10 @@ private fun ButtonGroupScope.tileItem(tile: Tile, index: Int, last: Int) = custo
             shape = shape,
             color = if (tile.selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column(
+                Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Box(
                     Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
                     contentAlignment = Alignment.Center,
@@ -184,13 +224,13 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
     ) {
         Surface(
             onClick = onClick,
-            modifier = modifier.height(44.dp),
+            modifier = modifier.height(36.dp),
             shape = CircleShape,
             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
             contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
-            Box(Modifier.padding(horizontal = 20.dp), Alignment.Center) {
-                Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Box(Modifier.padding(horizontal = 18.dp), Alignment.Center) {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }

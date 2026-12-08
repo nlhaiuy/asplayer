@@ -149,11 +149,12 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
-            ConnectedTabs(
-                LibraryView.entries.map { it to it.label },
-                { view == it },
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            ) { view = it }
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                androidx.compose.foundation.lazy.items(LibraryView.entries.toList()) { v -> SonaTab(v.label, view == v) { view = v } }
+            }
         }
 
         val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
