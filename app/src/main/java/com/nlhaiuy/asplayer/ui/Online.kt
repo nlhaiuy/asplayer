@@ -308,10 +308,10 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 },
                 Modifier.collapsingHeader(collapse).collapsingHeaderDrag(collapse) { listRef },
             )
-            if (model.onlineSource != "lists") Row(verticalAlignment = Alignment.CenterVertically) {
+            if (model.onlineSource != "lists") Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 LazyRow(
                     Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     when (model.onlineSource) {
