@@ -292,7 +292,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun pushBack() {
         onlineBackStack += OnlineBack(
             onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
-            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineEpoch, onlineWork, onlineWorkScroll, onlineSearchOpen,
+            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineGrid.firstVisibleItemIndex to onlineGrid.firstVisibleItemScrollOffset, onlineWork, onlineWorkScroll, onlineSearchOpen,
         )
         if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
     }
@@ -314,7 +314,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         closeOnlineWork()
         onlineSource = "discover"
         onlinePlaylist = null
-        onlineEpoch++
         onlineSearchOpen = true
         onlineFilter(query = query)
     }
@@ -322,9 +321,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
     var onlineWorkScroll: Pair<Int, Int> = 0 to 0
 
-    /** 每次换一批列表就加一，列表的滚动位置按它分开保存。 */
-    var onlineEpoch by mutableStateOf(0)
-        private set
+    /**
+     * 作品网格的滚动状态放在这里：进作品页再回来、切换页面时状态对象一直在，
+     * 数据没被清空重拉、条目 key 稳定，位置就自然停在原处。
+     */
+    val onlineGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
+
+    /** 等列表有了内容再滚到的位置（第几项、项内偏移）：换一批列表回到顶部，返回时还原快照里的位置。 */
+    var onlineGridRestore by mutableStateOf<Pair<Int, Int>?>(null)
 
     /** 返回到点标签搜索之前的页面：列表内容、滚动位置和作品页位置都原样还原，不重新加载。 */
     fun onlineBack() {
@@ -345,7 +349,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlinePage = s.page
         onlineTotal = s.total
         onlineBlocked = s.blocked
-        onlineEpoch = s.epoch
+        onlineGridRestore = s.grid
         onlineSearchOpen = s.searchOpen
         s.work?.let {
             openOnlineWork(it, record = false)
@@ -354,6 +358,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onlineReload() {
+        onlineGridRestore = 0 to 0
         onlineJob?.cancel()
         onlinePage = 0
         onlineBlocked = 0
@@ -365,7 +370,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
         onlineBackStack.clear()
-        onlineEpoch++
+        onlineGridRestore = 0 to 0
         onlineSearchOpen = false
         onlineSource = source
         onlineProgress = progress
@@ -1405,7 +1410,7 @@ class OnlineBack(
     val page: Int,
     val total: Int,
     val blocked: Int,
-    val epoch: Int,
+    val grid: Pair<Int, Int>,
     val work: OnlineWork?,
     val scroll: Pair<Int, Int>,
     val searchOpen: Boolean,
