@@ -70,6 +70,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -120,6 +122,40 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
+/**
+ * 顶部附加行随列表滚动收起：上滑隐藏，下滑立即回来（类似 Sona 的快捷入口行）。
+ * 把 [connection] 挂在包住列表的父级上，再把本对象交给 [Header]。
+ */
+@androidx.compose.runtime.Stable
+internal class HeaderCollapse {
+    var full by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var hidden by androidx.compose.runtime.mutableFloatStateOf(0f)
+    val connection = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+        override fun onPreScroll(
+            available: androidx.compose.ui.geometry.Offset,
+            source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+        ): androidx.compose.ui.geometry.Offset {
+            val next = (hidden - available.y).coerceIn(0f, full)
+            val used = hidden - next
+            hidden = next
+            return androidx.compose.ui.geometry.Offset(0f, -used)
+        }
+    }
+}
+
+@Composable
+internal fun rememberHeaderCollapse() = androidx.compose.runtime.remember { HeaderCollapse() }
+
+private fun Modifier.collapsing(state: HeaderCollapse?) = if (state == null) this else
+    this.clipToBounds().layout { measurable, constraints ->
+        val p = measurable.measure(constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        state.full = p.height.toFloat()
+        val hide = state.hidden.coerceIn(0f, state.full)
+        layout(p.width, (p.height - hide).toInt()) {
+            p.placeWithLayer(0, -hide.toInt()) { alpha = 1f - hide / state.full.coerceAtLeast(1f) }
+        }
+    }
+
 /** 顶部色块：状态栏、标题行以及可选的附加内容。 */
 @Composable
 internal fun Header(
@@ -127,6 +163,7 @@ internal fun Header(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     onTitleClick: (() -> Unit)? = null,
+    collapse: HeaderCollapse? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface {
@@ -164,7 +201,7 @@ internal fun Header(
                 }
                 actions()
             }
-            below()
+            Column(Modifier.collapsing(collapse)) { below() }
         }
     }
 }

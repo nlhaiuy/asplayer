@@ -90,6 +90,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -222,24 +223,24 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         }
     }
 
+    val collapse = rememberHeaderCollapse()
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
-            "asmr.one",
+            "在线",
+            collapse = collapse,
             onTitleClick = { model.switchOnline(false) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                // 三个图标按钮是一组：按下一个，相邻的让位
-                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    iconItem({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
-                    iconItem(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
-                    iconItem({ account = true }) {
-                        Icon(
-                            Icons.Rounded.AccountCircle,
-                            if (model.account == null) "登录" else "账号",
-                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                // 无底色的单个图标，和 Sona 右上角一致
+                IconButton({ favSheet = true }) { Icon(Icons.Rounded.Bookmark, "我的标签收藏") }
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
+                IconButton({ account = true }) {
+                    Icon(
+                        Icons.Rounded.AccountCircle,
+                        if (model.account == null) "登录" else "账号",
+                        tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    )
                 }
             },
         ) {

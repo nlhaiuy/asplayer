@@ -67,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,25 +108,19 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
 
+    val collapse = rememberHeaderCollapse()
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "音声库",
+            collapse = collapse,
             onTitleClick = { model.switchOnline(true) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 // 排序和设置是一组图标按钮：按下一个，相邻的让位
-                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    customItem(
-                        buttonGroupContent = {
-                            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                run {
                             Box {
-                                IconButton(
-                                    { sortMenu = true },
-                                    androidx.compose.material3.IconButtonDefaults.shapes(),
-                                    Modifier.animateWidth(source),
-                                    interactionSource = source,
-                                ) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
+                                IconButton({ sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "排序") }
                                 DropdownMenu(sortMenu, { sortMenu = false }) {
                                     SortMode.entries.forEach { mode ->
                                         DropdownMenuItem(
@@ -136,11 +131,8 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                                     }
                                 }
                             }
-                        },
-                        menuContent = {},
-                    )
-                    iconItem(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
                 }
+                IconButton(onSettings) { Icon(Icons.Rounded.Settings, "设置") }
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
