@@ -3,6 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.constrainHeight
@@ -151,7 +152,7 @@ internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: (
                 with(fling) { performFling(initialVelocity) }.also { state.settle() }
         }
     }
-    return androidx.compose.foundation.gestures.scrollable(
+    return this.scrollable(
         state = scroll,
         orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
         flingBehavior = flingThenSettle,
