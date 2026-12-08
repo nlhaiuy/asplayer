@@ -306,7 +306,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         }
                     }
                 },
-                Modifier.collapsingHeader(collapse).collapsingHeaderDrag(collapse) { listRef },
+                Modifier.collapsingHeader(collapse),
             )
             if (model.onlineSource != "lists") Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 LazyRow(
