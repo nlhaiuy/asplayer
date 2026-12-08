@@ -297,7 +297,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
-                    Tile(label, icon) {
+                    Tile(label, icon, model.tileCovers[source]) {
                         when {
                             source != "discover" && source != "history" && model.account == null -> account = true
                             else -> model.onlineShow(source)

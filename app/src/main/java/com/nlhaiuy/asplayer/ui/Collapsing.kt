@@ -134,7 +134,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-internal class Tile(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+internal class Tile(val label: String, val icon: ImageVector, val coverId: Long?, val onClick: () -> Unit)
 
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
@@ -173,26 +173,132 @@ private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurab
     }
 }
 
-/**
- * 快捷入口：完全按 Material 3 标准——ButtonGroup 自带的 clickableItem（内部已处理 weight 和 animateWidth），没有选中状态，
- * 形状用 ToggleButton 默认的。按下变宽、相邻让位、选中形状变化都是 Material 自己的行为。
- */
-@Composable
-internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
-    ButtonGroup(
-        overflowIndicator = {},
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        tiles.forEach { tile ->
-            clickableItem(
-                onClick = tile.onClick,
-                label = tile.label,
-                icon = { Icon(tile.icon, null, Modifier.size(androidx.compose.material3.ButtonDefaults.IconSize)) },
-                weight = 1f,
-            )
+/** 封面按静止宽度排版再横向拉伸到卡片现在的宽度，按压变宽时封面跟着拉，不重新裁切。 */
+private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurable, constraints ->
+    if (restingWidthPx <= 0) {
+        val p = measurable.measure(constraints)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val p = measurable.measure(constraints.copy(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val width = constraints.constrainWidth(restingWidthPx)
+    layout(width, p.height) {
+        p.placeWithLayer(0, 0) {
+            scaleX = width / restingWidthPx.toFloat()
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
         }
     }
 }
+
+/**
+ * Sona 首页的一排快捷入口，按 Material 3 的标准按钮组：每张卡片 customItem + weight + animateWidth，
+ * 按住的卡片变宽、相邻的让位，松手后等变宽走到 75% 再回弹（所以点一下也看得到）。
+ * 每张卡片的 InteractionSource 放在行外面：卡片重组时不会换掉，按钮组才不会丢掉松手事件而卡在变宽状态。
+ */
+@Composable
+internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
+    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
+    val resting = (rowWidthPx - gapPx * (tiles.size - 1)) / tiles.size
+    val sources = remember(tiles.size) { List(tiles.size) { MutableInteractionSource() } }
+    ButtonGroup(
+        overflowIndicator = {},
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .onSizeChanged { rowWidthPx = it.width },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, resting, sources[i]) }
+    }
+}
+
+private class TileShape(val index: Int, val last: Int, val press: () -> Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val outer = androidx.compose.ui.unit.lerp(20.dp, 8.dp, press())
+        val inner = 6.dp
+        val shape = when (index) {
+            0 -> RoundedCornerShape(outer, inner, inner, outer)
+            last -> RoundedCornerShape(inner, outer, outer, inner)
+            else -> RoundedCornerShape(inner)
+        }
+        return shape.createOutline(size, layoutDirection, density)
+    }
+}
+
+/** 内容按静止宽度排版，再随卡片宽度变化平移一半，所以图标和文字跟着卡片中心走，不拉伸、不重排。 */
+private fun Modifier.shiftedWithWidth(restingWidthPx: Int) = layout { measurable, constraints ->
+    if (restingWidthPx <= 0) {
+        val p = measurable.measure(constraints)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val p = measurable.measure(Constraints(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val width = constraints.maxWidth
+    layout(width, constraints.constrainHeight(p.height)) {
+        p.placeWithLayer(0, 0) { translationX = (width - restingWidthPx) / 2f }
+    }
+}
+
+private fun ButtonGroupScope.tileItem(
+    tile: Tile,
+    index: Int,
+    last: Int,
+    restingWidthPx: Int,
+    source: MutableInteractionSource,
+) = customItem(
+    buttonGroupContent = {
+        val held by source.collectIsPressedAsState()
+        val press by androidx.compose.animation.core.animateFloatAsState(
+            if (held) 1f else 0f,
+            MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "tilePress",
+        )
+        val shape = remember(index, last) { TileShape(index, last) { press } }
+        val poly = when (index) {
+            0 -> MaterialShapes.Clover4Leaf
+            1 -> MaterialShapes.Square
+            2 -> MaterialShapes.Pentagon
+            else -> MaterialShapes.Cookie6Sided
+        }
+        val tileColor = MaterialTheme.colorScheme.surfaceContainer
+        Surface(
+            onClick = tile.onClick,
+            interactionSource = source,
+            modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(source),
+            shape = shape,
+            color = Color.Transparent,
+        ) {
+            Box(Modifier.drawBehind { drawRect(tileColor) }) {
+                if (tile.coverId != null) {
+                    Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
+                        Cover(OnlineClient.cover(tile.coverId), Modifier.matchParentSize(), corner = 0.dp)
+                        Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
+                    }
+                }
+                Column(
+                    Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(
+                        Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Text(
+                        tile.label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    },
+    menuContent = {},
+)
 
 /** Sona 的文字页签：选中是整块药丸，没选中只有文字。 */
 @Composable
