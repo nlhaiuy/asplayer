@@ -147,7 +147,7 @@ internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     val work = model.onlineWork
     // 进作品页再返回时，列表停在原来的位置
     val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-list-${model.onlineEpoch}") { OnlineScreen(model, onSettings) }
+    if (work != null) OnlineWorkScreen(model, work) else screens.SaveableStateProvider("online-screen") { OnlineScreen(model, onSettings, screens) }
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
@@ -199,36 +199,38 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
+private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit, screens: androidx.compose.runtime.saveable.SaveableStateHolder) {
+    // 换来源、点标签搜索时 epoch 会变：只重置下面的状态和作品列表，顶栏和快捷卡片行不再被销毁重建
+    val epoch = model.onlineEpoch
     // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
     // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
-    var text by remember { mutableStateOf(model.onlineQuery) }
+    var text by remember(epoch) { mutableStateOf(model.onlineQuery) }
     // 进度、历史、某个列表里的搜索只在已加载的作品里筛选，不去请求站内
-    var filterText by remember { mutableStateOf("") }
+    var filterText by remember(epoch) { mutableStateOf("") }
     val discoverNow = model.onlineSource == "discover"
     val local = !discoverNow && model.onlineSource != "lists"
         val searching = model.onlineSearchOpen
-    LaunchedEffect(model.onlineSource) {
+    LaunchedEffect(model.onlineSource, epoch) {
         filterText = ""
         if (!discoverNow) model.onlineSearchOpen = false
     }
     // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
-    var sent by remember { mutableStateOf(model.onlineQuery) }
+    var sent by remember(epoch) { mutableStateOf(model.onlineQuery) }
     LaunchedEffect(model.onlineQuery) {
         if (model.onlineQuery != sent) {
             sent = model.onlineQuery
             text = model.onlineQuery
         }
     }
-    var account by remember { mutableStateOf(false) }
-    var filterSheet by remember { mutableStateOf(false) }
-    var favSheet by remember { mutableStateOf(false) }
+    var account by remember(epoch) { mutableStateOf(false) }
+    var filterSheet by remember(epoch) { mutableStateOf(false) }
+    var favSheet by remember(epoch) { mutableStateOf(false) }
     val works = model.onlineWorks
     val discover = model.onlineSource == "discover"
     BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
 
-    LaunchedEffect(Unit) { if (works.isEmpty() && !model.onlineLoading && model.onlineError == null) model.onlineReload() }
+    LaunchedEffect(epoch) { if (works.isEmpty() && !model.onlineLoading && model.onlineError == null) model.onlineReload() }
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
         if (model.onlineSource == "discover" && text != model.onlineQuery) {
@@ -349,6 +351,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
 
         // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
+        screens.SaveableStateProvider("online-list-$epoch") {
         when {
             model.onlineSource == "lists" -> PlaylistList(model)
             works.isEmpty() && model.onlineError != null -> Column(
@@ -369,6 +372,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                 },
             )
             else -> WorkGrid(model, collapse, { listRef = it }, if (local) filterText else "")
+        }
         }
         }
     }
