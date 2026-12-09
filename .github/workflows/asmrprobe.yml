@@ -4,35 +4,54 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: fetch public pages
+      - name: fetch and print
         run: |
           mkdir out
           UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
-          get() { # name url
-            code=$(curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -D out/$1.hdr -o out/$1.html -w '%{http_code}' "$2" || echo ERR)
-            echo "$1 $2 -> $code $(wc -c < out/$1.html) bytes cf=$(grep -i 'cf-mitigated' out/$1.hdr | tr -d '\r')"
-          }
+          get() { curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -o out/$1.html "$2"; }
           get boys https://asmr18.fans/boys/
-          get boys2 https://asmr18.fans/boys/page/2/
-          get home https://asmr18.fans/
-          get trend https://asmr18.fans/trend/
-          get popularity https://asmr18.fans/popularity/
-          get rated https://asmr18.fans/rated/
-          get allages https://asmr18.fans/allages/
           get search "https://asmr18.fans/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3"
+          get trend https://asmr18.fans/trend/
+          get home https://asmr18.fans/
           get cvlist https://asmr18.fans/cv/
           W=$(grep -o 'https://asmr18.fans/boys/rj[0-9]*/' out/boys.html | head -1)
           get work "$W"
-          CV=$(grep -o 'https://asmr18.fans/cv/[^"'"'"' <]*' out/work.html | head -1)
-          echo "cv link: $CV"
-          [ -n "$CV" ] && get cv "$CV"
-          CI=$(grep -o 'https://asmr18.fans/circle/[^"'"'"' <]*' out/work.html | head -1)
-          echo "circle link: $CI"
-          [ -n "$CI" ] && get circle "$CI"
-          GE=$(grep -o 'https://asmr18.fans/genre/[^"'"'"' <]*' out/work.html | head -1)
-          echo "genre link: $GE"
-          [ -n "$GE" ] && get genre "$GE"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pages
-          path: out
+          CV=$(grep -o 'https://asmr18.fans/cv/[^/"'"'"' <]\+/' out/work.html | head -1)
+          echo "CV=$CV"
+          get cv "$CV"
+          python3 - <<'PY'
+          import re
+          def load(n):
+              s=open(f'out/{n}.html',encoding='utf-8',errors='replace').read()
+              return s
+          def clean(s):
+              s=re.sub(r'<style\b.*?</style>','',s,flags=re.S)
+              s=re.sub(r'<svg\b.*?</svg>','<svg/>',s,flags=re.S)
+              return re.sub(r'\s+',' ',s)
+          def show(title,s,n=3000):
+              print('\n=====',title,'=====');print(s[:n])
+          for name in ['boys','search','trend','cv']:
+              s=clean(load(name))
+              s2=re.sub(r'<script\b.*?</script>','<script/>',s,flags=re.S)
+              i=s2.find('rj0')
+              show(name+' first cards',s2[max(0,i-1500):i+3500],5000)
+              j=s2.find('page/2/')
+              show(name+' pagination',s2[max(0,j-700):j+900],1600)
+              for f in re.findall(r'<form\b.*?</form>',s2,flags=re.S)[:2]:
+                  show(name+' form',f,800)
+          s=clean(load('home')); s=re.sub(r'<script\b.*?</script>','<script/>',s,flags=re.S)
+          i=s.find('<body'); show('home body start',s[i:i+4500],4500)
+          raw=load('work')
+          s=clean(raw)
+          for tag in ['<h1','post-time','post-tag','post-category','<video','id="chapter"','tab_item']:
+              for m in list(re.finditer(re.escape(tag),s))[:2]:
+                  show('work '+tag,s[max(0,m.start()-200):m.start()+1800],2000)
+          for m in list(re.finditer(r'eval\(function\(p,a,c,k,e,d\)',raw))[:1]:
+              print('\n===== work eval script =====');print(raw[m.start():m.start()+1800])
+          print('\n===== work m3u8 mentions =====')
+          for m in re.finditer(r'https?://[^\'"<> ]+\.m3u8',raw):print(m.group(0))
+          print('\n===== work images =====')
+          for m in list(re.finditer(r'<img\b[^>]*>',s))[:40]:print(m.group(0)[:300])
+          print('\n===== work og =====')
+          for m in re.finditer(r'<meta[^>]+(og:|description)[^>]*>',s):print(m.group(0)[:300])
+          PY
