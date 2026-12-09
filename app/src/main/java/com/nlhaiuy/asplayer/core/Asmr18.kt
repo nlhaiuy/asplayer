@@ -129,7 +129,7 @@ object Asmr18Parser {
 
     /** 还原 Dean Edwards 打包（eval(function(p,a,c,k,e,d)…)）的脚本，返回里面的 m3u8 地址。 */
     fun unpack(script: String): String? {
-        val m = Regex("""\}\('((?:[^'\\]|\\.)*)',(\d+),(\d+),'((?:[^'\\]|\\.)*)'\.split\('\|'\)""").find(script) ?: return null
+        val m = Regex("""\}\('((?:[^'\\]++|\\.)*+)',(\d+),(\d+),'((?:[^'\\]++|\\.)*+)'\.split\('\|'\)""").find(script) ?: return null
         val unescape = Regex("""\\(.)""")
         var payload = unescape.replace(m.groupValues[1]) { it.groupValues[1] }
         val radix = m.groupValues[2].toInt()
