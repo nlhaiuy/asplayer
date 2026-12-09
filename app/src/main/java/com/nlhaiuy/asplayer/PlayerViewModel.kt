@@ -9,6 +9,7 @@ import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import com.nlhaiuy.asplayer.data.JapaneseBrowse
 import com.nlhaiuy.asplayer.core.JpDetail
+import com.nlhaiuy.asplayer.core.JpPost
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
@@ -44,11 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nlhaiuy.asplayer.core.AudioHeader
@@ -356,6 +359,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** japaneseasmr 曲目地址 → 封面，通知栏和播放页用。 */
     private val jpCovers = mutableMapOf<String, String>()
+    /** japaneseasmr 曲目地址 → 所属作品，播放页的“作品页”按钮用。 */
+    private val jpPosts = mutableMapOf<String, JpPost>()
+
+    /** 播放器本身，视频画面直接挂在它上面。 */
+    var player by mutableStateOf<Player?>(null)
+        private set
+
+    /** 当前播放的内容有没有视频轨：有就在播放页显示画面，不看扩展名。 */
+    var hasVideo by mutableStateOf(false)
+        private set
 
     fun switchSite(value: String) {
         if (value == site) return
@@ -382,6 +395,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             message = "这部作品没有可播放的音频"
             return
         }
+        LibraryRepository.register(tracks)
+        jp.post?.let { post -> tracks.forEach { jpPosts[it.uri] = post } }
         play(tracks, 0)
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
     }
@@ -631,6 +646,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 从正在播放的在线曲目回到它所属的作品页。 */
     fun openOnlineFromTrack(uri: String) {
+        jpPosts[uri]?.let { post ->
+            if (!online) switchOnline(true)
+            switchSite("jp")
+            jp.open(post)
+            return
+        }
         val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
         if (!online) switchOnline(true)
@@ -882,6 +903,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
             controller = c
+            player = c
+            hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            c.addListener(object : Player.Listener {
+                override fun onTracksChanged(tracks: Tracks) {
+                    hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                }
+            })
             c.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     message = if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) {

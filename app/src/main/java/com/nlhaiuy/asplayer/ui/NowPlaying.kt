@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -148,12 +149,16 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(model) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
-                    Cover(
-                        model.coverOf(track.uri),
-                        Modifier.size(min(maxWidth, maxHeight))
-                            .clickable(onClickLabel = "显示歌词") { lyrics = true },
-                        corner = 20.dp,
-                    )
+                    if (model.hasVideo) {
+                        VideoFrame(model.player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    } else {
+                        Cover(
+                            model.coverOf(track.uri),
+                            Modifier.size(min(maxWidth, maxHeight))
+                                .clickable(onClickLabel = "显示歌词") { lyrics = true },
+                            corner = 20.dp,
+                        )
+                    }
                 }
             }
 

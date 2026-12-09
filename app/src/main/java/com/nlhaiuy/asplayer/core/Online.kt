@@ -151,7 +151,7 @@ sealed interface OnlineNode {
 }
 
 /** 同一目录下的一组音频，作为一个播放队列。 */
-data class OnlineGroup(val path: String, val tracks: List<Track>)
+data class OnlineGroup(val path: String, val tracks: List<Track>, val video: Boolean = false)
 
 object OnlineTracks {
     /** 文件树里的全部图片（插图、CG 等），目录内按自然顺序。 */
@@ -169,7 +169,10 @@ object OnlineTracks {
         fun visit(level: List<OnlineNode>, path: String) {
             val files = level.filterIsInstance<OnlineNode.File>()
             val subtitles = files.filter { Files.isSubtitle(it.title) }
-            val tracks = files.filter { it.kind == "audio" && Files.isAudio(it.title) }
+            // 视频：站内标成 video，或扩展名是视频格式且没被标成音频（mp4 既可能是音频也可能是视频）
+            fun isAudioFile(f: OnlineNode.File) = f.kind == "audio" && Files.isAudio(f.title)
+            fun isVideoFile(f: OnlineNode.File) = !isAudioFile(f) && (f.kind == "video" || Files.isVideo(f.title))
+            fun tracksOf(media: List<OnlineNode.File>) = media
                 .sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
                 .mapIndexed { index, file ->
                     val subtitle = subtitles.firstOrNull { it.title.substringBeforeLast('.') == file.title }
@@ -189,7 +192,10 @@ object OnlineTracks {
                         subtitleName = subtitle?.title,
                     )
                 }
+            val tracks = tracksOf(files.filter(::isAudioFile))
             if (tracks.isNotEmpty()) result += OnlineGroup(path, tracks)
+            val videos = tracksOf(files.filter(::isVideoFile))
+            if (videos.isNotEmpty()) result += OnlineGroup(if (path.isEmpty()) "视频" else "$path · 视频", videos, video = true)
             level.filterIsInstance<OnlineNode.Folder>().forEach {
                 visit(it.children, if (path.isEmpty()) it.title else "$path/${it.title}")
             }
@@ -197,7 +203,9 @@ object OnlineTracks {
         visit(nodes, "")
         // 音质高的在前；同样音质先有音效、再没标注的、最后没音效；默认先播最前面的版本
         return result.sortedWith(
-            compareByDescending<OnlineGroup> { quality(it) }
+            // 音频在前、视频在后；默认播放的是最前面的音频版本
+            compareBy<OnlineGroup> { it.video }
+                .thenByDescending { quality(it) }
                 .thenBy { effects(it.path) }
                 .thenComparator { x, y -> Text.naturalOrder.compare(x.path, y.path) },
         )

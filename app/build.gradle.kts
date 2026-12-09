@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
+    implementation(libs.media3.ui.compose)
     implementation(libs.media3.session)
     implementation(libs.jsoup)
     implementation(libs.guava)

@@ -10,7 +10,10 @@ object Files {
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
     fun base(name: String) = name.substringBeforeLast('.')
 
+    private val video = setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
+
     fun isAudio(name: String) = ext(name) in audio
+    fun isVideo(name: String) = ext(name) in video
     fun isImage(name: String) = ext(name) in image
     fun isSubtitle(name: String) = ext(name) in subtitle
     fun isDocument(name: String) = ext(name) == "txt"
