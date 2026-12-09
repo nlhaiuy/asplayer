@@ -199,6 +199,11 @@ class Store(context: Context) {
         get() = prefs.getString("favorites", "[]") ?: "[]"
         set(value) = edit().putString("favorites", value).apply()
 
+    /** 在线页当前的站点：asmr 或 jp（japaneseasmr）。 */
+    var onlineSite: String
+        get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
+        set(value) = edit().putString("onlineSite", value).apply()
+
     /** 收藏最后一次改动的时间（秒）、是否还没推到云端、云端数据属于哪个账号。 */
     var favoritesAt: Long
         get() = prefs.getLong("favoritesAt", 0L)

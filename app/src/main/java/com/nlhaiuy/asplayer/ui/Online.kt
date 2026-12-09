@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
@@ -144,6 +145,10 @@ private val ORDERS = listOf(
 
 @Composable
 internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
+    if (model.site == "jp") {
+        JapaneseHost(model, onSettings)
+        return
+    }
     val work = model.onlineWork
     if (work != null) OnlineWorkScreen(model, work) else OnlineScreen(model, onSettings)
 }
@@ -268,6 +273,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     iconItem({ toggleSearch() }) {
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
+                    iconItem({ model.switchSite("jp") }) { Icon(Icons.Outlined.Public, "切换到 japaneseasmr") }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
                     iconItem({ account = true }) {
                         Icon(

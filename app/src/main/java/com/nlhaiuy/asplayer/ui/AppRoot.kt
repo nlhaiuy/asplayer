@@ -109,7 +109,7 @@ fun AppRoot(model: PlayerViewModel) {
             }
 
             BackHandler(enabled = !expanded && !picking && model.online && model.onlineWork != null) { model.closeOnlineWork() }
-            BackHandler(enabled = !expanded && !picking && !settings && model.online && model.onlineWork == null && model.onlineBackStack.isNotEmpty()) { model.onlineBack() }
+            BackHandler(enabled = !expanded && !picking && !settings && model.online && model.site == "asmr" && model.onlineWork == null && model.onlineBackStack.isNotEmpty()) { model.onlineBack() }
             BackHandler(enabled = !expanded && !picking && settings) { settings = false }
             BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork != null) { model.closeWork() }
             BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork == null && model.localBackStack.isNotEmpty()) { model.localBack() }

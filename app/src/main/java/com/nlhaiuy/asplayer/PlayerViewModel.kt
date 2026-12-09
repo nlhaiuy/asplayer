@@ -6,6 +6,9 @@ import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
+import com.nlhaiuy.asplayer.data.JapaneseClient
+import com.nlhaiuy.asplayer.data.JapaneseBrowse
+import com.nlhaiuy.asplayer.core.JpDetail
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
@@ -339,7 +342,45 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         noteTileCover("history", historyWorks().firstOrNull()?.id)
         OnlineClient.token = store.onlineToken
         OnlineClient.preferred = store.onlineHost
+        JapaneseClient.init(getApplication())
+        if (site == "jp") jp.show()
         syncFavorites()
+    }
+
+    /** 在线页的站点：asmr（asmr.one）或 jp（japaneseasmr.com）。 */
+    var site by mutableStateOf(store.onlineSite)
+        private set
+    val jp = JapaneseBrowse(viewModelScope)
+    /** japaneseasmr 曲目地址 → 封面，通知栏和播放页用。 */
+    private val jpCovers = mutableMapOf<String, String>()
+
+    fun switchSite(value: String) {
+        if (value == site) return
+        site = value
+        store.onlineSite = value
+        if (value == "jp" && jp.items.isEmpty() && !jp.loading) jp.show()
+    }
+
+    /** 播放 japaneseasmr 作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
+    fun playJapanese(detail: JpDetail, startSeconds: Int = 0) {
+        val tracks = detail.streams.mapIndexed { i, url ->
+            detail.cover?.let { jpCovers[url] = it }
+            Track(
+                uri = url,
+                fileName = url.substringAfterLast('/'),
+                folderPath = detail.rjCode ?: detail.id.toString(),
+                title = if (detail.streams.size == 1) detail.title else "${detail.title} ${i + 1}",
+                artist = detail.cv ?: detail.circle,
+                album = detail.title,
+                trackNo = i + 1,
+            )
+        }
+        if (tracks.isEmpty()) {
+            message = "这部作品没有可播放的音频"
+            return
+        }
+        play(tracks, 0)
+        if (startSeconds > 0) seekTo(startSeconds * 1000L)
     }
 
     val onlineHost: String get() = OnlineClient.preferred ?: OnlineClient.defaults.first()
@@ -922,7 +963,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
-    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: jpCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
     fun openWork(key: String) {
