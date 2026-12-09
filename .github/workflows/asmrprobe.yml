@@ -4,54 +4,50 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: fetch and print
+      - name: fetch and print structure
         run: |
           mkdir out
           UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
-          get() { curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -o out/$1.html "$2"; }
+          get() { curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -o out/$1.html -w "$1 %{http_code} %{url_effective}\n" "$2"; }
           get boys https://asmr18.fans/boys/
-          get search "https://asmr18.fans/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3"
+          get boys_last https://asmr18.fans/boys/page/1203/
           get trend https://asmr18.fans/trend/
-          get home https://asmr18.fans/
-          get cvlist https://asmr18.fans/cv/
-          W=$(grep -o 'https://asmr18.fans/boys/rj[0-9]*/' out/boys.html | head -1)
-          get work "$W"
-          CV=$(grep -o 'https://asmr18.fans/cv/[^/"'"'"' <]\+/' out/work.html | head -1)
-          echo "CV=$CV"
-          get cv "$CV"
+          get trend2 https://asmr18.fans/trend/page/2/
+          get pop https://asmr18.fans/popularity/
+          get rated https://asmr18.fans/rated/
+          get allages https://asmr18.fans/allages/
+          get allages2 https://asmr18.fans/allages/page/2/
+          get search "https://asmr18.fans/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3"
+          get search2 "https://asmr18.fans/page/2/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3"
+          get search_alt "https://asmr18.fans/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3&paged=2"
+          get cv "https://asmr18.fans/cv/%e6%9c%aa%e6%83%b3%e5%8f%af%e3%81%bf%e3%81%84%e3%82%8d/"
+          get genre "https://asmr18.fans/genre/%e8%80%b3%e8%88%90%e3%82%81/"
+          get genre2 "https://asmr18.fans/genre/%e8%80%b3%e8%88%90%e3%82%81/page/2/"
+          get circle "https://asmr18.fans/circle/%e3%83%90%e3%82%bf%e3%83%aa%e3%83%b3%e3%82%b3%e3%81%a1%e3%82%83%e3%82%93/"
+          get illust "https://asmr18.fans/illustrator/umihal/"
           python3 - <<'PY'
           import re
-          def load(n):
-              s=open(f'out/{n}.html',encoding='utf-8',errors='replace').read()
+          def load(n): return open(f'out/{n}.html',encoding='utf-8',errors='replace').read()
+          def mask(s):
+              s=re.sub(r'alt="[^"]*"','alt="…"',s)
+              s=re.sub(r'>([^<>]{8,})<','>…<',s)
               return s
-          def clean(s):
-              s=re.sub(r'<style\b.*?</style>','',s,flags=re.S)
-              s=re.sub(r'<svg\b.*?</svg>','<svg/>',s,flags=re.S)
-              return re.sub(r'\s+',' ',s)
-          def show(title,s,n=3000):
-              print('\n=====',title,'=====');print(s[:n])
-          for name in ['boys','search','trend','cv']:
-              s=clean(load(name))
-              s2=re.sub(r'<script\b.*?</script>','<script/>',s,flags=re.S)
-              i=s2.find('rj0')
-              show(name+' first cards',s2[max(0,i-1500):i+3500],5000)
-              j=s2.find('page/2/')
-              show(name+' pagination',s2[max(0,j-700):j+900],1600)
-              for f in re.findall(r'<form\b.*?</form>',s2,flags=re.S)[:2]:
-                  show(name+' form',f,800)
-          s=clean(load('home')); s=re.sub(r'<script\b.*?</script>','<script/>',s,flags=re.S)
-          i=s.find('<body'); show('home body start',s[i:i+4500],4500)
-          raw=load('work')
-          s=clean(raw)
-          for tag in ['<h1','post-time','post-tag','post-category','<video','id="chapter"','tab_item']:
-              for m in list(re.finditer(re.escape(tag),s))[:2]:
-                  show('work '+tag,s[max(0,m.start()-200):m.start()+1800],2000)
-          for m in list(re.finditer(r'eval\(function\(p,a,c,k,e,d\)',raw))[:1]:
-              print('\n===== work eval script =====');print(raw[m.start():m.start()+1800])
-          print('\n===== work m3u8 mentions =====')
-          for m in re.finditer(r'https?://[^\'"<> ]+\.m3u8',raw):print(m.group(0))
-          print('\n===== work images =====')
-          for m in list(re.finditer(r'<img\b[^>]*>',s))[:40]:print(m.group(0)[:300])
-          print('\n===== work og =====')
-          for m in re.finditer(r'<meta[^>]+(og:|description)[^>]*>',s):print(m.group(0)[:300])
+          for n in ['boys','boys_last','trend','trend2','pop','rated','allages','allages2','search','search2','search_alt','cv','genre','genre2','circle','illust']:
+              s=load(n)
+              cards=re.findall(r'<a href="(https://asmr18\.fans/([a-z]+)/rj\d+/)">',s)
+              from collections import Counter
+              c=Counter(x[1] for x in cards)
+              t=re.search(r'<title>(.*?)</title>',s,re.S)
+              h1=re.search(r'<h1>(.*?)</h1>',s,re.S)
+              print(f'\n## {n}: cards={len(cards)} sections={dict(c)} title_len={len(t.group(1)) if t else 0}')
+              nxt=re.findall(r'<link rel="(?:next|prev)"[^>]*>',s); print(' rel:',nxt)
+              nav=re.search(r'<div class=.wp-pagenavi.*?</div>',s,re.S)
+              print(' pagenavi:',mask(nav.group(0))[:900] if nav else None)
+              pn=re.findall(r'class="(?:nav-links|pagination|page-numbers|pager)[^"]*"',s)[:3]; print(' pager classes:',pn)
+              ph=re.search(r'<div class="page-h">.*?</div>',s,re.S); print(' page-h:',mask(ph.group(0)) if ph else None)
+          s=load('trend')
+          i=s.find('<div class="post-list"'); print('\n## trend card region masked:'); print(mask(s[i:i+1800]))
+          s=load('home')  if False else ''
+          s=load('cv'); i=s.find('<div class="page-h"'); print('\n## cv head:',mask(s[i:i+500]))
+          s=load('search2'); print('search2 h1:', mask((re.search(r'<h1>.*?</h1>',s,re.S) or [''])[0]) if re.search(r'<h1>.*?</h1>',s,re.S) else None)
           PY
