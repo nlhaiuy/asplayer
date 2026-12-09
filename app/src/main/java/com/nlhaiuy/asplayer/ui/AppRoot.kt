@@ -41,6 +41,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -65,6 +67,7 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 /** 没有底栏：音声库是首页，设置和作品页叠在其上。 */
 @Composable
 fun AppRoot(model: PlayerViewModel) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
     var settings by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }

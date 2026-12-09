@@ -194,15 +194,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         runCatching {
             Json.parse(store.favorites).list().forEach { item ->
                 val m = item.obj() ?: return@forEach
-                list += Favorite(m.str("kind") ?: return@forEach, m.str("name") ?: return@forEach)
+                list += Favorite(m.str("kind") ?: return@forEach, m.str("name").orEmpty(), m.str("id").orEmpty())
             }
         }
     }
 
-    fun isFavorite(kind: String, name: String) = favorites.any { it.kind == kind && it.name == name }
+    private fun sameFavorite(f: Favorite, kind: String, name: String, id: String) =
+        f.kind == kind && if (id.isNotBlank() && f.id.isNotBlank()) f.id == id else f.name == name
+
+    fun isFavorite(kind: String, name: String, id: String = "") = favorites.any { sameFavorite(it, kind, name, id) }
 
     private fun saveFavorites() {
-        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name) })
+        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name, "id" to it.id) })
     }
 
     /** 收藏的云端同步：本地为准，登录、启动和每次改动后对齐。 */
@@ -210,23 +213,60 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store, viewModelScope,
         read = { favorites.toList() },
         replace = { list ->
+            // 云端只有编号：名字先沿用本地已有的，其余等站内目录加载后补；还没有编号的本地收藏原样留着
+            val known = favorites.associateBy { it.key }
+            val pending = favorites.filter { it.id.isBlank() }
             favorites.clear()
-            favorites.addAll(list)
+            favorites.addAll(list.map { f -> if (f.name.isBlank()) f.copy(name = known[f.key]?.name.orEmpty()) else f })
+            favorites.addAll(pending)
             saveFavorites()
+            resolveFavorites()
         },
     )
 
     private fun syncFavorites() {
         val name = account ?: return
-        viewModelScope.launch { runCatching { favoriteSync.sync(name) } }
+        viewModelScope.launch {
+            runCatching { favoriteSync.sync(name) }
+            loadCatalog()
+        }
     }
 
-    fun toggleFavorite(kind: String, name: String) {
-        val fav = Favorite(kind, name)
-        if (!favorites.remove(fav)) favorites.add(0, fav)
+    /** 用站内目录补全收藏：只有名字的补编号（之后会同步），只有编号的补名字。目录没加载时什么也不做。 */
+    private fun resolveFavorites() {
+        val catalog = onlineCatalog ?: return
+        var gained = false
+        favorites.toList().forEachIndexed { i, f ->
+            val hit = when {
+                f.id.isBlank() -> catalog.firstOrNull { it.kind == f.kind && it.name == f.name && it.id.isNotBlank() }
+                f.name.isBlank() -> catalog.firstOrNull { it.kind == f.kind && it.id == f.id }
+                else -> null
+            } ?: return@forEachIndexed
+            if (f.id.isBlank()) gained = true
+            favorites[i] = f.copy(name = hit.name, id = hit.id)
+        }
+        val unique = favorites.distinctBy { it.key }
+        if (unique.size != favorites.size) { favorites.clear(); favorites.addAll(unique) }
+        saveFavorites()
+        if (gained) favoriteSync.changed(account)
+    }
+
+    fun toggleFavorite(kind: String, name: String, id: String = "") {
+        val existing = favorites.firstOrNull { sameFavorite(it, kind, name, id) }
+        val fav = existing ?: Favorite(
+            kind, name,
+            id.ifBlank { onlineCatalog?.firstOrNull { it.kind == kind && it.name == name }?.id.orEmpty() },
+        )
+        if (existing != null) favorites.remove(existing) else favorites.add(0, fav)
         saveFavorites()
         favoriteSync.changed(account)
-        android.widget.Toast.makeText(getApplication(), if (fav in favorites) "已收藏 $name" else "已取消收藏", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(getApplication(), if (existing == null) "已收藏 $name" else "已取消收藏", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 回到前台时把没传上去的改动补推一次。 */
+    fun flushFavorites() {
+        val name = account ?: return
+        viewModelScope.launch { runCatching { favoriteSync.flush(name) } }
     }
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */
@@ -238,6 +278,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (onlineCatalog != null || account == null || onlineCatalogJob?.isActive == true) return
         onlineCatalogJob = viewModelScope.launch {
             onlineCatalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
+            resolveFavorites()
         }
     }
 

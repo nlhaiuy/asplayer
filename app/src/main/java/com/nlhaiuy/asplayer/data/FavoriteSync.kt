@@ -41,9 +41,11 @@ class FavoriteSync(
                 else finish(account, store.favoritesAt)
             }
             !linked -> {
-                val merged = remote.favorites + local.filter { it !in remote.favorites }
+                val have = remote.favorites.map { it.key }.toSet()
+                val extra = local.filter { it.id.isNotBlank() && it.key !in have }
+                val merged = remote.favorites + extra
                 apply(account, merged, remote.updatedAt)
-                if (merged.size != remote.favorites.size) push(account, merged, now(), shards.map { it.id })
+                if (extra.isNotEmpty()) push(account, merged, now(), shards.map { it.id })
             }
             store.favoritesDirty && store.favoritesAt >= remote.updatedAt -> push(account, local, store.favoritesAt, shards.map { it.id })
             else -> apply(account, remote.favorites, remote.updatedAt)
@@ -84,9 +86,9 @@ class FavoriteSync(
     }
 
     private suspend fun apply(account: String, list: List<Favorite>, at: Long) {
-        withContext(Dispatchers.Main.immediate) { replace(list) }
-        store.favoritesAt = at
+        // 先记账再换列表：换列表时补全编号可能马上产生新的改动，它要在记账之后标成“未上传”
         finish(account, at)
+        withContext(Dispatchers.Main.immediate) { replace(list) }
     }
 
     private fun finish(account: String, at: Long, clearDirty: Boolean = true) {

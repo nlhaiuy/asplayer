@@ -9,6 +9,7 @@ import com.nlhaiuy.asplayer.core.FavoriteCodec
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
+import com.nlhaiuy.asplayer.core.idString
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.long
 import com.nlhaiuy.asplayer.core.obj
@@ -194,7 +195,7 @@ object OnlineClient {
         fun load(path: String, kind: String) {
             call(path).list().forEach { item ->
                 val m = item.obj() ?: return@forEach
-                m.str("name")?.let { add(CatalogItem(kind, it, m.long("count"))) }
+                m.str("name")?.let { add(CatalogItem(kind, it, m.long("count"), m.idString().orEmpty())) }
             }
         }
         load("/tags", "tag")

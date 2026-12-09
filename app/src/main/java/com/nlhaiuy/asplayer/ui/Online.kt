@@ -149,8 +149,8 @@ internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
-private fun PlayerViewModel.pillActions(kind: String, name: String): List<Pair<String, () -> Unit>> = listOf(
-    (if (isFavorite(kind, name)) "取消收藏" else "收藏") to { toggleFavorite(kind, name) },
+private fun PlayerViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
+    (if (isFavorite(kind, name, id)) "取消收藏" else "收藏") to { toggleFavorite(kind, name, id) },
     "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
 )
 
@@ -167,8 +167,8 @@ private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
 private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) -> Unit) {
     LaunchedEffect(model.account) { model.loadCatalog() }
     val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
-    val items: List<Pair<String, String>> = if (last.isBlank()) emptyList() else {
-        model.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { it.kind to it.name }
+    val items: List<Triple<String, String, String>> = if (last.isBlank()) emptyList() else {
+        model.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { Triple(it.kind, it.name, it.id) }
     }
     if (items.isEmpty()) {
         val hint = when {
@@ -184,11 +184,11 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(items) { (kind, name) ->
+        items(items) { (kind, name, id) ->
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
-                actions = model.pillActions(kind, name),
+                actions = model.pillActions(kind, name, id),
             ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
         }
     }
@@ -375,7 +375,8 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
 @Composable
 private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     Sheet("我的标签收藏", onDismiss) {
-        if (model.favorites.isEmpty()) {
+        val named = model.favorites.filter { it.name.isNotBlank() }
+        if (named.isEmpty()) {
             Hint("还没有收藏。长按作品页里的标签、声优、社团，选“收藏”就会出现在这里")
             return@Sheet
         }
@@ -386,7 +387,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         listOf("circle", "va", "tag").forEach { kind ->
-            val items = model.favorites.filter { it.kind == kind }
+            val items = named.filter { it.kind == kind }
             if (items.isEmpty()) return@forEach
             Text(
                 "${OnlineKinds.label(kind)} · ${items.size}",
@@ -399,7 +400,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     Pill(
                         fav.name,
                         if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
-                        actions = model.pillActions(kind, fav.name),
+                        actions = model.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
                         model.onlineSearch(SearchSyntax.token(kind, fav.name))
@@ -723,9 +724,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 if (work.circle != null || work.voices.isNotEmpty()) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, actions = model.pillActions("circle", c)) { model.onlineSearch("\$circle:$c\$") } }
+                            work.circle?.let { c -> Pill(c, actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v ->
-                                Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = model.pillActions("va", v)) { model.onlineSearch("\$va:$v\$") }
+                                Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
                             }
                         }
                     }
@@ -739,7 +740,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 }
                 if (work.tags.isNotEmpty()) {
                     DetailSection("标签") {
-                        TagFlow(work.tags, work.lowTags, { model.pillActions("tag", work.tagKeys[it] ?: it) }) {
+                        TagFlow(work.tags, work.lowTags, { model.pillActions("tag", work.tagKeys[it] ?: it, work.tagIds[work.tagKeys[it] ?: it].orEmpty()) }) {
                             model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$")
                         }
                     }

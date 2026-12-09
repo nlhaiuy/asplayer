@@ -24,6 +24,10 @@ data class OnlineWork(
     val lowTags: Set<String> = emptySet(),
     /** 分级：general、r15、adult，站内没给就是 null。 */
     val age: String? = null,
+    /** 社团、声优、标签在站内的编号，收藏同步用；声优、标签按名字对应。 */
+    val circleId: String? = null,
+    val voiceIds: Map<String, String> = emptyMap(),
+    val tagIds: Map<String, String> = emptyMap(),
 ) {
     /** 界面上显示的分级。 */
     val ageLabel: String? get() = when (age?.lowercase()) {
@@ -68,6 +72,9 @@ data class OnlineWork(
                 tagKeys = tagItems.associate { it.first to it.second },
                 lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
                 age = m.str("age_category_string") ?: m.str("age"),
+                circleId = m["circle"].obj()?.idString(),
+                voiceIds = m["vas"].list().mapNotNull { it.obj() }.mapNotNull { v -> v.str("name")?.let { n -> v.idString()?.let { n to it } } }.toMap(),
+                tagIds = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { t -> t.str("name")?.let { n -> t.idString()?.let { n to it } } }.toMap(),
             )
         }
     }
@@ -217,9 +224,9 @@ fun OnlineWork.toMap(): Map<String, Any?> = mapOf(
     "id" to id,
     "title" to title,
     "source_id" to code,
-    "circle" to mapOf("name" to circle),
-    "vas" to voices.map { mapOf("name" to it) },
-    "tags" to tags.map { mapOf("name" to it, "upvote" to 0, "downvote" to if (it in lowTags) 1 else 0) },
+    "circle" to mapOf("name" to circle, "id" to circleId),
+    "vas" to voices.map { mapOf("name" to it, "id" to voiceIds[it]) },
+    "tags" to tags.map { mapOf("name" to it, "id" to tagIds[it], "upvote" to 0, "downvote" to if (it in lowTags) 1 else 0) },
     "release" to release,
     "dl_count" to downloads,
     "rate_average_2dp" to rating,
@@ -255,10 +262,13 @@ data class OnlineFilters(
 }
 
 /** 收藏的标签、声优、社团。 */
-data class Favorite(val kind: String, val name: String)
+data class Favorite(val kind: String, val name: String, val id: String = "") {
+    /** 同步用的身份：有编号按编号，没有就按名字。 */
+    val key: String get() = if (id.isNotBlank()) "$kind#$id" else "$kind:$name"
+}
 
 /** 站内的标签、声优、社团目录里的一项，用来做联想。 */
-data class CatalogItem(val kind: String, val name: String, val count: Long)
+data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "")
 
 object OnlineKinds {
     fun label(kind: String) = when (kind) {

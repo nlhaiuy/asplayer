@@ -175,4 +175,10 @@ fun Any?.obj(): Map<*, *>? = this as? Map<*, *>
 fun Any?.list(): List<*> = this as? List<*> ?: emptyList<Any?>()
 fun Map<*, *>.str(key: String): String? = (this[key] as? String)?.takeIf { it.isNotBlank() }
 fun Map<*, *>.long(key: String): Long = (this[key] as? Number)?.toLong() ?: (this[key] as? String)?.toLongOrNull() ?: 0L
+/** 站内的编号：标签、社团是数字，声优是字符串，统一成字符串。 */
+fun Map<*, *>.idString(key: String = "id"): String? = when (val v = this[key]) {
+    is Number -> v.toLong().toString()
+    is String -> v.takeIf { it.isNotBlank() }
+    else -> null
+}
 fun Map<*, *>.strings(key: String): List<String> = this[key].list().filterIsInstance<String>()
