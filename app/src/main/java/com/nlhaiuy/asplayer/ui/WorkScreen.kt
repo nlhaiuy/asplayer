@@ -118,12 +118,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         refreshing = model.fetching,
     ) {
         item {
-            Cover(
-                entry.cover,
-                Modifier.fillMaxWidth().padding(top = 4.dp).aspectRatio(16f / 10f),
-                corner = 20.dp,
-                scale = ContentScale.Fit,
-            )
+            DetailCover(entry.cover, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -183,7 +178,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
                     DetailSection("标签") { TagFlow(tags) { search(it) } }
                 }
-                Credits(info?.scenario.orEmpty(), info?.illust.orEmpty(), ::search)
+                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> DetailSection("插画") { IllustPills(names, ::search) } }
                 info?.intro?.let {
                     Text(
                         it,
@@ -335,17 +330,12 @@ internal fun TagFlow(
     }
 }
 
-/** 剧本、插画作者。 */
+/** 插画作者，和社团、声优一样用颜色区分身份。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Credits(scenario: List<String>, illust: List<String>, onClick: (String) -> Unit) {
-    if (scenario.isEmpty() && illust.isEmpty()) return
-    // 与「社团 | 声优」一样，用颜色区分两种身份，不再在标签里重复写字
-    DetailSection("剧本 | 插画") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            scenario.forEach { Pill(it) { onClick(it) } }
-            illust.forEach { Pill(it, MaterialTheme.colorScheme.tertiaryContainer) { onClick(it) } }
-        }
+internal fun IllustPills(names: List<String>, onClick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        names.forEach { Pill(it, kindContainer("illust")) { onClick(it) } }
     }
 }
 

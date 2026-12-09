@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -108,7 +109,34 @@ fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
     when (kind) {
         "circle" -> primaryContainer
         "va" -> tertiaryContainer
+        "illust" -> surfaceVariant
         else -> secondaryContainer
+    }
+}
+
+/**
+ * 作品页的封面：按图片本身的比例显示，宽度铺满、高度随图而定。
+ * 没加载出来时用 16:10 的占位框撑住，免得页面跳动。
+ */
+@Composable
+fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
+    var loaded by remember(uri) { mutableStateOf(false) }
+    Box(
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer)
+            .then(if (loaded) Modifier else Modifier.aspectRatio(16f / 10f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!loaded) {
+            Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        if (uri != null) {
+            AsyncImage(
+                uri, null,
+                Modifier.fillMaxWidth(),
+                contentScale = ContentScale.FillWidth,
+                onState = { loaded = it is coil3.compose.AsyncImagePainter.State.Success },
+            )
+        }
     }
 }
 

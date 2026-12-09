@@ -279,7 +279,7 @@ private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> U
         },
     ) {
         item {
-            Cover(detail?.cover ?: post.cover, Modifier.fillMaxWidth().padding(top = 4.dp).aspectRatio(16f / 10f), corner = 20.dp, scale = ContentScale.Fit)
+            DetailCover(detail?.cover ?: post.cover, Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,7 +311,7 @@ private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> U
                 val images = detail?.images.orEmpty().filter { it != detail?.cover }
                 if (images.isNotEmpty()) {
                     var viewer by remember(post.id) { mutableStateOf<Int?>(null) }
-                    DetailSection("插图 · ${images.size}") { ImageStrip(images) { viewer = it } }
+                    DetailSection("插画 · ${images.size}") { ImageStrip(images) { viewer = it } }
                     viewer?.let { ImageViewer(images, it) { viewer = null } }
                 }
             }

@@ -683,12 +683,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
         },
     ) {
         item {
-            Cover(
-                OnlineClient.cover(work.id),
-                Modifier.fillMaxWidth().padding(top = 4.dp).aspectRatio(16f / 10f),
-                corner = 20.dp,
-                scale = ContentScale.Fit,
-            )
+            DetailCover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -751,16 +746,20 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         }
                     }
                 }
-                if (model.onlineImages.isNotEmpty()) {
+                // 插画：作者名在上，作品文件里的插画缩略图在下；站内没有作者数据，点作者改去 DLsite 按创作者搜索
+                val illustrators = model.onlineInfo?.illust.orEmpty()
+                val images = model.onlineImages
+                if (illustrators.isNotEmpty() || images.isNotEmpty()) {
                     var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
-                    DetailSection("插图 · ${model.onlineImages.size}") { ImageStrip(model.onlineImages) { viewer = it } }
-                    viewer?.let { ImageViewer(model.onlineImages, it) { viewer = null } }
-                }
-                model.onlineInfo?.let { info ->
-                    // 站内没有剧本、插画的数据，点击改去 DLsite 按创作者搜索
-                    Credits(info.scenario, info.illust) {
-                        runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) }
+                    DetailSection(if (images.isEmpty()) "插画" else "插画 · ${images.size}") {
+                        if (illustrators.isNotEmpty()) {
+                            IllustPills(illustrators) {
+                                runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) }
+                            }
+                        }
+                        if (images.isNotEmpty()) ImageStrip(images) { viewer = it }
                     }
+                    viewer?.let { ImageViewer(images, it) { viewer = null } }
                 }
             }
         }
