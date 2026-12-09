@@ -1,0 +1,38 @@
+name: asmrprobe
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: fetch public pages
+        run: |
+          mkdir out
+          UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
+          get() { # name url
+            code=$(curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -D out/$1.hdr -o out/$1.html -w '%{http_code}' "$2" || echo ERR)
+            echo "$1 $2 -> $code $(wc -c < out/$1.html) bytes cf=$(grep -i 'cf-mitigated' out/$1.hdr | tr -d '\r')"
+          }
+          get boys https://asmr18.fans/boys/
+          get boys2 https://asmr18.fans/boys/page/2/
+          get home https://asmr18.fans/
+          get trend https://asmr18.fans/trend/
+          get popularity https://asmr18.fans/popularity/
+          get rated https://asmr18.fans/rated/
+          get allages https://asmr18.fans/allages/
+          get search "https://asmr18.fans/?s=%E3%82%A4%E3%83%A4%E3%83%9B%E3%83%B3"
+          get cvlist https://asmr18.fans/cv/
+          W=$(grep -o 'https://asmr18.fans/boys/rj[0-9]*/' out/boys.html | head -1)
+          get work "$W"
+          CV=$(grep -o 'https://asmr18.fans/cv/[^"'"'"' <]*' out/work.html | head -1)
+          echo "cv link: $CV"
+          [ -n "$CV" ] && get cv "$CV"
+          CI=$(grep -o 'https://asmr18.fans/circle/[^"'"'"' <]*' out/work.html | head -1)
+          echo "circle link: $CI"
+          [ -n "$CI" ] && get circle "$CI"
+          GE=$(grep -o 'https://asmr18.fans/genre/[^"'"'"' <]*' out/work.html | head -1)
+          echo "genre link: $GE"
+          [ -n "$GE" ] && get genre "$GE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: out
