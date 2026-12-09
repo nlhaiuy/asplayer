@@ -199,7 +199,7 @@ class Store(context: Context) {
         get() = prefs.getString("favorites", "[]") ?: "[]"
         set(value) = edit().putString("favorites", value).apply()
 
-    /** 在线页当前的站点：asmr 或 jp（japaneseasmr）。 */
+    /** 在线页当前的站点：asmr、jp（japaneseasmr）或 a18（asmr18.fans）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
         set(value) = edit().putString("onlineSite", value).apply()

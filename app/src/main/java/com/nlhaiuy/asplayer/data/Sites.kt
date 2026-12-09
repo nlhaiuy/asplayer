@@ -1,0 +1,109 @@
+package com.nlhaiuy.asplayer.data
+
+import com.nlhaiuy.asplayer.core.Asmr18
+import com.nlhaiuy.asplayer.core.Asmr18Parser
+import com.nlhaiuy.asplayer.core.Japanese
+import com.nlhaiuy.asplayer.core.JpPost
+import com.nlhaiuy.asplayer.core.JpQuery
+import com.nlhaiuy.asplayer.core.JpSort
+import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SitePage
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.SiteQuery
+import com.nlhaiuy.asplayer.core.SiteStream
+import com.nlhaiuy.asplayer.core.SiteTab
+import com.nlhaiuy.asplayer.core.SiteTerm
+
+/** 按网页抓取的在线站点。界面、浏览状态和播放都只依赖这个接口，新增站点只需再写一个实现。 */
+interface Site {
+    /** 存进设置、站点切换菜单里用的标识。 */
+    val key: String
+    val name: String
+    val searchHint: String
+
+    /** 首页的分栏（排序或分区）。 */
+    val tabs: List<SiteTab>
+
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage
+    suspend fun detail(post: SitePost): SiteDetail?
+}
+
+object Sites {
+    val all: List<Site> = listOf(JapaneseSite, Asmr18Site)
+    fun find(key: String): Site? = all.firstOrNull { it.key == key }
+}
+
+object JapaneseSite : Site {
+    override val key = "jp"
+    override val name = "japaneseasmr"
+    override val searchHint = "标题、RJ 号、社团、声优、标签"
+    override val tabs = JpSort.entries.map { SiteTab(it.name, it.label) }
+
+    private fun post(p: JpPost) = SitePost(
+        key = "jp:${p.id}",
+        url = "${Japanese.BASE}/${p.id}/",
+        title = p.title,
+        date = p.date,
+        code = p.rjCode,
+        cv = p.cv,
+        circle = p.circle,
+        cover = p.cover,
+        adult = p.nsfw,
+    )
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
+        val q = when (query) {
+            SiteQuery.Home -> JpQuery.Latest
+            is SiteQuery.Search -> JpQuery.Search(query.text)
+            is SiteQuery.Term -> JpQuery.Tag(query.path.removePrefix("tag/"), query.label)
+        }
+        val sort = JpSort.entries.firstOrNull { it.name == tab.key } ?: JpSort.Newest
+        val result = JapaneseClient.page(q, page, sort)
+        return SitePage(result.items.map(::post), result.hasNext)
+    }
+
+    override suspend fun detail(post: SitePost): SiteDetail? {
+        val id = post.key.removePrefix("jp:").toIntOrNull() ?: return null
+        val d = JapaneseClient.post(id) ?: return null
+        val voices = d.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }
+        return SiteDetail(
+            title = d.title,
+            code = d.rjCode,
+            cover = d.cover,
+            date = post.date,
+            circles = listOfNotNull(d.circle?.let { SiteTerm(it, SiteQuery.Search(it)) }),
+            voices = voices.map { SiteTerm(it, SiteQuery.Search(it)) },
+            illustrators = emptyList(),
+            tags = d.tags.map { SiteTerm(it.name, SiteQuery.Term("tag/${it.slug}", it.name)) },
+            images = d.images,
+            streams = d.streams.map { SiteStream("", it) },
+            chapters = d.chapters,
+            pageUrl = d.url,
+            downloadUrl = d.downloadUrl,
+        )
+    }
+}
+
+object Asmr18Site : Site {
+    override val key = "a18"
+    override val name = "asmr18.fans"
+    override val searchHint = "标题、RJ 号、社团、声优"
+    override val tabs = Asmr18.tabs.map { SiteTab(it.key, it.label) }
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
+        val section = Asmr18.tabs.firstOrNull { it.key == tab.key } ?: Asmr18.tabs.first()
+        val (url, paged) = when (query) {
+            SiteQuery.Home -> Asmr18Parser.pathUrl(section.path, page, section.paged) to section.paged
+            // 搜索一次给出全部结果，没有第二页
+            is SiteQuery.Search -> (if (page == 1) Asmr18Parser.searchUrl(query.text) else null) to false
+            is SiteQuery.Term -> Asmr18Parser.pathUrl(query.path, page) to true
+        }
+        if (url == null) return SitePage(emptyList(), false)
+        val html = JapaneseClient.html(url) ?: return SitePage(emptyList(), false)
+        val result = Asmr18Parser.parseList(html)
+        return if (paged) result else result.copy(hasNext = false)
+    }
+
+    override suspend fun detail(post: SitePost): SiteDetail? =
+        JapaneseClient.html(post.url)?.let { Asmr18Parser.parseDetail(it, post.url) }
+}

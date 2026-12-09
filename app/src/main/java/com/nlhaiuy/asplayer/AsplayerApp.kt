@@ -20,14 +20,11 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
                 .header("Cache-Control", "public, max-age=2592000")
                 .build()
         }
-        // japaneseasmr 的图片域名没有来源页就返回 403
+        // japaneseasmr、asmr18 的图片域名没有来源页就返回 403
         val referer = Interceptor { chain ->
             val request = chain.request()
-            chain.proceed(
-                if (com.nlhaiuy.asplayer.core.Japanese.isMediaHost(request.url.host))
-                    request.newBuilder().header("Referer", com.nlhaiuy.asplayer.core.Japanese.REFERER).build()
-                else request
-            )
+            val origin = com.nlhaiuy.asplayer.core.MediaReferer.forHost(request.url.host)
+            chain.proceed(if (origin != null) request.newBuilder().header("Referer", origin).build() else request)
         }
         return ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }

@@ -62,61 +62,60 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.core.JpChapter
-import com.nlhaiuy.asplayer.core.JpDetail
-import com.nlhaiuy.asplayer.core.JpPost
-import com.nlhaiuy.asplayer.core.JpQuery
-import com.nlhaiuy.asplayer.core.JpSort
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.SiteQuery
+import com.nlhaiuy.asplayer.core.SiteTerm
+import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
 
-/** 在线页的 japaneseasmr.com 站点：最新/热门、搜索、作品页与播放。 */
+/** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：首页分栏、搜索、作品页与播放。 */
 @Composable
-internal fun JapaneseHost(model: PlayerViewModel, onSettings: () -> Unit) {
-    val jp = model.jp
+internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    BackHandler(enabled = jp.post != null) { jp.close() }
-    BackHandler(enabled = jp.post == null && jp.query != JpQuery.Latest) { jp.show(JpQuery.Latest) }
-    val post = jp.post
-    if (post != null) JapaneseWork(model, post) { verifying = true } else JapaneseList(model, onSettings) { verifying = true }
-    val url = jp.challenge
+    BackHandler(enabled = browse.post != null) { browse.close() }
+    BackHandler(enabled = browse.post == null && browse.query != SiteQuery.Home) { browse.show(SiteQuery.Home) }
+    val post = browse.post
+    if (post != null) SiteWork(model, browse, post) { verifying = true } else SiteList(model, browse, onSettings) { verifying = true }
+    val url = browse.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, onPassed = { verifying = false; jp.retryAfterChallenge() }, onClose = { verifying = false })
+        ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
     }
 }
 
 @Composable
-private fun JapaneseList(model: PlayerViewModel, onSettings: () -> Unit, onVerify: () -> Unit) {
-    val jp = model.jp
-    var searching by remember { mutableStateOf(jp.query is JpQuery.Search) }
-    var text by remember { mutableStateOf((jp.query as? JpQuery.Search)?.text.orEmpty()) }
+private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit, onVerify: () -> Unit) {
+    var searching by remember { mutableStateOf(browse.query is SiteQuery.Search) }
+    var text by remember { mutableStateOf((browse.query as? SiteQuery.Search)?.text.orEmpty()) }
     // 只在用户真的输入后才去搜，打开搜索框本身不改变当前列表
     var typed by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
         if (!typed) return@LaunchedEffect
         delay(450)
-        val query = if (text.isBlank()) JpQuery.Latest else JpQuery.Search(text.trim())
-        if (query != jp.query) jp.show(query = query)
+        val query = if (text.isBlank()) SiteQuery.Home else SiteQuery.Search(text.trim())
+        if (query != browse.query) browse.show(query = query)
     }
     // 从作品页点标签、社团、声优回来时，输入框跟着当前的搜索词
-    LaunchedEffect(jp.query) {
-        if (jp.query !is JpQuery.Search) {
+    LaunchedEffect(browse.query) {
+        val q = browse.query
+        if (q !is SiteQuery.Search) {
             if (!typed) text = ""
         } else if (!typed) {
-            text = (jp.query as JpQuery.Search).text
+            text = q.text
             searching = true
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         Header(
-            "japaneseasmr",
+            browse.site.name,
             titleMenu = { dismiss -> SourceMenu(model, dismiss) },
             actions = {
-                if (jp.loading && jp.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
+                if (browse.loading && browse.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
                     iconItem({
-                        if (searching && jp.query is JpQuery.Search) jp.show(query = JpQuery.Latest)
+                        if (searching && browse.query is SiteQuery.Search) browse.show(query = SiteQuery.Home)
                         searching = !searching
                         text = ""
                         typed = false
@@ -127,7 +126,7 @@ private fun JapaneseList(model: PlayerViewModel, onSettings: () -> Unit, onVerif
                 }
             },
         ) {
-            if (searching) SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") {
+            if (searching) SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
                 text = it
                 typed = true
             }
@@ -137,29 +136,24 @@ private fun JapaneseList(model: PlayerViewModel, onSettings: () -> Unit, onVerif
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (val q = jp.query) {
-                    is JpQuery.Tag -> {
-                        item { SonaTab("‹ 全部", false) { jp.show(JpQuery.Latest) } }
-                        item { SonaTab("标签 · ${q.label}", true) {} }
+                when (val q = browse.query) {
+                    is SiteQuery.Term -> {
+                        item { SonaTab("‹ 全部", false) { browse.show(SiteQuery.Home) } }
+                        item { SonaTab(q.label, true) {} }
                     }
-                    is JpQuery.Category -> {
-                        item { SonaTab("‹ 全部", false) { jp.show(JpQuery.Latest) } }
-                        item { SonaTab("分类 · ${q.slug}", true) {} }
-                    }
-                    else -> items(JpSort.entries) { s -> SonaTab(s.label, jp.sort == s) { jp.show(sort = s) } }
+                    else -> items(browse.site.tabs) { t -> SonaTab(t.label, browse.tab == t) { browse.show(tab = t) } }
                 }
             }
         }
-        JapaneseGrid(model, onVerify)
+        SiteGrid(browse, onVerify)
     }
 }
 
 @Composable
-private fun JapaneseGrid(model: PlayerViewModel, onVerify: () -> Unit) {
-    val jp = model.jp
-    val state = jp.grid
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= jp.items.size - 6 } }
-    LaunchedEffect(nearEnd, jp.items.size) { if (nearEnd && jp.items.isNotEmpty()) jp.more() }
+private fun SiteGrid(browse: SiteBrowse, onVerify: () -> Unit) {
+    val state = browse.grid
+    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
+    LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
         state = state,
@@ -168,34 +162,37 @@ private fun JapaneseGrid(model: PlayerViewModel, onVerify: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(jp.items, key = { it.id }) { post ->
-            Column(Modifier.clickable { jp.open(post) }) {
+        items(browse.items, key = { it.key }) { post ->
+            Column(Modifier.clickable { browse.open(post) }) {
                 Box {
                     Cover(post.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
-                    if (post.nsfw) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
-                    post.rjCode?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+                    if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
+                    post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
                 }
                 Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    post.cv ?: post.circle.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val sub = post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }
+                if (sub != null) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
-                    jp.challenge != null -> ChallengeHint(onVerify)
-                    jp.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(jp.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        TextButton(jp::more, ButtonDefaults.shapes()) { Text("重试") }
+                    browse.challenge != null -> ChallengeHint(onVerify)
+                    browse.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(browse.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        TextButton(browse::more, ButtonDefaults.shapes()) { Text("重试") }
                     }
-                    jp.loading -> LoadingIndicator(Modifier.size(40.dp))
-                    jp.items.isEmpty() -> Text("没有找到作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    !jp.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    browse.loading -> LoadingIndicator(Modifier.size(40.dp))
+                    browse.items.isEmpty() -> Text("没有找到作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    !browse.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -253,18 +250,15 @@ private fun ChallengeDialog(address: String, onPassed: () -> Unit, onClose: () -
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> Unit) {
-    val jp = model.jp
-    val detail = jp.detail
+private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost, onVerify: () -> Unit) {
+    val detail = browse.detail
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
-    val pageUrl = "${com.nlhaiuy.asplayer.core.Japanese.BASE}/${post.id}/"
-    // 圈子、声优用站内搜索，标签用标签页
-    fun search(text: String) = jp.show(query = JpQuery.Search(text))
+    val pageUrl = detail?.pageUrl ?: post.url
 
     Page(
-        post.rjCode ?: "japaneseasmr",
-        onBack = jp::close,
+        post.code ?: browse.site.name,
+        onBack = browse::close,
         actions = {
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
@@ -283,19 +277,22 @@ private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> U
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(detail?.title?.ifEmpty { null } ?: post.title, style = MaterialTheme.typography.titleMedium)
-                if (post.date.isNotEmpty()) {
-                    Text(post.date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val date = detail?.date?.ifEmpty { null } ?: post.date
+                if (date.isNotEmpty()) {
+                    Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val circle = detail?.circle ?: post.circle
-                val voices = (detail?.cv ?: post.cv)?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }
-                if (circle != null || voices.isNotEmpty()) {
+                // 详情没回来之前，先用列表里的社团、声优撑着
+                val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
+                val voices = detail?.voices
+                    ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
+                if (circles.isNotEmpty() || voices.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        circle?.let { c -> Pill(c, kindContainer("circle")) { search(c) } }
-                        voices.forEach { v -> Pill(v, kindContainer("va")) { search(v) } }
+                        circles.forEach { c -> Pill(c.name, kindContainer("circle")) { browse.show(query = c.query) } }
+                        voices.forEach { v -> Pill(v.name, kindContainer("va")) { browse.show(query = v.query) } }
                     }
                 }
                 if (detail != null && detail.streams.isNotEmpty()) {
-                    Button({ model.playJapanese(detail) }, shapes = ButtonDefaults.shapes()) {
+                    Button({ model.playSite(browse.site.key, post, detail) }, shapes = ButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
                         Text("播放", Modifier.padding(start = 6.dp))
                     }
@@ -303,24 +300,29 @@ private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> U
                 if (detail != null && detail.tags.isNotEmpty()) {
                     DetailSection("标签") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            detail.tags.forEach { t -> Pill(t.name) { jp.show(query = JpQuery.Tag(t.slug, t.name)) } }
+                            detail.tags.forEach { t -> Pill(t.name) { browse.show(query = t.query) } }
                         }
                     }
                 }
                 val images = detail?.images.orEmpty().filter { it != detail?.cover }
-                if (images.isNotEmpty()) {
-                    var viewer by remember(post.id) { mutableStateOf<Int?>(null) }
-                    DetailSection("插画 · ${images.size}") { ImageStrip(images) { viewer = it } }
+                val illustrators = detail?.illustrators.orEmpty()
+                if (images.isNotEmpty() || illustrators.isNotEmpty()) {
+                    var viewer by remember(post.key) { mutableStateOf<Int?>(null) }
+                    IllustSection(
+                        if (images.isEmpty()) "插画" else "插画 · ${images.size}",
+                        illustrators.map { it.name },
+                        { name -> illustrators.firstOrNull { it.name == name }?.let { browse.show(query = it.query) } },
+                    ) { if (images.isNotEmpty()) ImageStrip(images) { viewer = it } }
                     viewer?.let { ImageViewer(images, it) { viewer = null } }
                 }
             }
         }
         when {
-            jp.challenge != null -> item { ChallengeHint(onVerify) }
-            jp.detailError != null -> item {
+            browse.challenge != null -> item { ChallengeHint(onVerify) }
+            browse.detailError != null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hint(jp.detailError.orEmpty())
-                    Button(jp::reloadDetail, shapes = ButtonDefaults.shapes()) { Text("重试") }
+                    Hint(browse.detailError.orEmpty())
+                    Button(browse::reloadDetail, shapes = ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
             detail == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { LoadingIndicator() } }
@@ -328,7 +330,7 @@ private fun JapaneseWork(model: PlayerViewModel, post: JpPost, onVerify: () -> U
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 item { Text("章节 · ${detail.chapters.size}", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
-                items(detail.chapters) { chapter -> ChapterRow(chapter) { model.playJapanese(detail, chapter.startSeconds) } }
+                items(detail.chapters) { chapter -> ChapterRow(chapter) { model.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
             }
         }
     }

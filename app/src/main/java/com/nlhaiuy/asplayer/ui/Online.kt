@@ -145,8 +145,8 @@ private val ORDERS = listOf(
 
 @Composable
 internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
-    if (model.site == "jp") {
-        JapaneseHost(model, onSettings)
+    model.browse(model.site)?.let { browse ->
+        SiteHost(model, browse, onSettings)
         return
     }
     val work = model.onlineWork

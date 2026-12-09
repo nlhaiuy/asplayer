@@ -7,9 +7,10 @@ import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.data.JapaneseClient
-import com.nlhaiuy.asplayer.data.JapaneseBrowse
-import com.nlhaiuy.asplayer.core.JpDetail
-import com.nlhaiuy.asplayer.core.JpPost
+import com.nlhaiuy.asplayer.data.SiteBrowse
+import com.nlhaiuy.asplayer.data.Sites
+import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
@@ -349,18 +350,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         syncFavorites()
     }
 
-    /** 在线页的站点：asmr（asmr.one）或 jp（japaneseasmr.com）。 */
+    /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    val jp = JapaneseBrowse(viewModelScope)
+    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope) }
+
+    /** 网页抓取站点的浏览状态；asmr.one 没有。 */
+    fun browse(key: String): SiteBrowse? = browses[key]
     init {
-        if (site == "jp") jp.show()
+        browses[site]?.show()
     }
 
-    /** japaneseasmr 曲目地址 → 封面，通知栏和播放页用。 */
-    private val jpCovers = mutableMapOf<String, String>()
-    /** japaneseasmr 曲目地址 → 所属作品，播放页的“作品页”按钮用。 */
-    private val jpPosts = mutableMapOf<String, JpPost>()
+    /** 网页站点的曲目地址 → 封面，通知栏和播放页用。 */
+    private val siteCovers = mutableMapOf<String, String>()
+    /** 网页站点的曲目地址 → 所属站点与作品，播放页的“作品页”按钮用。 */
+    private val sitePosts = mutableMapOf<String, Pair<String, SitePost>>()
 
     /** 播放器本身，视频画面直接挂在它上面。 */
     var player by mutableStateOf<Player?>(null)
@@ -370,7 +374,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var hasVideo by mutableStateOf(false)
         private set
 
-    /** 当前所在的库：local（本地）、asmr 或 jp。 */
+    /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
 
     fun selectSource(source: String) {
@@ -382,21 +386,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         store.onlineSite = source
         online = true
         store.onlineMode = true
-        if (source == "jp") {
-            if (jp.items.isEmpty() && !jp.loading) jp.show()
+        val browse = browses[source]
+        if (browse != null) {
+            if (browse.items.isEmpty() && !browse.loading) browse.show()
         } else if (onlineWorks.isEmpty()) onlineReload()
     }
 
-    /** 播放 japaneseasmr 作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
-    fun playJapanese(detail: JpDetail, startSeconds: Int = 0) {
-        val tracks = detail.streams.mapIndexed { i, url ->
-            detail.cover?.let { jpCovers[url] = it }
+    /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0) {
+        val folder = detail.code ?: post.key
+        val tracks = detail.streams.mapIndexed { i, stream ->
+            detail.cover?.let { siteCovers[stream.url] = it }
+            val suffix = stream.label.ifEmpty { "${i + 1}" }
             Track(
-                uri = url,
-                fileName = url.substringAfterLast('/'),
-                folderPath = detail.rjCode ?: detail.id.toString(),
-                title = if (detail.streams.size == 1) detail.title else "${detail.title} ${i + 1}",
-                artist = detail.cv ?: detail.circle,
+                uri = stream.url,
+                fileName = stream.url.substringAfterLast('/'),
+                folderPath = folder,
+                title = if (detail.streams.size == 1) detail.title else "${detail.title} $suffix",
+                artist = detail.artist,
                 album = detail.title,
                 trackNo = i + 1,
             )
@@ -406,7 +413,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         LibraryRepository.register(tracks)
-        jp.post?.let { post -> tracks.forEach { jpPosts[it.uri] = post } }
+        tracks.forEach { sitePosts[it.uri] = siteKey to post }
         play(tracks, 0)
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
     }
@@ -656,9 +663,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 从正在播放的在线曲目回到它所属的作品页。 */
     fun openOnlineFromTrack(uri: String) {
-        jpPosts[uri]?.let { post ->
-            selectSource("jp")
-            jp.open(post)
+        sitePosts[uri]?.let { (key, post) ->
+            selectSource(key)
+            browses[key]?.open(post)
             return
         }
         val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return
@@ -1003,7 +1010,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
-    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: jpCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: siteCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
     fun openWork(key: String) {

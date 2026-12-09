@@ -164,11 +164,11 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
-/** 左上角标题点开的菜单：本地音声库、asmr.one、japaneseasmr 三选一，当前的打勾。 */
+/** 左上角标题点开的菜单：本地音声库、asmr.one、japaneseasmr、asmr18.fans 四选一，当前的打勾。 */
 @Composable
 internal fun SourceMenu(model: com.nlhaiuy.asplayer.PlayerViewModel, dismiss: () -> Unit) {
     val current = model.currentSource
-    listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr").forEach { (key, label) ->
+    listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans").forEach { (key, label) ->
         DropdownMenuItem(
             { Text(label) },
             { dismiss(); model.selectSource(key) },

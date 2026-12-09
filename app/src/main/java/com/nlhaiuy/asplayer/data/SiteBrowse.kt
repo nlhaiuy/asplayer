@@ -5,23 +5,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.nlhaiuy.asplayer.core.JpDetail
-import com.nlhaiuy.asplayer.core.JpPost
-import com.nlhaiuy.asplayer.core.JpQuery
-import com.nlhaiuy.asplayer.core.JpSort
+import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.SiteQuery
+import com.nlhaiuy.asplayer.core.SiteTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** japaneseasmr 的浏览状态：列表、排序、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
-class JapaneseBrowse(private val scope: CoroutineScope) {
-    val items = mutableStateListOf<JpPost>()
+/** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
+class SiteBrowse(val site: Site, private val scope: CoroutineScope) {
+    val items = mutableStateListOf<SitePost>()
     val grid = LazyGridState()
 
-    var query by mutableStateOf<JpQuery>(JpQuery.Latest)
+    var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
         private set
-    var sort by mutableStateOf(JpSort.Newest)
+    var tab by mutableStateOf(site.tabs.first())
         private set
     var loading by mutableStateOf(false)
         private set
@@ -38,19 +38,19 @@ class JapaneseBrowse(private val scope: CoroutineScope) {
     private var job: Job? = null
 
     /** 当前打开的作品：先用列表里的信息撑起页面，详情加载好再补全。 */
-    var post by mutableStateOf<JpPost?>(null)
+    var post by mutableStateOf<SitePost?>(null)
         private set
-    var detail by mutableStateOf<JpDetail?>(null)
+    var detail by mutableStateOf<SiteDetail?>(null)
         private set
     var detailError by mutableStateOf<String?>(null)
         private set
     private var detailJob: Job? = null
 
-    /** 换查询或排序，从第一页重新开始，并回到列表。 */
-    fun show(query: JpQuery = this.query, sort: JpSort = this.sort) {
+    /** 换查询或分栏，从第一页重新开始，并回到列表。 */
+    fun show(query: SiteQuery = this.query, tab: SiteTab = this.tab) {
         job?.cancel()
         this.query = query
-        this.sort = sort
+        this.tab = tab
         post = null
         items.clear()
         page = 0
@@ -70,9 +70,9 @@ class JapaneseBrowse(private val scope: CoroutineScope) {
             error = null
             challenge = null
             try {
-                val result = JapaneseClient.page(query, next, sort)
-                val known = items.map { it.id }.toSet()
-                items += result.items.filter { it.id !in known }
+                val result = site.list(query, tab, next)
+                val known = items.map { it.key }.toSet()
+                items += result.items.filter { it.key !in known }
                 page = next
                 hasNext = result.hasNext
             } catch (e: CancellationException) {
@@ -87,23 +87,23 @@ class JapaneseBrowse(private val scope: CoroutineScope) {
         }
     }
 
-    fun open(p: JpPost) {
+    fun open(p: SitePost) {
         post = p
-        loadDetail(p.id)
+        loadDetail(p)
     }
 
     fun reloadDetail() {
-        post?.let { loadDetail(it.id) }
+        post?.let { loadDetail(it) }
     }
 
-    private fun loadDetail(id: Int) {
+    private fun loadDetail(p: SitePost) {
         detailJob?.cancel()
         detail = null
         detailError = null
         challenge = null
         detailJob = scope.launch {
             try {
-                val d = JapaneseClient.post(id)
+                val d = site.detail(p)
                 if (d == null) detailError = "网站上没有这部作品" else detail = d
             } catch (e: CancellationException) {
                 throw e

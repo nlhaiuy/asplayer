@@ -50,12 +50,11 @@ object AudioCache {
         builder.build().toString()
     }
 
-    /** japaneseasmr 的音频域名没有来源页就返回 403，只给它们加，别的站不受影响。 */
+    /** japaneseasmr、asmr18 的音频域名没有来源页就返回 403，只给它们加，别的站不受影响。 */
     private fun withReferer(upstream: DataSource.Factory): DataSource.Factory =
         androidx.media3.datasource.ResolvingDataSource.Factory(upstream) { spec ->
-            if (com.nlhaiuy.asplayer.core.Japanese.isMediaHost(spec.uri.host))
-                spec.withAdditionalHeaders(mapOf("Referer" to com.nlhaiuy.asplayer.core.Japanese.REFERER))
-            else spec
+            val origin = com.nlhaiuy.asplayer.core.MediaReferer.forHost(spec.uri.host)
+            if (origin != null) spec.withAdditionalHeaders(mapOf("Referer" to origin)) else spec
         }
 
     private fun cached(context: Context): CacheDataSource.Factory {
