@@ -174,8 +174,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entry.circle?.let { c -> Pill(c, actions = favAction(model, "circle", c)) { search(c) } }
-                            entry.voices.forEach { v -> Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = favAction(model, "va", v)) { search(v) } }
+                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), actions = favAction(model, "circle", c)) { search(c) } }
+                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), actions = favAction(model, "va", v)) { search(v) } }
                             info?.series?.let { s -> Pill("系列 $s") { search(s) } }
                         }
                     }

@@ -178,6 +178,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val onlineBackStack = mutableStateListOf<OnlineBack>()
     var onlineWork by mutableStateOf<OnlineWork?>(null)
         private set
+    /** 作品文件里的插图，随文件树一起加载。 */
+    var onlineImages by mutableStateOf<List<String>>(emptyList())
+        private set
     var onlineGroups by mutableStateOf<List<OnlineGroup>?>(null)
         private set
     var onlineWorkError by mutableStateOf<String?>(null)
@@ -595,6 +598,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineWorkScroll = 0 to 0
         onlineWork = work
         onlineGroups = null
+        onlineImages = emptyList()
         onlineWorkError = null
         workMarks = null
         onlineInfo = null
@@ -610,6 +614,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
                 onlineGroups = OnlineTracks.groups(work, nodes, OnlineClient.cover(work.id))
+                onlineImages = OnlineTracks.images(nodes).map { it.url }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

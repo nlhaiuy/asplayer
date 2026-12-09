@@ -187,7 +187,7 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
         items(items) { (kind, name, id) ->
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
-                if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
+                kindContainer(kind),
                 actions = model.pillActions(kind, name, id),
             ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
         }
@@ -399,7 +399,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                 items.forEach { fav ->
                     Pill(
                         fav.name,
-                        if (kind == "va") MaterialTheme.colorScheme.tertiaryContainer else null,
+                        kindContainer(kind),
                         actions = model.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
@@ -724,9 +724,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 if (work.circle != null || work.voices.isNotEmpty()) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
+                            work.circle?.let { c -> Pill(c, kindContainer("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v ->
-                                Pill(v, MaterialTheme.colorScheme.tertiaryContainer, actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
+                                Pill(v, kindContainer("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
                             }
                         }
                     }
@@ -744,6 +744,11 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                             model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$")
                         }
                     }
+                }
+                if (model.onlineImages.isNotEmpty()) {
+                    var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
+                    DetailSection("插图 · ${model.onlineImages.size}") { ImageStrip(model.onlineImages) { viewer = it } }
+                    viewer?.let { ImageViewer(model.onlineImages, it) { viewer = null } }
                 }
                 model.onlineInfo?.let { info ->
                     // 站内没有剧本、插画的数据，点击改去 DLsite 按创作者搜索

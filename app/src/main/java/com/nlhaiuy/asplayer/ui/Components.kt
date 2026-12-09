@@ -102,6 +102,16 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
     }
 }
 
+/** 社团、声优、标签各用一种主题色，一眼分得出来。 */
+@Composable
+fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
+    when (kind) {
+        "circle" -> primaryContainer
+        "va" -> tertiaryContainer
+        else -> secondaryContainer
+    }
+}
+
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {

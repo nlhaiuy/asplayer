@@ -154,6 +154,15 @@ sealed interface OnlineNode {
 data class OnlineGroup(val path: String, val tracks: List<Track>)
 
 object OnlineTracks {
+    /** 文件树里的全部图片（插图、CG 等），目录内按自然顺序。 */
+    fun images(nodes: List<OnlineNode>): List<OnlineNode.File> = nodes.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
+        .flatMap { node ->
+            when (node) {
+                is OnlineNode.Folder -> images(node.children)
+                is OnlineNode.File -> if (node.kind == "image" || Files.isImage(node.title)) listOf(node) else emptyList()
+            }
+        }
+
     /** 把文件树整理成按目录分组的曲目，并按同名关联字幕。 */
     fun groups(work: OnlineWork, nodes: List<OnlineNode>, cover: String): List<OnlineGroup> {
         val result = ArrayList<OnlineGroup>()
