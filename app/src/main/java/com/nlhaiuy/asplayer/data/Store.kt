@@ -199,6 +199,17 @@ class Store(context: Context) {
         get() = prefs.getString("favorites", "[]") ?: "[]"
         set(value) = edit().putString("favorites", value).apply()
 
+    /** 收藏最后一次改动的时间（秒）、是否还没推到云端、云端数据属于哪个账号。 */
+    var favoritesAt: Long
+        get() = prefs.getLong("favoritesAt", 0L)
+        set(value) = edit().putLong("favoritesAt", value).apply()
+    var favoritesDirty: Boolean
+        get() = prefs.getBoolean("favoritesDirty", false)
+        set(value) = edit().putBoolean("favoritesDirty", value).apply()
+    var favoritesOwner: String?
+        get() = prefs.getString("favoritesOwner", null)
+        set(value) = edit().putString("favoritesOwner", value).apply()
+
     var lastTrack: String?
         get() = prefs.getString("last", null)
         set(value) = edit().putString("last", value).apply()

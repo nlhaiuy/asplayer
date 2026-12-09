@@ -5,6 +5,7 @@ import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.FavoriteCodec
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
@@ -101,9 +102,15 @@ object OnlineClient {
     fun reviews(page: Int, progress: String): OnlinePage =
         page(call("/review?order=updated_at&sort=desc&page=$page&filter=$progress"))
 
-    fun playlists(): List<OnlinePlaylist> =
+    fun playlists(): List<OnlinePlaylist> = allPlaylists().filter { !it.hidden }
+
+    private fun allPlaylists(): List<OnlinePlaylist> =
         call("/playlist/get-playlists?page=1&pageSize=100&filterBy=all").obj()?.get("playlists").list()
             .mapNotNull { it.obj()?.let(::playlist) }
+
+    /** 同步收藏用的分片列表，按序号排好。 */
+    fun syncShards(): List<OnlinePlaylist> =
+        allPlaylists().mapNotNull { p -> FavoriteCodec.shardIndex(p.name)?.let { it to p } }.sortedBy { it.first }.map { it.second }
 
     private fun playlist(m: Map<*, *>): OnlinePlaylist? =
         OnlinePlaylist(
@@ -113,6 +120,7 @@ object OnlineClient {
             // 接口若直接给了封面作品就用它，否则界面会取列表里的第一部
             m.long("latestWorkID").takeIf { it > 0 }
                 ?: m.str("mainCoverUrl")?.substringAfter("/cover/", "")?.takeWhile { it.isDigit() }?.toLongOrNull() ?: 0,
+            (m["description"] as? String).orEmpty(),
         )
 
     fun playlistWorks(id: String, page: Int): OnlinePage =
@@ -122,7 +130,7 @@ object OnlineClient {
     fun marks(workId: Long): OnlineMarks {
         val lists = call("/playlist/get-work-exist-status-in-my-playlists?workID=$workId").list().mapNotNull { item ->
             val m = item.obj() ?: return@mapNotNull null
-            playlist(m)?.let { it to (m["exist"] == true) }
+            playlist(m)?.takeIf { !it.hidden }?.let { it to (m["exist"] == true) }
         }
         return OnlineMarks(work(workId)?.progress, lists)
     }
@@ -141,10 +149,16 @@ object OnlineClient {
         call("/playlist/remove-works-from-playlist", "POST", Json.write(mapOf("id" to id, "works" to listOf(workId))))
     }
 
-    fun createPlaylist(name: String): OnlinePlaylist {
-        val body = Json.write(mapOf("name" to name, "description" to "", "privacy" to 0, "locale" to "zh-CN"))
+    /** privacy：0 私享，1 不公开，2 公开。 */
+    fun createPlaylist(name: String, description: String = "", privacy: Int = 0): OnlinePlaylist {
+        val body = Json.write(mapOf("name" to name, "description" to description, "privacy" to privacy, "locale" to "zh-CN"))
         return call("/playlist/create-playlist", "POST", body).obj()?.let(::playlist)
             ?: throw OnlineException("创建失败")
+    }
+
+    fun editPlaylist(id: String, name: String, description: String, privacy: Int = 0) {
+        call("/playlist/edit-playlist-metadata", "POST",
+            Json.write(mapOf("id" to id, "data" to mapOf("name" to name, "privacy" to privacy, "description" to description))))
     }
 
     fun deletePlaylist(id: String) {

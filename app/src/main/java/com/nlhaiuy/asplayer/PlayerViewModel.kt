@@ -6,6 +6,7 @@ import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
+import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.obj
@@ -200,10 +201,31 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isFavorite(kind: String, name: String) = favorites.any { it.kind == kind && it.name == name }
 
+    private fun saveFavorites() {
+        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name) })
+    }
+
+    /** 收藏的云端同步：本地为准，登录、启动和每次改动后对齐。 */
+    private val favoriteSync = FavoriteSync(
+        store, viewModelScope,
+        read = { favorites.toList() },
+        replace = { list ->
+            favorites.clear()
+            favorites.addAll(list)
+            saveFavorites()
+        },
+    )
+
+    private fun syncFavorites() {
+        val name = account ?: return
+        viewModelScope.launch { runCatching { favoriteSync.sync(name) } }
+    }
+
     fun toggleFavorite(kind: String, name: String) {
         val fav = Favorite(kind, name)
         if (!favorites.remove(fav)) favorites.add(0, fav)
-        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name) })
+        saveFavorites()
+        favoriteSync.changed(account)
         android.widget.Toast.makeText(getApplication(), if (fav in favorites) "已收藏 $name" else "已取消收藏", android.widget.Toast.LENGTH_SHORT).show()
     }
 
@@ -273,6 +295,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         noteTileCover("history", historyWorks().firstOrNull()?.id)
         OnlineClient.token = store.onlineToken
         OnlineClient.preferred = store.onlineHost
+        syncFavorites()
     }
 
     val onlineHost: String get() = OnlineClient.preferred ?: OnlineClient.defaults.first()
@@ -671,6 +694,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         favoriteId = null
         playlists = null
         onlineWork?.let(::loadMarks)
+        syncFavorites()
         null
     } catch (e: CancellationException) {
         throw e
