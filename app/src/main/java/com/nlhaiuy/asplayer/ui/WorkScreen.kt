@@ -178,7 +178,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
                     DetailSection("标签") { TagFlow(tags) { search(it) } }
                 }
-                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> DetailSection("插画") { IllustPills(names, ::search) } }
+                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> IllustSection("插画", names, ::search) }
                 info?.intro?.let {
                     Text(
                         it,
@@ -330,12 +330,20 @@ internal fun TagFlow(
     }
 }
 
-/** 插画作者，和社团、声优一样用颜色区分身份。 */
+/** “插画”一栏：标题和插画作者排在同一行，下面接 [content]（插画缩略图等）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun IllustPills(names: List<String>, onClick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        names.forEach { Pill(it, kindContainer("illust")) { onClick(it) } }
+internal fun IllustSection(title: String, names: List<String>, onName: (String) -> Unit, content: @Composable () -> Unit = {}) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.padding(end = 2.dp), style = MaterialTheme.typography.titleSmall)
+            names.forEach { Pill(it, kindContainer("illust")) { n -> onName(n) } }
+        }
+        content()
     }
 }
 

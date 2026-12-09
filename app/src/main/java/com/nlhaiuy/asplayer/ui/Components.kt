@@ -34,6 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -115,25 +117,27 @@ fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
 }
 
 /**
- * 作品页的封面：按图片本身的比例显示，宽度铺满、高度随图而定。
- * 没加载出来时用 16:10 的占位框撑住，免得页面跳动。
+ * 作品页的封面：宽度铺满，高度按图片本身的比例；4:3 既是占位框的比例，也是最高的限制。
+ * 更高的图用 Fit 完整显示，两边留出底色。
  */
 @Composable
 fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
     var loaded by remember(uri) { mutableStateOf(false) }
-    Box(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer)
-            .then(if (loaded) Modifier else Modifier.aspectRatio(16f / 10f)),
+    BoxWithConstraints(
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
+        val cap = maxWidth * 3 / 4
         if (!loaded) {
-            Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
+                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
         if (uri != null) {
             AsyncImage(
                 uri, null,
-                Modifier.fillMaxWidth(),
-                contentScale = ContentScale.FillWidth,
+                Modifier.fillMaxWidth().heightIn(max = cap),
+                contentScale = ContentScale.Fit,
                 onState = { loaded = it is coil3.compose.AsyncImagePainter.State.Success },
             )
         }
@@ -160,13 +164,28 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
+/** 左上角标题点开的菜单：本地音声库、asmr.one、japaneseasmr 三选一，当前的打勾。 */
+@Composable
+internal fun SourceMenu(model: com.nlhaiuy.asplayer.PlayerViewModel, dismiss: () -> Unit) {
+    val current = model.currentSource
+    listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr").forEach { (key, label) ->
+        DropdownMenuItem(
+            { Text(label) },
+            { dismiss(); model.selectSource(key) },
+            leadingIcon = {
+                if (key == current) Icon(Icons.Rounded.Check, null) else Spacer(Modifier.size(24.dp))
+            },
+        )
+    }
+}
+
 /** 顶部色块：状态栏、标题行以及可选的附加内容。 */
 @Composable
 internal fun Header(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    onTitleClick: (() -> Unit)? = null,
+    titleMenu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     collapse: CollapsingHeaderState? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -177,7 +196,7 @@ internal fun Header(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                if (onTitleClick == null) {
+                if (titleMenu == null) {
                     Text(
                         title,
                         Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
@@ -186,10 +205,11 @@ internal fun Header(
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    // 标题可点：带切换图标，提示这里能换到另一个音声库
-                    Row(Modifier.weight(1f)) {
+                    // 标题可点：带切换图标，点开选本地音声库或哪个在线站点
+                    var open by remember { mutableStateOf(false) }
+                    Box(Modifier.weight(1f)) {
                         Row(
-                            Modifier.clip(CircleShape).clickable(onClick = onTitleClick)
+                            Modifier.clip(CircleShape).clickable { open = true }
                                 .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -201,6 +221,7 @@ internal fun Header(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        DropdownMenu(open, { open = false }) { titleMenu { open = false } }
                     }
                 }
                 actions()

@@ -264,8 +264,8 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
-            "在线",
-            onTitleClick = { model.switchOnline(false) },
+            "asmr.one",
+            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位
@@ -273,7 +273,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     iconItem({ toggleSearch() }) {
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
-                    iconItem({ model.switchSite("jp") }) { Icon(Icons.Outlined.Public, "切换到 japaneseasmr") }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
                     iconItem({ account = true }) {
                         Icon(
@@ -751,12 +750,11 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 val images = model.onlineImages
                 if (illustrators.isNotEmpty() || images.isNotEmpty()) {
                     var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
-                    DetailSection(if (images.isEmpty()) "插画" else "插画 · ${images.size}") {
-                        if (illustrators.isNotEmpty()) {
-                            IllustPills(illustrators) {
-                                runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) }
-                            }
-                        }
+                    IllustSection(
+                        if (images.isEmpty()) "插画" else "插画 · ${images.size}",
+                        illustrators,
+                        { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
+                    ) {
                         if (images.isNotEmpty()) ImageStrip(images) { viewer = it }
                     }
                     viewer?.let { ImageViewer(images, it) { viewer = null } }

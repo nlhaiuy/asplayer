@@ -111,7 +111,7 @@ private fun JapaneseList(model: PlayerViewModel, onSettings: () -> Unit, onVerif
     Column(Modifier.fillMaxSize()) {
         Header(
             "japaneseasmr",
-            onTitleClick = { model.switchOnline(false) },
+            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
             actions = {
                 if (jp.loading && jp.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
@@ -123,7 +123,6 @@ private fun JapaneseList(model: PlayerViewModel, onSettings: () -> Unit, onVerif
                     }) {
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
-                    iconItem({ model.switchSite("asmr") }) { Icon(Icons.Outlined.Public, "切换到 asmr.one") }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
                 }
             },

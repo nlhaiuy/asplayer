@@ -370,11 +370,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var hasVideo by mutableStateOf(false)
         private set
 
-    fun switchSite(value: String) {
-        if (value == site) return
-        site = value
-        store.onlineSite = value
-        if (value == "jp" && jp.items.isEmpty() && !jp.loading) jp.show()
+    /** 当前所在的库：local（本地）、asmr 或 jp。 */
+    val currentSource: String get() = if (!online) "local" else site
+
+    fun selectSource(source: String) {
+        if (source == "local") {
+            switchOnline(false)
+            return
+        }
+        site = source
+        store.onlineSite = source
+        online = true
+        store.onlineMode = true
+        if (source == "jp") {
+            if (jp.items.isEmpty() && !jp.loading) jp.show()
+        } else if (onlineWorks.isEmpty()) onlineReload()
     }
 
     /** 播放 japaneseasmr 作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
@@ -647,8 +657,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 从正在播放的在线曲目回到它所属的作品页。 */
     fun openOnlineFromTrack(uri: String) {
         jpPosts[uri]?.let { post ->
-            if (!online) switchOnline(true)
-            switchSite("jp")
+            selectSource("jp")
             jp.open(post)
             return
         }

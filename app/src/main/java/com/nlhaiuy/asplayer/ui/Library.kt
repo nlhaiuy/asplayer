@@ -116,7 +116,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
         Header(
             "音声库",
             collapse = collapse,
-            onTitleClick = { model.switchOnline(true) },
+            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 // 排序和设置是一组图标按钮：按下一个，相邻的让位；线条镂空的图标
