@@ -343,7 +343,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         OnlineClient.token = store.onlineToken
         OnlineClient.preferred = store.onlineHost
         JapaneseClient.init(getApplication())
-        if (site == "jp") jp.show()
         syncFavorites()
     }
 
@@ -351,6 +350,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var site by mutableStateOf(store.onlineSite)
         private set
     val jp = JapaneseBrowse(viewModelScope)
+    init {
+        if (site == "jp") jp.show()
+    }
+
     /** japaneseasmr 曲目地址 → 封面，通知栏和播放页用。 */
     private val jpCovers = mutableMapOf<String, String>()
 
