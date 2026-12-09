@@ -26,6 +26,27 @@ data class SitePost(
     val adult: Boolean,
 )
 
+fun SitePost.toMap(): Map<String, Any?> = mapOf(
+    "key" to key, "url" to url, "title" to title, "date" to date, "code" to code,
+    "cv" to cv, "circle" to circle, "cover" to cover, "adult" to adult,
+)
+
+fun sitePostOf(m: Map<*, *>): SitePost? {
+    val key = m.str("key") ?: return null
+    val url = m.str("url") ?: return null
+    return SitePost(
+        key = key,
+        url = url,
+        title = m.str("title").orEmpty(),
+        date = m.str("date").orEmpty(),
+        code = m.str("code"),
+        cv = m.str("cv"),
+        circle = m.str("circle"),
+        cover = m.str("cover"),
+        adult = m["adult"] == true,
+    )
+}
+
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
 
 data class SiteStream(val label: String, val url: String)

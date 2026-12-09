@@ -836,7 +836,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
 }
 
 @Composable
-private fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+internal fun AccountSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

@@ -199,6 +199,15 @@ class Store(context: Context) {
         get() = prefs.getString("favorites", "[]") ?: "[]"
         set(value) = edit().putString("favorites", value).apply()
 
+    /** 网页站点（jp、a18）的收藏与历史作品（JSON 数组）；[shelf] 为 favorites 或 history。 */
+    fun siteShelf(site: String, shelf: String): String = prefs.getString("site:$site:$shelf", "[]") ?: "[]"
+    fun saveSiteShelf(site: String, shelf: String, json: String) = edit().putString("site:$site:$shelf", json).apply()
+
+    /** 收藏的本地作品（作品 key，JSON 数组）。 */
+    var localFavorites: String
+        get() = prefs.getString("localFavorites", "[]") ?: "[]"
+        set(value) = edit().putString("localFavorites", value).apply()
+
     /** 在线页当前的站点：asmr、jp（japaneseasmr）或 a18（asmr18.fans）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"

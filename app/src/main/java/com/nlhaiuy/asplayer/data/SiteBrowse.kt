@@ -5,7 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.list
+import com.nlhaiuy.asplayer.core.obj
+import com.nlhaiuy.asplayer.core.sitePostOf
+import com.nlhaiuy.asplayer.core.toMap
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
@@ -15,9 +20,47 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
-class SiteBrowse(val site: Site, private val scope: CoroutineScope) {
+class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val store: Store) {
     val items = mutableStateListOf<SitePost>()
     val grid = LazyGridState()
+
+    /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
+    var shelf by mutableStateOf("home")
+        private set
+    val favorites = mutableStateListOf<SitePost>().also { it.addAll(loadShelf("favorites")) }
+    val history = mutableStateListOf<SitePost>().also { it.addAll(loadShelf("history")) }
+
+    private fun loadShelf(name: String): List<SitePost> =
+        runCatching { Json.parse(store.siteShelf(site.key, name)).list().mapNotNull { it.obj()?.let(::sitePostOf) } }.getOrDefault(emptyList())
+
+    private fun saveShelf(name: String, list: List<SitePost>) = store.saveSiteShelf(site.key, name, Json.write(list.map { it.toMap() }))
+
+    fun isFavorite(p: SitePost) = favorites.any { it.key == p.key }
+
+    fun toggleFavorite(p: SitePost) {
+        if (!favorites.removeAll { it.key == p.key }) favorites.add(0, p)
+        saveShelf("favorites", favorites)
+    }
+
+    fun clearHistory() {
+        history.clear()
+        saveShelf("history", history)
+        if (shelf == "history") items.clear()
+    }
+
+    /** 看收藏或历史：列表来自本地，不请求网站。 */
+    fun showShelf(name: String) {
+        job?.cancel()
+        post = null
+        shelf = name
+        items.clear()
+        items += if (name == "favorites") favorites else history
+        hasNext = false
+        loading = false
+        error = null
+        challenge = null
+        scope.launch { grid.scrollToItem(0) }
+    }
 
     var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
         private set
@@ -51,6 +94,7 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope) {
         job?.cancel()
         this.query = query
         this.tab = tab
+        shelf = "home"
         post = null
         items.clear()
         page = 0
@@ -88,6 +132,10 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope) {
     }
 
     fun open(p: SitePost) {
+        history.removeAll { it.key == p.key }
+        history.add(0, p)
+        if (history.size > 100) history.removeRange(100, history.size)
+        saveShelf("history", history)
         post = p
         loadDetail(p)
     }

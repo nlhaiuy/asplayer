@@ -68,6 +68,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
@@ -100,7 +106,17 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     var searching by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     val query = model.query
-    val works = model.works
+    // 快捷卡片：全部 / 收藏 / 历史（播放过的，按最近播放排）
+    var shelf by rememberSaveable { mutableStateOf("all") }
+    var account by remember { mutableStateOf(false) }
+    val allWorks = model.works
+    val works = remember(allWorks, shelf, model.localFavorites, model.playedAt) {
+        when (shelf) {
+            "favorites" -> allWorks.filter { it.key in model.localFavorites }
+            "history" -> allWorks.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }
+            else -> allWorks
+        }
+    }
     val searchOpen = searching || query.isNotEmpty()
     val bottom = LocalBottomInset.current
 
@@ -109,51 +125,64 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
         searching = false
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
+    BackHandler(enabled = !searchOpen && shelf != "all") { shelf = "all" }
+    if (account) AccountSheet(model) { account = false }
 
     val collapse = rememberCollapsingHeaderState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "音声库",
-            collapse = collapse,
             titleMenu = { dismiss -> SourceMenu(model, dismiss) },
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
-                // 排序和设置是一组图标按钮：按下一个，相邻的让位；线条镂空的图标
+                // 搜索、设置、账号：和 asmr.one 一样的一组图标按钮，按下一个，相邻的让位
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    customItem(
-                        buttonGroupContent = {
-                            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            Box {
-                                IconButton(
-                                    { sortMenu = true },
-                                    androidx.compose.material3.IconButtonDefaults.shapes(),
-                                    Modifier.animateWidth(source),
-                                    interactionSource = source,
-                                ) { Icon(Icons.AutoMirrored.Outlined.Sort, "排序") }
-                                DropdownMenu(sortMenu, { sortMenu = false }) {
-                                    SortMode.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            { Text(mode.label) },
-                                            { sort = mode; sortMenu = false },
-                                            trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        menuContent = {},
-                    )
+                    iconItem({ if (searchOpen) closeSearch() else searching = true }) {
+                        if (searchOpen) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
+                    }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+                    iconItem({ account = true }) {
+                        Icon(
+                            Icons.Outlined.AccountCircle,
+                            if (model.account == null) "登录" else "账号",
+                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
-            androidx.compose.foundation.lazy.LazyRow(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { view = v } } }
+            ShortcutRow(
+                listOf(
+                    Tile("全部", Icons.Outlined.Explore, null) { shelf = "all" },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, null) { shelf = "favorites" },
+                    Tile("历史", Icons.Outlined.History, null) { shelf = "history" },
+                ),
+                Modifier.collapsingHeader(collapse),
+            )
+            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { view = v } } }
+                }
+                Box(Modifier.padding(end = 4.dp)) {
+                    IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
+                        Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
+                    }
+                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                        SortMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                { Text(mode.label) },
+                                { sort = mode; sortMenu = false },
+                                trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -162,6 +191,8 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
             works.isEmpty() && model.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
                 LoadingIndicator()
             }
+            works.isEmpty() && shelf == "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
+            works.isEmpty() && shelf == "history" -> Hint("还没有播放过的作品")
             works.isEmpty() -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Hint(
                     if (model.scanning) "正在扫描…"
@@ -204,17 +235,6 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                 }
             }
         }
-    }
-    // 悬浮搜索按钮：所有分类页都能用，点开后再点一次关闭
-    if (works.isNotEmpty()) {
-        FloatingActionButton(
-            { if (searchOpen) closeSearch() else searching = true },
-            // 弹出输入法时跟着抬高，不被键盘盖住
-            Modifier.align(Alignment.BottomEnd).padding(
-                end = 16.dp,
-                bottom = maxOf(WindowInsets.ime.asPaddingValues().calculateBottomPadding(), bottom) + 8.dp,
-            ),
-        ) { Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search, if (searchOpen) "关闭搜索" else "搜索") }
     }
     }
 }

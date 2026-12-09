@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +95,11 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
         entry.code ?: "作品",
         onBack = { model.closeWork() },
         actions = {
+            val fav = entry.key in model.localFavorites
+            IconButton({ model.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
+                if (fav) Icon(Icons.Rounded.Favorite, "取消收藏", tint = MaterialTheme.colorScheme.primary)
+                else Icon(Icons.Outlined.FavoriteBorder, "收藏")
+            }
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {

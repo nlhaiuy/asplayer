@@ -353,7 +353,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope) }
+    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store) }
 
     /** 网页抓取站点的浏览状态；asmr.one 没有。 */
     fun browse(key: String): SiteBrowse? = browses[key]
@@ -852,6 +852,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var finished by mutableStateOf(store.finishedSet())
         private set
+    /** 收藏的本地作品 key。 */
+    var localFavorites by mutableStateOf(
+        runCatching { Json.parse(store.localFavorites).list().filterIsInstance<String>().toSet() }.getOrDefault(emptySet())
+    )
+        private set
+
+    fun toggleLocalFavorite(key: String) {
+        localFavorites = if (key in localFavorites) localFavorites - key else localFavorites + key
+        store.localFavorites = Json.write(localFavorites.toList())
+    }
+
     var playedAt by mutableStateOf(store.playedTimes())
         private set
     var state by mutableStateOf(PlayerState())

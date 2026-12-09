@@ -26,7 +26,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -75,7 +81,7 @@ import kotlinx.coroutines.delay
 internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
     BackHandler(enabled = browse.post != null) { browse.close() }
-    BackHandler(enabled = browse.post == null && browse.query != SiteQuery.Home) { browse.show(SiteQuery.Home) }
+    BackHandler(enabled = browse.post == null && (browse.query != SiteQuery.Home || browse.shelf != "home")) { browse.show(SiteQuery.Home) }
     val post = browse.post
     if (post != null) SiteWork(model, browse, post) { verifying = true } else SiteList(model, browse, onSettings) { verifying = true }
     val url = browse.challenge
@@ -107,7 +113,10 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    var account by remember { mutableStateOf(false) }
+    val collapse = rememberCollapsingHeaderState()
+    if (account) AccountSheet(model) { account = false }
+    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             browse.site.name,
             titleMenu = { dismiss -> SourceMenu(model, dismiss) },
@@ -123,6 +132,13 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+                    iconItem({ account = true }) {
+                        Icon(
+                            Icons.Outlined.AccountCircle,
+                            if (model.account == null) "登录" else "账号",
+                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             },
         ) {
@@ -130,14 +146,28 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
                 text = it
                 typed = true
             }
+            ShortcutRow(
+                listOf(
+                    Tile("发现", Icons.Outlined.Explore, null) { browse.show(SiteQuery.Home) },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, null) { browse.showShelf("favorites") },
+                    Tile("历史", Icons.Outlined.History, null) { browse.showShelf("history") },
+                ),
+                Modifier.collapsingHeader(collapse),
+            )
             LazyRow(
                 Modifier.height(52.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when (val q = browse.query) {
-                    is SiteQuery.Term -> {
+                val q = browse.query
+                when {
+                    browse.shelf != "home" -> {
+                        item { SonaTab("‹ 发现", false) { browse.show(SiteQuery.Home) } }
+                        if (browse.shelf == "history") item { SonaTab("清空历史", false) { browse.clearHistory() } }
+                        else item { SonaTab("我的收藏", true) {} }
+                    }
+                    q is SiteQuery.Term -> {
                         item { SonaTab("‹ 全部", false) { browse.show(SiteQuery.Home) } }
                         item { SonaTab(q.label, true) {} }
                     }
@@ -191,7 +221,12 @@ private fun SiteGrid(browse: SiteBrowse, onVerify: () -> Unit) {
                         TextButton(browse::more, ButtonDefaults.shapes()) { Text("重试") }
                     }
                     browse.loading -> LoadingIndicator(Modifier.size(40.dp))
-                    browse.items.isEmpty() -> Text("没有找到作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    browse.items.isEmpty() -> Text(
+                        when (browse.shelf) {
+                            "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
+                            "history" -> "还没有看过的作品，打开过的作品会记在这里"
+                            else -> "没有找到作品"
+                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     !browse.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -260,6 +295,11 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
         post.code ?: browse.site.name,
         onBack = browse::close,
         actions = {
+            val fav = browse.isFavorite(post)
+            IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
+                if (fav) Icon(Icons.Rounded.Favorite, "取消收藏", tint = MaterialTheme.colorScheme.primary)
+                else Icon(Icons.Outlined.FavoriteBorder, "收藏")
+            }
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
