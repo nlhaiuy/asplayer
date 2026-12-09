@@ -1,0 +1,19 @@
+name: TagProbe
+on:
+  push:
+    branches: [tagprobe]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set +e
+          H=https://api.asmr-200.com/api
+          UA='Mozilla/5.0'
+          g() { echo; echo "=== GET $1"; curl -sS -m 25 -A "$UA" "$H$1" | jq -c "$2" 2>&1 | head -c ${3:-2500}; }
+          g '/works?order=release&page=1&pageSize=2&subtitle=0' '.works[0]|{id,tags,vas,name,circle}'
+          g '/tags' '(.|type), (if type=="array" then (length, .[0:5]) else (keys) end)'
+          g '/vas' '(.|type), (if type=="array" then (length, .[0:3]) else (keys) end)'
+          g '/circles' '(.|type), (if type=="array" then (length, .[0:3]) else (keys) end)'
+          g '/works?order=release&page=1&pageSize=1&subtitle=0&search=%24tag%3A1%24' '{pagination, t:(.works[0].title)}'
+          g '/search/%24tag%3A%E3%82%B7%E3%83%81%E3%83%A5%E3%82%A8%E3%83%BC%E3%82%B7%E3%83%A7%E3%83%B3%24' '{pagination}'
