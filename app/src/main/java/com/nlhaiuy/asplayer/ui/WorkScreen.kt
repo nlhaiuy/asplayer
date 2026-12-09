@@ -341,7 +341,7 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.padding(end = 2.dp), style = MaterialTheme.typography.titleSmall)
-            names.forEach { Pill(it, kindContainer("illust")) { n -> onName(n) } }
+            names.forEach { name -> Pill(name, kindContainer("illust")) { onName(name) } }
         }
         content()
     }
