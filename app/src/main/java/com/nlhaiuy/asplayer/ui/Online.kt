@@ -146,7 +146,8 @@ private val ORDERS = listOf(
 @Composable
 internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
     model.browse(model.site)?.let { browse ->
-        SiteHost(model, browse, onSettings)
+        // 按站点分别建立界面：切站点时账号按钮等状态重新开始，入场动画每次都播放
+        androidx.compose.runtime.key(browse.site.key) { SiteHost(model, browse, onSettings) }
         return
     }
     val work = model.onlineWork

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.isActive
@@ -190,17 +191,25 @@ private val SourceMenuGap = 4.dp
 private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
-    // 手指在窗口里的纵坐标；锚点是标题区域在窗口里的位置
-    var fingerY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // 锚点是标题区域在窗口里的位置
     var anchor by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
-    fun indexAt(y: Float): Int? =
+    fun rawIndexAt(y: Float): Int? =
         kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
-    // 只有“指到了哪一项”变化时才重组，手指在同一项里移动不会触发
-    val hovered by remember { androidx.compose.runtime.derivedStateOf { if (sliding) indexAt(fingerY) else null } }
+    // 手指指着哪一项。换项要越过分界线一小段才算，手指在分界线上轻微抖动时高亮不会来回跳
+    var hovered by remember { mutableStateOf<Int?>(null) }
+    val stickyPx = with(density) { 8.dp.toPx() }
+    fun track(y: Float) {
+        val raw = rawIndexAt(y)
+        val now = hovered
+        hovered = if (raw == null || now == null || raw == now) raw else {
+            val top = anchor.bottom + firstPx + now * itemPx
+            if (y < top - stickyPx || y > top + itemPx + stickyPx) raw else now
+        }
+    }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val position = remember(density) {
         val gap = with(density) { SourceMenuGap.roundToPx() }
@@ -237,7 +246,10 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                         if (!change.pressed) {
                             if (dragging) {
                                 change.consume()
-                                indexAt(fingerY)?.let { model.selectSource(SOURCES[it].first) }
+                                hovered?.let {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    model.selectSource(SOURCES[it].first)
+                                }
                             }
                             break
                         }
@@ -247,10 +259,11 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                         }
                         if (dragging) {
                             change.consume()
-                            fingerY = anchor.top + change.position.y
+                            track(anchor.top + change.position.y)
                         }
                     }
                     sliding = false
+                    hovered = null
                 }
             }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
@@ -278,27 +291,56 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
     }
 }
 
-/** 点开和滑开共用的站点菜单：只淡入（不缩放，避免弹出时抖动），当前站点打勾，滑动时高亮手指所在项。 */
+/**
+ * 点开和滑开共用的站点菜单，手感照 iOS 的下拉菜单：
+ * 从标题处带弹簧弹开（缩放加淡入）；高亮是一整块，随手指在各项之间弹簧滑动，手指离开菜单时淡出；当前站点打勾。
+ */
 @Composable
 private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
-    val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-    androidx.compose.animation.AnimatedVisibility(visible, enter = androidx.compose.animation.fadeIn()) {
-        Surface(
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
-        ) {
-            Column(Modifier.width(220.dp).padding(SourceMenuPadding)) {
-                SOURCES.forEachIndexed { i, (key, label) ->
-                    val bg by androidx.compose.animation.animateColorAsState(
-                        if (hovered == i) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        label = "sourceHover",
-                    )
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val grow by androidx.compose.animation.core.animateFloatAsState(
+        if (shown) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "menuGrow",
+    )
+    // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
+    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == model.currentSource }.coerceAtLeast(0)) }
+    if (hovered != null) last = hovered
+    val slideY by androidx.compose.animation.core.animateDpAsState(
+        SourceItemHeight * last,
+        androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
+        label = "menuHighlightY",
+    )
+    val glow by androidx.compose.animation.core.animateFloatAsState(
+        if (hovered != null) 1f else 0f,
+        androidx.compose.animation.core.tween(120),
+        label = "menuHighlightAlpha",
+    )
+    Surface(
+        modifier = Modifier.graphicsLayer {
+            val scale = 0.8f + 0.2f * grow
+            scaleX = scale
+            scaleY = scale
+            alpha = grow.coerceIn(0f, 1f)
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.12f, 0f)
+        },
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Box(Modifier.width(220.dp).padding(SourceMenuPadding)) {
+            Box(
+                Modifier.fillMaxWidth().height(SourceItemHeight).offset(y = slideY)
+                    .graphicsLayer { alpha = glow }
+                    .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
+            )
+            Column {
+                SOURCES.forEach { (key, label) ->
                     Row(
                         Modifier.fillMaxWidth().height(SourceItemHeight)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .background(bg)
                             .then(if (onPick != null) Modifier.clickable { onPick(key) } else Modifier)
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
