@@ -374,6 +374,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var hasVideo by mutableStateOf(false)
         private set
 
+    /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
+    var switchEnter = false
+
+    /** 下拉账号图标：换到下一个站点（本地 → asmr.one → japaneseasmr → asmr18 → 回到本地）。 */
+    fun switchToNextSource() {
+        val order = listOf("local", "asmr", "jp", "a18")
+        val next = order[(order.indexOf(currentSource) + 1) % order.size]
+        switchEnter = true
+        selectSource(next)
+    }
+
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
 

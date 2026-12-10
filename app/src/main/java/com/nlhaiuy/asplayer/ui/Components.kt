@@ -11,6 +11,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
@@ -538,3 +543,71 @@ internal fun <T> ConnectedTabs(
         }
     }
 }
+
+/**
+ * 右上角的账号按钮：点一下打开账号面板；按住往下拉，图标跟着手指走，
+ * 拉过一定距离松手就切到下一个站点（新页面的图标从上方滑回原位），不够就弹回。
+ */
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.nlhaiuy.asplayer.PlayerViewModel, onClick: () -> Unit) =
+    customItem(
+        buttonGroupContent = {
+            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val maxPx = with(density) { 40.dp.toPx() }
+            val thresholdPx = maxPx * 0.7f
+            val y = remember { androidx.compose.animation.core.Animatable(0f) }
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            LaunchedEffect(Unit) {
+                if (model.switchEnter) {
+                    model.switchEnter = false
+                    y.snapTo(-maxPx)
+                    y.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 300f))
+                }
+            }
+            IconButton(
+                onClick,
+                IconButtonDefaults.shapes(),
+                Modifier.animateWidth(source).pointerInput(Unit) {
+                    var armed = false
+                    detectVerticalDragGestures(
+                        onDragStart = { armed = false },
+                        onDragEnd = {
+                            scope.launch {
+                                if (y.value >= thresholdPx) model.switchToNextSource()
+                                else y.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 400f))
+                            }
+                        },
+                        onDragCancel = { scope.launch { y.animateTo(0f) } },
+                    ) { change, dy ->
+                        change.consume()
+                        // 越拉越费劲：手指走得多，图标走得少
+                        val resist = 1f - (y.value / maxPx).coerceIn(0f, 1f) * 0.6f
+                        scope.launch { y.snapTo((y.value + dy * resist).coerceIn(0f, maxPx)) }
+                        val now = y.value + dy >= thresholdPx
+                        if (now != armed) {
+                            armed = now
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                },
+                interactionSource = source,
+            ) {
+                Box(
+                    Modifier.graphicsLayer {
+                        translationY = y.value
+                        alpha = 1f - (y.value.coerceAtLeast(0f) / maxPx) * 0.4f
+                        scaleX = 1f + (y.value.coerceAtLeast(0f) / maxPx) * 0.2f
+                        scaleY = scaleX
+                    },
+                ) {
+                    Icon(
+                        Icons.Outlined.AccountCircle,
+                        if (model.account == null) "登录" else "账号",
+                        tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        menuContent = {},
+    )

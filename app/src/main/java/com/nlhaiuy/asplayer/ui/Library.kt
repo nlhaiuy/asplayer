@@ -142,13 +142,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                         if (searchOpen) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    iconItem({ account = true }) {
-                        Icon(
-                            Icons.Outlined.AccountCircle,
-                            if (model.account == null) "登录" else "账号",
-                            tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    accountItem(model) { account = true }
                 }
             },
         ) {
