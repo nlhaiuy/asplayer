@@ -184,7 +184,7 @@ private val SourceMenuGap = 4.dp
 
 /**
  * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
- * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。
+ * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。点开和滑开用的是同一份菜单。
  */
 @Composable
 private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, modifier: Modifier = Modifier) {
@@ -199,13 +199,33 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
     fun indexAt(y: Float): Int? =
         kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
-    val hovered = if (sliding) indexAt(fingerY) else null
+    // 只有“指到了哪一项”变化时才重组，手指在同一项里移动不会触发
+    val hovered by remember { androidx.compose.runtime.derivedStateOf { if (sliding) indexAt(fingerY) else null } }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+    val position = remember(density) {
+        val gap = with(density) { SourceMenuGap.roundToPx() }
+        val inset = with(density) { 12.dp.roundToPx() }
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize,
+            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom + gap)
+        }
+    }
+    // 自己管按下的反馈：往下滑时不让涟漪先亮起再消失（那会闪一下）
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val highlight by androidx.compose.animation.animateColorAsState(
+        if (pressed && !sliding) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent,
+        label = "titlePress",
+    )
 
     Box(
         modifier.fillMaxHeight()
             .onGloballyPositioned { anchor = it.boundsInWindow() }
-            // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又弹出普通菜单
+            // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又触发点击
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
@@ -234,78 +254,62 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                 }
             }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable { menu = true },
+            .background(highlight)
+            .clickable(interactionSource = press, indication = null) { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
             Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        DropdownMenu(menu, { menu = false }) { SourceMenu(model) { menu = false } }
+        if (menu) {
+            androidx.compose.ui.window.Popup(
+                position,
+                onDismissRequest = { menu = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
+            ) { SourceMenuCard(model, hovered = null) { key -> menu = false; model.selectSource(key) } }
+        }
         if (sliding) {
-            val provider = remember(density) {
-                val gap = with(density) { SourceMenuGap.roundToPx() }
-                object : androidx.compose.ui.window.PopupPositionProvider {
-                    override fun calculatePosition(
-                        anchorBounds: androidx.compose.ui.unit.IntRect,
-                        windowSize: androidx.compose.ui.unit.IntSize,
-                        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-                        popupContentSize: androidx.compose.ui.unit.IntSize,
-                    ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + with(density) { 12.dp.roundToPx() }, anchorBounds.bottom + gap)
-                }
-            }
-            androidx.compose.ui.window.Popup(provider, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
-                val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible,
-                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(
-                        initialScale = 0.85f,
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
-                    ),
-                ) {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 3.dp,
-                        shadowElevation = 8.dp,
-                    ) {
-                        Column(Modifier.width(220.dp).padding(SourceMenuPadding)) {
-                            SOURCES.forEachIndexed { i, (key, label) ->
-                                val bg by androidx.compose.animation.animateColorAsState(
-                                    if (hovered == i) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                    label = "sourceHover",
-                                )
-                                Row(
-                                    Modifier.fillMaxWidth().height(SourceItemHeight)
-                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                                        .background(bg).padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (key == model.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
-                                    else Spacer(Modifier.size(24.dp))
-                                    Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            androidx.compose.ui.window.Popup(
+                position,
+                properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
+            ) { SourceMenuCard(model, hovered = hovered, onPick = null) }
         }
     }
 }
 
-/** 左上角标题点开的菜单：本地音声库、asmr.one、japaneseasmr、asmr18.fans 四选一，当前的打勾。 */
+/** 点开和滑开共用的站点菜单：只淡入（不缩放，避免弹出时抖动），当前站点打勾，滑动时高亮手指所在项。 */
 @Composable
-internal fun SourceMenu(model: com.nlhaiuy.asplayer.PlayerViewModel, dismiss: () -> Unit) {
-    val current = model.currentSource
-    SOURCES.forEach { (key, label) ->
-        DropdownMenuItem(
-            { Text(label) },
-            { dismiss(); model.selectSource(key) },
-            leadingIcon = {
-                if (key == current) Icon(Icons.Rounded.Check, null) else Spacer(Modifier.size(24.dp))
-            },
-        )
+private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
+    val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    androidx.compose.animation.AnimatedVisibility(visible, enter = androidx.compose.animation.fadeIn()) {
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp,
+        ) {
+            Column(Modifier.width(220.dp).padding(SourceMenuPadding)) {
+                SOURCES.forEachIndexed { i, (key, label) ->
+                    val bg by androidx.compose.animation.animateColorAsState(
+                        if (hovered == i) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        label = "sourceHover",
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().height(SourceItemHeight)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                            .background(bg)
+                            .then(if (onPick != null) Modifier.clickable { onPick(key) } else Modifier)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (key == model.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
+                        else Spacer(Modifier.size(24.dp))
+                        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
     }
 }
 

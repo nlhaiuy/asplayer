@@ -16,7 +16,9 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
@@ -114,7 +116,8 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val 
             error = null
             challenge = null
             try {
-                val result = site.list(query, tab, next)
+                // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
+                val result = withContext(Dispatchers.Default) { site.list(query, tab, next) }
                 val known = items.map { it.key }.toSet()
                 items += result.items.filter { it.key !in known }
                 page = next
@@ -151,7 +154,7 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val 
         challenge = null
         detailJob = scope.launch {
             try {
-                val d = site.detail(p)
+                val d = withContext(Dispatchers.Default) { site.detail(p) }
                 if (d == null) detailError = "网站上没有这部作品" else detail = d
             } catch (e: CancellationException) {
                 throw e
