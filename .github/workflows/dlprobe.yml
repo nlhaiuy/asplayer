@@ -4,57 +4,33 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: probe dlsite series endpoints (public pages only, titles not printed)
+      - name: probe series json structure (workno and field names only)
         run: |
-          mkdir out
-          UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
-          get() { curl -sS -L -A "$UA" -H 'Accept-Language: ja,en;q=0.8' -b 'adultchecked=1' -o "out/$1" -w "$1 http=%{http_code} type=%{content_type} size=%{size_download} final=%{url_effective}\n" "$2" || true; }
           python3 - <<'PY'
-          import json, re, subprocess, os
+          import json, re, subprocess
           UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
-          def fetch(url, cookie='adultchecked=1'):
-              r=subprocess.run(['curl','-sS','-L','-A',UA,'-H','Accept-Language: ja,en;q=0.8','-b',cookie,'-w','\n__HTTP__%{http_code} __TYPE__%{content_type} __FINAL__%{url_effective}',url],capture_output=True,text=True,timeout=60)
-              body,_,meta=r.stdout.rpartition('\n__HTTP__')
-              return body, '__HTTP__'+meta
-          codes=['RJ01772045','RJ01638386','RJ01704024','RJ01732047','RJ299717','RJ01000001','RJ01500000','RJ01400000','RJ01300000','RJ01200000','RJ01100000','RJ01000000','RJ01600000','RJ01700000']
-          found=[]
-          for c in codes:
-              body,meta=fetch(f'https://www.dlsite.com/maniax/api/=/product.json?workno={c}&locale=ja_JP')
-              try:
-                  j=json.loads(body)[0]
-              except Exception as e:
-                  print(c,'product.json fail',meta,len(body)); continue
-              keys={k:j.get(k) for k in j if ('title' in k or 'series' in k) and k not in ('title_name','title_name_masked','series_name','series_name_masked')}
-              print(c,'title_name set' if j.get('title_name') else 'no title_name', json.dumps(keys,ensure_ascii=False)[:600])
-              if j.get('title_id'): found.append((c,j['title_id'],j.get('title_work_count')))
-          print('FOUND',found)
-          if found:
-              c,tid,cnt=found[0]
-              print('=== using',c,tid,cnt)
-              # work page: print hrefs that look like series links (URLs only)
-              body,meta=fetch(f'https://www.dlsite.com/maniax/work/=/product_id/{c}.html')
-              print('workpage',meta,len(body))
-              hrefs=set(re.findall(r'href="([^"]*(?:title_id|series|/title/)[^"]*)"',body))
-              for h in sorted(hrefs)[:20]: print('  href',h)
-              cands=[
-               f'https://www.dlsite.com/maniax/fsr/=/title_id/{tid}',
-               f'https://www.dlsite.com/maniax/fsr/=/title_id/{tid}/',
-               f'https://www.dlsite.com/maniax/fsr/ajax/=/title_id/{tid}',
-               f'https://www.dlsite.com/maniax/fsr/=/series_id/{tid}',
-               f'https://www.dlsite.com/maniax/works/type/=/title_id/{tid}',
-               f'https://www.dlsite.com/maniax/title/=/title_id/{tid}',
-               f'https://www.dlsite.com/maniax/title/=/title_id/{tid}.html',
-               f'https://www.dlsite.com/maniax/fsr/=/keyword_title_id/{tid}',
-               f'https://www.dlsite.com/maniax/api/=/product.json?title_id={tid}',
-               f'https://www.dlsite.com/maniax/product/info/ajax?title_id={tid}',
-              ]
-              for u in cands:
-                  body,meta=fetch(u)
-                  rjs=sorted(set(re.findall(r'RJ\d{6,8}',body)))
-                  print('CAND',u,meta,'len',len(body),'RJ count',len(rjs),rjs[:6])
-                  if body.lstrip()[:1] in '{[':
-                      try:
-                          j=json.loads(body)
-                          print('   json top keys',list(j)[:12] if isinstance(j,dict) else ('list',len(j)))
-                      except Exception as e: print('   json parse fail')
+          def fetch(url):
+              r=subprocess.run(['curl','-sS','-L','-A',UA,'-H','Accept-Language: ja,en;q=0.8','-b','adultchecked=1',url],capture_output=True,text=True,timeout=60)
+              return r.stdout
+          tid='SRI0000054867'
+          b=fetch(f'https://www.dlsite.com/maniax/api/=/product.json?title_id={tid}')
+          j=json.loads(b)
+          print('PRODUCT type',type(j).__name__,'len',len(j))
+          for it in j:
+              print('  workno',it.get('workno'),'type',it.get('work_type'),'date',(it.get('regist_date') or '')[:10],'vol',it.get('title_volumn'),'order',it.get('title_work_display_order'),'label',it.get('title_work_labeling'),'namelen',len(it.get('work_name') or ''),'age',it.get('age_category'))
+          b=fetch(f'https://www.dlsite.com/maniax/fsr/ajax/=/title_id/{tid}')
+          j=json.loads(b)
+          print('AJAX top keys',list(j) if isinstance(j,dict) else type(j).__name__)
+          for k,v in (j.items() if isinstance(j,dict) else []):
+              print('  ',k,type(v).__name__,(len(v) if hasattr(v,'__len__') else v) if not isinstance(v,(dict,)) else list(v)[:10])
+          pi=j.get('page_info') if isinstance(j,dict) else None
+          print('page_info',json.dumps(pi,ensure_ascii=False)[:300])
+          sr=j.get('search_result','')
+          print('search_result RJ unique',sorted(set(re.findall(r'RJ\d{6,8}',sr))))
+          print('classes sample',sorted(set(re.findall(r'class="([^"]*work_name[^"]*)"',sr)))[:5])
+          # does the ajax honor paging / larger series? try a page param on a big series
+          b=fetch('https://www.dlsite.com/maniax/fsr/ajax/=/title_id/SRI0000060574')
+          j=json.loads(b); print('AJAX2 RJ',sorted(set(re.findall(r'RJ\d{6,8}',j.get('search_result','')))), 'page_info', json.dumps(j.get('page_info'),ensure_ascii=False)[:200])
+          b=fetch(f'https://www.dlsite.com/maniax/api/=/product.json?title_id=SRI0000060574')
+          j=json.loads(b); print('PRODUCT2',[x.get('workno') for x in j])
           PY
