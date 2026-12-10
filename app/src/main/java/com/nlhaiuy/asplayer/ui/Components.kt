@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -207,7 +208,7 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
             // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又弹出普通菜单
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
-                androidx.compose.foundation.gestures.awaitEachGesture {
+                while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var dragging = false
                     while (true) {
