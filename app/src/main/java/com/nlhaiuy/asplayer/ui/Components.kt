@@ -199,7 +199,7 @@ internal fun Header(
                 if (titleMenu == null) {
                     Text(
                         title,
-                        Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp),
+                        Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
                         style = MaterialTheme.typography.headlineSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
