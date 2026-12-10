@@ -38,6 +38,10 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
+import androidx.paging.cachedIn
+import androidx.paging.filter
+import androidx.paging.map
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import com.nlhaiuy.asplayer.core.PROGRESS
@@ -303,13 +307,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 屏蔽一个标签、声优或社团：写进设置里的屏蔽关键词，并立刻从当前列表里去掉。 */
     fun blockWord(kind: String, name: String) {
         updateSettings { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
-        val before = onlineWorks.size
-        if (onlineSource == "discover") onlineWorks.removeAll { isBlocked(it) }
-        onlineBlocked += before - onlineWorks.size
         android.widget.Toast.makeText(getApplication(), "已屏蔽 $name，可在设置里修改", android.widget.Toast.LENGTH_SHORT).show()
     }
-
-    private var onlineBlocked = 0
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
@@ -338,8 +337,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var favoriteId: String? = null
     var account by mutableStateOf(store.onlineUser)
         private set
-    private var onlinePage = 0
-    private var onlineJob: Job? = null
     private var workJob: Job? = null
 
     init {
@@ -400,7 +397,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val browse = browses[source]
         if (browse != null) {
             if (browse.items.isEmpty() && !browse.loading) browse.show()
-        } else if (onlineWorks.isEmpty()) onlineReload()
+        }
     }
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
@@ -434,7 +431,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun switchOnline(value: Boolean) {
         online = value
         store.onlineMode = value
-        if (value && onlineWorks.isEmpty()) onlineReload()
     }
 
     fun onlineFilter(
@@ -447,7 +443,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineOrder = order
         onlineSubtitleOnly = subtitleOnly
         onlineFilters = filters
-        onlineReload()
     }
 
     /** 搜索站内关键字，同时回到列表。 */
@@ -455,7 +450,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun pushBack() {
         onlineBackStack += OnlineBack(
             onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
-            onlineWorks.toList(), onlinePage, onlineTotal, onlineBlocked, onlineGrid.firstVisibleItemIndex to onlineGrid.firstVisibleItemScrollOffset, onlineWork, onlineWorkScroll, onlineSearchOpen,
+            onlineWork, onlineWorkScroll, onlineSearchOpen,
         )
         if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
     }
@@ -485,20 +480,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var onlineWorkScroll: Pair<Int, Int> = 0 to 0
 
     /**
-     * 作品网格的滚动状态放在这里：进作品页再回来、切换页面时状态对象一直在，
-     * 数据没被清空重拉、条目 key 稳定，位置就自然停在原处。
+     * 作品网格的滚动状态按列表分别放在这里：进作品页再回来、切换页面时状态对象一直在，
+     * 列表内容又来自缓存、条目 key 稳定，位置就自然停在原处。
      */
-    val onlineGrid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    private val grids = HashMap<String, androidx.compose.foundation.lazy.grid.LazyGridState>()
 
-    /** 等列表有了内容再滚到的位置（第几项、项内偏移）：换一批列表回到顶部，返回时还原快照里的位置。 */
-    var onlineGridRestore by mutableStateOf<Pair<Int, Int>?>(null)
+    fun gridState(key: String?): androidx.compose.foundation.lazy.grid.LazyGridState =
+        grids.getOrPut(key ?: "history") { androidx.compose.foundation.lazy.grid.LazyGridState() }
 
     /** 返回到点标签搜索之前的页面：列表内容、滚动位置和作品页位置都原样还原，不重新加载。 */
     fun onlineBack() {
         val s = onlineBackStack.removeLastOrNull() ?: return
-        onlineJob?.cancel()
-        onlineLoading = false
-        onlineError = null
         closeOnlineWork()
         onlineSource = s.source
         onlineProgress = s.progress
@@ -507,12 +499,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineOrder = s.order
         onlineSubtitleOnly = s.subtitleOnly
         onlineFilters = s.filters
-        onlineWorks.clear()
-        onlineWorks.addAll(s.works)
-        onlinePage = s.page
-        onlineTotal = s.total
-        onlineBlocked = s.blocked
-        onlineGridRestore = s.grid
+        if (s.source == "history") showHistory()
         onlineSearchOpen = s.searchOpen
         s.work?.let {
             openOnlineWork(it, record = false)
@@ -520,20 +507,96 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
     fun onlineReload() {
-        onlineGridRestore = 0 to 0
-        onlineJob?.cancel()
-        onlinePage = 0
-        onlineBlocked = 0
-        onlineWorks.clear()
-        onlineTotal = 0
-        onlineMore()
+        onlineKey?.let { expireOnline(it) }
+    }
+
+    /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
+    private fun expireOnline(prefix: String? = null) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { if (prefix == null) cache.dao().expireAll() else cache.dao().expire(prefix) }
+            if (prefix == null) pagers.clear() else pagers.keys.removeAll { it.startsWith(prefix) }
+            pagerEpoch++
+        }
+    }
+
+    /** 账号相关的列表（标记、进度、目录）连内容一起清掉：换账号或退出登录时不能留给下一个人看。 */
+    private fun forgetAccountLists() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                listOf("fav", "marks|", "pl|").forEach { cache.dao().expire(it); cache.dao().clearPrefix(it) }
+            }
+            pagers.keys.removeAll { it == "fav" || it.startsWith("marks|") || it.startsWith("pl|") }
+            pagerEpoch++
+        }
+    }
+
+    private val cache by lazy { com.nlhaiuy.asplayer.data.OnlineDb.build(getApplication()) }
+    private val pagers = HashMap<String, kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>>>()
+
+    /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
+    var pagerEpoch by mutableStateOf(0)
+        private set
+
+    /**
+     * 当前列表的缓存键：来源加上决定内容的条件（搜索词、排序、筛选、进度、目录、屏蔽词）。
+     * 条件相同就命中同一份缓存。历史（本地）和列表（目录）不分页，返回 null。
+     */
+    val onlineKey: String?
+        get() = when (onlineSource) {
+            "history", "lists" -> null
+            "favorites" -> "fav"
+            "marks" -> "marks|$onlineProgress"
+            "playlist" -> "pl|${onlinePlaylist?.id}"
+            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}|${settings.blockWords.hashCode()}"
+        }
+
+    /** 当前列表某个键对应的分页数据：Paging 从 Room 读，缓存过期时由 [OnlineMediator] 向站内取。 */
+    fun onlinePager(key: String): kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>> = pagers.getOrPut(key) { buildPager(key) }
+
+    fun onlineTotalFlow(key: String): kotlinx.coroutines.flow.Flow<Int?> = cache.dao().total(key)
+
+    @OptIn(androidx.paging.ExperimentalPagingApi::class)
+    private fun buildPager(key: String): kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>> {
+        val source = onlineSource
+        val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
+        val filters = onlineFilters
+        val (progress, list) = onlineProgress to onlinePlaylist
+        // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
+        val blocked = if (source == "discover") SearchSyntax.parse(settings.blockWords) else emptyList()
+        val mediator = com.nlhaiuy.asplayer.data.OnlineMediator(
+            db = cache,
+            key = key,
+            ttlMs = 5 * 60_000L,
+            keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, onlineFields(work)) },
+            // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
+            onFirstPage = { kept ->
+                if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
+                    kept.firstOrNull()?.let { noteTileCover(source, it.id) }
+                }
+            },
+            fetch = { page ->
+                when (source) {
+                    "favorites" -> OnlineClient.playlistWorks(favoriteList(), page)
+                    "marks" -> OnlineClient.reviews(page, progress)
+                    "playlist" -> OnlineClient.playlistWorks(list?.id ?: return@OnlineMediator OnlinePage(emptyList(), 0), page)
+                    else -> OnlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
+                }.also { store.onlineHost = OnlineClient.preferred }
+            },
+        )
+        return androidx.paging.Pager(
+            androidx.paging.PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = false, initialLoadSize = 40),
+            remoteMediator = mediator,
+            pagingSourceFactory = { cache.dao().pagingSource(key) },
+        ).flow
+            .map { data -> data.map { row -> row.decode() }.filter { it != null }.map { it!! } }
+            .cachedIn(viewModelScope)
     }
 
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
         onlineBackStack.clear()
-        onlineGridRestore = 0 to 0
         onlineSearchOpen = false
         onlineSource = source
         onlineProgress = progress
@@ -544,13 +607,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         when (source) {
             "history" -> showHistory()
             "lists" -> {
-                onlineJob?.cancel()
                 onlineWorks.clear()
                 onlineLoading = false
                 onlineError = null
                 loadPlaylists()
             }
-            else -> onlineReload()
+            // 其余来源由界面按缓存键显示：缓存里有就直接用，没有或过期才请求
+            else -> Unit
         }
         if (source == "marks") loadProgressCounts()
     }
@@ -598,48 +661,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onlineMore() {
-        if (onlineSource == "lists" || onlineSource == "history") return
-        if (onlineJob?.isActive == true || (onlineWorks.isNotEmpty() && onlineWorks.size + onlineBlocked >= onlineTotal)) return
-        val page = onlinePage + 1
-        val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
-        val filters = onlineFilters
-        val (source, progress, list) = Triple(onlineSource, onlineProgress, onlinePlaylist)
-        onlineJob = viewModelScope.launch {
-            onlineLoading = true
-            onlineError = null
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    when (source) {
-                        "favorites" -> OnlineClient.playlistWorks(favoriteList(), page)
-                        "marks" -> OnlineClient.reviews(page, progress)
-                        "playlist" -> OnlineClient.playlistWorks(list?.id ?: return@withContext OnlinePage(emptyList(), 0), page)
-                        else -> OnlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
-                    }
-                }
-                store.onlineHost = OnlineClient.preferred
-                val known = onlineWorks.map { it.id }.toSet()
-                val fresh = result.works.filter { it.id !in known }
-                // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
-                val kept = if (source == "discover") fresh.filter { !isBlocked(it) } else fresh
-                onlineBlocked += fresh.size - kept.size
-                onlineWorks += kept
-                onlineTotal = result.total
-                onlinePage = page
-                // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表
-                // 目录里的作品不用来当封面：“列表”卡片的封面由打开的目录自己决定
-                if (source != "playlist" && page == 1 && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
-                    kept.firstOrNull()?.let { noteTileCover(source, it.id) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onlineError = e.message ?: "加载失败"
-            }
-            onlineLoading = false
-        }
-    }
-
     /** 默认收藏夹（站内的“标记”列表）。 */
     private fun favoriteList(): String = favoriteId ?: OnlineClient.playlists()
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
@@ -657,7 +678,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun showHistory() {
-        onlineJob?.cancel()
         onlineLoading = false
         onlineError = null
         val list = historyWorks()
@@ -749,7 +769,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { request() }
                 workMarks = workMarks?.let(change)
                 // 收藏、标记列表里的内容已变化
-                if (onlineSource in setOf("favorites", "marks", "playlist")) onlineWorks.clear()
+                // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
+                listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
                 playlists = null
                 loadProgressCounts()
             } catch (e: CancellationException) {
@@ -831,6 +852,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         account = result.name
         favoriteId = null
         playlists = null
+        forgetAccountLists()
         onlineWork?.let(::loadMarks)
         syncFavorites()
         null
@@ -849,6 +871,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playlists = null
         workMarks = null
         progressCounts.clear()
+        forgetAccountLists()
         if (onlineSource != "discover") onlineShow("discover")
     }
 
@@ -856,7 +879,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val value = address.trim().trimEnd('/').takeIf { it.startsWith("http") }
         OnlineClient.preferred = value
         store.onlineHost = value
-        onlineReload()
+        expireOnline()
     }
 
     var roots by mutableStateOf(store.roots)
@@ -1611,11 +1634,6 @@ class OnlineBack(
     val order: String,
     val subtitleOnly: Boolean,
     val filters: OnlineFilters,
-    val works: List<OnlineWork>,
-    val page: Int,
-    val total: Int,
-    val blocked: Int,
-    val grid: Pair<Int, Int>,
     val work: OnlineWork?,
     val scroll: Pair<Int, Int>,
     val searchOpen: Boolean,

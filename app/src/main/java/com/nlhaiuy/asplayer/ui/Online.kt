@@ -83,6 +83,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -228,11 +233,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     var account by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
-    val works = model.onlineWorks
+    // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
+    val key = model.onlineKey
+    val paging = key?.let { k -> remember(k, model.pagerEpoch) { model.onlinePager(k) }.collectAsLazyPagingItems() }
+    val count = paging?.itemCount ?: model.onlineWorks.size
+    val refresh = paging?.loadState?.refresh
+    val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
     val discover = model.onlineSource == "discover"
     BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
 
-    LaunchedEffect(Unit) { if (works.isEmpty() && !model.onlineLoading && model.onlineError == null) model.onlineReload() }
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
         if (model.onlineSource == "discover" && text != model.onlineQuery) {
@@ -268,7 +277,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
             "asmr.one",
             sources = model,
             actions = {
-                if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
+                if (busy && count > 0) LoadingIndicator(Modifier.size(32.dp))
                 // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
                     iconItem({ toggleSearch() }) {
@@ -344,15 +353,15 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
         when {
             model.onlineSource == "lists" -> PlaylistList(model)
-            works.isEmpty() && model.onlineError != null -> Column(
+            count == 0 && refresh is LoadState.Error -> Column(
                 Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Hint(model.onlineError.orEmpty())
-                Button(model::onlineReload, ButtonDefaults.shapes()) { Text("重试") }
+                Hint(refresh.error.message ?: "加载失败")
+                Button({ paging?.retry() }, ButtonDefaults.shapes()) { Text("重试") }
             }
-            works.isEmpty() && model.onlineLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
-            works.isEmpty() -> Hint(
+            count == 0 && busy -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+            count == 0 -> Hint(
                 when (model.onlineSource) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
@@ -361,7 +370,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model, collapse, { listRef = it }, if (local) filterText else "")
+            else -> WorkGrid(model, key, paging, collapse, { listRef = it }, if (local) filterText else "")
         }
         }
     }
@@ -540,28 +549,29 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit, filter: String = "") {
-    val state = model.onlineGrid
-    // 列表布局就绪（有了足够的条目）后再滚到该去的位置
-    val pending = model.onlineGridRestore
-    LaunchedEffect(pending, model.onlineWorks.size) {
-        val p = pending ?: return@LaunchedEffect
-        if (model.onlineWorks.size > p.first) {
-            state.scrollToItem(p.first, p.second)
-            model.onlineGridRestore = null
-        }
-    }
+private fun WorkGrid(
+    model: PlayerViewModel,
+    key: String?,
+    paging: LazyPagingItems<OnlineWork>?,
+    collapse: CollapsingHeaderState,
+    onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
+    filter: String = "",
+) {
+    // 滚动状态按列表分别保存：切走再切回来，位置还在
+    val state = model.gridState(key)
     androidx.compose.runtime.DisposableEffect(state) {
         onList(state)
         onDispose { onList(null) }
     }
-    val all = model.onlineWorks
     val terms = remember(filter) { SearchSyntax.parse(filter) }
-    val works = if (terms.isEmpty()) all else all.filter {
-        SearchSyntax.matches(terms, com.nlhaiuy.asplayer.core.Fields(it.title, it.code, it.circle, it.voices, it.tags))
+    fun matches(w: OnlineWork) = SearchSyntax.matches(terms, com.nlhaiuy.asplayer.core.Fields(w.title, w.code, w.circle, w.voices, w.tags))
+    // 有筛选词时只在已加载的作品里筛（静态列表）；否则分页列表直接显示，滚到哪、加载到哪
+    val filtered: List<OnlineWork>? = when {
+        terms.isEmpty() && paging != null -> null
+        paging == null -> model.onlineWorks.filter { terms.isEmpty() || matches(it) }
+        else -> paging.run { itemCount; itemSnapshotList.items.filter(::matches) }
     }
-    val nearEnd by remember(works.size) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= works.size - 6 } }
-    LaunchedEffect(nearEnd, works.size) { if (nearEnd) model.onlineMore() }
+    val total by remember(key) { model.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
@@ -573,7 +583,9 @@ private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, on
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(works, key = { it.id }) { work ->
+        val keyOf: (Int) -> Any = if (filtered != null) { i -> filtered[i].id } else paging!!.itemKey { it.id }
+        items(filtered?.size ?: paging!!.itemCount, key = keyOf) { index ->
+            val work = (if (filtered != null) filtered[index] else paging!![index]) ?: return@items
             Column(Modifier.clickable { model.openOnlineWork(work) }) {
                 Box {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
@@ -606,14 +618,16 @@ private fun WorkGrid(model: PlayerViewModel, collapse: CollapsingHeaderState, on
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
+                val load = paging?.loadState
                 when {
-                    model.onlineError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(model.onlineError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        TextButton(model::onlineMore, ButtonDefaults.shapes()) { Text("重试") }
+                    load?.append is LoadState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text((load.append as LoadState.Error).error.message ?: "加载失败", color = MaterialTheme.colorScheme.error)
+                        TextButton({ paging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
                     }
-                    model.onlineLoading -> LoadingIndicator(Modifier.size(40.dp))
-                    all.size >= model.onlineTotal -> Text(
-                        if (works.isEmpty() && terms.isNotEmpty()) "没有匹配的作品" else "共 ${model.onlineTotal} 部",
+                    load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
+                    paging == null || load?.append?.endOfPaginationReached == true -> Text(
+                        if (filtered != null && filtered.isEmpty() && terms.isNotEmpty()) "没有匹配的作品"
+                        else "共 ${if (paging == null) model.onlineWorks.size else total ?: paging.itemCount} 部",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

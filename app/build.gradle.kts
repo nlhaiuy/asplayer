@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
@@ -75,6 +76,11 @@ dependencies {
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.session)
     implementation(libs.jsoup)
+    implementation(libs.paging.runtime)
+    implementation(libs.paging.compose)
+    implementation(libs.room.runtime)
+    implementation(libs.room.paging)
+    ksp(libs.room.compiler)
     implementation(libs.guava)
     implementation(libs.coroutines.android)
     implementation(libs.coil.compose)
