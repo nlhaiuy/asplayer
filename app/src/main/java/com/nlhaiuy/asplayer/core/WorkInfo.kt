@@ -12,6 +12,9 @@ data class WorkInfo(
     val releaseDate: String? = null,
     val ageRating: String? = null,
     val series: String? = null,
+    /** DLsite 的系列编号（SRI…）和系列里的作品数，用来列出同系列的其他作品。 */
+    val seriesId: String? = null,
+    val seriesCount: Int? = null,
     val intro: String? = null,
     val coverUrl: String? = null,
     /** 其他语言版本：名称与作品编号。 */
@@ -20,7 +23,7 @@ data class WorkInfo(
     fun toMap(): Map<String, Any?> = mapOf(
         "code" to code, "title" to title, "circle" to circle, "voices" to voices,
         "scenario" to scenario, "illust" to illust, "tags" to tags, "date" to releaseDate,
-        "age" to ageRating, "series" to series, "intro" to intro, "cover" to coverUrl,
+        "age" to ageRating, "series" to series, "seriesId" to seriesId, "seriesCount" to seriesCount, "intro" to intro, "cover" to coverUrl,
         "editions" to editions.map { "${it.first}\t${it.second}" },
     )
 
@@ -38,6 +41,8 @@ data class WorkInfo(
                 releaseDate = m.str("date"),
                 ageRating = m.str("age"),
                 series = m.str("series"),
+                seriesId = m.str("seriesId"),
+                seriesCount = m.long("seriesCount").toInt().takeIf { it > 0 },
                 intro = m.str("intro"),
                 coverUrl = m.str("cover"),
                 editions = m.strings("editions").mapNotNull {
@@ -51,8 +56,14 @@ data class WorkInfo(
         private fun names(value: Any?): List<String> = value.list().mapNotNull { it.obj()?.str("name") }.distinct()
 
         /** 解析 /api/=/product.json（返回数组）。作品不存在时返回 null。 */
-        fun fromProductJson(code: String, text: String): WorkInfo? {
-            val item = Json.parse(text).list().firstOrNull().obj() ?: return null
+        fun fromProductJson(code: String, text: String): WorkInfo? =
+            Json.parse(text).list().firstOrNull().obj()?.let { fromItem(code, it) }
+
+        /** 按系列编号查询（product.json?title_id=）：返回系列里的全部作品，新的在前。 */
+        fun listFromProductJson(text: String): List<WorkInfo> =
+            Json.parse(text).list().mapNotNull { it.obj() }.mapNotNull { item -> item.str("workno")?.let { fromItem(it, item) } }
+
+        private fun fromItem(code: String, item: Map<*, *>): WorkInfo? {
             // 没有制作人员时 creaters 是空数组而不是对象
             val creators = item["creaters"].obj()
             val genres = item["genres_replaced"].list().ifEmpty { item["genres"].list() }
@@ -72,6 +83,8 @@ data class WorkInfo(
                     else -> null
                 },
                 series = item.str("title_name"),
+                seriesId = item.str("title_id"),
+                seriesCount = item.long("title_work_count").toInt().takeIf { it > 0 },
                 intro = item.str("intro_s"),
                 coverUrl = absolute(item["image_main"].obj()?.str("url")),
                 editions = item["language_editions"].list().mapNotNull { edition ->

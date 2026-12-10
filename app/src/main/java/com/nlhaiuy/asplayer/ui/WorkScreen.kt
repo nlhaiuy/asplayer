@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -180,6 +181,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                             entry.voices.forEach { v -> Pill(v, kindContainer("va"), actions = favAction(model, "va", v)) { search(v) } }
                             info?.series?.let { s -> Pill("系列 $s") { search(s) } }
                         }
+                    }
+                }
+                info?.let { i ->
+                    SeriesSection(model, i) { other ->
+                        // 资料库里有就直接打开，否则去 asmr.one
+                        val owned = model.works.firstOrNull { it.code == other }
+                        if (owned != null) model.openWork(owned.key)
+                        else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -391,6 +400,50 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
                 LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
                     items(lines.orEmpty()) { Text(it) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * “系列”一栏：DLsite 上同一系列的全部作品，封面横排，当前这部带“当前”标记，点一部由 [onOpen] 处理。
+ * 系列只有这一部、或还没取到时不显示。
+ */
+@Composable
+internal fun SeriesSection(model: PlayerViewModel, info: com.nlhaiuy.asplayer.core.WorkInfo, onOpen: (String) -> Unit) {
+    val id = info.seriesId ?: return
+    androidx.compose.runtime.LaunchedEffect(id) { model.loadSeries(id, info.code) }
+    val works = model.seriesWorks[id]
+    if (works == null || works.size < 2) return
+    val uriHandler = LocalUriHandler.current
+    DetailSection("系列 · ${info.series.orEmpty()} · ${works.size} 部") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(works, key = { it.code }) { work ->
+                    val current = work.code == info.code
+                    Column(Modifier.width(120.dp).clickable(enabled = !current) { onOpen(work.code) }) {
+                        Box {
+                            Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
+                            if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
+                        }
+                        Text(
+                            work.title,
+                            Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            listOfNotNull(work.code, work.releaseDate?.take(7)).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Pill("在 DLsite 查看整个系列") {
+                runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") }
             }
         }
     }

@@ -330,6 +330,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var playlistsError by mutableStateOf<String?>(null)
         private set
+    /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
+    val seriesWorks = mutableStateMapOf<String, List<WorkInfo>>()
+
+    fun loadSeries(titleId: String, code: String) {
+        if (titleId in seriesWorks) return
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { WorkInfoRepository.series(getApplication(), titleId, localeOf(code)) }
+            if (list.isNotEmpty()) seriesWorks[titleId] = list
+        }
+    }
+
     /** 当前在线作品的 DLsite 资料，用来补剧本、插画等站内没有的信息。 */
     var onlineInfo by mutableStateOf<WorkInfo?>(null)
         private set

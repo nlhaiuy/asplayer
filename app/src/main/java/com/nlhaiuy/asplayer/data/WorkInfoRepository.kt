@@ -25,7 +25,8 @@ object WorkInfoRepository {
 
     private fun cached(context: Context, code: String, locale: String): WorkInfo? = runCatching {
         val file = infoFile(context, code, locale)
-        if (file.exists()) Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap) else null
+        // 旧缓存只存了系列名、没有系列编号：当作没缓存，重新取一次才能列出系列作品
+        if (file.exists()) Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap)?.takeUnless { it.series != null && it.seriesId == null } else null
     }.getOrNull()
 
     fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> =
@@ -41,7 +42,7 @@ object WorkInfoRepository {
     fun needsFetch(context: Context, code: String, locale: String): Boolean {
         val missing = missingFile(context, code)
         if (missing.exists() && System.currentTimeMillis() - missing.lastModified() < RETRY_MISSING_MS) return false
-        return !infoFile(context, code, locale).exists() || !coverFile(context, code).exists()
+        return cached(context, code, locale) == null || !coverFile(context, code).exists()
     }
 
     fun forget(context: Context, code: String) {
@@ -57,6 +58,22 @@ object WorkInfoRepository {
             ?.also { infoFile(context, code, locale).writeText(Json.write(it.toMap())) }
     } catch (e: Exception) {
         null
+    }
+
+    private const val SERIES_TTL_MS = 24 * 60 * 60 * 1000L
+
+    /** 同一系列的全部作品（新的在前），一天内用缓存。失败或没有返回空列表。 */
+    fun series(context: Context, titleId: String, locale: String): List<WorkInfo> = try {
+        val file = File(infoDir(context), "series.$titleId.$locale.json")
+        val text = if (file.exists() && System.currentTimeMillis() - file.lastModified() < SERIES_TTL_MS) {
+            file.readText()
+        } else {
+            get("https://www.dlsite.com/maniax/api/=/product.json?title_id=$titleId&locale=$locale")?.let { String(it) }
+                ?.also { file.writeText(it) }
+        }
+        text?.let(WorkInfo::listFromProductJson).orEmpty()
+    } catch (e: Exception) {
+        emptyList()
     }
 
     fun fetch(context: Context, code: String, locale: String): Result = try {

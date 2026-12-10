@@ -723,6 +723,9 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         }
                     }
                 }
+                model.onlineInfo?.let { i ->
+                    SeriesSection(model, i) { other -> other.filter { it.isDigit() }.toLongOrNull()?.let(model::openOnlineById) }
+                }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
