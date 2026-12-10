@@ -199,17 +199,9 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
     fun rawIndexAt(y: Float): Int? =
         kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
-    // 手指指着哪一项。换项要越过分界线一小段才算，手指在分界线上轻微抖动时高亮不会来回跳
+    // 手指指着哪一项：高亮直接吸附到手指所在的项，不等越过分界线
     var hovered by remember { mutableStateOf<Int?>(null) }
-    val stickyPx = with(density) { 8.dp.toPx() }
-    fun track(y: Float) {
-        val raw = rawIndexAt(y)
-        val now = hovered
-        hovered = if (raw == null || now == null || raw == now) raw else {
-            val top = anchor.bottom + firstPx + now * itemPx
-            if (y < top - stickyPx || y > top + itemPx + stickyPx) raw else now
-        }
-    }
+    fun track(y: Float) { hovered = rawIndexAt(y) }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val position = remember(density) {
         val gap = with(density) { SourceMenuGap.roundToPx() }
@@ -223,14 +215,6 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
             ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom + gap)
         }
     }
-    // 自己管按下的反馈：往下滑时不让涟漪先亮起再消失（那会闪一下）
-    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    val highlight by androidx.compose.animation.animateColorAsState(
-        if (pressed && !sliding) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent,
-        label = "titlePress",
-    )
-
     Box(
         modifier.fillMaxHeight()
             .onGloballyPositioned { anchor = it.boundsInWindow() }
@@ -267,8 +251,7 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                 }
             }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .background(highlight)
-            .clickable(interactionSource = press, indication = null) { menu = true },
+            .clickable { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -309,7 +292,7 @@ private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered:
     if (hovered != null) last = hovered
     val slideY by androidx.compose.animation.core.animateDpAsState(
         SourceItemHeight * last,
-        androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
+        androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 1400f),
         label = "menuHighlightY",
     )
     val glow by androidx.compose.animation.core.animateFloatAsState(
