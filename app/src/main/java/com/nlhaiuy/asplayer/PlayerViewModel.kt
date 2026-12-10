@@ -912,6 +912,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     )
         private set
 
+    /** 收藏的作品系列：系列编号 → 系列名。 */
+    val seriesFavorites = mutableStateMapOf<String, String>().also { map ->
+        runCatching { Json.parse(store.seriesFavorites).obj()?.forEach { (k, v) -> if (k is String && v is String) map[k] = v } }
+    }
+
+    fun toggleSeriesFavorite(id: String, name: String) {
+        if (id in seriesFavorites) seriesFavorites.remove(id) else seriesFavorites[id] = name
+        store.seriesFavorites = Json.write(seriesFavorites.toMap())
+    }
+
     fun toggleLocalFavorite(key: String) {
         localFavorites = if (key in localFavorites) localFavorites - key else localFavorites + key
         store.localFavorites = Json.write(localFavorites.toList())

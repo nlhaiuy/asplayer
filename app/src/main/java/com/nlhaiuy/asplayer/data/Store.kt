@@ -194,6 +194,11 @@ class Store(context: Context) {
         get() = prefs.getString("onlineResume", null)
         set(value) = edit().putString("onlineResume", value).apply()
 
+    /** 收藏的作品系列（DLsite 系列编号 → 系列名，JSON 对象）；只存在本机，不参与云端同步。 */
+    var seriesFavorites: String
+        get() = prefs.getString("seriesFavorites", "{}") ?: "{}"
+        set(value) = edit().putString("seriesFavorites", value).apply()
+
     /** 收藏的标签、声优、社团（JSON 数组）。 */
     var favorites: String
         get() = prefs.getString("favorites", "[]") ?: "[]"
