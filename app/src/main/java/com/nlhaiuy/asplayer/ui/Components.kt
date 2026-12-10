@@ -199,9 +199,17 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
     fun rawIndexAt(y: Float): Int? =
         kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
-    // 手指指着哪一项：高亮直接吸附到手指所在的项，不等越过分界线
+    // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
+    // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
     var hovered by remember { mutableStateOf<Int?>(null) }
-    fun track(y: Float) { hovered = rawIndexAt(y) }
+    var lastY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var heading by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val leadPx = itemPx * 0.35f
+    fun track(y: Float) {
+        if (kotlin.math.abs(y - lastY) > 0.5f) heading = if (y > lastY) 1f else -1f
+        lastY = y
+        hovered = rawIndexAt(y + heading * leadPx)
+    }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val position = remember(density) {
         val gap = with(density) { SourceMenuGap.roundToPx() }
@@ -240,6 +248,8 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                         if (!dragging && change.position.y - down.position.y > slop) {
                             dragging = true
                             sliding = true
+                            heading = 1f
+                            lastY = anchor.top + change.position.y
                         }
                         if (dragging) {
                             change.consume()
@@ -292,7 +302,7 @@ private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered:
     if (hovered != null) last = hovered
     val slideY by androidx.compose.animation.core.animateDpAsState(
         SourceItemHeight * last,
-        androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 1400f),
+        androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
         label = "menuHighlightY",
     )
     val glow by androidx.compose.animation.core.animateFloatAsState(
