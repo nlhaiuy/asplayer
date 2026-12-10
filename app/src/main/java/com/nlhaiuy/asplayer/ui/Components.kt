@@ -10,7 +10,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -169,11 +174,130 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
+/** 音声库的来源：本地和三个在线站点。 */
+internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans")
+
+private val SourceItemHeight = 48.dp
+private val SourceMenuPadding = 8.dp
+private val SourceMenuGap = 4.dp
+
+/**
+ * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
+ * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。
+ */
+@Composable
+private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
+    var sliding by remember { mutableStateOf(false) }
+    // 手指在窗口里的纵坐标；锚点是标题区域在窗口里的位置
+    var fingerY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var anchor by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val itemPx = with(density) { SourceItemHeight.toPx() }
+    val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
+    fun indexAt(y: Float): Int? =
+        kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
+    val hovered = if (sliding) indexAt(fingerY) else null
+    LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+
+    Box(
+        modifier.fillMaxHeight()
+            .onGloballyPositioned { anchor = it.boundsInWindow() }
+            // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又弹出普通菜单
+            .pointerInput(Unit) {
+                val slop = viewConfiguration.touchSlop
+                androidx.compose.foundation.gestures.awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (dragging) {
+                                change.consume()
+                                indexAt(fingerY)?.let { model.selectSource(SOURCES[it].first) }
+                            }
+                            break
+                        }
+                        if (!dragging && change.position.y - down.position.y > slop) {
+                            dragging = true
+                            sliding = true
+                        }
+                        if (dragging) {
+                            change.consume()
+                            fingerY = anchor.top + change.position.y
+                        }
+                    }
+                    sliding = false
+                }
+            }
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+            .clickable { menu = true },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        DropdownMenu(menu, { menu = false }) { SourceMenu(model) { menu = false } }
+        if (sliding) {
+            val provider = remember(density) {
+                val gap = with(density) { SourceMenuGap.roundToPx() }
+                object : androidx.compose.ui.window.PopupPositionProvider {
+                    override fun calculatePosition(
+                        anchorBounds: androidx.compose.ui.unit.IntRect,
+                        windowSize: androidx.compose.ui.unit.IntSize,
+                        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                        popupContentSize: androidx.compose.ui.unit.IntSize,
+                    ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + with(density) { 12.dp.roundToPx() }, anchorBounds.bottom + gap)
+                }
+            }
+            androidx.compose.ui.window.Popup(provider, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+                val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible,
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(
+                        initialScale = 0.85f,
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f),
+                    ),
+                ) {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 3.dp,
+                        shadowElevation = 8.dp,
+                    ) {
+                        Column(Modifier.width(220.dp).padding(SourceMenuPadding)) {
+                            SOURCES.forEachIndexed { i, (key, label) ->
+                                val bg by androidx.compose.animation.animateColorAsState(
+                                    if (hovered == i) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    label = "sourceHover",
+                                )
+                                Row(
+                                    Modifier.fillMaxWidth().height(SourceItemHeight)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                        .background(bg).padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (key == model.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
+                                    else Spacer(Modifier.size(24.dp))
+                                    Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 左上角标题点开的菜单：本地音声库、asmr.one、japaneseasmr、asmr18.fans 四选一，当前的打勾。 */
 @Composable
 internal fun SourceMenu(model: com.nlhaiuy.asplayer.PlayerViewModel, dismiss: () -> Unit) {
     val current = model.currentSource
-    listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans").forEach { (key, label) ->
+    SOURCES.forEach { (key, label) ->
         DropdownMenuItem(
             { Text(label) },
             { dismiss(); model.selectSource(key) },
@@ -190,18 +314,18 @@ internal fun Header(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    titleMenu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
+    sources: com.nlhaiuy.asplayer.PlayerViewModel? = null,
     collapse: CollapsingHeaderState? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack == null) 24.dp else 8.dp, end = 8.dp),
+                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                if (titleMenu == null) {
+                if (sources == null) {
                     Text(
                         title,
                         Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
@@ -210,24 +334,7 @@ internal fun Header(
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    // 标题可点：带切换图标，点开选本地音声库或哪个在线站点
-                    var open by remember { mutableStateOf(false) }
-                    Box(Modifier.weight(1f)) {
-                        Row(
-                            Modifier.clip(CircleShape).clickable { open = true }
-                                .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-                            Icon(
-                                Icons.Rounded.UnfoldMore,
-                                "切换音声库",
-                                Modifier.padding(start = 4.dp).size(22.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        DropdownMenu(open, { open = false }) { titleMenu { open = false } }
-                    }
+                    SourceTitle(title, sources, Modifier.weight(1f))
                 }
                 actions()
             }
@@ -546,7 +653,8 @@ internal fun <T> ConnectedTabs(
 
 /**
  * 右上角的账号按钮：点一下打开账号面板；按住往下拉，图标跟着手指走，
- * 拉过一定距离松手就切到下一个站点（新页面的图标从上方滑回原位），不够就弹回。
+ * 拉到一定距离立刻切到下一个在线站点（不用等松手），新页面的图标从上方滑回原位。
+ * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
 internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.nlhaiuy.asplayer.PlayerViewModel, onClick: () -> Unit) =
     customItem(
@@ -554,40 +662,44 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val density = androidx.compose.ui.platform.LocalDensity.current
             val maxPx = with(density) { 40.dp.toPx() }
-            val thresholdPx = maxPx * 0.7f
-            val y = remember { androidx.compose.animation.core.Animatable(0f) }
+            val triggerPx = with(density) { 28.dp.toPx() }
             val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var dragged by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            var dragging by remember { mutableStateOf(false) }
+            // 刚切过来的页面：图标先在上方，随后弹下来
+            var entered by remember { mutableStateOf(!model.switchEnter) }
             LaunchedEffect(Unit) {
-                if (model.switchEnter) {
-                    model.switchEnter = false
-                    y.snapTo(-maxPx)
-                    y.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 300f))
-                }
+                model.switchEnter = false
+                entered = true
             }
+            val offset by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = when {
+                    !entered -> -maxPx
+                    dragging -> dragged
+                    else -> 0f
+                },
+                animationSpec = if (dragging) androidx.compose.animation.core.snap()
+                else androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 300f),
+                label = "accountPull",
+            )
             IconButton(
                 onClick,
                 IconButtonDefaults.shapes(),
                 Modifier.animateWidth(source).pointerInput(Unit) {
-                    var armed = false
+                    var fired = false
                     detectVerticalDragGestures(
-                        onDragStart = { armed = false },
-                        onDragEnd = {
-                            scope.launch {
-                                if (y.value >= thresholdPx) model.switchToNextSource()
-                                else y.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 400f))
-                            }
-                        },
-                        onDragCancel = { scope.launch { y.animateTo(0f) } },
+                        onDragStart = { dragging = true; dragged = 0f; fired = false },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
                     ) { change, dy ->
                         change.consume()
                         // 越拉越费劲：手指走得多，图标走得少
-                        val resist = 1f - (y.value / maxPx).coerceIn(0f, 1f) * 0.6f
-                        scope.launch { y.snapTo((y.value + dy * resist).coerceIn(0f, maxPx)) }
-                        val now = y.value + dy >= thresholdPx
-                        if (now != armed) {
-                            armed = now
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        val resist = 1f - (dragged / maxPx).coerceIn(0f, 1f) * 0.6f
+                        dragged = (dragged + dy * resist).coerceIn(0f, maxPx)
+                        if (!fired && dragged >= triggerPx) {
+                            fired = true
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            model.switchToNextWebsite()
                         }
                     }
                 },
@@ -595,9 +707,10 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
             ) {
                 Box(
                     Modifier.graphicsLayer {
-                        translationY = y.value
-                        alpha = 1f - (y.value.coerceAtLeast(0f) / maxPx) * 0.4f
-                        scaleX = 1f + (y.value.coerceAtLeast(0f) / maxPx) * 0.2f
+                        translationY = offset
+                        val pull = offset.coerceAtLeast(0f) / maxPx
+                        alpha = 1f - pull * 0.4f
+                        scaleX = 1f + pull * 0.2f
                         scaleY = scaleX
                     },
                 ) {

@@ -265,7 +265,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "asmr.one",
-            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
+            sources = model,
             actions = {
                 if (model.onlineLoading && works.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位

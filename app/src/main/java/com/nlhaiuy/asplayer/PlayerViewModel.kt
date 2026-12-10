@@ -377,10 +377,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
     var switchEnter = false
 
-    /** 下拉账号图标：换到下一个站点（本地 → asmr.one → japaneseasmr → asmr18 → 回到本地）。 */
-    fun switchToNextSource() {
-        val order = listOf("local", "asmr", "jp", "a18")
-        val next = order[(order.indexOf(currentSource) + 1) % order.size]
+    /** 下拉账号图标：只在在线站点之间换（asmr.one → japaneseasmr → asmr18 → 回到 asmr.one）；在本地时进入上次用的站点。 */
+    fun switchToNextWebsite() {
+        val sites = listOf("asmr", "jp", "a18")
+        val next = if (!online) site else sites[(sites.indexOf(site) + 1) % sites.size]
         switchEnter = true
         selectSource(next)
     }

@@ -119,7 +119,7 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             browse.site.name,
-            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
+            sources = model,
             actions = {
                 if (browse.loading && browse.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {

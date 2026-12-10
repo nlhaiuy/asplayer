@@ -133,7 +133,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "音声库",
-            titleMenu = { dismiss -> SourceMenu(model, dismiss) },
+            sources = model,
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 // 搜索、设置、账号：和 asmr.one 一样的一组图标按钮，按下一个，相邻的让位
