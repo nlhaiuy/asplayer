@@ -591,7 +591,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             remoteMediator = mediator,
             pagingSourceFactory = { cache.dao().pagingSource(key) },
         ).flow
-            .map { data -> data.map { row -> row.decode() }.filter { it != null }.map { it!! } }
+            .map { data -> data.filter { row -> row.decode() != null }.map { row -> row.decode()!! } }
             .cachedIn(viewModelScope)
     }
 
