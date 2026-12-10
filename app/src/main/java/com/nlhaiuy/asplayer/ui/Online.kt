@@ -212,15 +212,10 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
     // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
     var text by remember { mutableStateOf(model.onlineQuery) }
-    // 进度、历史、某个列表里的搜索只在已加载的作品里筛选，不去请求站内
-    var filterText by remember { mutableStateOf("") }
     val discoverNow = model.onlineSource == "discover"
-    val local = !discoverNow && model.onlineSource != "lists"
-        val searching = model.onlineSearchOpen
-    LaunchedEffect(model.onlineSource) {
-        filterText = ""
-        if (!discoverNow) model.onlineSearchOpen = false
-    }
+    val searching = model.onlineSearchOpen
+    // 搜索只有站内搜索一种：别的页面点搜索会先跳到发现页，所以离开发现页时搜索框一定是收起的
+    LaunchedEffect(model.onlineSource) { if (!discoverNow) model.onlineSearchOpen = false }
     // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(model.onlineQuery) }
@@ -257,11 +252,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {
         when {
-            local -> {
-                if (searching) filterText = ""
-                model.onlineSearchOpen = !searching
-            }
-            !discover -> Unit
             !searching -> model.openOnlineSearch()
             model.onlineBackStack.isNotEmpty() -> model.onlineBack()
             else -> {
@@ -296,8 +286,6 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
                 ) { text = it }
                 SearchAssist(model, text) { text = it }
-            } else if (searching && local) {
-                SearchField(filterText, focus = filterText.isEmpty(), hint = "在已加载的作品里筛选") { filterText = it }
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
@@ -370,7 +358,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model, key, paging, collapse, { listRef = it }, if (local) filterText else "")
+            else -> WorkGrid(model, key, paging, collapse) { listRef = it }
         }
         }
     }
@@ -555,7 +543,6 @@ private fun WorkGrid(
     paging: LazyPagingItems<OnlineWork>?,
     collapse: CollapsingHeaderState,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
-    filter: String = "",
 ) {
     // 滚动状态按列表分别保存：切走再切回来，位置还在
     val state = model.gridState(key)
@@ -563,14 +550,8 @@ private fun WorkGrid(
         onList(state)
         onDispose { onList(null) }
     }
-    val terms = remember(filter) { SearchSyntax.parse(filter) }
-    fun matches(w: OnlineWork) = SearchSyntax.matches(terms, com.nlhaiuy.asplayer.core.Fields(w.title, w.code, w.circle, w.voices, w.tags))
-    // 有筛选词时只在已加载的作品里筛（静态列表）；否则分页列表直接显示，滚到哪、加载到哪
-    val filtered: List<OnlineWork>? = when {
-        terms.isEmpty() && paging != null -> null
-        paging == null -> model.onlineWorks.filter { terms.isEmpty() || matches(it) }
-        else -> paging.run { itemCount; itemSnapshotList.items.filter(::matches) }
-    }
+    // 历史是本地数据，直接用列表；其余走分页，滚到哪、加载到哪
+    val local: List<OnlineWork>? = if (paging == null) model.onlineWorks else null
     val total by remember(key) { model.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -583,9 +564,9 @@ private fun WorkGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val keyOf: (Int) -> Any = if (filtered != null) { i -> filtered[i].id } else paging!!.itemKey { it.id }
-        items(filtered?.size ?: paging!!.itemCount, key = keyOf) { index ->
-            val work = (if (filtered != null) filtered[index] else paging!![index]) ?: return@items
+        val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
+        items(local?.size ?: paging!!.itemCount, key = keyOf) { index ->
+            val work = (if (local != null) local[index] else paging!![index]) ?: return@items
             Column(Modifier.clickable { model.openOnlineWork(work) }) {
                 Box {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
@@ -626,8 +607,7 @@ private fun WorkGrid(
                     }
                     load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
                     paging == null || load?.append?.endOfPaginationReached == true -> Text(
-                        if (filtered != null && filtered.isEmpty() && terms.isNotEmpty()) "没有匹配的作品"
-                        else "共 ${if (paging == null) model.onlineWorks.size else total ?: paging.itemCount} 部",
+                        "共 ${if (paging == null) model.onlineWorks.size else total ?: paging.itemCount} 部",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

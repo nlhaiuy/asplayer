@@ -456,9 +456,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
     }
 
-    /** 点搜索按钮展开搜索框；先记下当前页面，关闭搜索时不刷新直接回到这里。 */
+    /**
+     * 点搜索按钮：搜索只有站内搜索一种，在发现页展开搜索框。从收藏、进度、历史、列表页点的话，
+     * 先记下当前页面再跳到发现页，关闭搜索时不刷新直接回到原来那一页。
+     */
     fun openOnlineSearch() {
         pushBack()
+        if (onlineSource != "discover") {
+            closeOnlineWork()
+            onlineSource = "discover"
+            onlinePlaylist = null
+        }
         onlineSearchOpen = true
     }
 
