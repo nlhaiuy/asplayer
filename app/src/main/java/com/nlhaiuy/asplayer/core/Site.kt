@@ -59,6 +59,7 @@ data class SiteDetail(
     val circles: List<SiteTerm>,
     val voices: List<SiteTerm>,
     val illustrators: List<SiteTerm>,
+    val series: List<SiteTerm> = emptyList(),
     val tags: List<SiteTerm>,
     val images: List<String>,
     val streams: List<SiteStream>,

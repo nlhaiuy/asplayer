@@ -104,6 +104,7 @@ object Asmr18Parser {
             circles = of("circle"),
             voices = of("cv"),
             illustrators = of("illustrator"),
+            series = of("series"),
             tags = of("genre"),
             images = emptyList(),
             streams = streams,

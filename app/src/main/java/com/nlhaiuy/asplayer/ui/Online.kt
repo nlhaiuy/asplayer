@@ -710,13 +710,16 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     Text("播放")
                 }
                 AccountActions(model, work)
-                if (work.circle != null || work.voices.isNotEmpty()) {
+                // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
+                val series = model.onlineInfo?.series
+                if (work.circle != null || work.voices.isNotEmpty() || series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             work.circle?.let { c -> Pill(c, kindContainer("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v ->
                                 Pill(v, kindContainer("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
                             }
+                            series?.let { s -> Pill("系列 $s") { model.onlineSearch(s) } }
                         }
                     }
                 }

@@ -51,6 +51,8 @@ class Asmr18Test {
         assertEquals(SiteQuery.Term("cv/%e3%83%86%e3%82%b9%e3%83%88", "テスト声優"), d.voices.single().query)
         assertEquals(listOf("テストサークル"), d.circles.map { it.name })
         assertEquals(listOf("絵師"), d.illustrators.map { it.name })
+        assertEquals(listOf("テストシリーズ"), d.series.map { it.name })
+        assertEquals(SiteQuery.Term("series/sr", "テストシリーズ"), d.series.single().query)
         assertEquals(listOf("耳かき", "密着"), d.tags.map { it.name })
     }
 }
