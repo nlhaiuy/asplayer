@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.FavoriteCodec
+import com.nlhaiuy.asplayer.core.Rules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,7 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 把本地收藏和云端的私享分片列表对齐。本地始终是界面读取的唯一数据源，云端只在登录、启动和改动后同步。
+ * 把本地收藏（含黑白名单、系列收藏）和云端的私享分片列表对齐。本地始终是界面读取的唯一数据源，云端只在登录、启动和改动后同步。
  *
  * - 云端没有数据：本地有就整体上传。
  * - 这个账号第一次同步：云端与本地取并集，避免丢收藏。
@@ -22,7 +23,10 @@ class FavoriteSync(
     private val store: Store,
     private val scope: CoroutineScope,
     private val read: () -> List<Favorite>,
-    private val replace: (List<Favorite>) -> Unit,
+    /** 黑白名单和系列收藏跟标签收藏放在同一组分片里，一起同步。 */
+    private val readRules: () -> Rules,
+    /** [Rules] 为 null 表示云端数据是旧版写的、不带规则，本地规则保持不动。 */
+    private val replace: (List<Favorite>, Rules?) -> Unit,
 ) {
     private val lock = Mutex()
     private var pushJob: Job? = null
@@ -34,21 +38,23 @@ class FavoriteSync(
         val shards = withContext(Dispatchers.IO) { OnlineClient.syncShards() }
         val remote = FavoriteCodec.decode(shards.map { it.description })
         val local = read()
+        val localRules = readRules()
         val linked = store.favoritesOwner == account
         when {
             remote == null -> {
-                if (local.isNotEmpty()) push(account, local, store.favoritesAt.takeIf { it > 0 } ?: now(), shards.map { it.id })
+                if (local.isNotEmpty() || localRules != Rules()) push(account, local, localRules, store.favoritesAt.takeIf { it > 0 } ?: now(), shards.map { it.id })
                 else finish(account, store.favoritesAt)
             }
             !linked -> {
                 val have = remote.favorites.map { it.key }.toSet()
                 val extra = local.filter { it.id.isNotBlank() && it.key !in have }
                 val merged = remote.favorites + extra
-                apply(account, merged, remote.updatedAt)
-                if (extra.isNotEmpty()) push(account, merged, now(), shards.map { it.id })
+                val mergedRules = remote.rules?.union(localRules) ?: localRules
+                apply(account, merged, mergedRules, remote.updatedAt)
+                if (extra.isNotEmpty() || mergedRules != remote.rules) push(account, merged, mergedRules, now(), shards.map { it.id })
             }
-            store.favoritesDirty && store.favoritesAt >= remote.updatedAt -> push(account, local, store.favoritesAt, shards.map { it.id })
-            else -> apply(account, remote.favorites, remote.updatedAt)
+            store.favoritesDirty && store.favoritesAt >= remote.updatedAt -> push(account, local, localRules, store.favoritesAt, shards.map { it.id })
+            else -> apply(account, remote.favorites, remote.rules, remote.updatedAt)
         }
     }
 
@@ -67,11 +73,11 @@ class FavoriteSync(
     suspend fun flush(account: String) = lock.withLock {
         if (!store.favoritesDirty) return@withLock
         val ids = withContext(Dispatchers.IO) { OnlineClient.syncShards() }.map { it.id }
-        push(account, read(), store.favoritesAt, ids)
+        push(account, read(), readRules(), store.favoritesAt, ids)
     }
 
-    private suspend fun push(account: String, list: List<Favorite>, at: Long, existing: List<String>) {
-        val shards = FavoriteCodec.encode(list, at)
+    private suspend fun push(account: String, list: List<Favorite>, rules: Rules, at: Long, existing: List<String>) {
+        val shards = FavoriteCodec.encode(list, rules, at)
         withContext(Dispatchers.IO) {
             val current = OnlineClient.syncShards().associateBy { it.id }
             shards.forEachIndexed { i, text ->
@@ -85,10 +91,10 @@ class FavoriteSync(
         finish(account, at, clearDirty = store.favoritesAt == at)
     }
 
-    private suspend fun apply(account: String, list: List<Favorite>, at: Long) {
+    private suspend fun apply(account: String, list: List<Favorite>, rules: Rules?, at: Long) {
         // 先记账再换列表：换列表时补全编号可能马上产生新的改动，它要在记账之后标成“未上传”
         finish(account, at)
-        withContext(Dispatchers.Main.immediate) { replace(list) }
+        withContext(Dispatchers.Main.immediate) { replace(list, rules) }
     }
 
     private fun finish(account: String, at: Long, clearDirty: Boolean = true) {

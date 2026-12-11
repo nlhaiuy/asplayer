@@ -2,7 +2,8 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.Rules
-import com.nlhaiuy.asplayer.core.RulesCodec
+import com.nlhaiuy.asplayer.core.Favorite
+import com.nlhaiuy.asplayer.core.FavoriteCodec
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,16 +32,26 @@ class RulesTest {
     }
 
     @Test
-    fun codecRoundTripsAcrossShards() {
+    fun codecCarriesFavoritesAndRulesTogether() {
         val long = (1..120).joinToString(" ") { "\$tag:标签$it\$" }
         val rules = Rules(long, "\$va:声优 一\$", mapOf("SRI0000000001" to "系列一", "SRI0000000002" to "系列二"))
-        val shards = RulesCodec.encode(rules, 1234L)
+        val favorites = listOf(Favorite("circle", "", "RG1"), Favorite("tag", "", "42"))
+        val shards = FavoriteCodec.encode(favorites, rules, 1234L)
         assertTrue(shards.size > 1)
-        assertTrue(shards.all { it.length <= RulesCodec.CHUNK })
-        val back = RulesCodec.decode(shards)
+        assertTrue(shards.all { it.length <= FavoriteCodec.CHUNK })
+        val back = FavoriteCodec.decode(shards)
         assertNotNull(back)
         assertEquals(1234L, back!!.updatedAt)
+        assertEquals(favorites.map { it.key }, back.favorites.map { it.key })
         assertEquals(rules, back.rules)
+    }
+
+    @Test
+    fun oldPayloadWithoutRulesDecodesToNull() {
+        val back = FavoriteCodec.decode(listOf("v2:99|c:RG1|t:42"))
+        assertNotNull(back)
+        assertEquals(2, back!!.favorites.size)
+        assertEquals(null, back.rules)
     }
 
     @Test

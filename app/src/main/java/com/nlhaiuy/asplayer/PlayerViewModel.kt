@@ -12,7 +12,6 @@ import com.nlhaiuy.asplayer.data.Sites
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.data.FavoriteSync
-import com.nlhaiuy.asplayer.data.RulesSync
 import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
@@ -229,7 +228,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val favoriteSync = FavoriteSync(
         store, viewModelScope,
         read = { favorites.toList() },
-        replace = { list ->
+        readRules = { Rules(settings.blockWords, settings.allowWords, seriesFavorites.toMap()) },
+        replace = { list, rules ->
+            rules?.let(::applyRules)
             // 云端只有编号：名字先沿用本地已有的，其余等站内目录加载后补；还没有编号的本地收藏原样留着
             val known = favorites.associateBy { it.key }
             val pending = favorites.filter { it.id.isBlank() }
@@ -241,25 +242,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         },
     )
 
-    /** 黑白名单和系列收藏的云端同步。 */
-    private val rulesSync = RulesSync(
-        store, viewModelScope,
-        read = { Rules(settings.blockWords, settings.allowWords, seriesFavorites.toMap()) },
-        replace = { rules ->
-            val filtersChanged = rules.block != settings.blockWords || rules.allow != settings.allowWords
-            updateSettings { it.copy(blockWords = rules.block, allowWords = rules.allow) }
-            seriesFavorites.clear()
-            seriesFavorites.putAll(rules.series)
-            store.seriesFavorites = Json.write(rules.series)
-            if (filtersChanged) applyRulesChange()
-        },
-    )
-
     private fun syncFavorites() {
         val name = account ?: return
         viewModelScope.launch {
             runCatching { favoriteSync.sync(name) }
-            runCatching { rulesSync.sync(name) }
             loadCatalog()
         }
     }
@@ -298,10 +284,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 回到前台时把没传上去的改动补推一次。 */
     fun flushFavorites() {
         val name = account ?: return
-        viewModelScope.launch {
-            runCatching { favoriteSync.flush(name) }
-            runCatching { rulesSync.flush(name) }
-        }
+        viewModelScope.launch { runCatching { favoriteSync.flush(name) } }
     }
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */
@@ -342,7 +325,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         applyRulesChange()
     }
 
-    private fun rulesChanged() = rulesSync.changed(account)
+    /** 云端来的黑白名单和系列收藏。 */
+    private fun applyRules(rules: Rules) {
+        val filtersChanged = rules.block != settings.blockWords || rules.allow != settings.allowWords
+        updateSettings { it.copy(blockWords = rules.block, allowWords = rules.allow) }
+        seriesFavorites.clear()
+        seriesFavorites.putAll(rules.series)
+        store.seriesFavorites = Json.write(rules.series)
+        if (filtersChanged) applyRulesChange()
+    }
+
+    private fun rulesChanged() = favoriteSync.changed(account)
 
     private fun applyRulesChange() {
         browses.values.forEach { it.refilter() }

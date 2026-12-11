@@ -6,7 +6,6 @@ import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
 import com.nlhaiuy.asplayer.core.FavoriteCodec
-import com.nlhaiuy.asplayer.core.RulesCodec
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
@@ -113,10 +112,6 @@ object OnlineClient {
     /** 同步收藏用的分片列表，按序号排好。 */
     fun syncShards(): List<OnlinePlaylist> =
         allPlaylists().mapNotNull { p -> FavoriteCodec.shardIndex(p.name)?.let { it to p } }.sortedBy { it.first }.map { it.second }
-
-    /** 同步黑白名单和系列收藏用的分片列表，按序号排好。 */
-    fun rulesShards(): List<OnlinePlaylist> =
-        allPlaylists().mapNotNull { p -> RulesCodec.shardIndex(p.name)?.let { it to p } }.sortedBy { it.first }.map { it.second }
 
     private fun playlist(m: Map<*, *>): OnlinePlaylist? =
         OnlinePlaylist(

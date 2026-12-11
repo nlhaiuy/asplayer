@@ -85,7 +85,7 @@ data class OnlinePage(val works: List<OnlineWork>, val total: Int)
 /** 播放列表。系统列表的名字以 __SYS_ 开头。 */
 data class OnlinePlaylist(val id: String, val name: String, val count: Int, val coverWork: Long = 0, val description: String = "") {
     /** 应用自己用来同步收藏的私享列表，不给用户看。 */
-    val hidden: Boolean get() = FavoriteCodec.shardIndex(name) != null || RulesCodec.shardIndex(name) != null
+    val hidden: Boolean get() = FavoriteCodec.shardIndex(name) != null
     val system: Boolean get() = name.startsWith("__SYS_")
 
     /** “标记”列表是站内的默认收藏夹。 */

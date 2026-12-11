@@ -206,17 +206,6 @@ class Store(context: Context) {
         get() = prefs.getString("onlineResume", null)
         set(value) = edit().putString("onlineResume", value).apply()
 
-    /** 黑白名单和系列收藏的云端同步：最后改动时间（秒）、是否还没上传、云端数据属于哪个账号。 */
-    var rulesAt: Long
-        get() = prefs.getLong("rulesAt", 0L)
-        set(value) = edit().putLong("rulesAt", value).apply()
-    var rulesDirty: Boolean
-        get() = prefs.getBoolean("rulesDirty", false)
-        set(value) = edit().putBoolean("rulesDirty", value).apply()
-    var rulesOwner: String?
-        get() = prefs.getString("rulesOwner", null)
-        set(value) = edit().putString("rulesOwner", value).apply()
-
     /** 收藏的作品系列（DLsite 系列编号 → 系列名，JSON 对象）；只存在本机，不参与云端同步。 */
     var seriesFavorites: String
         get() = prefs.getString("seriesFavorites", "{}") ?: "{}"
