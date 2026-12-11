@@ -1,6 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.materialkolor.blend.Blend
+import com.materialkolor.hct.Hct
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Groups
@@ -121,18 +125,31 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
     }
 }
 
+/** 各类标签的源色色相（HCT 色相角），彼此隔开 90° 左右，保证主题偏灰时也分得开。 */
+private fun kindHue(kind: String): Double? = when (kind) {
+    "circle" -> 235.0 // 蓝
+    "va" -> 340.0 // 粉
+    "series" -> 45.0 // 橙
+    "illust" -> 145.0 // 绿
+    else -> null
+}
+
 /**
- * 社团、声优、系列、插画、标签各用一种颜色，再配一个小图标：主题色调接近时（比如偏灰的取色）光靠颜色分不清，图标补上。
- * 标签是最多的一类，用中性的灰；其余各取一个不同色相的容器色。
+ * 社团、声优、系列、插画、标签各用一种颜色，再配一个小图标。
+ *
+ * 按 Material 3 的“自定义颜色”办法：每类固定一个源色色相，用 HCT 生成容器色（亮色主题亮度 90、暗色主题亮度 30），
+ * 再用 [Blend.harmonize] 把色相向主题主色靠一点（最多 15°），既拉得开又跟整体配色协调。标签最多，用中性的灰。
  */
 @Composable
-fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
-    when (kind) {
-        "circle" -> primaryContainer
-        "va" -> tertiaryContainer
-        "series" -> errorContainer
-        "illust" -> secondaryContainer
-        else -> surfaceContainerHighest
+fun kindContainer(kind: String): Color {
+    val scheme = MaterialTheme.colorScheme
+    val hue = kindHue(kind) ?: return scheme.surfaceContainerHighest
+    val primary = scheme.primary.toArgb()
+    val dark = scheme.background.luminance() < 0.5f
+    return remember(hue, primary, dark) {
+        val source = Hct.from(hue, 48.0, 50.0).toInt()
+        val harmonized = Hct.fromInt(Blend.harmonize(source, primary))
+        Color(Hct.from(harmonized.hue, 30.0, if (dark) 30.0 else 90.0).toInt())
     }
 }
 

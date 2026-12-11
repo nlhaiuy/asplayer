@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.paging)
     ksp(libs.room.compiler)
+    implementation(libs.color.utilities)
     implementation(libs.guava)
     implementation(libs.coroutines.android)
     implementation(libs.coil.compose)
