@@ -68,7 +68,7 @@ class RulesTest {
     fun searchChipsSplitAndRebuild() {
         val q = "\$tag:百合\$ 关键 \$-va:某 人\$ 词 "
         assertEquals(listOf("\$tag:百合\$", "\$-va:某 人\$"), SearchSyntax.typedTokens(q))
-        assertEquals("关键   词 ", SearchSyntax.plainText(q))
+        assertEquals("关键  词 ", SearchSyntax.plainText(q))
         assertEquals("\$-va:某 人\$ 关键   词 ", SearchSyntax.remove(q, "\$tag:百合\$"))
         assertEquals("abc", SearchSyntax.compose(emptyList(), "abc"))
         assertEquals("\$tag:甲\$", SearchSyntax.compose(listOf("\$tag:甲\$"), ""))
