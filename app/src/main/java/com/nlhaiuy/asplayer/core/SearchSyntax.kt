@@ -52,12 +52,36 @@ object SearchSyntax {
     fun matches(terms: List<Term>, f: Fields): Boolean =
         terms.all { hit(it, f, exact = false) != it.exclude }
 
+    /** 把一段词条文本拆成一个个原样的词条（`$tag:a b$` 这种带空格的算一个）。 */
+    fun tokens(text: String): List<String> = pattern.findAll(text).map { it.value }.toList()
+
+    /** 合并两段词条文本，去重、保持先后顺序。 */
+    fun union(a: String, b: String): String = (tokens(a) + tokens(b)).distinct().joinToString(" ")
+
     /**
-     * 屏蔽：命中任何一个词条就屏蔽（标签、声优、社团按名称完全匹配）。
-     * 带排除标记的词条（`$-tag:名称$`、`-关键词`）是例外：作品命中其中任何一个就不屏蔽。
+     * 黑白名单过滤：先看白名单，命中其中任何一个词条就保留；否则命中黑名单任何一个词条就屏蔽。
+     * 标签、声优、社团按名称完全匹配，普通关键词按子串匹配。词条里的排除标记在这里没有意义，当作普通词条。
      */
-    fun blocked(terms: List<Term>, f: Fields): Boolean {
-        if (terms.any { it.exclude && hit(it, f, exact = it.kind != null) }) return false
-        return terms.any { !it.exclude && hit(it, f, exact = it.kind != null) }
+    fun blocked(block: List<Term>, allow: List<Term>, f: Fields): Boolean {
+        if (block.isEmpty()) return false
+        if (allow.any { hit(it, f, exact = it.kind != null) }) return false
+        return block.any { hit(it, f, exact = it.kind != null) }
+    }
+
+    /**
+     * 旧版把“例外”写在屏蔽关键词里（带排除标记的词条）。拆成 (黑名单, 白名单)：
+     * 排除词条去掉标记后归白名单。
+     */
+    fun splitLegacy(text: String): Pair<String, String> {
+        val block = mutableListOf<String>()
+        val allow = mutableListOf<String>()
+        tokens(text).forEach { t ->
+            when {
+                t.startsWith("\$-") -> allow += "\$" + t.drop(2)
+                t.length > 1 && t.startsWith("-") && !t.startsWith("\$") -> allow += t.drop(1)
+                else -> block += t
+            }
+        }
+        return block.joinToString(" ") to allow.joinToString(" ")
     }
 }

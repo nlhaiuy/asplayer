@@ -60,7 +60,7 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
         }
         item {
             Section("在线") {
-                BlockWordsRow(model)
+                FilterWordsRows(model)
             }
         }
         item {
@@ -102,49 +102,56 @@ fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -
     }
 }
 
-/** 屏蔽关键词：语法与搜索相同，命中的作品不出现在在线搜索结果里。 */
+/** 全局筛选：黑名单（命中就不出现）和白名单（命中就保留，不受黑名单影响），作用于所有在线站点的发现、搜索列表，随账号同步。 */
 @Composable
-private fun BlockWordsRow(model: PlayerViewModel) {
-    val words = model.settings.blockWords
-    var edit by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val count = com.nlhaiuy.asplayer.core.SearchSyntax.parse(words).count { !it.exclude }
+private fun FilterWordsRows(model: PlayerViewModel) {
+    var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
+    val block = model.settings.blockWords
+    val allow = model.settings.allowWords
+    fun count(text: String) = com.nlhaiuy.asplayer.core.SearchSyntax.tokens(text).size
     SettingRow(
-        "屏蔽关键词",
-        detail = if (count == 0) "未设置；长按作品页里的标签、声优、社团也能屏蔽" else "$count 条",
-        onClick = { edit = true },
+        "黑名单",
+        detail = if (count(block) == 0) "未设置；长按作品页里的标签、声优、社团也能屏蔽" else "${count(block)} 条",
+        onClick = { editing = true },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
-    if (edit) {
-        var draft by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(words) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { edit = false },
-            title = { Text("屏蔽关键词") },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    androidx.compose.material3.OutlinedTextField(
-                        draft,
-                        { draft = it },
-                        Modifier.fillMaxWidth(),
-                        minLines = 3,
-                        placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
-                    )
-                    Text(
-                        "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团屏蔽，普通关键词匹配标题、编号、社团、声优和标签。只作用于发现页的搜索结果。\n例外：写成 \$-tag:名称\$（或 -关键词）的条目表示“包含它就不屏蔽”，比如屏蔽 \$tag:A\$ 但保留同时带 \$tag:B\$ 的作品。",
-                        Modifier.padding(top = 8.dp),
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton({
-                    model.updateSettings { it.copy(blockWords = draft.trim()) }
-                    model.onlineReload()
-                    edit = false
-                }, ButtonDefaults.shapes()) { Text("保存") }
-            },
-            dismissButton = { androidx.compose.material3.TextButton({ edit = false }, ButtonDefaults.shapes()) { Text("取消") } },
-        )
-    }
+    SettingRow(
+        "白名单",
+        detail = if (count(allow) == 0) "未设置；命中白名单的作品不受黑名单影响" else "${count(allow)} 条",
+        onClick = { editing = false },
+    ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
+    val isBlock = editing ?: return
+    var draft by androidx.compose.runtime.remember(isBlock) { androidx.compose.runtime.mutableStateOf(if (isBlock) block else allow) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { editing = null },
+        title = { Text(if (isBlock) "黑名单" else "白名单") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.OutlinedTextField(
+                    draft,
+                    { draft = it },
+                    Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
+                )
+                Text(
+                    "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团匹配，普通关键词匹配标题、编号、社团、声优和标签。" +
+                        (if (isBlock) "命中黑名单的作品不出现在各在线站点的发现和搜索列表里（自己收藏、看过的不受影响）。"
+                        else "命中白名单的作品一律保留，比如黑名单里有 \$tag:A\$，白名单里有 \$tag:B\$，同时带 A、B 的作品仍会显示。") +
+                        "\n黑白名单会同步到登录的 asmr.one 账号。",
+                    Modifier.padding(top = 8.dp),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                if (isBlock) model.updateFilterWords(draft, allow) else model.updateFilterWords(block, draft)
+                editing = null
+            }, ButtonDefaults.shapes()) { Text("保存") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ editing = null }, ButtonDefaults.shapes()) { Text("取消") } },
+    )
 }
 
 @Composable

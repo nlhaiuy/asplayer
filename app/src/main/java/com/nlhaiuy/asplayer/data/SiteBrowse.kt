@@ -22,7 +22,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
-class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val store: Store) {
+class SiteBrowse(
+    val site: Site,
+    private val scope: CoroutineScope,
+    private val store: Store,
+    /** 全局黑白名单：返回 true 的作品不出现在首页和搜索列表里（自己收藏、看过的不受影响）。 */
+    private val hide: (SitePost) -> Boolean = { false },
+) {
     val items = mutableStateListOf<SitePost>()
     val grid = LazyGridState()
 
@@ -108,6 +114,11 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val 
         more()
     }
 
+    /** 黑白名单改了：把当前首页列表里新被挡掉的作品去掉（收藏、历史不动）。 */
+    fun refilter() {
+        if (shelf == "home") items.removeAll { hide(it) }
+    }
+
     fun more() {
         if (job?.isActive == true || !hasNext) return
         val next = page + 1
@@ -117,10 +128,21 @@ class SiteBrowse(val site: Site, private val scope: CoroutineScope, private val 
             challenge = null
             try {
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
-                val result = withContext(Dispatchers.Default) { site.list(query, tab, next) }
-                val known = items.map { it.key }.toSet()
-                items += result.items.filter { it.key !in known }
-                page = next
+                var number = next
+                var result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
+                var fresh = emptyList<SitePost>()
+                var skipped = 0
+                while (true) {
+                    val known = items.map { it.key }.toSet()
+                    fresh = result.items.filter { it.key !in known && !hide(it) }
+                    // 一页全被屏蔽时接着取下一页，免得列表看起来到头了；最多往后看几页
+                    if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
+                    skipped++
+                    number++
+                    result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
+                }
+                items += fresh
+                page = number
                 hasNext = result.hasNext
             } catch (e: CancellationException) {
                 throw e

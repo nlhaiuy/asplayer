@@ -3,6 +3,7 @@ package com.nlhaiuy.asplayer.data
 import android.content.Context
 import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.long
 import com.nlhaiuy.asplayer.core.obj
@@ -33,6 +34,8 @@ data class Settings(
     val pauseOnSpeaker: Boolean = true,
     /** 屏蔽关键词，语法与搜索相同；命中的作品不出现在在线搜索结果里。 */
     val blockWords: String = "",
+    /** 白名单：命中的作品不受黑名单影响。语法同上。 */
+    val allowWords: String = "",
     /** 预加载下一首：提前缓冲，并在非流量计费网络下把整首下载进缓存。 */
     val preloadNext: Boolean = true,
 )
@@ -49,6 +52,13 @@ class Store(context: Context) {
     var settings: Settings
         get() {
             val d = Settings()
+            // 旧版把“例外”词条混在屏蔽关键词里：第一次读到时拆成黑名单和白名单
+            val legacy = prefs.getString("blockWords", d.blockWords) ?: d.blockWords
+            val (block, allow) = if (prefs.contains("allowWords")) {
+                legacy to (prefs.getString("allowWords", "") ?: "")
+            } else {
+                SearchSyntax.splitLegacy(legacy)
+            }
             return Settings(
                 theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
@@ -60,7 +70,8 @@ class Store(context: Context) {
                 onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
                 pauseOnSpeaker = prefs.getBoolean("pauseOnSpeaker", d.pauseOnSpeaker),
-                blockWords = prefs.getString("blockWords", d.blockWords) ?: d.blockWords,
+                blockWords = block,
+                allowWords = allow,
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
             )
         }
@@ -76,6 +87,7 @@ class Store(context: Context) {
             .putString("infoLocale", v.infoLocale)
             .putBoolean("pauseOnSpeaker", v.pauseOnSpeaker)
             .putString("blockWords", v.blockWords)
+            .putString("allowWords", v.allowWords)
             .putBoolean("preloadNext", v.preloadNext)
             .apply()
 
@@ -193,6 +205,17 @@ class Store(context: Context) {
     var onlineResume: String?
         get() = prefs.getString("onlineResume", null)
         set(value) = edit().putString("onlineResume", value).apply()
+
+    /** 黑白名单和系列收藏的云端同步：最后改动时间（秒）、是否还没上传、云端数据属于哪个账号。 */
+    var rulesAt: Long
+        get() = prefs.getLong("rulesAt", 0L)
+        set(value) = edit().putLong("rulesAt", value).apply()
+    var rulesDirty: Boolean
+        get() = prefs.getBoolean("rulesDirty", false)
+        set(value) = edit().putBoolean("rulesDirty", value).apply()
+    var rulesOwner: String?
+        get() = prefs.getString("rulesOwner", null)
+        set(value) = edit().putString("rulesOwner", value).apply()
 
     /** 收藏的作品系列（DLsite 系列编号 → 系列名，JSON 对象）；只存在本机，不参与云端同步。 */
     var seriesFavorites: String

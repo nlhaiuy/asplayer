@@ -12,6 +12,8 @@ import com.nlhaiuy.asplayer.data.Sites
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.data.FavoriteSync
+import com.nlhaiuy.asplayer.data.RulesSync
+import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.obj
@@ -239,10 +241,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         },
     )
 
+    /** 黑白名单和系列收藏的云端同步。 */
+    private val rulesSync = RulesSync(
+        store, viewModelScope,
+        read = { Rules(settings.blockWords, settings.allowWords, seriesFavorites.toMap()) },
+        replace = { rules ->
+            val filtersChanged = rules.block != settings.blockWords || rules.allow != settings.allowWords
+            updateSettings { it.copy(blockWords = rules.block, allowWords = rules.allow) }
+            seriesFavorites.clear()
+            seriesFavorites.putAll(rules.series)
+            store.seriesFavorites = Json.write(rules.series)
+            if (filtersChanged) applyRulesChange()
+        },
+    )
+
     private fun syncFavorites() {
         val name = account ?: return
         viewModelScope.launch {
             runCatching { favoriteSync.sync(name) }
+            runCatching { rulesSync.sync(name) }
             loadCatalog()
         }
     }
@@ -281,7 +298,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 回到前台时把没传上去的改动补推一次。 */
     fun flushFavorites() {
         val name = account ?: return
-        viewModelScope.launch { runCatching { favoriteSync.flush(name) } }
+        viewModelScope.launch {
+            runCatching { favoriteSync.flush(name) }
+            runCatching { rulesSync.flush(name) }
+        }
     }
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */
@@ -300,15 +320,33 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun onlineFields(work: OnlineWork) =
         Fields(work.title, work.code, work.circle, work.voices, work.tags)
 
-    private fun isBlocked(work: OnlineWork): Boolean {
-        val terms = SearchSyntax.parse(settings.blockWords)
-        return terms.isNotEmpty() && SearchSyntax.blocked(terms, onlineFields(work))
+    /** 站点列表里的作品是否被全局黑白名单挡掉：列表里只有标题、编号、社团、声优，没有标签。 */
+    private fun isHidden(post: SitePost): Boolean {
+        val block = SearchSyntax.parse(settings.blockWords)
+        if (block.isEmpty()) return false
+        val fields = Fields(post.title, post.code, post.circle, listOfNotNull(post.cv), emptyList())
+        return SearchSyntax.blocked(block, SearchSyntax.parse(settings.allowWords), fields)
     }
 
-    /** 屏蔽一个标签、声优或社团：写进设置里的屏蔽关键词，并立刻从当前列表里去掉。 */
+    /** 屏蔽一个标签、声优或社团：写进全局黑名单，并立刻从当前列表里去掉。 */
     fun blockWord(kind: String, name: String) {
         updateSettings { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
+        rulesChanged()
         android.widget.Toast.makeText(getApplication(), "已屏蔽 $name，可在设置里修改", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。 */
+    fun updateFilterWords(block: String, allow: String) {
+        updateSettings { it.copy(blockWords = block.trim(), allowWords = allow.trim()) }
+        rulesChanged()
+        applyRulesChange()
+    }
+
+    private fun rulesChanged() = rulesSync.changed(account)
+
+    private fun applyRulesChange() {
+        browses.values.forEach { it.refilter() }
+        onlineReload()
     }
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
@@ -362,7 +400,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store) }
+    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, hide = ::isHidden) }
 
     /** 网页抓取站点的浏览状态；asmr.one 没有。 */
     fun browse(key: String): SiteBrowse? = browses[key]
@@ -569,7 +607,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             "favorites" -> "fav"
             "marks" -> "marks|$onlineProgress"
             "playlist" -> "pl|${onlinePlaylist?.id}"
-            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}|${settings.blockWords.hashCode()}"
+            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}|${settings.blockWords.hashCode()}|${settings.allowWords.hashCode()}"
         }
 
     /** 当前列表某个键对应的分页数据：Paging 从 Room 读，缓存过期时由 [OnlineMediator] 向站内取。 */
@@ -585,11 +623,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val (progress, list) = onlineProgress to onlinePlaylist
         // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
         val blocked = if (source == "discover") SearchSyntax.parse(settings.blockWords) else emptyList()
+        val allowed = SearchSyntax.parse(settings.allowWords)
         val mediator = com.nlhaiuy.asplayer.data.OnlineMediator(
             db = cache,
             key = key,
             ttlMs = 5 * 60_000L,
-            keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, onlineFields(work)) },
+            keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->
                 if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
@@ -920,6 +959,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleSeriesFavorite(id: String, name: String) {
         if (id in seriesFavorites) seriesFavorites.remove(id) else seriesFavorites[id] = name
         store.seriesFavorites = Json.write(seriesFavorites.toMap())
+        rulesChanged()
     }
 
     fun toggleLocalFavorite(key: String) {

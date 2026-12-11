@@ -174,14 +174,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             entry.circle?.let { c -> Pill(c, kindContainer("circle"), actions = favAction(model, "circle", c)) { search(c) } }
                             entry.voices.forEach { v -> Pill(v, kindContainer("va"), actions = favAction(model, "va", v)) { search(v) } }
-                            info?.series?.let { s ->
+                            info?.series?.takeIf { (model.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s ->
                                 Pill("系列 $s", actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
                             }
                         }
                     }
                 }
                 info?.let { i ->
-                    SeriesSection(model, i) { other ->
+                    SeriesSection(model, i, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则去 asmr.one
                         val owned = model.works.firstOrNull { it.code == other }
                         if (owned != null) model.openWork(owned.key)
@@ -410,14 +410,22 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
 internal fun SeriesSection(
     model: PlayerViewModel,
     info: com.nlhaiuy.asplayer.core.WorkInfo,
+    onSearch: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val id = info.seriesId ?: return
     androidx.compose.runtime.LaunchedEffect(id) { model.loadSeries(id, info.code) }
     val works = model.seriesWorks[id]
     if (works == null || works.size < 2) return
+    val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("系列 · ${works.size} 部", style = MaterialTheme.typography.titleSmall)
+        // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按收藏或在 DLsite 打开系列页面
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
+            info.series?.let { name ->
+                Pill(name, actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }) { work ->
