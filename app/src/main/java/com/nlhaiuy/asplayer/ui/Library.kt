@@ -26,6 +26,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -281,7 +282,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
             value = it
             if (it.text != plain) onChange(syntax.compose(chips, it.text))
         },
-        modifier = Modifier.weight(1f).heightIn(min = 40.dp).focusRequester(requester)
+        modifier = Modifier.weight(1f).height(40.dp).focusRequester(requester)
             .onPreviewKeyEvent { event ->
                 // 输入框是空的、光标在最前面时按退格，删掉最后一个芯片
                 val backspace = event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
@@ -296,26 +297,28 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+                Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                // 芯片和输入位置一起换行：芯片多了搜索框会长高，不会把输入框挤没
-                androidx.compose.foundation.layout.FlowRow(
-                    Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    chips.forEach { token ->
-                        val term = syntax.parse(token).firstOrNull() ?: return@forEach
-                        SearchChip(term) { onChange(syntax.remove(query, token)) }
+                // 芯片排在输入位置前面，单行；芯片多了在自己的区域里横向滚动（最宽占搜索框一半多一点），输入位置始终留得出来
+                if (chips.isNotEmpty()) {
+                    Row(
+                        Modifier.padding(start = 8.dp).widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.6f).dp)
+                            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        chips.forEach { token ->
+                            val term = syntax.parse(token).firstOrNull() ?: return@forEach
+                            SearchChip(term) { onChange(syntax.remove(query, token)) }
+                        }
                     }
-                    Box(Modifier.widthIn(min = 96.dp), Alignment.CenterStart) {
-                        if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        inner()
-                    }
+                }
+                Box(Modifier.weight(1f).padding(start = 8.dp), Alignment.CenterStart) {
+                    if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    inner()
                 }
             }
         },

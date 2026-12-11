@@ -393,7 +393,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 model.seriesFavorites.entries.toList().forEach { (id, name) ->
-                    Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = listOf("取消收藏" to { model.toggleSeriesFavorite(id, name) })) {
+                    Pill(name, kindContainer("series"), actions = listOf("取消收藏" to { model.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
                         model.onlineSearch(name)
                     }
@@ -414,7 +414,6 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     Pill(
                         fav.name,
                         kindContainer(kind),
-                        icon = kindIcon(kind),
                         actions = model.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
