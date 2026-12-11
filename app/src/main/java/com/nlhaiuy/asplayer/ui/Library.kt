@@ -257,19 +257,42 @@ internal fun PillTab(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
+    // 带类型的词条（$tag:名称$ 等）显示成可删除的芯片，输入框里只放普通文字
+    val chips = com.nlhaiuy.asplayer.core.SearchSyntax.typedTokens(query)
+    val plain = com.nlhaiuy.asplayer.core.SearchSyntax.plainText(query)
     // 外部改了内容（比如点联想填入词条）时，光标放到末尾，方便接着输入
-    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
-    if (value.text != query) value = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))
+    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))) }
+    if (value.text != plain) value = androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))
+    Column {
+    if (chips.isNotEmpty()) {
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            chips.forEach { token ->
+                val term = com.nlhaiuy.asplayer.core.SearchSyntax.parse(token).firstOrNull() ?: return@forEach
+                val kind = when (term.kind) { "tag" -> "标签"; "va" -> "声优"; else -> "社团" }
+                androidx.compose.material3.InputChip(
+                    selected = false,
+                    onClick = { onChange(com.nlhaiuy.asplayer.core.SearchSyntax.remove(query, token)) },
+                    label = { Text((if (term.exclude) "排除 " else "") + "$kind · ${term.value}", maxLines = 1) },
+                    trailingIcon = { Icon(Icons.Rounded.Close, "删除 ${term.value}", Modifier.size(18.dp)) },
+                )
+            }
+        }
+    }
     // 紧凑的搜索框：高 40dp
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (trailing == null) 16.dp else 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     androidx.compose.foundation.text.BasicTextField(
         value = value,
         onValueChange = {
             value = it
-            if (it.text != query) onChange(it.text)
+            if (it.text != plain) onChange(com.nlhaiuy.asplayer.core.SearchSyntax.compose(chips, it.text))
         },
         modifier = Modifier.weight(1f).height(40.dp).focusRequester(requester),
         singleLine = true,
@@ -289,6 +312,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
         },
     )
     trailing?.invoke()
+    }
     }
 }
 

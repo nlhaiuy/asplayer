@@ -20,6 +20,22 @@ data class Fields(
 object SearchSyntax {
     private val pattern = Regex("""\$(-?)(tag|va|circle):([^$]*)\$|(\S+)""")
 
+    /** 带类型的词条（`$tag:名称$`、`$-va:名称$`……）：搜索框里把它们显示成可删除的芯片。 */
+    private val typed = Regex("""\$-?(?:tag|va|circle):[^$]*\$""")
+
+    /** 文本里带类型的词条，按出现顺序。 */
+    fun typedTokens(text: String): List<String> = typed.findAll(text).map { it.value }.toList()
+
+    /** 去掉带类型的词条后剩下的普通文字（只去掉开头的空白，末尾的空格留着，方便接着输入）。 */
+    fun plainText(text: String): String = typed.replace(text, "").trimStart()
+
+    /** 把带类型的词条和普通文字重新拼成一段搜索文本。 */
+    fun compose(typedTokens: List<String>, plain: String): String =
+        if (typedTokens.isEmpty()) plain else typedTokens.joinToString(" ") + if (plain.isEmpty()) "" else " $plain"
+
+    /** 从文本里去掉一个词条（第一处）。 */
+    fun remove(text: String, token: String): String = compose(typedTokens(text).toMutableList().also { it.remove(token) }, plainText(text))
+
     fun parse(text: String): List<Term> = pattern.findAll(text).mapNotNull { m ->
         val kind = m.groupValues[2]
         if (kind.isNotEmpty()) {
