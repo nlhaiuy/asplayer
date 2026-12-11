@@ -679,7 +679,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                     )
                     DropdownMenuItem(
-                        { Text("打开 DLsite 页面") },
+                        { Text("在 DLsite 打开") },
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     )
                 }

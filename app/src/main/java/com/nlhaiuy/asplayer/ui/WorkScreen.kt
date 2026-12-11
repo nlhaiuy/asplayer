@@ -110,7 +110,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                         )
                         DropdownMenuItem(
-                            { Text("打开 DLsite 页面") },
+                            { Text("在 DLsite 打开") },
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         )
                     }
@@ -132,6 +132,11 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(entry.title, Modifier.weight(1f).padding(top = 2.dp).copyable(entry.title), style = MaterialTheme.typography.titleMedium)
+                    entry.code?.let { code ->
+                        IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 }
                 val facts = listOfNotNull(
                     info?.releaseDate,
@@ -461,6 +466,6 @@ internal fun seriesActions(model: PlayerViewModel, info: com.nlhaiuy.asplayer.co
     val name = info.series ?: return emptyList()
     return listOf(
         (if (id in model.seriesFavorites) "取消收藏" else "收藏") to { model.toggleSeriesFavorite(id, name) },
-        "打开 DLsite 系列页面" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
+        "在 DLsite 打开系列页面" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }
