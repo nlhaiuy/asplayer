@@ -802,6 +802,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** asmr.one 里没有的系列作品的 RJ 号：弹窗让人选去别的站点找。 */
+    var seriesMissing by mutableStateOf<String?>(null)
+
+    /** 打开系列里的一部：先找 asmr.one，站内没有就记下来，由界面问去哪个站点。 */
+    fun openSeriesWork(code: String) {
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            try {
+                val work = withContext(Dispatchers.IO) { OnlineClient.work(id) }
+                if (work != null) openOnlineWork(work) else seriesMissing = code
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message
+            }
+        }
+    }
+
+    /** 切到另一个在线站点，用 RJ 号搜索。 */
+    fun searchOnSite(siteKey: String, code: String) {
+        seriesMissing = null
+        selectSource(siteKey)
+        browses[siteKey]?.show(query = SiteQuery.Search(code))
+    }
+
     private fun loadMarks(work: OnlineWork) {
         viewModelScope.launch {
             try {

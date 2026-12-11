@@ -187,10 +187,9 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 }
                 info?.let { i ->
                     SeriesSection(model, i, onSearch = { search(it) }) { other ->
-                        // 资料库里有就直接打开，否则去 asmr.one
+                        // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
                         val owned = model.works.firstOrNull { it.code == other }
-                        if (owned != null) model.openWork(owned.key)
-                        else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
+                        if (owned != null) model.openWork(owned.key) else model.openSeriesWork(other)
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -428,6 +427,25 @@ internal fun SeriesSection(
     val works = model.seriesWorks[id]
     if (works == null || works.size < 2) return
     val uriHandler = LocalUriHandler.current
+    model.seriesMissing?.let { code ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { model.seriesMissing = null },
+            title = { Text("asmr.one 没有 $code") },
+            text = { Text("这部作品可以去别的站点找，会用 RJ 号搜索。") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    com.nlhaiuy.asplayer.data.Sites.all.forEach { site ->
+                        androidx.compose.material3.TextButton({ model.searchOnSite(site.key, code) }) { Text("在 ${site.name} 搜索") }
+                    }
+                    androidx.compose.material3.TextButton({
+                        model.seriesMissing = null
+                        runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(code)) }
+                    }) { Text("在 DLsite 打开") }
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ model.seriesMissing = null }) { Text("取消") } },
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按收藏或在 DLsite 打开系列页面
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

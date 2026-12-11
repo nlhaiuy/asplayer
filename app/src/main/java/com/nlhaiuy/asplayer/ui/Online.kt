@@ -744,7 +744,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 model.onlineInfo?.let { i ->
-                    SeriesSection(model, i, onSearch = model::onlineSearch) { other -> other.filter { it.isDigit() }.toLongOrNull()?.let(model::openOnlineById) }
+                    SeriesSection(model, i, onSearch = model::onlineSearch) { other -> model.openSeriesWork(other) }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
