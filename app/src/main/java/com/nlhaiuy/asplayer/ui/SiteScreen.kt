@@ -322,9 +322,9 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
                 val series = detail?.series.orEmpty()
                 if (circles.isNotEmpty() || voices.isNotEmpty() || series.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        circles.forEach { c -> Pill(c.name, kindContainer("circle")) { browse.show(query = c.query) } }
-                        voices.forEach { v -> Pill(v.name, kindContainer("va")) { browse.show(query = v.query) } }
-                        series.forEach { s -> Pill("系列 ${s.name}") { browse.show(query = s.query) } }
+                        circles.forEach { c -> Pill(c.name, kindContainer("circle"), icon = kindIcon("circle")) { browse.show(query = c.query) } }
+                        voices.forEach { v -> Pill(v.name, kindContainer("va"), icon = kindIcon("va")) { browse.show(query = v.query) } }
+                        series.forEach { s -> Pill("系列 ${s.name}", kindContainer("series"), icon = kindIcon("series")) { browse.show(query = s.query) } }
                     }
                 }
                 if (detail != null && detail.streams.isNotEmpty()) {

@@ -177,10 +177,10 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), actions = favAction(model, "circle", c)) { search(c) } }
-                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), actions = favAction(model, "va", v)) { search(v) } }
+                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = favAction(model, "circle", c)) { search(c) } }
+                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = favAction(model, "va", v)) { search(v) } }
                             info?.series?.takeIf { (model.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s ->
-                                Pill("系列 $s", actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
+                                Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
                             }
                         }
                     }
@@ -287,11 +287,13 @@ internal fun Pill(
     text: String,
     color: androidx.compose.ui.graphics.Color? = null,
     dim: Boolean = false,
+    /** 文字前面的小图标，见 [kindIcon]。 */
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     /** 长按菜单里除“复制”外的操作。 */
     actions: List<Pair<String, () -> Unit>> = emptyList(),
     onClick: () -> Unit,
 ) {
-    val container = color ?: MaterialTheme.colorScheme.secondaryContainer
+    val container = color ?: kindContainer("tag")
     val copy = rememberCopier()
     var menu by remember { mutableStateOf(false) }
     // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白
@@ -311,7 +313,10 @@ internal fun Pill(
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (icon != null) Icon(icon, null, Modifier.size(16.dp))
+                        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
             }
             DropdownMenu(menu, { menu = false }) {
@@ -359,7 +364,7 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.padding(end = 2.dp), style = MaterialTheme.typography.titleSmall)
-            names.forEach { name -> Pill(name, kindContainer("illust")) { onName(name) } }
+            names.forEach { name -> Pill(name, kindContainer("illust"), icon = kindIcon("illust")) { onName(name) } }
         }
         content()
     }
@@ -428,7 +433,7 @@ internal fun SeriesSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
             info.series?.let { name ->
-                Pill(name, actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+                Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

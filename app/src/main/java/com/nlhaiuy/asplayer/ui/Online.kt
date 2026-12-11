@@ -199,6 +199,7 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 kindContainer(kind),
+                icon = kindIcon(kind),
                 actions = model.pillActions(kind, name, id),
             ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
         }
@@ -392,7 +393,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 model.seriesFavorites.entries.toList().forEach { (id, name) ->
-                    Pill(name, actions = listOf("取消收藏" to { model.toggleSeriesFavorite(id, name) })) {
+                    Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = listOf("取消收藏" to { model.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
                         model.onlineSearch(name)
                     }
@@ -413,6 +414,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                     Pill(
                         fav.name,
                         kindContainer(kind),
+                        icon = kindIcon(kind),
                         actions = model.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
@@ -731,13 +733,13 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                 if (work.circle != null || work.voices.isNotEmpty() || series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, kindContainer("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
+                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
                             work.voices.forEach { v ->
-                                Pill(v, kindContainer("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
+                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
                             }
                             model.onlineInfo?.let { i ->
                                 i.series?.takeIf { (model.seriesWorks[i.seriesId]?.size ?: 0) < 2 }?.let { s ->
-                                    Pill("系列 $s", actions = seriesActions(model, i) { runCatching { uriHandler.openUri(it) } }) { model.onlineSearch(s) }
+                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, i) { runCatching { uriHandler.openUri(it) } }) { model.onlineSearch(s) }
                                 }
                             }
                         }

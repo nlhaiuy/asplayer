@@ -117,15 +117,28 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
     }
 }
 
-/** 社团、声优、标签各用一种主题色，一眼分得出来。 */
+/**
+ * 社团、声优、系列、插画、标签各用一种颜色，再配一个小图标：主题色调接近时（比如偏灰的取色）光靠颜色分不清，图标补上。
+ * 标签是最多的一类，用中性的灰；其余各取一个不同色相的容器色。
+ */
 @Composable
 fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
     when (kind) {
         "circle" -> primaryContainer
         "va" -> tertiaryContainer
-        "illust" -> surfaceVariant
-        else -> secondaryContainer
+        "series" -> errorContainer
+        "illust" -> secondaryContainer
+        else -> surfaceContainerHighest
     }
+}
+
+/** 各类标签前面的小图标；普通标签不带。 */
+fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
+    "circle" -> androidx.compose.material.icons.Icons.Rounded.Groups
+    "va" -> androidx.compose.material.icons.Icons.Rounded.Mic
+    "series" -> androidx.compose.material.icons.Icons.Rounded.CollectionsBookmark
+    "illust" -> androidx.compose.material.icons.Icons.Rounded.Brush
+    else -> null
 }
 
 /**

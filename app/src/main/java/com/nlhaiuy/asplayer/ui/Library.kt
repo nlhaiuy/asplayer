@@ -255,7 +255,6 @@ internal fun PillTab(
         )
     }
 }
-
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -280,6 +279,8 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                 androidx.compose.material3.InputChip(
                     selected = false,
                     onClick = { onChange(com.nlhaiuy.asplayer.core.SearchSyntax.remove(query, token)) },
+                    colors = androidx.compose.material3.InputChipDefaults.inputChipColors(containerColor = kindContainer(term.kind.orEmpty())),
+                    leadingIcon = kindIcon(term.kind.orEmpty())?.let { ic -> { Icon(ic, null, Modifier.size(18.dp)) } },
                     label = { Text((if (term.exclude) "排除 " else "") + "$kind · ${term.value}", maxLines = 1) },
                     trailingIcon = { Icon(Icons.Rounded.Close, "删除 ${term.value}", Modifier.size(18.dp)) },
                 )
