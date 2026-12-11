@@ -73,6 +73,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -296,29 +299,31 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
+            // 浅一层的底色加细描边：灰色的标签芯片放进来才看得出形状
             Row(
                 Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                // 芯片排在输入位置前面，单行；芯片多了在自己的区域里横向滚动（最宽占搜索框一半多一点），输入位置始终留得出来
-                if (chips.isNotEmpty()) {
-                    Row(
-                        Modifier.padding(start = 8.dp).widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.6f).dp)
-                            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        chips.forEach { token ->
-                            val term = syntax.parse(token).firstOrNull() ?: return@forEach
-                            SearchChip(term) { onChange(syntax.remove(query, token)) }
-                        }
+                // 芯片和输入位置在同一个横向滚动的行里：加芯片、打字时自动滚到末尾，输入位置始终看得到；两端有渐隐提示还能滑
+                val scroll = androidx.compose.foundation.rememberScrollState()
+                LaunchedEffect(chips.size, value.text) { scroll.animateScrollTo(scroll.maxValue) }
+                Row(
+                    Modifier.weight(1f).fadeEdges(scroll).horizontalScroll(scroll).padding(start = 8.dp, end = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    chips.forEach { token ->
+                        val term = syntax.parse(token).firstOrNull() ?: return@forEach
+                        SearchChip(term) { onChange(syntax.remove(query, token)) }
                     }
-                }
-                Box(Modifier.weight(1f).padding(start = 8.dp), Alignment.CenterStart) {
-                    if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    inner()
+                    Box(Modifier.widthIn(min = 120.dp), Alignment.CenterStart) {
+                        if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        inner()
+                    }
                 }
             }
         },
@@ -499,3 +504,26 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
 private fun LazyListScope.tracks(model: PlayerViewModel, list: List<Track>) {
     itemsIndexed(list, key = { _, t -> t.uri }) { index, _ -> TrackItem(model, list, index) }
 }
+
+/** 横向滚动内容两端的渐隐：还能往那个方向滑时，那一端的内容淡出。 */
+private fun Modifier.fadeEdges(scroll: androidx.compose.foundation.ScrollState, width: androidx.compose.ui.unit.Dp = 16.dp): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = width.toPx()
+            if (scroll.canScrollBackward) {
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w),
+                    size = androidx.compose.ui.geometry.Size(w, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+            if (scroll.canScrollForward) {
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width),
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                    size = androidx.compose.ui.geometry.Size(w, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+        }
