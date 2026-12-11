@@ -132,11 +132,6 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(entry.title, Modifier.weight(1f).padding(top = 2.dp).copyable(entry.title), style = MaterialTheme.typography.titleMedium)
-                    entry.code?.let { code ->
-                        IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
                 }
                 val facts = listOfNotNull(
                     info?.releaseDate,
@@ -179,13 +174,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             entry.circle?.let { c -> Pill(c, kindContainer("circle"), actions = favAction(model, "circle", c)) { search(c) } }
                             entry.voices.forEach { v -> Pill(v, kindContainer("va"), actions = favAction(model, "va", v)) { search(v) } }
-                            // 系列名已并进下面“系列”一栏的标题行；那一栏不显示时（只有一部、没取到）才留这个标签
-                            info?.series?.takeIf { (model.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s -> Pill("系列 $s") { search(s) } }
+                            info?.series?.let { s ->
+                                Pill("系列 $s", actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
+                            }
                         }
                     }
                 }
                 info?.let { i ->
-                    SeriesSection(model, i, onSearch = { search(it) }) { other ->
+                    SeriesSection(model, i) { other ->
                         // 资料库里有就直接打开，否则去 asmr.one
                         val owned = model.works.firstOrNull { it.code == other }
                         if (owned != null) model.openWork(owned.key)
@@ -414,41 +410,14 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
 internal fun SeriesSection(
     model: PlayerViewModel,
     info: com.nlhaiuy.asplayer.core.WorkInfo,
-    onSearch: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val id = info.seriesId ?: return
     androidx.compose.runtime.LaunchedEffect(id) { model.loadSeries(id, info.code) }
     val works = model.seriesWorks[id]
     if (works == null || works.size < 2) return
-    val uriHandler = LocalUriHandler.current
-    val name = info.series.orEmpty()
-    val favorite = id in model.seriesFavorites
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // 标题行：点系列名按它搜索，右边收藏和跳转 DLsite
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "系列 · $name · ${works.size} 部",
-                Modifier.weight(1f).clickable { onSearch(name) },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            IconButton(onClick = { model.toggleSeriesFavorite(id, name) }, Modifier.size(32.dp)) {
-                Icon(
-                    if (favorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                    if (favorite) "取消收藏系列" else "收藏系列",
-                    Modifier.size(20.dp),
-                    tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(
-                onClick = { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") } },
-                Modifier.size(32.dp),
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 查看整个系列", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
+        Text("系列 · ${works.size} 部", style = MaterialTheme.typography.titleSmall)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }) { work ->
@@ -476,4 +445,14 @@ internal fun SeriesSection(
             }
         }
     }
+}
+
+/** 系列标签的长按菜单：收藏或取消收藏这个系列，以及在 DLsite 打开系列页面。 */
+internal fun seriesActions(model: PlayerViewModel, info: com.nlhaiuy.asplayer.core.WorkInfo, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
+    val id = info.seriesId ?: return emptyList()
+    val name = info.series ?: return emptyList()
+    return listOf(
+        (if (id in model.seriesFavorites) "取消收藏" else "收藏") to { model.toggleSeriesFavorite(id, name) },
+        "打开 DLsite 系列页面" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
+    )
 }

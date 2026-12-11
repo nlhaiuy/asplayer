@@ -735,12 +735,16 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                             work.voices.forEach { v ->
                                 Pill(v, kindContainer("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
                             }
-                            series?.takeIf { (model.seriesWorks[model.onlineInfo?.seriesId]?.size ?: 0) < 2 }?.let { s -> Pill("系列 $s") { model.onlineSearch(s) } }
+                            model.onlineInfo?.let { i ->
+                                i.series?.let { s ->
+                                    Pill("系列 $s", actions = seriesActions(model, i) { runCatching { uriHandler.openUri(it) } }) { model.onlineSearch(s) }
+                                }
+                            }
                         }
                     }
                 }
                 model.onlineInfo?.let { i ->
-                    SeriesSection(model, i, onSearch = model::onlineSearch) { other -> other.filter { it.isDigit() }.toLongOrNull()?.let(model::openOnlineById) }
+                    SeriesSection(model, i) { other -> other.filter { it.isDigit() }.toLongOrNull()?.let(model::openOnlineById) }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
