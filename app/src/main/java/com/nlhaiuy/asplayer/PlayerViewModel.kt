@@ -10,6 +10,7 @@ import com.nlhaiuy.asplayer.data.JapaneseClient
 import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.data.Sites
 import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.Rules
