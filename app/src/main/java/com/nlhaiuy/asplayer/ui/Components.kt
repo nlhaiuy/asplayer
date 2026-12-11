@@ -1,6 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,10 +138,10 @@ fun kindContainer(kind: String): Color = with(MaterialTheme.colorScheme) {
 
 /** 各类标签前面的小图标；普通标签不带。 */
 fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
-    "circle" -> androidx.compose.material.icons.Icons.Rounded.Groups
-    "va" -> androidx.compose.material.icons.Icons.Rounded.Mic
-    "series" -> androidx.compose.material.icons.Icons.Rounded.CollectionsBookmark
-    "illust" -> androidx.compose.material.icons.Icons.Rounded.Brush
+    "circle" -> Icons.Rounded.Groups
+    "va" -> Icons.Rounded.Mic
+    "series" -> Icons.Rounded.CollectionsBookmark
+    "illust" -> Icons.Rounded.Brush
     else -> null
 }
 

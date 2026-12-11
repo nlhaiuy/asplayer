@@ -255,7 +255,7 @@ internal fun PillTab(
         )
     }
 }
-@Composable
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
