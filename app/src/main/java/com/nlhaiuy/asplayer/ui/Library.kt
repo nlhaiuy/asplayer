@@ -304,10 +304,9 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                 Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(start = 14.dp, end = 4.dp),
+                    .padding(start = 6.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 // 芯片和输入位置在同一个横向滚动的行里：加芯片、打字时自动滚到末尾，输入位置始终看得到；两端有渐隐提示还能滑
                 val scroll = androidx.compose.foundation.rememberScrollState()
                 LaunchedEffect(chips.size, value.text) { scroll.animateScrollTo(scroll.maxValue) }
@@ -348,7 +347,6 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            kindIcon(kind)?.let { Icon(it, null, Modifier.size(14.dp)) }
             Text(
                 (if (term.exclude) "排除 " else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
                 style = MaterialTheme.typography.labelMedium,

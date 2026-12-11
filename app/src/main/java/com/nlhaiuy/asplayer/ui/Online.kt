@@ -199,7 +199,6 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 kindContainer(kind),
-                icon = kindIcon(kind),
                 actions = model.pillActions(kind, name, id),
             ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
         }
