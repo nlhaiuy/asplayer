@@ -19,10 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -196,22 +196,22 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
     val state = browse.grid
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
     LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp),
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(156.dp),
         state = state,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalItemSpacing = 16.dp,
     ) {
-        items(browse.items, key = { it.key }) { post ->
-            Column(Modifier.clickable { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) }) {
+        items(browse.items, key = { it.key }, contentType = { "work" }) { post ->
+            Column(Modifier.animateItem().clickable { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) }) {
                 Box {
                     Cover(post.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
                     post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
                 }
-                Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }
                 run {
                     Text(
@@ -224,7 +224,7 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = StaggeredGridItemSpan.FullLine, contentType = "footer") {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
                     browse.challenge != null -> ChallengeHint(onVerify)
