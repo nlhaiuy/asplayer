@@ -208,16 +208,28 @@ internal fun RemoteImage(
  */
 @Composable
 fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
-    var loaded by remember(uri) { mutableStateOf(false) }
+    // 详情封面常与列表封面是不同地址（asmr18 列表 img、详情 video poster），
+    // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
+    // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
+    var shown by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         val cap = maxWidth * 3 / 4
-        if (!loaded) {
+        if (shown == null) {
             Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
                 Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
+        }
+        val under = shown
+        if (under != null && under != uri) {
+            RemoteImage(
+                under,
+                Modifier.fillMaxWidth().heightIn(max = cap),
+                contentScale = ContentScale.Fit,
+                adjustBounds = true,
+            )
         }
         if (uri != null) {
             RemoteImage(
@@ -225,7 +237,8 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
                 Modifier.fillMaxWidth().heightIn(max = cap),
                 contentScale = ContentScale.Fit,
                 adjustBounds = true,
-                onLoaded = { loaded = true },
+                onLoaded = { shown = uri },
+                // 新图加载失败就继续显示上一张（或占位），不清空
             )
         }
     }
