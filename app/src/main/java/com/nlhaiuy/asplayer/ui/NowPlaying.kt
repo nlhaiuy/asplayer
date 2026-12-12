@@ -18,7 +18,6 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.ui.text.style.TextAlign
@@ -42,7 +41,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -55,6 +53,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -111,11 +115,11 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
-                Modifier.fillMaxWidth().height(64.dp).offset(x = (-12).dp).then(dismiss),
+                Modifier.fillMaxWidth().height(64.dp).then(dismiss),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.KeyboardArrowDown, "收起") }
@@ -137,12 +141,10 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 回到这首曲子所属的作品页（本地或在线）
-                IconButton(
-                    { if (isOnline) onOpenOnline() else work?.let { onOpenWork(it.key) } },
-                    IconButtonDefaults.shapes(),
-                    enabled = isOnline || work != null,
-                ) { Icon(Icons.Rounded.Album, "作品页") }
+                // 顶部只留队列；查看作品收进标题旁更多菜单（作品名本身也可点）
+                IconButton({ panel = Panel.QUEUE }, IconButtonDefaults.shapes()) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列")
+                }
             }
 
             if (lyrics) {
@@ -192,13 +194,15 @@ private fun activeTint(active: Boolean) =
 @Composable
 private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit) {
     val work = library.workOf(track.uri)
-    Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 track.title,
                 style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                modifier = Modifier.basicMarquee().copyable(track.title),
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.copyable(track.title),
             )
             Text(
                 work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist.orEmpty(),
@@ -209,7 +213,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
                 modifier = Modifier.copyable(work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: work?.circle ?: track.artist),
             )
         }
-        IconButton(onMore, IconButtonDefaults.shapes(), Modifier.offset(x = 12.dp)) { Icon(Icons.Rounded.MoreVert, "更多") }
+        IconButton(onMore, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "更多") }
     }
 }
 
@@ -248,10 +252,24 @@ private fun Progress(playback: PlaybackViewModel, track: Track, onInfo: () -> Un
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
+    // 拖动时间指示：滑杆上方气泡跟随位置显示目标时间；高度常驻预留，拖动时版面不跳
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).height(28.dp)) {
+        if (dragging != null) {
+            Surface(
+                modifier = Modifier.offset(x = (maxWidth - 64.dp) * fraction).size(width = 64.dp, height = 28.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) {
+                    Text(TextRules.time(shown), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
     ValueSlider(
         fraction,
         "播放进度",
-        Modifier.padding(top = 14.dp),
+        Modifier,
         wavy = state.playing && dragging == null,
         onChange = { dragging = it },
         onFinished = {
@@ -375,8 +393,8 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
-    val sources = remember { List(5) { MutableInteractionSource() } }
-    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 12.dp).height(64.dp)) {
+    val sources = remember { List(4) { MutableInteractionSource() } }
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).height(64.dp)) {
       // 五个按钮是一组：按下一个，相邻的让位
       ButtonGroup(overflowIndicator = {}) {
         item { ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词", sources[0], Modifier.animateWidth(sources[0])) { setFloating(it) } }
@@ -389,22 +407,33 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
             else -> "A-B 循环：清除"
         }
         item {
-            FilledIconToggleButton(
-                loop.startMs != null,
-                { playback.cycleAbLoop() },
-                IconButtonDefaults.toggleableShapes(),
-                Modifier.animateWidth(sources[3]).semantics { contentDescription = label },
-                interactionSource = sources[3],
-            ) {
-                Text(
-                    if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
-                    style = MaterialTheme.typography.titleSmall,
-                )
+            ToolbarTooltip(label) {
+                FilledIconToggleButton(
+                    loop.startMs != null,
+                    { playback.cycleAbLoop() },
+                    IconButtonDefaults.toggleableShapes(),
+                    Modifier.animateWidth(sources[3]).semantics { contentDescription = label },
+                    interactionSource = sources[3],
+                ) {
+                    Text(
+                        if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
             }
         }
-        item { ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放队列", sources[4], Modifier.animateWidth(sources[4])) { onPanel(Panel.QUEUE) } }
       }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ToolbarTooltip(label: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) { content() }
 }
 
 @Composable
@@ -416,5 +445,7 @@ private fun ToolbarToggle(
     modifier: Modifier,
     onChange: (Boolean) -> Unit,
 ) {
-    FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes(), modifier, interactionSource = source) { Icon(icon, label) }
+    ToolbarTooltip(label) {
+        FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes(), modifier, interactionSource = source) { Icon(icon, label) }
+    }
 }
