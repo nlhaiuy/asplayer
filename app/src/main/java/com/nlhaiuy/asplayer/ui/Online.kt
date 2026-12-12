@@ -326,7 +326,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     val tileShape = when (source) {
                         "discover" -> MaterialShapes.Clover4Leaf
                         "marks" -> MaterialShapes.Square
-                        "lists" -> MaterialShapes.Diamond
+                        "lists" -> MaterialShapes.Sunny
                         else -> MaterialShapes.Cookie6Sided
                     }
                     Tile(label, icon, tileShape) {

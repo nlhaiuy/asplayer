@@ -167,9 +167,9 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { library.setQuery(it) }
             ShortcutRow(
                 listOf(
-                    Tile("全部", Icons.Outlined.Explore, MaterialShapes.Arch) { shelf = "all" },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Flower) { shelf = "favorites" },
-                    Tile("历史", Icons.Outlined.History, MaterialShapes.Sunny) { shelf = "history" },
+                    Tile("全部", Icons.Outlined.Explore, MaterialShapes.Clover4Leaf) { shelf = "all" },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Square) { shelf = "favorites" },
+                    Tile("历史", Icons.Outlined.History, MaterialShapes.Cookie6Sided) { shelf = "history" },
                 ),
                 Modifier.collapsingHeader(collapse),
             )

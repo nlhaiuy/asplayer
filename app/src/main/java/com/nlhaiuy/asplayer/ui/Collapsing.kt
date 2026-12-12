@@ -153,7 +153,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-/** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），每张显式指定、全应用互不重复。 */
+/** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
     val label: String,
     val icon: ImageVector,
@@ -248,7 +248,7 @@ private fun ButtonGroupScope.tileItem(
             label = "tilePress",
         )
         val shape = remember(index, last) { TileShape(index, last) { press } }
-        // 图标底形由每张卡显式指定（MaterialShapes），不按下标分配，避免不同页面的卡片形状重复
+        // 图标底形全应用统一四个 MaterialShapes，各页面按语义复用
         val poly = tile.shape.toShape()
         // 纯色主题卡片（Material 3 filled card 配色），不放图片、不做模糊，四张一致
         Surface(

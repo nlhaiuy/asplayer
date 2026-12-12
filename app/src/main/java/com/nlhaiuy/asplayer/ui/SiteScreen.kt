@@ -163,9 +163,9 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             }
             ShortcutRow(
                 listOf(
-                    Tile("发现", Icons.Outlined.Explore, MaterialShapes.Oval) { browse.show(SiteQuery.Home) },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.ClamShell) { browse.showShelf("favorites") },
-                    Tile("历史", Icons.Outlined.History, MaterialShapes.Ghostish) { browse.showShelf("history") },
+                    Tile("发现", Icons.Outlined.Explore, MaterialShapes.Clover4Leaf) { browse.show(SiteQuery.Home) },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Square) { browse.showShelf("favorites") },
+                    Tile("历史", Icons.Outlined.History, MaterialShapes.Cookie6Sided) { browse.showShelf("history") },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
