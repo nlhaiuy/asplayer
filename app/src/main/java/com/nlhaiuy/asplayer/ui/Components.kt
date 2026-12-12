@@ -556,7 +556,7 @@ internal fun Header(
 internal fun DirectoryGroupHeader(title: String, count: Int, closed: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -574,8 +574,11 @@ internal fun DirectoryGroupHeader(title: String, count: Int, closed: Boolean, on
 }
 
 /**
- * 目录条目行（音频/视频同结构）：图标区分类型，副标题只留格式/大小，
- * 时长右对齐固定列，字幕弱化为小 CC，已听打勾、正在播放显示进度细条。
+ * 目录条目行（音频/视频同结构），按 Material 3 ListItem 标准间距：
+ * 水平 16dp、图标 24dp、图标与文字间距 16dp、垂直 12dp。
+ * 图标、CC、已听打勾、时长都与标题首行对齐（行顶对齐 + 首行行高内居中）；
+ * 已听/CC/时长各占固定列宽，出现与否都不挤动相邻列。副标题只留格式/大小。
+ * 当前播放只用容器色高亮 + 波形图标，不画行内进度条。
  * [last] 为组内最后一行时底部圆角收尾，组内行间分隔线由调用方在行间插入。
  */
 @Composable
@@ -586,13 +589,12 @@ internal fun DirectoryTrackRow(
     durationText: String?,
     playing: Boolean,
     finished: Boolean,
-    progress: Float?,
     hasSubtitle: Boolean,
     isVideo: Boolean,
     last: Boolean,
     onClick: () -> Unit,
 ) {
-    Column(
+    Row(
         Modifier.fillMaxWidth()
             .background(
                 if (playing) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -600,52 +602,62 @@ internal fun DirectoryTrackRow(
             )
             .clip(if (last) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(0.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                when {
-                    playing -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
-                    isVideo -> androidx.compose.material.icons.Icons.Rounded.PlayArrow
-                    else -> androidx.compose.material.icons.Icons.Rounded.MusicNote
-                },
-                if (isVideo) "视频" else null,
-                tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val line = listOfNotNull(
-                    format?.takeIf { it.isNotEmpty() },
-                    "%.1f MB".format(sizeBytes / 1_048_576.0).takeIf { sizeBytes > 0 },
-                ).joinToString(" · ")
-                if (line.isNotEmpty()) {
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Icon(
+            when {
+                playing -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
+                isVideo -> androidx.compose.material.icons.Icons.Rounded.PlayArrow
+                else -> androidx.compose.material.icons.Icons.Rounded.MusicNote
+            },
+            if (isVideo) "视频" else null,
+            Modifier.size(24.dp),
+            tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val line = listOfNotNull(
+                format?.takeIf { it.isNotEmpty() },
+                "%.1f MB".format(sizeBytes / 1_048_576.0).takeIf { sizeBytes > 0 },
+            ).joinToString(" · ")
+            if (line.isNotEmpty()) {
+                Text(
+                    line,
+                    Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            if (hasSubtitle) {
-                Text("CC", Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        }
+        // 已听标记固定列：听完打勾，未听留空列，CC/时长位置不随之移动
+        Box(Modifier.width(22.dp).padding(top = 3.dp), contentAlignment = Alignment.Center) {
             if (finished && !playing) {
-                Icon(androidx.compose.material.icons.Icons.Rounded.CheckCircle, "已听",
-                    Modifier.size(18.dp).padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-            Text(
-                durationText.orEmpty(),
-                Modifier.width(56.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-            )
-        }
-        if (progress != null && progress > 0f) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(3.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                Icon(
+                    androidx.compose.material.icons.Icons.Rounded.CheckCircle, "已听",
+                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
+        // CC 固定列，与标题首行基线对齐（labelSmall 行高 16dp，首行 24dp，补 4dp 居中）
+        Text(
+            if (hasSubtitle) "CC" else "",
+            Modifier.width(28.dp).padding(top = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        Text(
+            durationText.orEmpty(),
+            Modifier.width(52.dp).padding(top = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
     }
 }
 

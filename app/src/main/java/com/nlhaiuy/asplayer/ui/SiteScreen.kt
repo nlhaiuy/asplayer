@@ -387,7 +387,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost
                     Column {
                         if (index > 0) {
                             androidx.compose.material3.HorizontalDivider(
-                                Modifier.padding(start = 52.dp),
+                                Modifier.padding(start = 56.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant,
                             )
                         }
@@ -398,7 +398,6 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost
                             durationText = TextRules.time(chapter.startSeconds * 1000L),
                             playing = false,
                             finished = false,
-                            progress = null,
                             hasSubtitle = false,
                             isVideo = false,
                             last = index == detail.chapters.lastIndex,

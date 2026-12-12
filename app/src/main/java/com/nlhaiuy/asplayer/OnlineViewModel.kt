@@ -104,6 +104,8 @@ data class OnlineUiState(
     val pagerEpoch: Int = 0,
     val message: String? = null,
     val onlineHost: String = "",
+    /** 已听完的曲目 uri 集合（与本地库同一份记录），目录行打勾用。 */
+    val finishedTracks: Set<String> = emptySet(),
 ) {
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
@@ -151,6 +153,7 @@ class OnlineViewModel(
             seriesFavorites = favoritesRepo.seriesFavorites.value,
             tileCovers = onlineRepo.tileCovers.value,
             onlineHost = accountRepo.host,
+            finishedTracks = library.finished.value,
         )
     )
     val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
@@ -193,6 +196,7 @@ class OnlineViewModel(
         viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
+        viewModelScope.launch { library.finished.collect { v -> update { it.copy(finishedTracks = v) } } }
         // 云端同步来的黑白名单不刷新当前列表：同步可能在滑动中途到达，整表刷新会让
         // 已显示的作品消失。新规则只影响之后取的页（buildPager 的 keep 实时读设置），
         // 用户显式改规则时才主动刷新（applyRulesChange）。

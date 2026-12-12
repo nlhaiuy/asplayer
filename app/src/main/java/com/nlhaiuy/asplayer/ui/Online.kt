@@ -903,7 +903,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         Column {
                             if (index > 0) {
                                 androidx.compose.material3.HorizontalDivider(
-                                    Modifier.padding(start = 52.dp),
+                                    Modifier.padding(start = 56.dp),
                                     color = MaterialTheme.colorScheme.outlineVariant,
                                 )
                             }
@@ -913,9 +913,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 sizeBytes = track.size,
                                 durationText = track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                                 playing = playing,
-                                finished = false,
-                                progress = if (playing && playbackState.playerState.durationMs > 0)
-                                    playbackState.playerState.positionMs.toFloat() / playbackState.playerState.durationMs else null,
+                                finished = track.uri in state.finishedTracks,
                                 hasSubtitle = track.subtitleUri != null,
                                 isVideo = group.video,
                                 last = index == group.tracks.lastIndex,
