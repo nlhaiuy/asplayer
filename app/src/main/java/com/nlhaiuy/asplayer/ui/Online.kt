@@ -652,17 +652,25 @@ private fun WorkGrid(
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
-    // 调试日志：条数变少就是作品消失的现场，记下键、变化前后与加载状态
+    // TEMP-DIAG 临时诊断（作品消失追踪）：记录列表每次变化前后已加载作品 id 集合差异，
+    // 消失的 id、条数、加载状态、滚动位置一起写调试日志。找到根因修复后删除本段（搜 TEMP-DIAG）。
+    // 判读：itemCount 变少=缓存数据真被删/替换；itemCount 不变但已加载集合变少=分页窗口失效重载。
     LaunchedEffect(paging, key) {
         if (paging == null) return@LaunchedEffect
-        var prev = -1
-        snapshotFlow { paging.itemCount }.collect { n ->
-            if (prev >= 0 && n < prev) {
-                DebugLog.log("online", "W") {
-                    "列表条数减少 key=$key $prev->$n refresh=${paging.loadState.refresh} append=${paging.loadState.append}"
+        var prevIds: Set<Long> = emptySet()
+        var prevCount = -1
+        snapshotFlow { paging.itemCount to paging.itemSnapshotList.items.map { it.id } }.collect { (count, ids) ->
+            val idSet = ids.toSet()
+            val gone = prevIds - idSet
+            if (prevCount >= 0 && (gone.isNotEmpty() || count < prevCount)) {
+                DebugLog.log("temp-diag", "W") {
+                    "作品消失 key=$key 条数 $prevCount->$count 已加载 ${prevIds.size}->${idSet.size} " +
+                        "消失id=${gone.take(20)} refresh=${paging.loadState.refresh} append=${paging.loadState.append} " +
+                        "滚动=${grid.firstVisibleItemIndex}+${grid.firstVisibleItemScrollOffset}"
                 }
             }
-            prev = n
+            prevIds = idSet
+            prevCount = count
         }
     }
     PullToRefreshBox(
