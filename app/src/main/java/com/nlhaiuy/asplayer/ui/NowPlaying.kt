@@ -190,7 +190,7 @@ private fun activeTint(active: Boolean) =
     if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
 @Composable
-private fun TitleRow(playback: PlaybackViewModel, track: Track, onMore: () -> Unit) {
+private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit) {
     val work = library.workOf(track.uri)
     Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
