@@ -6,11 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.ButtonGroup
@@ -184,10 +180,6 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
 }
 
 @Composable
-private fun activeTint(active: Boolean) =
-    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-
-@Composable
 private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit) {
     val work = library.workOf(track.uri)
     Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.Top) {
@@ -223,7 +215,7 @@ private fun CurrentLine(playback: PlaybackViewModel, onClick: () -> Unit) {
     // 高度固定为一行，随系统字体缩放
     val height = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
     Box(
-        Modifier.padding(top = 10.dp).fillMaxWidth().height(height)
+        Modifier.padding(top = 8.dp).fillMaxWidth().height(height)
             .clickable(onClickLabel = "显示歌词", onClick = onClick),
         Alignment.CenterStart,
     ) {
@@ -248,25 +240,12 @@ private fun Progress(playback: PlaybackViewModel, track: Track, onInfo: () -> Un
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
-    // 拖动时间指示：滑杆上方气泡跟随位置显示目标时间；高度常驻预留，拖动时版面不跳
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp).height(28.dp)) {
-        if (dragging != null) {
-            Surface(
-                modifier = Modifier.offset(x = (maxWidth - 64.dp) * fraction).size(width = 64.dp, height = 28.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Text(TextRules.time(shown), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-    }
     ValueSlider(
         fraction,
         "播放进度",
-        Modifier,
+        Modifier.padding(top = 8.dp),
         wavy = state.playing && dragging == null,
+        progress = true,
         onChange = { dragging = it },
         onFinished = {
             dragging?.let { if (playbackState.playerState.durationMs > 0) playback.seekTo((it * playbackState.playerState.durationMs).toLong()) }
@@ -297,7 +276,7 @@ private fun Transport(playback: PlaybackViewModel) {
     val sources = remember { List(5) { MutableInteractionSource() } }
     ButtonGroup(
         overflowIndicator = {},
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         item { SeekButton(SKIP_BACK, forward = false, sources[0], Modifier.animateWidth(sources[0])) { playback.skip(-SKIP_BACK) } }
@@ -305,10 +284,10 @@ private fun Transport(playback: PlaybackViewModel) {
             IconButton(
                 playback::previous,
                 IconButtonDefaults.shapes(),
-                Modifier.animateWidth(sources[1]).size(56.dp),
+                Modifier.animateWidth(sources[1]).size(IconButtonDefaults.mediumContainerSize()),
                 interactionSource = sources[1],
             ) {
-                Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(32.dp))
+                Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(IconButtonDefaults.mediumIconSize))
             }
         }
         item { PlayButton(playing, sources[2], Modifier.animateWidth(sources[2]), playback::toggle) }
@@ -316,49 +295,38 @@ private fun Transport(playback: PlaybackViewModel) {
             IconButton(
                 playback::next,
                 IconButtonDefaults.shapes(),
-                Modifier.animateWidth(sources[3]).size(56.dp),
+                Modifier.animateWidth(sources[3]).size(IconButtonDefaults.mediumContainerSize()),
                 interactionSource = sources[3],
             ) {
-                Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(32.dp))
+                Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(IconButtonDefaults.mediumIconSize))
             }
         }
         item { SeekButton(SKIP_FORWARD, forward = true, sources[4], Modifier.animateWidth(sources[4])) { playback.skip(SKIP_FORWARD) } }
     }
 }
 
-/** 暂停时为淡色圆形，播放时为实色圆形；按下时短暂收成圆角。 */
+/** 官方 FilledIconToggleButton 默认形状/配色，图标变换用主题 MotionScheme。 */
 @Composable
 private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modifier: Modifier, onToggle: () -> Unit) {
     val motion = MaterialTheme.motionScheme
     FilledIconToggleButton(
         checked = playing,
         onCheckedChange = { onToggle() },
-        shapes = IconButtonDefaults.toggleableShapes(
-            shape = CircleShape,
-            pressedShape = RoundedCornerShape(14.dp),
-            checkedShape = CircleShape,
-        ),
-        modifier = modifier.size(66.dp),
+        shapes = IconButtonDefaults.toggleableShapes(),
+        modifier = modifier.size(IconButtonDefaults.largeContainerSize()),
         interactionSource = source,
-        colors = IconButtonDefaults.filledIconToggleButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
     ) {
         AnimatedContent(
             playing,
             transitionSpec = {
-                (scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motion.fastEffectsSpec()))
-                    .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motion.fastEffectsSpec()))
+                fadeIn(motion.fastEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec()))
             },
             label = "playPause",
         ) {
             Icon(
                 if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (it) "暂停" else "播放",
-                Modifier.size(32.dp),
+                Modifier.size(IconButtonDefaults.largeIconSize),
             )
         }
     }
@@ -371,12 +339,12 @@ private fun SeekButton(seconds: Int, forward: Boolean, source: MutableInteractio
     IconButton(
         onClick,
         IconButtonDefaults.shapes(),
-        modifier.size(48.dp).semantics { contentDescription = label },
+        modifier.semantics { contentDescription = label },
         interactionSource = source,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Replay, null, Modifier.size(34.dp).scale(if (forward) -1f else 1f, 1f))
-            Text("$seconds", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
+            Icon(Icons.Rounded.Replay, null, Modifier.scale(if (forward) -1f else 1f, 1f))
+            Text("$seconds", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -389,7 +357,7 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
     val sources = remember { List(4) { MutableInteractionSource() } }
-    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).height(64.dp)) {
+    HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp)) {
       // 四个按钮是一组：按下一个，相邻的让位；播放列表在最右
       ButtonGroup(overflowIndicator = {}) {
         item { ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词", sources[0], Modifier.animateWidth(sources[0])) { setFloating(it) } }
