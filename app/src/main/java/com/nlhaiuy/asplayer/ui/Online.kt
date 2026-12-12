@@ -116,7 +116,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
@@ -275,6 +274,11 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         pageCount = { ORDERS.size },
     )
     val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 点当前页签回到顶部（替代回到顶部按钮）；点其他页签正常切换
+    fun scrollTop() {
+        collapse.open()
+        pagerScope.launch { (listRef as? androidx.compose.foundation.lazy.grid.LazyGridState)?.animateScrollToItem(0) }
+    }
     // 滑动停在哪页，哪页的排序就是当前排序（列表键、封面、刷新都以它为准）
     LaunchedEffect(pagerState.currentPage) {
         val order = ORDERS[pagerState.currentPage].first
@@ -353,15 +357,19 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     when (state.onlineSource) {
                         "discover" -> items(ORDERS.size) { index ->
                             SonaTab(ORDERS[index].second, pagerState.currentPage == index) {
-                                pagerScope.launch { pagerState.animateScrollToPage(index) }
+                                if (pagerState.currentPage == index) scrollTop()
+                                else pagerScope.launch { pagerState.animateScrollToPage(index) }
                             }
                         }
                         "marks" -> items(PROGRESS) { (key, label) ->
-                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, state.onlineProgress == key) { online.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
+                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, state.onlineProgress == key) {
+                                if (state.onlineProgress == key) scrollTop()
+                                else { online.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
+                            }
                         }
                         "playlist" -> {
                             item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
-                            item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) {} }
+                            item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
                         }
                         "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
                         else -> Unit
@@ -672,7 +680,6 @@ private fun WorkGrid(
     val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
     PullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
         onRefresh = { paging?.refresh() },
@@ -732,23 +739,6 @@ private fun WorkGrid(
                 }
             }
         }
-    }
-    // 头部收起时，右下角出现一个不显眼的回到顶部按钮（在播放栏上方）
-    androidx.compose.animation.AnimatedVisibility(
-        showTop,
-        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = (LocalBottomInset.current - 4.dp).coerceAtLeast(0.dp)),
-        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
-        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
-    ) {
-        IconButton(
-            {
-                scope.launch {
-                    collapse.open()
-                    grid.animateScrollToItem(0)
-                }
-            },
-            Modifier.size(40.dp),
-        ) { Icon(Icons.Rounded.KeyboardArrowUp, "回到顶部", Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     }
 }

@@ -78,6 +78,7 @@ import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：首页分栏、搜索、作品页与播放。 */
 @Composable
@@ -135,6 +136,8 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun scrollTop() { collapse.open(); scope.launch { browse.grid.animateScrollToItem(0) } }
     if (account) AccountSheet(online) { account = false }
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
@@ -180,13 +183,13 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                     browse.shelf != "home" -> {
                         item { SonaTab("‹ 发现", false) { browse.show(SiteQuery.Home) } }
                         if (browse.shelf == "history") item { SonaTab("清空历史", false) { browse.clearHistory() } }
-                        else item { SonaTab("我的收藏", true) {} }
+                        else item { SonaTab("我的收藏", true) { scrollTop() } }
                     }
                     q is SiteQuery.Term -> {
                         item { SonaTab("‹ 全部", false) { browse.show(SiteQuery.Home) } }
-                        item { SonaTab(q.label, true) {} }
+                        item { SonaTab(q.label, true) { scrollTop() } }
                     }
-                    else -> items(browse.site.tabs) { t -> SonaTab(t.label, browse.tab == t) { browse.show(tab = t) } }
+                    else -> items(browse.site.tabs) { t -> SonaTab(t.label, browse.tab == t) { if (browse.tab == t) scrollTop() else browse.show(tab = t) } }
                 }
             }
         }

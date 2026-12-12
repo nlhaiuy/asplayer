@@ -101,6 +101,7 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
+import kotlinx.coroutines.launch
 
 private enum class LibraryView(val label: String) {
     WORKS("作品"), TRACKS("曲目"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
@@ -148,6 +149,16 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var gridRef by remember { mutableStateOf<LazyGridState?>(null) }
+    val listStates = remember { mutableMapOf<LibraryView, LazyListState>() }
+    fun scrollTop() {
+        collapse.open()
+        scope.launch {
+            if (view == LibraryView.WORKS) gridRef?.animateScrollToItem(0)
+            else listStates[view]?.animateScrollToItem(0)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
@@ -181,7 +192,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                     contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { view = v } } }
+                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { if (view == v) scrollTop() else view = v } } }
                 }
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
@@ -221,7 +232,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                     works.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }.take(10).map { it.key }
                 }
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
-                WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList())
+                WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
             }
             view == LibraryView.TRACKS -> {
                 val matched = remember(works, query) {
@@ -230,14 +241,14 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
                     }
                 }
-                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding) {
+                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }.also { listStates[view] = it }, contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                     tracks(library, playback, matched)
                 }
             }
             else -> {
                 val groups = remember(works, view, query) { facets(works, view, query) }
-                LazyColumn(state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding) {
+                LazyColumn(state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }.also { listStates[view] = it }, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(
@@ -382,9 +393,10 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .sortedByDescending { it.second }
 
 @Composable
-private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
+private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>, onGrid: (LazyGridState) -> Unit = {}) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    LaunchedEffect(gridState) { onGrid(gridState) }
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(156.dp),
