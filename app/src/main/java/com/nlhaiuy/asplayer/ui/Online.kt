@@ -362,7 +362,7 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(model, key, paging, collapse) { listRef = it }
+            else -> WorkGrid(model, navigator, key, paging, collapse) { listRef = it }
         }
         }
     }
@@ -559,6 +559,7 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 @Composable
 private fun WorkGrid(
     model: PlayerViewModel,
+    navigator: Navigator,
     key: String?,
     paging: LazyPagingItems<OnlineWork>?,
     collapse: CollapsingHeaderState,
