@@ -88,6 +88,7 @@ import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.PlaybackService
 import com.nlhaiuy.asplayer.playback.SleepMode
 import com.nlhaiuy.asplayer.update.UpdateManager
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -810,25 +812,88 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var seriesHits by mutableStateOf<List<SeriesHit>?>(null)
 
+    /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（asmr.one 有就只记它；都没有是空列表）。封面上的标记读这个。 */
+    val seriesLookup = mutableStateMapOf<String, List<SeriesHit>>()
+    private val lookupAt = mutableMapOf<String, Long>()
+    /** 结果为 null 表示这次没查准（站点出错或超时），不缓存。 */
+    private val lookupJobs = mutableMapOf<String, Deferred<List<SeriesHit>?>>()
+
+    /** 提前查的并发上限：系列一栏只在后台查看得到的几部，不一口气全发出去。 */
+    private val lookupGate = kotlinx.coroutines.sync.Semaphore(3)
+
+    private companion object {
+        const val FOUND_TTL_MS = 24 * 60 * 60 * 1000L
+        const val MISSING_TTL_MS = 60 * 60 * 1000L
+        const val SITE_TIMEOUT_MS = 4_000L
+        const val ASMR_TIMEOUT_MS = 6_000L
+    }
+
+    /** 查一部作品在哪些站点有：先 asmr.one，有就不再往下；没有才并发查各网页站点，每个站点有超时。结果缓存。 */
+    private suspend fun lookupSeries(code: String): List<SeriesHit> {
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return emptyList()
+        val now = System.currentTimeMillis()
+        seriesLookup[code]?.let { cached ->
+            val ttl = if (cached.isEmpty()) MISSING_TTL_MS else FOUND_TTL_MS
+            if (now - (lookupAt[code] ?: 0L) < ttl) return cached
+        }
+        val job = lookupJobs.getOrPut(code) {
+            viewModelScope.async {
+                val asmr = withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(ASMR_TIMEOUT_MS) { runCatching { OnlineClient.work(id) }.getOrNull() }
+                }
+                if (asmr != null) return@async listOf(SeriesHit(code, "asmr", "asmr.one", work = asmr))
+                // 各站点的错误和超时只当作“这次没查到”，不缓存成“没有”，下次还会再查
+                var unsure = false
+                val found = kotlinx.coroutines.coroutineScope {
+                    Sites.all.map { site ->
+                        async {
+                            val result = kotlinx.coroutines.withTimeoutOrNull(SITE_TIMEOUT_MS) {
+                                runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items }
+                            }
+                            if (result == null || result.isFailure) unsure = true
+                            result?.getOrNull()?.firstOrNull { it.code.equals(code, true) }
+                                ?.let { SeriesHit(code, site.key, site.name, post = it) }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (found.isEmpty() && unsure) null else found
+            }
+        }
+        return try {
+            val result = job.await()
+            if (result != null) {
+                seriesLookup[code] = result
+                lookupAt[code] = System.currentTimeMillis()
+            }
+            result.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        } finally {
+            if (job.isCompleted) lookupJobs.remove(code)
+        }
+    }
+
+    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
+    fun prefetchSeries(codes: List<String>) {
+        codes.forEach { code ->
+            if (code in seriesLookup || code in lookupJobs) return@forEach
+            viewModelScope.launch { lookupGate.withPermit { runCatching { lookupSeries(code) } } }
+        }
+    }
+
     /**
-     * 打开系列里的一部：同时到 asmr.one 和各网页站点按 RJ 号查，查到几个站点就怎么办——
-     * 只有一个就直接跳过去，有多个弹窗让人选，一个都没有就提示。
+     * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
+     * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
      */
     fun openSeriesWork(code: String) {
-        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
         workJob?.cancel()
-        message = "正在各站点查找 $code …"
         workJob = viewModelScope.launch {
-            val hits = kotlinx.coroutines.coroutineScope {
-                val asmr = async(Dispatchers.IO) { runCatching { OnlineClient.work(id) }.getOrNull() }
-                val others = Sites.all.map { site ->
-                    async {
-                        runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items.firstOrNull { it.code.equals(code, true) } }
-                            .getOrNull()?.let { SeriesHit(code, site.key, site.name, post = it) }
-                    }
-                }
-                listOfNotNull(asmr.await()?.let { SeriesHit(code, "asmr", "asmr.one", work = it) }) + others.awaitAll().filterNotNull()
-            }
+            val cached = seriesLookup[code]
+            if (cached == null) message = "正在查找 $code …"
+            val hits = lookupSeries(code)
+            message = null
             when (hits.size) {
                 0 -> message = "没有站点收录 $code，可以在 DLsite 打开"
                 1 -> openSeriesHit(hits.first())

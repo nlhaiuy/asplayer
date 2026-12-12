@@ -51,6 +51,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -451,13 +452,28 @@ internal fun SeriesSection(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // 屏幕上看得到的几部，后台提前查好“哪个站点有”，点的时候就是现成的
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(works) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
+                    .collect { codes -> model.prefetchSeries(codes.filter { it != info.code }) }
+            }
+            androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }) { work ->
                     val current = work.code == info.code
                     Column(Modifier.width(120.dp).clickable(enabled = !current) { onOpen(work.code) }) {
                         Box {
                             Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
                             if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
+                            // 查到了就标出在哪个站点；asmr.one 有的不标，都没有的标“无”
+                            else model.seriesLookup[work.code]?.let { hits ->
+                                val label = when {
+                                    hits.isEmpty() -> "无"
+                                    hits.any { it.siteKey == "asmr" } -> null
+                                    else -> hits.joinToString("·") { it.siteName }
+                                }
+                                if (label != null) CoverTag(label, Modifier.align(Alignment.BottomStart).padding(6.dp))
+                            }
                         }
                         Text(
                             work.title,
