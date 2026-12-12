@@ -3,9 +3,13 @@ package com.nlhaiuy.asplayer.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,6 +78,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
+
+/** 前进/按钮返回/预测性返回统一时长。 */
+internal const val NAV_TRANSITION_MS = 300
+
+/**
+ * 预测性返回预览的缩放终点：上层只缩到 0.9 露出下层。
+ * 官方默认 scaleOut(0.7) + spring 在轻滑时 seek 分数一小段就接近终点，
+ * 页面缩成一截停在画面里（日志最小缩放 0.702、停滞 58ms）。
+ */
+internal const val PREDICTIVE_EXIT_SCALE = 0.9f
+internal const val PREDICTIVE_ENTER_SCALE = 0.95f
 
 @Composable
 private fun Page(content: @Composable () -> Unit) {
@@ -148,12 +163,23 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             else -> Unit
                         }
                     },
-                    // Navigation 3 官方转场接口统一三条路径：默认前进/返回是约 700ms 长淡入淡出、
-                    // predictive back 另带 0.7 缩放，三者不一致造成缩放停留与时长漂移（373-746ms）。
-                    // 统一为同一规格淡入淡出（无缩放）：手势与按钮一致，打断后按同一变换接续。
-                    transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
-                    popTransitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
-                    predictivePopTransitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
+                    // 前进与按钮返回：同一时长淡入淡出。
+                    transitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(NAV_TRANSITION_MS)) },
+                    popTransitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(NAV_TRANSITION_MS)) },
+                    // 预测性返回恢复缩放预览，但与手势进度对齐：NavDisplay 用手势进度
+                    // seek 这条转场，线性 tween 使 seek 分数 = 手势进度，缩放严格跟手——
+                    // 轻滑只缩一点露出下层预览，松手取消原路弹回、确认按剩余比例走完，
+                    // 长滑进度大直接完成；上下层同一时长同一 easing，不会一层先到位停留。
+                    // 下层 zIndex 压低，保证缩小的上层盖在预览页之上。
+                    predictivePopTransitionSpec = {
+                        ContentTransform(
+                            targetContentEnter = fadeIn(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
+                                scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
+                            initialContentExit = fadeOut(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
+                                scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
+                            targetContentZIndex = -1f,
+                        )
+                    },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
