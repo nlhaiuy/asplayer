@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
 
 /** 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。 */
 @Composable
@@ -53,7 +52,7 @@ internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { onOpen(index) },
             ) {
-                AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
     }
@@ -93,8 +92,8 @@ private fun ZoomableImage(url: String) {
             (offset.y + pan.y).coerceIn(-maxY, maxY),
         )
     }
-    AsyncImage(
-        url, null,
+    RemoteImage(
+        url,
         Modifier.fillMaxSize()
             .onSizeChanged { box = it }
             .pointerInput(Unit) {

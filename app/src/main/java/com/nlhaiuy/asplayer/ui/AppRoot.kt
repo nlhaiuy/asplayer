@@ -48,7 +48,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,14 +56,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.asplayer.PlayerViewModel
+import kotlinx.serialization.Serializable
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
 
-/** 没有底栏：音声库是首页，设置和作品页叠在其上。 */
+/** Navigation 3 的目的地。没有底栏：音声库是首页，设置和作品页叠在其上。 */
+@Serializable
+private data object LibraryKey : NavKey
+
+@Serializable
+private data object OnlineKey : NavKey
+
+@Serializable
+private data class WorkKey(val key: String) : NavKey
+
+@Serializable
+private data object SettingsKey : NavKey
+
+@Serializable
+private data object PickerKey : NavKey
+
 @Composable
 fun AppRoot(model: PlayerViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
@@ -78,25 +100,69 @@ fun AppRoot(model: PlayerViewModel) {
         }
     }
     val openWork = model.openWorks.lastOrNull()?.let(model::work)
-    // 离开首页再回来时保留分页与滚动位置
-    val screens = rememberSaveableStateHolder()
     val mini = model.state.track != null && !picking
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // 返回栈由当前状态推导：来源页（本地/在线/作品）在底，设置与文件夹选择叠在其上。
+    // NavDisplay 负责渲染、转场动画、预测性返回与每页的保存状态。
+    val backStack = rememberNavBackStack(LibraryKey)
+    val desired = buildList<NavKey> {
+        add(
+            when {
+                model.online -> OnlineKey
+                openWork != null -> WorkKey(openWork.key)
+                else -> LibraryKey
+            },
+        )
+        if (settings) add(SettingsKey)
+        if (picking) add(PickerKey)
+    }
+    LaunchedEffect(desired) {
+        if (backStack.toList() != desired) {
+            backStack.clear()
+            backStack.addAll(desired)
+        }
+    }
 
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
-                when {
-                    picking -> FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
-                    settings -> screens.SaveableStateProvider("settings") {
-                        SettingsScreen(model, { settings = false }) { picking = true }
-                    }
-                    model.online -> OnlineHost(model) { settings = true }
-                    openWork != null -> WorkScreen(model, openWork)
-                    else -> screens.SaveableStateProvider("library") {
-                        LibraryScreen(model, onSettings = { settings = true }) { picking = true }
-                    }
-                }
+                NavDisplay(
+                    backStack = backStack,
+                    onBack = {
+                        when (backStack.lastOrNull()) {
+                            PickerKey -> picking = false
+                            SettingsKey -> settings = false
+                            is WorkKey -> model.closeWork()
+                            OnlineKey -> when {
+                                model.site == "asmr" && model.onlineWork != null -> model.backFromOnlineWork()
+                                model.onlineBackStack.isNotEmpty() -> model.onlineBack()
+                                else -> model.selectSource("local")
+                            }
+                            else -> Unit
+                        }
+                    },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator(),
+                    ),
+                    entryProvider = entryProvider {
+                        entry<LibraryKey> {
+                            LibraryScreen(model, onSettings = { settings = true }) { picking = true }
+                        }
+                        entry<OnlineKey> { OnlineHost(model) { settings = true } }
+                        entry<WorkKey> { key ->
+                            model.work(key.key)?.let { WorkScreen(model, it) }
+                                ?: LibraryScreen(model, onSettings = { settings = true }) { picking = true }
+                        }
+                        entry<SettingsKey> {
+                            SettingsScreen(model, { settings = false }) { picking = true }
+                        }
+                        entry<PickerKey> {
+                            FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
+                        }
+                    },
+                )
             }
 
             if (mini) {
@@ -108,10 +174,6 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && !picking && model.online && model.site == "asmr" && model.onlineWork != null) { model.backFromOnlineWork() }
-            BackHandler(enabled = !expanded && !picking && !settings && model.online && model.site == "asmr" && model.onlineWork == null && model.onlineBackStack.isNotEmpty()) { model.onlineBack() }
-            BackHandler(enabled = !expanded && !picking && settings) { settings = false }
-            BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork != null) { model.closeWork() }
             BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork == null && model.localBackStack.isNotEmpty()) { model.localBack() }
 
             AnimatedVisibility(

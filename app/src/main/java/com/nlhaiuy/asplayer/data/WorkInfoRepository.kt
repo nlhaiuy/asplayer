@@ -8,8 +8,7 @@ import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.core.obj
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Request
 
 /** DLsite 作品资料与封面的获取和缓存。全部方法须在后台线程调用。 */
 object WorkInfoRepository {
@@ -114,19 +113,17 @@ object WorkInfoRepository {
 
     /** 404 返回 null，其他错误抛异常（下次再试）。 */
     private fun get(url: String): ByteArray? {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        return try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
-            connection.setRequestProperty("Cookie", "adultchecked=1")
-            when (val status = connection.responseCode) {
-                200 -> connection.inputStream.use { it.readBytes() }
+        val request = Request.Builder().url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+            .header("Cookie", "adultchecked=1")
+            .build()
+        return Http.client(10, 15).newCall(request).execute().use { response ->
+            when (response.code) {
+                200 -> response.body?.bytes()
                 404 -> null
-                else -> throw java.io.IOException("HTTP $status")
+                else -> throw java.io.IOException("HTTP ${response.code}")
             }
-        } finally {
-            connection.disconnect()
         }
     }
+
 }

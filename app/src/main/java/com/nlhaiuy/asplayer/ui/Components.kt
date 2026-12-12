@@ -103,7 +103,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
+import androidx.compose.ui.viewinterop.AndroidView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.request.target.Target
 
 /** 盖在封面上的小标签。 */
 @Composable
@@ -163,6 +170,65 @@ fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = w
 }
 
 /**
+ * Glide 加载图片（本地文件、content 地址、网络封面都行）。
+ * 用 ImageView 承载，尺寸与裁剪交给 Glide 按控件大小解码，避免大图全尺寸进内存。
+ */
+@Composable
+internal fun RemoteImage(
+    uri: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    adjustBounds: Boolean = false,
+    onLoaded: () -> Unit = {},
+    onError: () -> Unit = {},
+) {
+    AndroidView(
+        factory = { context ->
+            ImageView(context).apply {
+                scaleType = when (contentScale) {
+                    ContentScale.Fit, ContentScale.Inside -> ImageView.ScaleType.FIT_CENTER
+                    ContentScale.FillBounds -> ImageView.ScaleType.FIT_XY
+                    ContentScale.FillWidth -> ImageView.ScaleType.FIT_START
+                    ContentScale.FillHeight -> ImageView.ScaleType.FIT_END
+                    else -> ImageView.ScaleType.CENTER_CROP
+                }
+                this.adjustViewBounds = adjustBounds
+            }
+        },
+        modifier = modifier,
+        update = { view ->
+            if (view.tag != uri) {
+                view.tag = uri
+                if (uri == null) {
+                    Glide.with(view).clear(view)
+                    view.setImageDrawable(null)
+                } else {
+                    Glide.with(view).load(uri)
+                        .listener(object : RequestListener<Drawable> {
+                            override fun onLoadFailed(
+                                e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean,
+                            ): Boolean {
+                                onError()
+                                return false
+                            }
+
+                            override fun onResourceReady(
+                                resource: Drawable, model: Any, target: Target<Drawable>?,
+                                dataSource: DataSource, isFirstResource: Boolean,
+                            ): Boolean {
+                                onLoaded()
+                                return false
+                            }
+                        })
+                        .into(view)
+                }
+            }
+        },
+        onRelease = { view -> Glide.with(view).clear(view) },
+    )
+}
+
+/**
  * 作品页的封面：宽度铺满，高度按图片本身的比例；4:3 既是占位框的比例，也是最高的限制。
  * 更高的图用 Fit 完整显示，两边留出底色。
  */
@@ -180,11 +246,12 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
             }
         }
         if (uri != null) {
-            AsyncImage(
-                uri, null,
+            RemoteImage(
+                uri,
                 Modifier.fillMaxWidth().heightIn(max = cap),
                 contentScale = ContentScale.Fit,
-                onState = { loaded = it is coil3.compose.AsyncImagePainter.State.Success },
+                adjustBounds = true,
+                onLoaded = { loaded = true },
             )
         }
     }
@@ -205,7 +272,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {
-            AsyncImage(uri, null, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })
+            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })
         }
     }
 }

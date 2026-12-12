@@ -18,9 +18,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import org.json.JSONTokener
-import java.net.HttpURLConnection
-import java.net.URL
+import com.nlhaiuy.asplayer.core.Json
+import okhttp3.Request
 import kotlin.coroutines.resume
 
 /** 需要人通过 Cloudflare 的验证（验证码）才能继续。 */
@@ -81,21 +80,17 @@ object JapaneseClient {
     }
 
     private fun plain(url: String): Plain {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 10_000
-            c.readTimeout = 20_000
-            c.setRequestProperty("User-Agent", userAgent())
-            c.setRequestProperty("Accept", "text/html,application/xhtml+xml")
-            val code = c.responseCode
-            return when {
-                code == 404 -> Plain.NotFound
-                code == 403 && c.getHeaderField("cf-mitigated") == "challenge" -> Plain.Challenged
-                code in 200..299 -> Plain.Page(c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
-                else -> throw JapaneseException("网站返回 $code")
+        val request = Request.Builder().url(url)
+            .header("User-Agent", userAgent())
+            .header("Accept", "text/html,application/xhtml+xml")
+            .build()
+        return Http.client(10, 20).newCall(request).execute().use { response ->
+            when {
+                response.code == 404 -> Plain.NotFound
+                response.code == 403 && response.header("cf-mitigated") == "challenge" -> Plain.Challenged
+                response.code in 200..299 -> Plain.Page(response.body?.bytes()?.toString(Charsets.UTF_8).orEmpty())
+                else -> throw JapaneseException("网站返回 ${response.code}")
             }
-        } finally {
-            c.disconnect()
         }
     }
 
@@ -123,7 +118,7 @@ object JapaneseClient {
                         }
                         view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                             // 返回值是 JSON 编码的字符串
-                            val html = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: raw.orEmpty()
+                            val html = runCatching { Json.parse(raw.orEmpty()) as? String }.getOrNull() ?: raw.orEmpty()
                             if (cont.isActive) cont.resume(html)
                             view.destroy()
                         }
