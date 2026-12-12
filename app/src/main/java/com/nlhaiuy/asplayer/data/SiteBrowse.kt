@@ -10,7 +10,6 @@ import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.obj
 import com.nlhaiuy.asplayer.core.sitePostOf
-import com.nlhaiuy.asplayer.core.toMap
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
@@ -20,12 +19,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import androidx.room.withTransaction
 
 /** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
 class SiteBrowse(
     val site: Site,
     private val scope: CoroutineScope,
     private val store: Store,
+    private val db: OnlineDb,
     /** 全局黑白名单：返回 true 的作品不出现在首页和搜索列表里（自己收藏、看过的不受影响）。 */
     private val hide: (SitePost) -> Boolean = { false },
 ) {
@@ -35,13 +36,55 @@ class SiteBrowse(
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
     var shelf by mutableStateOf("home")
         private set
-    val favorites = mutableStateListOf<SitePost>().also { it.addAll(loadShelf("favorites")) }
-    val history = mutableStateListOf<SitePost>().also { it.addAll(loadShelf("history")) }
+    /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */
+    val favorites = mutableStateListOf<SitePost>()
+    val history = mutableStateListOf<SitePost>()
 
-    private fun loadShelf(name: String): List<SitePost> =
+    init {
+        // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
+        // 免得用户清空历史后重启又被旧数据灌回来。
+        scope.launch {
+            for (name in listOf("favorites", "history")) {
+                runCatching {
+                    if (db.siteShelfDao().count(site.key, name) == 0) {
+                        val legacy = loadLegacyShelf(name)
+                        if (legacy.isNotEmpty()) {
+                            db.siteShelfDao().insertAll(legacy.mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) })
+                        }
+                        store.saveSiteShelf(site.key, name, "[]")
+                    }
+                }
+            }
+        }
+        scope.launch {
+            db.siteShelfDao().flow(site.key, "favorites").collect { rows ->
+                favorites.clear(); favorites.addAll(rows.map { it.toPost() })
+                if (shelf == "favorites") { items.clear(); items.addAll(favorites) }
+            }
+        }
+        scope.launch {
+            db.siteShelfDao().flow(site.key, "history").collect { rows ->
+                history.clear(); history.addAll(rows.map { it.toPost() })
+                if (shelf == "history") { items.clear(); items.addAll(history) }
+            }
+        }
+    }
+
+    private fun loadLegacyShelf(name: String): List<SitePost> =
         runCatching { Json.parse(store.siteShelf(site.key, name)).list().mapNotNull { it.obj()?.let(::sitePostOf) } }.getOrDefault(emptyList())
 
-    private fun saveShelf(name: String, list: List<SitePost>) = store.saveSiteShelf(site.key, name, Json.write(list.map { it.toMap() }))
+    /** 整架替换写回 Room（收藏/历史最多百来条，事务里删后插入即可）；本地镜像已先行更新。 */
+    private fun saveShelf(name: String, list: List<SitePost>) {
+        val rows = list.mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) }
+        scope.launch {
+            runCatching {
+                db.withTransaction {
+                    db.siteShelfDao().clear(site.key, name)
+                    db.siteShelfDao().insertAll(rows)
+                }
+            }
+        }
+    }
 
     fun isFavorite(p: SitePost) = favorites.any { it.key == p.key }
 
