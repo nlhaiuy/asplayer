@@ -1,5 +1,9 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.runtime.getValue
+
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,9 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.sp
 import com.nlhaiuy.asplayer.BuildConfig
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.update.ShizukuState
 import com.nlhaiuy.asplayer.update.UpdateManager
 import com.nlhaiuy.asplayer.update.UpdateState
@@ -66,19 +69,20 @@ private fun RowButton(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun Note(text: String) {
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
-fun UpdateDialog(model: PlayerViewModel) {
-    val updates = model.updates
+fun UpdateDialog(playback: PlaybackViewModel) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val updates = playback.updates
     val ready = updates.state as? UpdateState.Ready ?: return
     if (!updates.prompt) return
     AlertDialog(
         onDismissRequest = { updates.prompt = false },
         title = { Text("发现新版本 ${ready.name}") },
         text = {
-            Text(if (model.state.playing) "安装时应用会关闭，正在播放的音频将停止。" else "安装时应用会关闭。")
+            Text(if (playbackState.playerState.playing) "安装时应用会关闭，正在播放的音频将停止。" else "安装时应用会关闭。")
         },
         confirmButton = { TextButton(updates::installNow, ButtonDefaults.shapes()) { Text("安装") } },
         dismissButton = { TextButton({ updates.prompt = false }, ButtonDefaults.shapes()) { Text("稍后") } },
@@ -87,8 +91,9 @@ fun UpdateDialog(model: PlayerViewModel) {
 
 /** 下载、安装更新时在顶部给一个不挡内容的提示。 */
 @Composable
-fun UpdateBanner(model: PlayerViewModel, modifier: Modifier = Modifier) {
-    val state = model.updates.state
+fun UpdateBanner(playback: PlaybackViewModel, modifier: Modifier = Modifier) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val state = playback.updates.state
     val text = when (state) {
         is UpdateState.Downloading -> "正在下载更新 ${(state.progress * 100).toInt()}%"
         UpdateState.Installing -> "正在安装更新…"

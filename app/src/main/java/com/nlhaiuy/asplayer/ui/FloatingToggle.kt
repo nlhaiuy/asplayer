@@ -8,19 +8,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
 
 /** 返回悬浮歌词开关；缺少悬浮窗权限时先跳转系统设置授权。 */
 @Composable
-fun rememberFloatingToggle(model: PlayerViewModel): (Boolean) -> Unit {
+fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
     val context = LocalContext.current
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     fun enable() {
-        model.updateFloating { it.copy(enabled = true, locked = false) }
-        if (model.cues.isEmpty()) toast("当前曲目没有歌词，有歌词时才显示")
-        else if (!model.state.playing) toast("悬浮歌词将在播放时显示")
+        playback.updateFloating { it.copy(enabled = true, locked = false) }
+        if (playback.uiState.value.cues.isEmpty()) toast("当前曲目没有歌词，有歌词时才显示")
+        else if (!playback.uiState.value.playerState.playing) toast("悬浮歌词将在播放时显示")
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -29,7 +29,7 @@ fun rememberFloatingToggle(model: PlayerViewModel): (Boolean) -> Unit {
 
     return { enabled ->
         when {
-            !enabled -> model.updateFloating { it.copy(enabled = false) }
+            !enabled -> playback.updateFloating { it.copy(enabled = false) }
             Settings.canDrawOverlays(context) -> enable()
             else -> {
                 toast("请允许 ASPlayer 显示在其他应用上层")

@@ -2,6 +2,8 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,7 +55,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
@@ -267,8 +268,20 @@ private fun ButtonGroupScope.tileItem(
                 ) { id ->
                     if (id != null) {
                         Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
-                            Cover(id, Modifier.matchParentSize(), corner = 0.dp)
-                            Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
+                            // 封面本身高斯模糊（官方 Modifier.blur，RenderEffect 需 API 31+），
+                            // 再叠一层半透明 surface 保可读；文字与图标在模糊层之上，不参与模糊。
+                            // API 31 以下 blur 无效，降级为更厚的半透明底色（原来的蒙板做法）。
+                            val canBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                            Cover(
+                                id,
+                                Modifier.matchParentSize().then(
+                                    if (canBlur) Modifier.blur(16.dp, BlurredEdgeTreatment.Unbounded) else Modifier,
+                                ),
+                                corner = 0.dp,
+                            )
+                            val overlay = MaterialTheme.colorScheme.surface
+                                .copy(alpha = if (canBlur) 0.35f else 0.6f)
+                            Box(Modifier.matchParentSize().drawBehind { drawRect(overlay) })
                         }
                     }
                 }
@@ -284,7 +297,7 @@ private fun ButtonGroupScope.tileItem(
                     }
                     Text(
                         tile.label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

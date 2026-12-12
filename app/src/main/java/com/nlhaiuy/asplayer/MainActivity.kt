@@ -5,31 +5,46 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.ui.AppRoot
 import com.nlhaiuy.asplayer.ui.AppTheme
 
 class MainActivity : ComponentActivity() {
-    private val model: PlayerViewModel by viewModels()
+    private val playback: PlaybackViewModel by viewModels {
+        PlaybackViewModel.factory((application as AsplayerApp).container)
+    }
+    private val online: OnlineViewModel by viewModels {
+        OnlineViewModel.factory((application as AsplayerApp).container)
+    }
+    private val library: LibraryViewModel by viewModels {
+        LibraryViewModel.factory((application as AsplayerApp).container)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AppTheme(model.settings.theme) {
+            val libraryState by library.uiState.collectAsStateWithLifecycle()
+            AppTheme(libraryState.settings.theme) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalUriHandler provides androidx.compose.runtime.remember { com.nlhaiuy.asplayer.ui.InAppBrowser(this@MainActivity) },
-                ) { AppRoot(model) }
+                ) { AppRoot(playback, online, library) }
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        model.onForeground()
+        playback.onForeground()
+        library.onForeground()
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) model.onBackground()
+        if (!isChangingConfigurations) {
+            playback.onBackground()
+            library.onBackground()
+        }
     }
 }

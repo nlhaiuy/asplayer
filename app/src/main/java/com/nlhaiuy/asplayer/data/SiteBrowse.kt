@@ -1,6 +1,6 @@
 package com.nlhaiuy.asplayer.data
 
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +29,7 @@ class SiteBrowse(
     private val hide: (SitePost) -> Boolean = { false },
 ) {
     val items = mutableStateListOf<SitePost>()
-    val grid = LazyStaggeredGridState()
+    val grid = LazyGridState()
 
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
     var shelf by mutableStateOf("home")

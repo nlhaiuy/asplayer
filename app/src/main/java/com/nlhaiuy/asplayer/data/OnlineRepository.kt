@@ -82,7 +82,20 @@ class OnlineRepository(
         return SearchSyntax.blocked(block, SearchSyntax.parse(settings.current.allowWords), fields)
     }
 
+    /** 是否停留在在线模式、上次用的站点（存盘，启动时恢复）。 */
+    var onlineMode: Boolean
+        get() = store.onlineMode
+        set(value) { store.onlineMode = value }
+
+    var onlineSite: String
+        get() = store.onlineSite
+        set(value) { store.onlineSite = value }
+
     fun cover(id: Long): String = client.cover(id)
+
+    fun toast(text: String) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     fun japaneseUserAgent(): String = japaneseClient.userAgent()
 
@@ -190,6 +203,7 @@ class OnlineRepository(
     /** 结果为 null 表示这次没查准（站点出错或超时），不缓存。 */
     private val lookupJobs = mutableMapOf<String, Deferred<List<SeriesHit>?>>()
 
+
     /** 提前查的并发上限：系列一栏只在后台查看得到的几部，不一口气全发出去。 */
     private val lookupGate = Semaphore(3)
 
@@ -247,7 +261,8 @@ class OnlineRepository(
         }
     }
 
-    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
+
+    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的（封面不显示查询标记）。 */
     fun prefetchSeries(codes: List<String>) {
         codes.forEach { code ->
             if (code in _seriesLookup.value || code in lookupJobs) return@forEach

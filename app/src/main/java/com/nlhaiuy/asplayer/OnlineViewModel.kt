@@ -1,0 +1,789 @@
+package com.nlhaiuy.asplayer
+
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import com.nlhaiuy.asplayer.core.CatalogItem
+import com.nlhaiuy.asplayer.core.Favorite
+import com.nlhaiuy.asplayer.core.Fields
+import com.nlhaiuy.asplayer.core.OnlineFilters
+import com.nlhaiuy.asplayer.core.OnlineGroup
+import com.nlhaiuy.asplayer.core.OnlineMarks
+import com.nlhaiuy.asplayer.core.OnlinePage
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
+import com.nlhaiuy.asplayer.core.OnlineTracks
+import com.nlhaiuy.asplayer.core.OnlineWork
+import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.SearchSyntax
+import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.WorkInfo
+import com.nlhaiuy.asplayer.data.AccountRepository
+import com.nlhaiuy.asplayer.data.AppContainer
+import com.nlhaiuy.asplayer.data.FavoritesRepository
+import com.nlhaiuy.asplayer.data.LibraryRepository
+import com.nlhaiuy.asplayer.data.OnlineException
+import com.nlhaiuy.asplayer.data.OnlineRepository
+import com.nlhaiuy.asplayer.data.PlaybackRepository
+import com.nlhaiuy.asplayer.data.SeriesHit
+import com.nlhaiuy.asplayer.data.Settings
+import com.nlhaiuy.asplayer.data.SettingsRepository
+import com.nlhaiuy.asplayer.data.SiteBrowse
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 在线浏览的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
+ * 账号、收藏、系列收藏、快捷卡片封面、系列查找结果来自 Repository 的共享状态，
+ * 这里镜像进 UiState；其余是在线页自己的浏览状态。
+ */
+data class OnlineUiState(
+    val settings: Settings = Settings(),
+    /** 是否停留在在线（asmr.one/网页站点）模式。 */
+    val online: Boolean = false,
+    /** 在线页的站点：asmr（asmr.one）或 jp、a18。 */
+    val site: String = "asmr",
+    val account: String? = null,
+    val favorites: List<Favorite> = emptyList(),
+    val seriesFavorites: Map<String, String> = emptyMap(),
+    val tileCovers: Map<String, Long> = emptyMap(),
+    val seriesLookup: Map<String, List<SeriesHit>> = emptyMap(),
+    /** 浏览来源：discover 发现 / favorites 收藏 / marks 收听标记 / lists 播放列表一览 / playlist 某个列表。 */
+    val onlineSource: String = "discover",
+    val onlineQuery: String = "",
+    val onlineOrder: String = "release",
+    val onlineSubtitleOnly: Boolean = false,
+    val onlineFilters: OnlineFilters = OnlineFilters(),
+    /** 搜索框是否展开：点标签搜索时展开，让人看到条件并能继续叠加。 */
+    val onlineSearchOpen: Boolean = false,
+    val onlineProgress: String = "marked",
+    val onlinePlaylist: OnlinePlaylist? = null,
+    /** 不分页的列表（历史）内容。 */
+    val onlineWorks: List<OnlineWork> = emptyList(),
+    val onlineTotal: Int = 0,
+    val onlineLoading: Boolean = false,
+    val onlineError: String? = null,
+    val onlineWork: OnlineWork? = null,
+    /** 作品文件里的插图，随文件树一起加载。 */
+    val onlineImages: List<String> = emptyList(),
+    val onlineGroups: List<OnlineGroup>? = null,
+    val onlineWorkError: String? = null,
+    /** 当前在线作品的 DLsite 资料，用来补剧本、插画等站内没有的信息。 */
+    val onlineInfo: WorkInfo? = null,
+    val workMarks: OnlineMarks? = null,
+    /** 站内标签、声优、社团目录，登录后才取得到。 */
+    val onlineCatalog: List<CatalogItem>? = null,
+    val playlists: List<OnlinePlaylist>? = null,
+    val playlistsError: String? = null,
+    /** 列表封面：列表编号 → 封面作品的站内编号。 */
+    val playlistCovers: Map<String, Long> = emptyMap(),
+    /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
+    val progressCounts: Map<String, Int> = emptyMap(),
+    /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
+    val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
+    /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
+    val seriesLoading: Set<String> = emptySet(),
+    /** 系列里的一部在多个站点都找到了：弹窗让人选去哪个。 */
+    val seriesHits: List<SeriesHit>? = null,
+    /** 系列里的一部在其他站点没找到：弹窗提示，可跳转 DLsite 作品页。 */
+    val seriesNotFound: String? = null,
+    /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
+    val pagerEpoch: Int = 0,
+    val message: String? = null,
+    val onlineHost: String = "",
+) {
+    /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
+    val currentSource: String get() = if (!online) "local" else site
+
+    /**
+     * 当前列表的缓存键：来源加上决定内容的条件（搜索词、排序、筛选、进度、目录、屏蔽词）。
+     * 条件相同就命中同一份缓存。历史（本地）和列表（目录）不分页，返回 null。
+     */
+    val onlineKey: String?
+        get() = when (onlineSource) {
+            "history", "lists" -> null
+            "favorites" -> "fav"
+            "marks" -> "marks|$onlineProgress"
+            "playlist" -> "pl|${onlinePlaylist?.id}"
+            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}|${settings.blockWords.hashCode()}|${settings.allowWords.hashCode()}"
+        }
+}
+
+/** 从正在播放的曲目回到所属作品页的目标，界面层据此入栈。 */
+data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
+
+/**
+ * 在线浏览 ViewModel（官方 UDF）：UiState 经 StateFlow 暴露，
+ * 界面事件从这里的函数进入，数据与共享状态都在 Repository 层。
+ * 系列跨站跳转归这里；导航本身由界面层 Navigator 操作，这里只准备状态并回调目标。
+ */
+class OnlineViewModel(
+    private val onlineRepo: OnlineRepository,
+    private val accountRepo: AccountRepository,
+    private val favoritesRepo: FavoritesRepository,
+    private val settingsRepo: SettingsRepository,
+    private val playbackRepo: PlaybackRepository,
+    private val library: LibraryRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        OnlineUiState(
+            settings = settingsRepo.current,
+            online = onlineRepo.onlineMode,
+            site = onlineRepo.onlineSite,
+            account = accountRepo.current,
+            favorites = favoritesRepo.favorites.value,
+            seriesFavorites = favoritesRepo.seriesFavorites.value,
+            tileCovers = onlineRepo.tileCovers.value,
+            onlineHost = accountRepo.host,
+        )
+    )
+    val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
+
+    private fun update(transform: (OnlineUiState) -> OnlineUiState) = _uiState.update(transform)
+
+    private val state: OnlineUiState get() = _uiState.value
+
+    /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
+    var switchEnter = false
+
+    /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
+    var onlineWorkScroll: Pair<Int, Int> = 0 to 0
+
+    /**
+     * 作品网格的滚动状态按列表分别放在这里：进作品页再回来、切换页面时状态对象一直在，
+     * 列表内容又来自缓存、条目 key 稳定，位置就自然停在原处。
+     */
+    private val grids = HashMap<String, LazyGridState>()
+
+    fun gridState(key: String?): LazyGridState =
+        grids.getOrPut(key ?: "history") { LazyGridState() }
+
+    /** 已打开过的在线作品缓存：详情目的地按 id 进入时先用缓存撑页面，返回上一部也不重新请求。 */
+    private val onlineWorkCache = HashMap<Long, OnlineWork>()
+
+    /** 详情页状态按作品保留：从系列作品返回上一部时，资料/文件树/插图直接命中，不重载。 */
+    private val onlineInfoCache = HashMap<Long, WorkInfo?>()
+    private val onlineGroupsCache = HashMap<Long, List<OnlineGroup>>()
+    private val onlineImagesCache = HashMap<Long, List<String>>()
+    private var favoriteId: String? = null
+    private var workJob: Job? = null
+    private var catalogJob: Job? = null
+    private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
+
+    init {
+        viewModelScope.launch { settingsRepo.settings.collect { s -> update { it.copy(settings = s) } } }
+        viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
+        viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
+        viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
+        viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
+        viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
+        viewModelScope.launch {
+            favoritesRepo.cloudRulesChanged.collect { filtersChanged ->
+                if (filtersChanged) applyRulesChange()
+            }
+        }
+        onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id)
+        syncFavorites()
+        onlineRepo.browse(state.site)?.show()
+    }
+
+    fun clearMessage() = update { it.copy(message = null) }
+
+    private fun setMessage(value: String?) = update { it.copy(message = value) }
+
+    // ---- 站点与来源切换 ----
+
+    /** 网页抓取站点的浏览状态；asmr.one 没有。 */
+    fun browse(key: String): SiteBrowse? = onlineRepo.browse(key)
+
+    fun cover(id: Long): String = onlineRepo.cover(id)
+
+    fun japaneseUserAgent(): String = onlineRepo.japaneseUserAgent()
+
+    fun switchOnline(value: Boolean) {
+        onlineRepo.onlineMode = value
+        update { it.copy(online = value) }
+    }
+
+    fun selectSource(source: String) {
+        if (source == "local") {
+            switchOnline(false)
+            return
+        }
+        onlineRepo.onlineSite = source
+        update { it.copy(site = source) }
+        switchOnline(true)
+        val browse = onlineRepo.browse(source)
+        if (browse != null && browse.items.isEmpty() && !browse.loading) browse.show()
+    }
+
+    /** 下拉账号图标只在在线站点之间换；切到下一个站点，返回目标站点，界面层据此 showOnline。 */
+    fun switchToNextWebsite(): String {
+        val sites = listOf("asmr", "jp", "a18")
+        val next = if (!state.online) state.site else sites[(sites.indexOf(state.site) + 1) % sites.size]
+        switchEnter = true
+        selectSource(next)
+        return next
+    }
+
+    // ---- 收藏与黑白名单 ----
+
+    fun isFavorite(kind: String, name: String, id: String = "") = favoritesRepo.isFavorite(kind, name, id)
+
+    fun toggleFavorite(kind: String, name: String, id: String = "") =
+        favoritesRepo.toggleFavorite(kind, name, id)
+
+    fun toggleSeriesFavorite(id: String, name: String) = favoritesRepo.toggleSeriesFavorite(id, name)
+
+    fun flushFavorites() = favoritesRepo.flushFavorites()
+
+    private fun syncFavorites() = favoritesRepo.syncFavorites { loadCatalog() }
+
+    fun loadCatalog() {
+        if (state.onlineCatalog != null || state.account == null || catalogJob?.isActive == true) return
+        catalogJob = viewModelScope.launch {
+            val catalog = runCatching {
+                withContext(Dispatchers.IO) { onlineRepo.client.catalog() }
+            }.getOrNull()
+            update { it.copy(onlineCatalog = catalog) }
+            favoritesRepo.resolveFavorites(catalog)
+        }
+    }
+
+    /** 屏蔽一个标签、声优或社团：写进全局黑名单，并立刻从当前列表里去掉。 */
+    fun blockWord(kind: String, name: String) {
+        settingsRepo.update { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
+        favoritesRepo.rulesChanged()
+        onlineRepo.toast("已屏蔽 $name，可在设置里修改")
+    }
+
+    /** 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。 */
+    fun updateFilterWords(block: String, allow: String) {
+        settingsRepo.update { it.copy(blockWords = block.trim(), allowWords = allow.trim()) }
+        favoritesRepo.rulesChanged()
+        applyRulesChange()
+    }
+
+    private fun applyRulesChange() {
+        onlineRepo.refilterBrowses()
+        onlineReload()
+    }
+
+    // ---- 列表 ----
+
+    fun onlineFilter(
+        query: String = state.onlineQuery,
+        order: String = state.onlineOrder,
+        subtitleOnly: Boolean = state.onlineSubtitleOnly,
+        filters: OnlineFilters = state.onlineFilters,
+    ) = update {
+        it.copy(
+            onlineQuery = query,
+            onlineOrder = order,
+            onlineSubtitleOnly = subtitleOnly,
+            onlineFilters = filters,
+        )
+    }
+
+    fun setSearchOpen(open: Boolean) = update { it.copy(onlineSearchOpen = open) }
+
+    /**
+     * 点标签、声优、社团：和发现页里已有的搜索条件叠加（同时满足），已经有就不重复。
+     * 返回叠加后的搜索词，界面层据此叠一个搜索目的地，返回弹栈即恢复上一列表。
+     */
+    fun onlineSearchQuery(token: String): String {
+        val base = if (state.onlineSource == "discover") state.onlineQuery.trim() else ""
+        return if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
+    }
+
+    /** 在线列表目的地进入时按参数对齐状态（来源、搜索词、进度、搜索框）。 */
+    fun applyOnlineList(source: String, query: String, progress: String, search: Boolean) {
+        if (state.onlineSource != source || state.onlineProgress != progress) {
+            onlineShow(source, progress, playlist = if (source == "playlist") state.onlinePlaylist else null)
+        }
+        if (state.onlineQuery != query) onlineFilter(query = query)
+        setSearchOpen(search)
+        if (source == "history") showHistory()
+    }
+
+    /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
+    fun onlineReload() {
+        state.onlineKey?.let { expireOnline(it) }
+    }
+
+    /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
+    private fun expireOnline(prefix: String? = null) {
+        viewModelScope.launch {
+            onlineRepo.expire(prefix)
+            if (prefix == null) pagers.clear() else pagers.keys.removeAll { it.startsWith(prefix) }
+            update { it.copy(pagerEpoch = it.pagerEpoch + 1) }
+        }
+    }
+
+    /** 账号相关的列表（标记、进度、目录）连内容一起清掉：换账号或退出登录时不能留给下一个人看。 */
+    private fun forgetAccountLists() {
+        viewModelScope.launch {
+            onlineRepo.clearAccountLists()
+            pagers.keys.removeAll { it == "fav" || it.startsWith("marks|") || it.startsWith("pl|") }
+            update { it.copy(pagerEpoch = it.pagerEpoch + 1) }
+        }
+    }
+
+    /** 当前列表某个键对应的分页数据：Paging 从 Room 读，缓存过期时向站内取。 */
+    fun onlinePager(key: String): Flow<PagingData<OnlineWork>> =
+        pagers.getOrPut(key) { buildPager(key) }
+
+    /** 发现页某个排序的缓存键：与 [OnlineUiState.onlineKey] 同构，只是排序换成 [order]。 */
+    fun onlineKeyForOrder(order: String): String =
+        "d|${state.onlineQuery}|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}|" +
+            "${state.settings.blockWords.hashCode()}|${state.settings.allowWords.hashCode()}"
+
+    /** 发现页某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
+    fun onlinePagerForOrder(order: String): Flow<PagingData<OnlineWork>> {
+        val key = onlineKeyForOrder(order)
+        return pagers.getOrPut(key) { buildPager(key, order) }
+    }
+
+    fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(key)
+
+    private fun onlineFields(work: OnlineWork) =
+        Fields(work.title, work.code, work.circle, work.voices, work.tags)
+
+    private fun buildPager(key: String, orderOverride: String? = null): Flow<PagingData<OnlineWork>> {
+        val current = state
+        // 指定排序时是发现页 Pager 的某一页：来源按发现页算，排序用该页的，不随当前选中页变
+        val source = if (orderOverride != null) "discover" else current.onlineSource
+        val (query, order, subtitle) = Triple(current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
+        val filters = current.onlineFilters
+        val (progress, list) = current.onlineProgress to current.onlinePlaylist
+        // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
+        val blocked = if (source == "discover") SearchSyntax.parse(current.settings.blockWords) else emptyList()
+        val allowed = SearchSyntax.parse(current.settings.allowWords)
+        return onlineRepo.pager(
+            key = key,
+            keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
+            // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
+            onFirstPage = { kept ->
+                if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
+                    kept.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id) }
+                }
+            },
+            fetch = { page ->
+                when (source) {
+                    "favorites" -> onlineRepo.client.playlistWorks(favoriteList(), page)
+                    "marks" -> onlineRepo.client.reviews(page, progress)
+                    "playlist" -> onlineRepo.client.playlistWorks(list?.id ?: return@pager OnlinePage(emptyList(), 0), page)
+                    else -> onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
+                }.also { accountRepo.rememberHost() }
+            },
+        ).cachedIn(viewModelScope)
+    }
+
+    /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
+    fun onlineShow(source: String, progress: String = state.onlineProgress, playlist: OnlinePlaylist? = null) {
+        update {
+            it.copy(
+                onlineSearchOpen = false,
+                onlineSource = source,
+                onlineProgress = progress,
+                onlinePlaylist = playlist,
+            )
+        }
+        // 点进某个目录，“列表”卡片的封面马上换成这个目录的封面
+        playlist?.let { p ->
+            (p.coverWork.takeIf { it > 0 } ?: state.playlistCovers[p.id])
+                ?.let { onlineRepo.noteTileCover("lists", it) }
+        }
+        closeOnlineWork()
+        when (source) {
+            "history" -> showHistory()
+            "lists" -> {
+                update { it.copy(onlineWorks = emptyList(), onlineLoading = false, onlineError = null) }
+                loadPlaylists()
+            }
+            // 其余来源由界面按缓存键显示：缓存里有就直接用，没有或过期才请求
+            else -> Unit
+        }
+        if (source == "marks") loadProgressCounts()
+    }
+
+    private fun loadProgressCounts() {
+        if (state.account == null) return
+        viewModelScope.launch {
+            PROGRESS.forEach { (key, _) ->
+                launch {
+                    runCatching { withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total } }
+                        .onSuccess { total -> update { it.copy(progressCounts = it.progressCounts + (key to total)) } }
+                }
+            }
+        }
+    }
+
+    fun loadPlaylists() {
+        update { it.copy(playlistsError = null) }
+        viewModelScope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) { onlineRepo.client.playlists() }
+                update { it.copy(playlists = loaded) }
+                val shown = loaded.filter { !it.system && it.count > 0 }
+                shown.forEach { list ->
+                    if (list.coverWork > 0) {
+                        update { it.copy(playlistCovers = it.playlistCovers + (list.id to list.coverWork)) }
+                    } else if (list.id !in state.playlistCovers) launch {
+                        runCatching { withContext(Dispatchers.IO) { onlineRepo.client.playlistWorks(list.id, 1) } }
+                            .getOrNull()?.works?.firstOrNull()?.let { first ->
+                                update { it.copy(playlistCovers = it.playlistCovers + (list.id to first.id)) }
+                                // 目录里的封面慢一步才取到：正好是当前打开的目录，就把卡片封面换成它
+                                if (list.id == state.onlinePlaylist?.id) onlineRepo.noteTileCover("lists", first.id)
+                            }
+                    }
+                }
+                // 还没打开过任何目录时，列表卡片先用第一个目录的封面；打开过的以最近打开的为准
+                if ("lists" !in state.tileCovers) {
+                    shown.firstOrNull()?.let { first ->
+                        state.playlistCovers[first.id]?.let { onlineRepo.noteTileCover("lists", it) }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(playlistsError = e.message ?: "加载失败") }
+            }
+        }
+    }
+
+    /** 默认收藏夹（站内的“标记”列表）。 */
+    private fun favoriteList(): String = favoriteId ?: onlineRepo.client.playlists()
+        .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
+        ?: throw OnlineException("找不到收藏夹")
+
+    private fun showHistory() {
+        val list = onlineRepo.historyWorks()
+        update {
+            it.copy(onlineLoading = false, onlineError = null, onlineWorks = list, onlineTotal = list.size)
+        }
+        onlineRepo.noteTileCover("history", list.firstOrNull()?.id)
+    }
+
+    fun clearOnlineHistory() {
+        onlineRepo.clearHistory()
+        showHistory()
+    }
+
+    // ---- 作品详情 ----
+
+    /** 详情目的地进入时确保数据对得上：已是这部就不动，有缓存用缓存，没有才按 id 请求。 */
+    fun ensureOnlineWork(id: Long) {
+        if (state.onlineWork?.id == id) return
+        val cached = onlineWorkCache[id]
+        if (cached != null) openOnlineWork(cached, record = false) else openOnlineById(id)
+    }
+
+    fun openOnlineWork(work: OnlineWork, record: Boolean = true) {
+        onlineWorkCache[work.id] = work
+        if (record) {
+            onlineRepo.recordHistory(work)
+            if (state.onlineSource == "history") showHistory()
+        }
+        onlineWorkScroll = 0 to 0
+        update {
+            it.copy(
+                onlineWork = work,
+                onlineGroups = onlineGroupsCache[work.id],
+                onlineImages = onlineImagesCache[work.id].orEmpty(),
+                onlineWorkError = null,
+                workMarks = null,
+                onlineInfo = onlineInfoCache[work.id],
+            )
+        }
+        if (state.account != null) loadMarks(work)
+        loadOnlineInfo(work)
+        loadOnlineTracks(work)
+    }
+
+    /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
+    private fun loadOnlineInfo(work: OnlineWork) {
+        if (!state.settings.onlineInfo || work.id in onlineInfoCache) return
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) {
+                onlineRepo.workInfo(work.code, library.localeOf(work.code, state.settings.infoLocale))
+            }
+            onlineInfoCache[work.id] = info
+            if (state.onlineWork?.id == work.id) update { it.copy(onlineInfo = info) }
+        }
+    }
+
+    private fun loadOnlineTracks(work: OnlineWork) {
+        if (work.id in onlineGroupsCache) return
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            try {
+                val nodes = withContext(Dispatchers.IO) { onlineRepo.client.tracks(work.id) }
+                val groups = OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id))
+                val images = OnlineTracks.images(nodes).map { node -> node.url }
+                onlineGroupsCache[work.id] = groups
+                onlineImagesCache[work.id] = images
+                if (state.onlineWork?.id != work.id) return@launch
+                update { it.copy(onlineGroups = groups, onlineImages = images) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (state.onlineWork?.id == work.id) {
+                    update { it.copy(onlineWorkError = e.message ?: "加载失败") }
+                }
+            }
+        }
+    }
+
+    /** 通过其他语言版本的站内编号打开。 */
+    fun openOnlineById(id: Long) {
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            try {
+                val work = withContext(Dispatchers.IO) { onlineRepo.client.work(id) }
+                if (work != null) openOnlineWork(work) else setMessage("站内没有这个版本")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setMessage(e.message)
+            }
+        }
+    }
+
+    fun closeOnlineWork() {
+        workJob?.cancel()
+        update { it.copy(onlineWork = null, onlineGroups = null) }
+    }
+
+    /** DLsite 系列作品列表，详情页的“系列”一栏用。 */
+    fun loadSeries(titleId: String, code: String) {
+        // 已有结果（含空结果）或正在加载就不再取：从系列作品返回时直接命中，不重载。
+        // 底层 WorkInfoRepository 还有 Room 缓存（24 小时），进程重启后也不必联网。
+        if (titleId in state.seriesWorks || titleId in state.seriesLoading) return
+        update { it.copy(seriesLoading = it.seriesLoading + titleId) }
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                onlineRepo.seriesWorks(titleId, library.localeOf(code, state.settings.infoLocale))
+            }
+            update {
+                it.copy(
+                    seriesWorks = it.seriesWorks + (titleId to list),
+                    seriesLoading = it.seriesLoading - titleId,
+                )
+            }
+        }
+    }
+
+    // ---- 系列跨站跳转 ----
+
+    /**
+     * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
+     * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
+     * 跳转是自然入栈：[onHit] 由界面层把详情目的地叠到当前页面上，返回逐层弹回。
+     */
+    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
+    fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
+
+    fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
+        workJob?.cancel()
+        workJob = viewModelScope.launch {
+            if (state.seriesLookup[code] == null) setMessage("正在查找 $code …")
+            val hits = onlineRepo.lookupSeries(code)
+            setMessage(null)
+            when (hits.size) {
+                0 -> update { it.copy(seriesNotFound = code) }
+                1 -> openSeriesHit(hits.first(), onHit)
+                else -> update { it.copy(seriesHits = hits) }
+            }
+        }
+    }
+
+    fun openSeriesHit(hit: SeriesHit, onHit: (SeriesHit) -> Unit) {
+        if (hit.work == null && hit.post == null) return
+        update { it.copy(seriesHits = null, message = null) }
+        if (hit.work != null) {
+            if (!state.online || state.site != "asmr") selectSource("asmr")
+            openOnlineWork(hit.work)
+        } else if (hit.post != null) {
+            selectSource(hit.siteKey)
+            onlineRepo.browse(hit.siteKey)?.open(hit.post)
+        }
+        onHit(hit)
+    }
+
+    fun dismissSeriesHits() = update { it.copy(seriesHits = null) }
+
+    fun dismissSeriesNotFound() = update { it.copy(seriesNotFound = null) }
+
+    /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
+    fun openOnlineFromTrack(uri: String): OnlineTarget? {
+        val target = playbackRepo.onlineTargetOf(uri) ?: return null
+        if (target.postKey != null) {
+            selectSource(target.site)
+            target.post?.let { onlineRepo.browse(target.site)?.open(it) }
+        } else if (!state.online) {
+            switchOnline(true)
+        }
+        return OnlineTarget(target.site, target.workId, target.postKey)
+    }
+
+    // ---- 播放 ----
+
+    fun playOnline(group: OnlineGroup, index: Int) =
+        playbackRepo.playOnline(state.onlineWork, group, index)
+
+    /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0) {
+        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds)) {
+            setMessage("这部作品没有可播放的音频")
+        }
+    }
+
+    // ---- 账号操作（标记、进度、播放列表） ----
+
+    private fun loadMarks(work: OnlineWork) {
+        viewModelScope.launch {
+            try {
+                val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
+                if (state.onlineWork?.id == work.id) update { it.copy(workMarks = marks) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 在后台执行账号操作，成功后更新本作品的状态；失败时提示原因。 */
+    private fun mutateMarks(
+        work: OnlineWork,
+        change: (OnlineMarks) -> OnlineMarks,
+        request: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { request() }
+                update { it.copy(workMarks = it.workMarks?.let(change)) }
+                // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
+                listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
+                update { it.copy(playlists = null) }
+                loadProgressCounts()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setMessage(e.message ?: "操作失败")
+            }
+        }
+    }
+
+    fun setProgress(work: OnlineWork, progress: String?) =
+        mutateMarks(work, { it.copy(progress = progress) }) {
+            onlineRepo.client.setProgress(work.id, progress)
+        }
+
+    fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
+        val has = state.workMarks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
+        mutateMarks(
+            work,
+            { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
+        ) {
+            if (has) onlineRepo.client.removeFromPlaylist(list.id, work.id)
+            else onlineRepo.client.addToPlaylist(list.id, work.code)
+        }
+    }
+
+    /** 切换系统列表：收藏为 __SYS_PLAYLIST_MARKED，喜欢为 __SYS_PLAYLIST_LIKED。 */
+    fun toggleSystemList(work: OnlineWork, name: String) {
+        val list = state.workMarks?.lists?.firstOrNull { it.first.name == name }?.first ?: return
+        toggleList(work, list)
+    }
+
+    /** 新建播放列表并把当前作品放进去。 */
+    fun createPlaylist(name: String, work: OnlineWork?) {
+        viewModelScope.launch {
+            try {
+                val created = withContext(Dispatchers.IO) {
+                    onlineRepo.client.createPlaylist(name.trim())
+                        .also { if (work != null) onlineRepo.client.addToPlaylist(it.id, work.code) }
+                }
+                if (work != null) {
+                    update { it.copy(workMarks = it.workMarks?.let { marks -> marks.copy(lists = marks.lists + (created to true)) }) }
+                }
+                update { it.copy(playlists = null) }
+                loadPlaylists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setMessage(e.message ?: "创建失败")
+            }
+        }
+    }
+
+    fun deletePlaylist(list: OnlinePlaylist) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { onlineRepo.client.deletePlaylist(list.id) }
+                update { it.copy(playlists = it.playlists?.filter { p -> p.id != list.id }) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setMessage(e.message ?: "删除失败")
+            }
+        }
+    }
+
+    /** 返回错误提示，成功时为 null。 */
+    suspend fun login(name: String, password: String): String? {
+        val error = accountRepo.login(name, password)
+        if (error != null) return error
+        favoriteId = null
+        update { it.copy(playlists = null) }
+        forgetAccountLists()
+        state.onlineWork?.let(::loadMarks)
+        syncFavorites()
+        return null
+    }
+
+    fun logout() {
+        accountRepo.logout()
+        favoriteId = null
+        update { it.copy(playlists = null, workMarks = null, progressCounts = emptyMap()) }
+        forgetAccountLists()
+        if (state.onlineSource != "discover") onlineShow("discover")
+    }
+
+    fun setOnlineHost(address: String) {
+        accountRepo.setHost(address)
+        update { it.copy(onlineHost = accountRepo.host) }
+        expireOnline()
+    }
+
+    companion object {
+        /** 手动 DI 的 ViewModel factory（官方推荐的轻量方案）。 */
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                OnlineViewModel(
+                    container.online,
+                    container.account,
+                    container.favorites,
+                    container.settings,
+                    container.playback,
+                    container.library,
+                )
+            }
+        }
+    }
+}

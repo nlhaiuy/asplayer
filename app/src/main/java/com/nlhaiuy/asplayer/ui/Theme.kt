@@ -1,9 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,24 +19,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nlhaiuy.asplayer.data.ThemeMode
 
-private fun TextStyle.sized(size: Float, line: Float, weight: FontWeight = fontWeight ?: FontWeight.Normal) =
-    copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
-
-/** 全局字号：中文与日文在默认档位下偏大偏松，这里整体收紧。 */
-private val typography = Typography().let {
-    it.copy(
-        headlineSmall = it.headlineSmall.sized(20f, 27f, FontWeight.Bold),
-        titleLarge = it.titleLarge.sized(17f, 24f, FontWeight.SemiBold),
-        titleMedium = it.titleMedium.sized(14f, 20f, FontWeight.SemiBold),
-        titleSmall = it.titleSmall.sized(13f, 18f, FontWeight.SemiBold),
-        bodyLarge = it.bodyLarge.sized(14f, 20f),
-        bodyMedium = it.bodyMedium.sized(13f, 18f),
-        bodySmall = it.bodySmall.sized(12f, 16f),
-        labelLarge = it.labelLarge.sized(12.5f, 16f, FontWeight.Medium),
-        labelMedium = it.labelMedium.sized(11.5f, 15f, FontWeight.Medium),
-        labelSmall = it.labelSmall.sized(10.5f, 14f, FontWeight.Medium),
-    )
-}
+/** 官方默认 type scale：字号/字重/行高/字距全部用 Material 3 令牌，不做自定义收紧。 */
+private val typography = Typography()
 
 /** Material 3 Expressive；Android 12 起跟随壁纸取色。纯黑模式适合关灯听音。 */
 @Composable

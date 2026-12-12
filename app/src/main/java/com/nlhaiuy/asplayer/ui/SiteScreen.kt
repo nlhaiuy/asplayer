@@ -19,10 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.core.JpChapter
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
@@ -78,20 +78,20 @@ import kotlinx.coroutines.delay
 
 /** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：首页分栏、搜索、作品页与播放。 */
 @Composable
-internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
+internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
     BackHandler(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
-    SiteList(model, browse, navigator, onSettings) { verifying = true }
+    SiteList(online, browse, navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, model.japaneseClient.userAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+        ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
     }
 }
 
 /** 网页站点作品详情目的地：按 postKey 加载，数据不匹配才打开。 */
 @Composable
-internal fun SiteWorkHost(model: PlayerViewModel, navigator: Navigator, site: String, postKey: String) {
-    val browse = model.browse(site) ?: return
+internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: String, postKey: String) {
+    val browse = online.browse(site) ?: return
     var verifying by remember { mutableStateOf(false) }
     LaunchedEffect(site, postKey) {
         if (browse.post?.key != postKey) {
@@ -100,15 +100,15 @@ internal fun SiteWorkHost(model: PlayerViewModel, navigator: Navigator, site: St
         }
     }
     val post = browse.post?.takeIf { it.key == postKey }
-    if (post != null) SiteWork(model, browse, post, navigator) { verifying = true }
+    if (post != null) SiteWork(online, browse, post, navigator) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, model.japaneseClient.userAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+        ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
     }
 }
 
 @Composable
-private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit, onVerify: () -> Unit) {
+private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit, onVerify: () -> Unit) {
     var searching by remember { mutableStateOf(browse.query is SiteQuery.Search) }
     var text by remember { mutableStateOf((browse.query as? SiteQuery.Search)?.text.orEmpty()) }
     // 只在用户真的输入后才去搜，打开搜索框本身不改变当前列表
@@ -132,11 +132,11 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, navigator: Navi
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
-    if (account) AccountSheet(model) { account = false }
+    if (account) AccountSheet(online) { account = false }
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             browse.site.name,
-            sources = model,
+            sources = online,
             navigator = navigator,
             actions = {
                 if (browse.loading && browse.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
@@ -150,7 +150,7 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, navigator: Navi
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(model, navigator) { account = true }
+                    accountItem(online, navigator) { account = true }
                 }
             },
         ) {
@@ -196,35 +196,27 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
     val state = browse.grid
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
     LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
-    LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Adaptive(156.dp),
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(156.dp),
         state = state,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalItemSpacing = 16.dp,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(browse.items, key = { it.key }, contentType = { "work" }) { post ->
-            Column(Modifier.animateItem().clickable { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) }) {
-                Box {
-                    Cover(post.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
-                    if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
-                    post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-                }
-                Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val sub = post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }
-                run {
-                    Text(
-                        sub.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            WorkCard(
+                cover = post.cover,
+                title = post.title,
+                subtitle = (post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
+                modifier = Modifier.animateItem(),
+                onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
+            ) {
+                if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
+                post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
             }
         }
-        item(span = StaggeredGridItemSpan.FullLine, contentType = "footer") {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
                     browse.challenge != null -> ChallengeHint(onVerify)
@@ -297,7 +289,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost, navigator: Navigator, onVerify: () -> Unit) {
+private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost, navigator: Navigator, onVerify: () -> Unit) {
     val detail = browse.detail
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
@@ -346,7 +338,7 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
                     }
                 }
                 if (detail != null && detail.streams.isNotEmpty()) {
-                    Button({ model.playSite(browse.site.key, post, detail) }, shapes = ButtonDefaults.shapes()) {
+                    Button({ online.playSite(browse.site.key, post, detail) }, shapes = ButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
                         Text("播放", Modifier.padding(start = 6.dp))
                     }
@@ -384,7 +376,7 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 item { Text("章节 · ${detail.chapters.size}", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
-                items(detail.chapters) { chapter -> ChapterRow(chapter) { model.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
+                items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
             }
         }
     }

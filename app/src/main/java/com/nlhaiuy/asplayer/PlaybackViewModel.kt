@@ -1,0 +1,115 @@
+package com.nlhaiuy.asplayer
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.Player
+import com.nlhaiuy.asplayer.core.DspSettings
+import com.nlhaiuy.asplayer.core.Track
+import com.nlhaiuy.asplayer.data.AppContainer
+import com.nlhaiuy.asplayer.data.FloatingConfig
+import com.nlhaiuy.asplayer.data.PlaybackRepository
+import com.nlhaiuy.asplayer.data.SettingsRepository
+import com.nlhaiuy.asplayer.playback.SleepMode
+import com.nlhaiuy.asplayer.update.UpdateManager
+import kotlinx.coroutines.flow.StateFlow
+
+/** 正在播放的曲目状态（位置每 200ms 刷新一次）。 */
+data class PlayerState(
+    val track: Track? = null,
+    val playing: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val shuffle: Boolean = false,
+    val speed: Float = 1f,
+    val queueIndex: Int = 0,
+)
+
+/**
+ * 播放 ViewModel（官方 UDF）：只保留播放门面——UiState（[PlaybackUiState]）经
+ * StateFlow 暴露，传输控制/队列/字幕事件从这里进入，状态与队列恢复在
+ * [PlaybackRepository]。在线浏览与本地库分别在 OnlineViewModel/LibraryViewModel。
+ */
+class PlaybackViewModel(
+    private val playbackRepo: PlaybackRepository,
+    private val settingsRepo: SettingsRepository,
+) : ViewModel() {
+
+    val uiState: StateFlow<PlaybackUiState> = playbackRepo.uiState
+
+    val updates: UpdateManager get() = playbackRepo.updates
+
+    fun clearMessage() = playbackRepo.setMessage(null)
+
+    // ---- 播放事件 ----
+
+    fun play(list: List<Track>, index: Int) = playbackRepo.play(list, index)
+
+    fun shufflePlay(list: List<Track>) = playbackRepo.shufflePlay(list)
+
+    fun resumeWork(item: WorkItem) = playbackRepo.resumeWork(item)
+
+    fun playNext(track: Track) = playbackRepo.playNext(track)
+
+    fun addToQueue(track: Track) = playbackRepo.addToQueue(track)
+
+    fun playQueueItem(index: Int) = playbackRepo.playQueueItem(index)
+
+    fun removeQueueItem(index: Int) = playbackRepo.removeQueueItem(index)
+
+    fun trackByUri(uri: String): Track? = playbackRepo.trackByUri(uri)
+
+    fun toggle() = playbackRepo.toggle()
+
+    fun seekTo(ms: Long) = playbackRepo.seekTo(ms)
+
+    fun skip(seconds: Int) = playbackRepo.skip(seconds)
+
+    fun next() = playbackRepo.next()
+
+    fun previous() = playbackRepo.previous()
+
+    fun cycleRepeat() = playbackRepo.cycleRepeat()
+
+    fun toggleShuffle() = playbackRepo.toggleShuffle()
+
+    fun setSpeed(speed: Float) = playbackRepo.setSpeed(speed)
+
+    fun setSleepMinutes(minutes: Int) = playbackRepo.setSleepMinutes(minutes)
+
+    fun setSleep(mode: SleepMode) = playbackRepo.setSleep(mode)
+
+    fun cycleAbLoop() = playbackRepo.cycleAbLoop()
+
+    // ---- 字幕事件 ----
+
+    fun loadOnlineSubtitles() = playbackRepo.loadOnlineSubtitles()
+
+    fun useOnlineSubtitle(name: String, url: String) = playbackRepo.useOnlineSubtitle(name, url)
+
+    fun loadManualSubtitle(uri: Uri) = playbackRepo.loadManualSubtitle(uri)
+
+    fun adjustLyricOffset(deltaMs: Long) = playbackRepo.adjustLyricOffset(deltaMs)
+
+    // ---- 播放相关设置 ----
+
+    fun updateDsp(change: (DspSettings) -> DspSettings) = settingsRepo.updateDsp(change)
+
+    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) = settingsRepo.updateFloating(change)
+
+    // ---- 前后台 ----
+
+    fun onForeground() = playbackRepo.onForeground()
+
+    fun onBackground() = playbackRepo.onBackground()
+
+    companion object {
+        /** 手动 DI 的 ViewModel factory（官方推荐的轻量方案）。 */
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { PlaybackViewModel(container.playback, container.settings) }
+        }
+    }
+}
