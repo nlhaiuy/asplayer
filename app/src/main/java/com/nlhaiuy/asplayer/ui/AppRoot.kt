@@ -89,6 +89,11 @@ private data object SettingsKey : NavKey
 private data object PickerKey : NavKey
 
 @Composable
+private fun Page(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+}
+
+@Composable
 fun AppRoot(model: PlayerViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -165,19 +170,22 @@ fun AppRoot(model: PlayerViewModel) {
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
                     entryProvider = entryProvider {
+                        // 每页垫不透明背景：转场时上下两页同时渲染，没有背景会透出叠加残影
                         entry<LibraryKey> {
-                            LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
+                            Page { LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) } }
                         }
-                        entry<OnlineKey> { OnlineHost(model) { push(SettingsKey) } }
+                        entry<OnlineKey> { Page { OnlineHost(model) { push(SettingsKey) } } }
                         entry<WorkKey> { key ->
-                            model.work(key.key)?.let { WorkScreen(model, it) }
-                                ?: LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
+                            Page {
+                                model.work(key.key)?.let { WorkScreen(model, it) }
+                                    ?: LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
+                            }
                         }
                         entry<SettingsKey> {
-                            SettingsScreen(model, { pop(SettingsKey) }) { push(PickerKey) }
+                            Page { SettingsScreen(model, { pop(SettingsKey) }) { push(PickerKey) } }
                         }
                         entry<PickerKey> {
-                            FolderPicker(model, { pop(PickerKey) }) { systemPicker.launch(null) }
+                            Page { FolderPicker(model, { pop(PickerKey) }) { systemPicker.launch(null) } }
                         }
                     },
                 )
