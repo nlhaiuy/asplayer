@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import android.app.Application
+import android.content.Context
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -9,6 +10,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.nlhaiuy.asplayer.core.MediaReferer
 import com.nlhaiuy.asplayer.data.AppContainer
+import com.nlhaiuy.asplayer.diagnostics.CrashLog
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -19,6 +21,12 @@ import okio.Path.Companion.toOkioPath
  */
 class AsplayerApp : Application(), SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }
+
+    // 尽早安装：ContentProvider 和 Application 启动阶段的崩溃也要记下来
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        CrashLog.install(this)
+    }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val keep = Interceptor { chain ->

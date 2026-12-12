@@ -180,7 +180,8 @@ class SiteBrowse(
                 var skipped = 0
                 while (true) {
                     val known = items.map { it.key }.toSet()
-                    fresh = result.items.filter { it.key !in known && !hide(it) }
+                    // 同一页里也可能有重复条目：列表用 key 作网格键，重复会直接闪退
+                    fresh = result.items.filter { it.key !in known && !hide(it) }.distinctBy { it.key }
                     // 一页全被屏蔽时接着取下一页，免得列表看起来到头了；最多往后看几页
                     if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
                     skipped++

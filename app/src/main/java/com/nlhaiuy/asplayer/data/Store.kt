@@ -128,8 +128,6 @@ class Store(context: Context) {
     private val finished = Prefs(app.finishedDataStore)
     private val played = Prefs(app.playedDataStore)
 
-    init { cleanupLegacyFiles() }
-
     private fun edit(transform: (MutablePreferences) -> Unit) = prefs.edit(transform)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -315,21 +313,6 @@ class Store(context: Context) {
     /** 站点收藏/历史已迁 Room：旧 JSON 键导入后删除，不留双份数据。 */
     fun removeSiteShelf(site: String, shelf: String) =
         edit { it.remove(stringPreferencesKey("site:$site:$shelf")) }
-
-    /**
-     * 一次性清理旧数据残留：SharedPreferences 旧文件（已由 SharedPreferencesMigration 搬入
-     * DataStore，Prefs 初始化时已完成迁移）删除，避免两套数据并存、旧值被误读。
-     * 只删旧副本文件，不动 DataStore 里的设置/收藏/进度本体。
-     */
-    fun cleanupLegacyFiles() {
-        runCatching {
-            val dir = java.io.File(app.dataDir, "shared_prefs")
-            for (name in listOf("asplayer", "positions", "finished", "played")) {
-                java.io.File(dir, "$name.xml").delete()
-                java.io.File(dir, "$name.xml.bak").delete()
-            }
-        }
-    }
 
     /** 收藏的本地作品（作品 key，JSON 数组）。 */
     var localFavorites: String
