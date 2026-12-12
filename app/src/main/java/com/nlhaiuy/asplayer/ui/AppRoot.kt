@@ -78,7 +78,8 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize()) { content() }
+    // Navigation 3 官方转场前提：目的地不透明，否则下层透出与上层文字重叠。
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @Composable
@@ -153,14 +154,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // 每页已有不透明背景，全幅滑动即可干净遮挡（官方 activity 转场做法）。
                     transitionSpec = {
                         slideInHorizontally(tween(300)) { it } togetherWith
-                            slideOutHorizontally(tween(300)) { -it / 4 }
+                            slideOutHorizontally(tween(300)) { 0 }
                     },
                     popTransitionSpec = {
-                        slideInHorizontally(tween(300)) { -it / 4 } togetherWith
+                        slideInHorizontally(tween(300)) { 0 } togetherWith
                             slideOutHorizontally(tween(300)) { it }
                     },
                     predictivePopTransitionSpec = {
-                        slideInHorizontally(tween(300)) { -it / 4 } togetherWith
+                        slideInHorizontally(tween(300)) { 0 } togetherWith
                             slideOutHorizontally(tween(300)) { it }
                     },
                     entryDecorators = listOf(
