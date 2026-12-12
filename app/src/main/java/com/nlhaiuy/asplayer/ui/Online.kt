@@ -87,6 +87,8 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.paging.LoadState
@@ -251,11 +253,13 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
     var favSheet by remember { mutableStateOf(false) }
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
     val key = state.onlineKey
-    val paging = key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
+    val discover = state.onlineSource == "discover"
+    // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
+    // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
+    val paging = if (discover) null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
-    val discover = state.onlineSource == "discover"
 
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
@@ -648,6 +652,19 @@ private fun WorkGrid(
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
+    // 调试日志：条数变少就是作品消失的现场，记下键、变化前后与加载状态
+    LaunchedEffect(paging, key) {
+        if (paging == null) return@LaunchedEffect
+        var prev = -1
+        snapshotFlow { paging.itemCount }.collect { n ->
+            if (prev >= 0 && n < prev) {
+                DebugLog.log("online", "W") {
+                    "列表条数减少 key=$key $prev->$n refresh=${paging.loadState.refresh} append=${paging.loadState.append}"
+                }
+            }
+            prev = n
+        }
+    }
     PullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
         onRefresh = { paging?.refresh() },
@@ -670,7 +687,12 @@ private fun WorkGrid(
     ) {
         val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
         items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
-            val work = (if (local != null) local[index] else paging!![index]) ?: return@items
+            val work = if (local != null) local[index] else paging!![index]
+            if (work == null) {
+                // placeholders 开启后的未加载占位：同尺寸空卡片，索引和行高都不动
+                WorkCard(cover = null, title = "", subtitle = "", modifier = Modifier.animateItem(), onClick = {})
+                return@items
+            }
             WorkCard(
                 cover = online.cover(work.id),
                 title = work.title,

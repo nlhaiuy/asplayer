@@ -183,7 +183,10 @@ class OnlineRepository(
     ): Flow<PagingData<OnlineWork>> {
         val mediator = OnlineMediator(db = db, key = key, keep = keep, onFirstPage = onFirstPage, fetch = fetch)
         return Pager(
-            PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = false, initialLoadSize = 40),
+            // 必须开 placeholders：Room 分页源在追加插入后会失效重载，关掉时 itemCount
+            // 只剩当前加载窗口（initialLoadSize 条），索引整体错位，滑着滑着作品就消失/跳位。
+            // 开启后 itemCount 恒为缓存总行数、索引与 pos 对齐，未加载处先占位。
+            PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = true, initialLoadSize = 40),
             remoteMediator = mediator,
             pagingSourceFactory = { db.dao().pagingSource(key) },
         ).flow.map { data -> data.filter { row -> row.decode() != null }.map { row -> row.decode()!! } }

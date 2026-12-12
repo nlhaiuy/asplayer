@@ -28,6 +28,8 @@ import com.nlhaiuy.asplayer.core.OnlineWork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -121,16 +123,20 @@ interface OnlineDao {
     // 旧缓存里同一作品可能有多行（两套数据并存期写入）：只取最早一行，
     // 否则网格出现重复 key 直接闪退，且只在进 asmr.one 时触发
     @Query(
-        "SELECT * FROM work WHERE queryKey = :key AND pos IN " +
-            "(SELECT MIN(pos) FROM work WHERE queryKey = :key GROUP BY workId) ORDER BY pos"
+        "SELECT * FROM work WHERE queryKey = :key AND pos = " +
+            "(SELECT MIN(pos) FROM work AS w2 WHERE w2.queryKey = work.queryKey AND w2.workId = work.workId) ORDER BY pos"
     )
     fun pagingSource(key: String): PagingSource<Int, WorkRow>
 
+    /** 返回每行 rowId，被主键冲突忽略（与已缓存作品重复）的为 -1。 */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertWorks(rows: List<WorkRow>)
+    suspend fun insertWorks(rows: List<WorkRow>): List<Long>
 
     @Query("SELECT COALESCE(MAX(pos), -1) FROM work WHERE queryKey = :key")
     suspend fun lastPos(key: String): Int
+
+    @Query("SELECT COUNT(*) FROM work WHERE queryKey = :key")
+    suspend fun countWorks(key: String): Int
 
     @Query("DELETE FROM work WHERE queryKey = :key")
     suspend fun clearWorks(key: String)
@@ -188,10 +194,15 @@ class OnlineMediator(
     private val fetch: suspend (page: Int) -> OnlinePage,
 ) : RemoteMediator<Int, WorkRow>() {
 
+    // 同一列表的刷新/追加串行执行：发现页同一 pager 可能被多处收集，
+    // 并发 APPEND 会重复取同一页、并发 REFRESH+APPEND 会互相清表/写进度，表现为作品消失。
+    private val loadMutex = Mutex()
+
     override suspend fun initialize(): InitializeAction {
         // 有缓存就不自动刷新：点进作品再返回时整表替换会让作品换列。
         // 刷新只由下拉刷新、黑白名单变更、换站点触发（那些路径会删掉 page_key）。
-        val cached = db.dao().pageKey(key) != null
+        // 但进度在、内容空（刷新中途失败/旧数据残留）时必须重取，否则列表永远是空的。
+        val cached = db.dao().pageKey(key) != null && db.dao().countWorks(key) > 0
         DebugLog.log("online") { "列表初始化 key=$key 有缓存=$cached" }
         return if (cached) {
             InitializeAction.SKIP_INITIAL_REFRESH
@@ -200,7 +211,10 @@ class OnlineMediator(
         }
     }
 
-    override suspend fun load(loadType: LoadType, state: PagingState<Int, WorkRow>): MediatorResult {
+    override suspend fun load(loadType: LoadType, state: PagingState<Int, WorkRow>): MediatorResult =
+        loadMutex.withLock { loadLocked(loadType, state) }
+
+    private suspend fun loadLocked(loadType: LoadType, state: PagingState<Int, WorkRow>): MediatorResult {
         val dao = db.dao()
         val row = dao.pageKey(key)
         var page = when (loadType) {
@@ -215,29 +229,35 @@ class OnlineMediator(
         val first = page == 1
         return try {
             var fetched = if (first) 0 else row?.fetched ?: 0
+            var fetchedNow = 0
             var total = 0
             var end = false
             val kept = ArrayList<OnlineWork>()
-            // 一页全被屏蔽时接着取下一页，免得列表看起来到头了
+            // 一页被屏蔽/与已缓存重复太多时接着取下一页：排序动态变化（热门/销量/评分）
+            // 会让相邻页重叠，重复行插入时被忽略，只补一页会让列表越滑越短、看起来作品消失。
             var tries = 0
             do {
                 val result = withContext(Dispatchers.IO) { fetch(page) }
                 total = result.total
                 fetched += result.works.size
+                fetchedNow += result.works.size
                 kept += result.works.filter(keep).distinctBy { it.id }
                 end = result.works.isEmpty() || fetched >= total
                 page++
                 tries++
-            } while (kept.isEmpty() && !end && tries < 5)
+            } while (kept.size < 20 && !end && tries < 5)
+            var inserted = 0
             db.withTransaction {
                 if (first) dao.clearWorks(key)
                 val base = if (first) 0 else dao.lastPos(key) + 1
-                dao.insertWorks(kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, AppJson.encodeToString(OnlineWorkDto.fromWork(w))) })
+                inserted = dao.insertWorks(
+                    kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, AppJson.encodeToString(OnlineWorkDto.fromWork(w))) },
+                ).count { it != -1L }
                 dao.putKey(PageKeyRow(key, page, fetched, total, System.currentTimeMillis(), end))
             }
             DebugLog.log("online") {
-                "列表${if (first) "刷新" else "追加"} key=$key 取回=$fetched 保留=${kept.size} " +
-                    "过滤=${fetched - kept.size} 总数=$total 到底=$end"
+                "列表${if (first) "刷新" else "追加"} key=$key 本次取回=$fetchedNow 保留=${kept.size} " +
+                    "实际插入=$inserted 重复忽略=${kept.size - inserted} 累计取回=$fetched 总数=$total 到底=$end"
             }
             if (first) onFirstPage(kept)
             MediatorResult.Success(endOfPaginationReached = end)
