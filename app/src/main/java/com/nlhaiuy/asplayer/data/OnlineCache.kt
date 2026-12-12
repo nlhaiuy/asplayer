@@ -79,7 +79,7 @@ interface OnlineDao {
     suspend fun clearPrefix(prefix: String)
 }
 
-@Database(entities = [WorkRow::class, PageKeyRow::class], version = 1, exportSchema = false)
+@Database(entities = [WorkRow::class, PageKeyRow::class], version = 1, exportSchema = true)
 abstract class OnlineDb : RoomDatabase() {
     abstract fun dao(): OnlineDao
 

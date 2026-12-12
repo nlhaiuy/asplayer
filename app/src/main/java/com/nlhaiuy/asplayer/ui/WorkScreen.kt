@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
 import com.nlhaiuy.asplayer.PlayerViewModel
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
@@ -379,7 +378,7 @@ private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     images.getOrNull(index)?.let {
-                        AsyncImage(it.uri, it.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        RemoteImage(it.uri, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     }
                 }
                 FlowRow(

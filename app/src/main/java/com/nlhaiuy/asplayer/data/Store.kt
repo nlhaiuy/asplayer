@@ -1,7 +1,24 @@
 package com.nlhaiuy.asplayer.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.SharedPreferencesMigration
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import com.nlhaiuy.asplayer.core.DspSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.list
@@ -40,12 +57,105 @@ data class Settings(
     val preloadNext: Boolean = true,
 )
 
+
+private val Context.asplayerDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "asplayer",
+    produceMigrations = { listOf(SharedPreferencesMigration(it, "asplayer")) },
+)
+private val Context.positionsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "positions",
+    produceMigrations = { listOf(SharedPreferencesMigration(it, "positions")) },
+)
+private val Context.finishedDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "finished",
+    produceMigrations = { listOf(SharedPreferencesMigration(it, "finished")) },
+)
+private val Context.playedDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "played",
+    produceMigrations = { listOf(SharedPreferencesMigration(it, "played")) },
+)
+
+/**
+ * Preferences DataStore 的同步读写外壳：启动时把数据读进内存缓存，之后同步读缓存、
+ * 异步落盘。旧版 SharedPreferences 数据由 SharedPreferencesMigration 自动搬过来。
+ * 接口形状与 SharedPreferences 对齐，调用方不用改。
+ */
+private class Prefs(private val store: DataStore<Preferences>) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = HashMap<String, Any>()
+
+    init {
+        val initial = runBlocking { store.data.first() }
+        synchronized(cache) {
+            for ((key, value) in initial.asMap()) cache[key.name] = value
+        }
+        scope.launch {
+            store.data.collect { prefs ->
+                synchronized(cache) {
+                    cache.clear()
+                    for ((key, value) in prefs.asMap()) cache[key.name] = value
+                }
+            }
+        }
+    }
+
+    val all: Map<String, Any> get() = synchronized(cache) { HashMap(cache) }
+    fun contains(key: String): Boolean = synchronized(cache) { key in cache }
+    fun getString(key: String, default: String?): String? =
+        synchronized(cache) { cache[key] as? String } ?: default
+    fun getInt(key: String, default: Int): Int =
+        synchronized(cache) { (cache[key] as? Number)?.toInt() } ?: default
+    fun getLong(key: String, default: Long): Long =
+        synchronized(cache) { (cache[key] as? Number)?.toLong() } ?: default
+    fun getFloat(key: String, default: Float): Float =
+        synchronized(cache) { (cache[key] as? Number)?.toFloat() } ?: default
+    fun getBoolean(key: String, default: Boolean): Boolean =
+        synchronized(cache) { cache[key] as? Boolean } ?: default
+    fun getStringSet(key: String, default: Set<String>?): Set<String>? =
+        synchronized(cache) { (cache[key] as? Set<*>)?.filterIsInstance<String>()?.toSet() } ?: default
+
+    inner class Editor {
+        private val changes = LinkedHashMap<String, Any?>()
+        fun putString(key: String, value: String?) = apply { changes[key] = value }
+        fun putInt(key: String, value: Int) = apply { changes[key] = value }
+        fun putLong(key: String, value: Long) = apply { changes[key] = value }
+        fun putFloat(key: String, value: Float) = apply { changes[key] = value }
+        fun putBoolean(key: String, value: Boolean) = apply { changes[key] = value }
+        fun putStringSet(key: String, value: Set<String>?) = apply { changes[key] = value }
+        fun remove(key: String) = apply { changes[key] = null }
+        fun apply() {
+            synchronized(cache) {
+                for ((key, value) in changes) if (value == null) cache.remove(key) else cache[key] = value
+            }
+            val snapshot = HashMap(changes)
+            scope.launch {
+                store.edit { prefs ->
+                    for ((key, value) in snapshot) {
+                        when (value) {
+                            null -> prefs.remove(stringPreferencesKey(key))
+                            is String -> prefs[stringPreferencesKey(key)] = value
+                            is Int -> prefs[intPreferencesKey(key)] = value
+                            is Long -> prefs[longPreferencesKey(key)] = value
+                            is Float -> prefs[floatPreferencesKey(key)] = value
+                            is Boolean -> prefs[booleanPreferencesKey(key)] = value
+                            is Set<*> -> prefs[stringSetPreferencesKey(key)] =
+                                value.filterIsInstance<String>().toSet()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun edit(): Editor = Editor()
+}
+
 class Store(context: Context) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("asplayer", Context.MODE_PRIVATE)
-    private val positions = app.getSharedPreferences("positions", Context.MODE_PRIVATE)
-    private val finished = app.getSharedPreferences("finished", Context.MODE_PRIVATE)
-    private val played = app.getSharedPreferences("played", Context.MODE_PRIVATE)
+    private val prefs = Prefs(app.asplayerDataStore)
+    private val positions = Prefs(app.positionsDataStore)
+    private val finished = Prefs(app.finishedDataStore)
+    private val played = Prefs(app.playedDataStore)
 
     private fun edit() = prefs.edit()
 

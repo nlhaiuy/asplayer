@@ -50,6 +50,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 kotlin {
     compilerOptions {
         optIn.addAll(
@@ -84,8 +88,13 @@ dependencies {
     implementation(libs.color.utilities)
     implementation(libs.guava)
     implementation(libs.coroutines.android)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.network)
+    implementation(libs.glide)
+    implementation(libs.glide.okhttp)
+    implementation(libs.okhttp)
+    implementation(libs.datastore.preferences)
+    implementation(libs.serialization.json)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     testImplementation(libs.junit)

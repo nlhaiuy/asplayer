@@ -15,8 +15,9 @@ import com.nlhaiuy.asplayer.core.long
 import com.nlhaiuy.asplayer.core.obj
 import com.nlhaiuy.asplayer.core.str
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** 请求失败的原因，可直接显示给用户。 */
 class OnlineException(message: String) : Exception(message)
@@ -45,33 +46,24 @@ object OnlineClient {
         var failure: Exception = OnlineException("无法连接服务器")
         for (base in bases()) {
             try {
-                val connection = URL(base + path).openConnection() as HttpURLConnection
-                try {
-                    connection.requestMethod = method
-                    connection.connectTimeout = 8_000
-                    connection.readTimeout = 20_000
-                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
-                    connection.setRequestProperty("Accept", "application/json")
-                    token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-                    if (body != null) {
-                        connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "application/json")
-                        connection.outputStream.use { it.write(body.toByteArray()) }
-                    }
-                    val code = connection.responseCode
+                val request = Request.Builder().url(base + path)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+                    .header("Accept", "application/json")
+                    .apply { token?.let { header("Authorization", "Bearer $it") } }
+                    .method(method, body?.toRequestBody("application/json".toMediaType()))
+                    .build()
+                Http.client(8, 20).newCall(request).execute().use { response ->
+                    val code = response.code
                     if (code >= 500) {
                         failure = OnlineException("服务器暂时不可用（$code）")
                         continue
                     }
-                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val text = response.body?.string().orEmpty()
                     val json = runCatching { Json.parse(text) }.getOrNull()
                     preferred = base
                     if (code == 401) throw OnlineException("登录状态已失效，请重新登录")
                     if (code !in 200..299) throw OnlineException(errorMessage(json) ?: "请求失败（$code）")
                     return json
-                } finally {
-                    connection.disconnect()
                 }
             } catch (e: OnlineException) {
                 if (e.message?.startsWith("服务器暂时") == true) continue
