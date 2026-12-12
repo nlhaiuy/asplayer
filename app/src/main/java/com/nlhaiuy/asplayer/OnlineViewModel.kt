@@ -200,6 +200,10 @@ class OnlineViewModel(
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
     private var pendingWorkId: Long? = null
     private var catalogJob: Job? = null
+    private var progressCountsJob: Job? = null
+    private var progressCountsAt = 0L
+    private var playlistsJob: Job? = null
+    private var playlistsAt = 0L
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
 
     init {
@@ -446,23 +450,35 @@ class OnlineViewModel(
         if (source == "marks") loadProgressCounts()
     }
 
-    private fun loadProgressCounts() {
+    private fun loadProgressCounts(force: Boolean = false) {
         if (state.account == null) return
-        viewModelScope.launch {
+        // 在途合并 + 5 分钟缓存：切换进度分类/反复进页不再每类各发一次 review
+        if (progressCountsJob?.isActive == true) {
+            if (!force) return
+            progressCountsJob?.cancel()
+        } else if (!force && state.progressCounts.size >= PROGRESS.size &&
+            System.currentTimeMillis() - progressCountsAt < 300_000
+        ) return
+        progressCountsJob = viewModelScope.launch {
             PROGRESS.forEach { (key, _) ->
                 launch {
                     runCatching { withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total } }
-                        .onSuccess { total -> update { it.copy(progressCounts = it.progressCounts + (key to total)) } }
+                        .onSuccess { total -> progressCountsAt = System.currentTimeMillis(); update { it.copy(progressCounts = it.progressCounts + (key to total)) } }
                 }
             }
         }
     }
 
     fun loadPlaylists() {
+        // 在途合并 + 5 分钟缓存：进列表页的多个入口不再重复发 get-playlists；
+        // 增删改后 playlists 置 null，缓存自然失效
+        if (playlistsJob?.isActive == true) return
+        if (state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
         update { it.copy(playlistsError = null) }
-        viewModelScope.launch {
+        playlistsJob = viewModelScope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { onlineRepo.client.playlists() }
+                playlistsAt = System.currentTimeMillis()
                 update { it.copy(playlists = loaded) }
                 val shown = loaded.filter { !it.system && it.count > 0 }
                 shown.forEach { list ->
@@ -492,7 +508,9 @@ class OnlineViewModel(
     }
 
     /** 默认收藏夹（站内的“标记”列表）。 */
-    private fun favoriteList(): String = favoriteId ?: onlineRepo.client.playlists()
+    private fun favoriteList(): String = favoriteId
+        ?: state.playlists?.firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
+        ?: onlineRepo.client.playlists()
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
         ?: throw OnlineException("找不到收藏夹")
 
@@ -734,7 +752,7 @@ class OnlineViewModel(
                 // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
                 listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
                 update { it.copy(playlists = null) }
-                loadProgressCounts()
+                loadProgressCounts(force = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -804,6 +822,7 @@ class OnlineViewModel(
         val error = accountRepo.login(name, password)
         if (error != null) return error
         favoriteId = null
+        playlistsAt = 0L
         update { it.copy(playlists = null) }
         forgetAccountLists()
         state.onlineWork?.let(::loadMarks)

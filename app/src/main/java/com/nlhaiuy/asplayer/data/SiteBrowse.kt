@@ -48,6 +48,7 @@ class SiteBrowse(
         // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
         // 免得用户清空历史后重启又被旧数据灌回来。
         scope.launch {
+            if (store.siteShelfMigrated(site.key)) return@launch
             for (name in listOf("favorites", "history")) {
                 runCatching {
                     if (db.siteShelfDao().count(site.key, name) == 0) {
@@ -66,6 +67,7 @@ class SiteBrowse(
                     store.removeSiteShelf(site.key, name)
                 }
             }
+            store.markSiteShelfMigrated(site.key)
         }
         scope.launch {
             db.siteShelfDao().flow(site.key, "favorites").collect { rows ->

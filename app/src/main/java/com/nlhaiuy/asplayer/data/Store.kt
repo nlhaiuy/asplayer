@@ -316,6 +316,10 @@ class Store(context: Context) {
     fun siteShelf(site: String, shelf: String): String = prefs.getString("site:$site:$shelf", "[]") ?: "[]"
     fun saveSiteShelf(site: String, shelf: String, json: String) = edit { it[stringPreferencesKey("site:$site:$shelf")] = json; }
 
+    /** 站点收藏/历史旧 JSON 是否已迁移（按站点记标记，迁移只跑一次）。 */
+    fun siteShelfMigrated(site: String): Boolean = prefs.getBoolean("siteShelfMigrated:$site", false)
+    fun markSiteShelfMigrated(site: String) = edit { it[booleanPreferencesKey("siteShelfMigrated:$site")] = true }
+
     /** 站点收藏/历史已迁 Room：旧 JSON 键导入后删除，不留双份数据。 */
     fun removeSiteShelf(site: String, shelf: String) {
         DebugLog.log("migrate") { "删除站点收藏/历史旧 JSON 键 site=$site shelf=$shelf" }
