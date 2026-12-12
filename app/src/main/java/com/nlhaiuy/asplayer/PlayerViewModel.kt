@@ -149,15 +149,8 @@ data class PlayerState(
     val queueIndex: Int = 0,
 )
 
-/**
- * 从在线作品页返回的结果，界面层据此操作 Navigator：
- * 回到本地作品栈、回到在线来源页、或只是关掉当前在线作品。
- */
-sealed interface SeriesBack {
-    data class RestoredLocal(val keys: List<String>) : SeriesBack
-    data object RestoredOnline : SeriesBack
-    data object Closed : SeriesBack
-}
+/** 从正在播放的曲目回到所属作品页的目标，界面层据此入栈。 */
+data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -203,8 +196,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineError by mutableStateOf<String?>(null)
         private set
-    /** 点标签、声优等搜索之前的页面，按返回键依次回去。 */
-    val onlineBackStack = mutableStateListOf<OnlineBack>()
+    /** 已打开过的在线作品缓存：详情目的地按 id 进入时先用缓存撑页面，返回上一部也不重新请求。 */
+    private val onlineWorkCache = HashMap<Long, OnlineWork>()
     var onlineWork by mutableStateOf<OnlineWork?>(null)
         private set
     /** 作品文件里的插图，随文件树一起加载。 */
@@ -383,12 +376,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
 
-    fun selectSource(source: String, keepSeriesReturn: Boolean = false) {
-        // 手动切站点是离开当前浏览上下文，系列跳转的返回栈作废；系列跳转本身切站点时保留
-        if (!keepSeriesReturn) {
-            seriesReturns.clear()
-            seriesOrigin = null
-        }
+    fun selectSource(source: String) {
         if (source == "local") {
             switchOnline(false)
             return
@@ -447,43 +435,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineFilters = filters
     }
 
-    /** 搜索站内关键字，同时回到列表。 */
-    /** 记下现在所在的页面（含列表内容、打开着的作品和滚动位置），返回键或关闭搜索时原样回到这里。 */
-    private fun pushBack() {
-        onlineBackStack += OnlineBack(
-            onlineSource, onlineProgress, onlinePlaylist, onlineQuery, onlineOrder, onlineSubtitleOnly, onlineFilters,
-            onlineWork, onlineWorkScroll, onlineSearchOpen,
-        )
-        if (onlineBackStack.size > 20) onlineBackStack.removeAt(0)
-    }
-
-    /**
-     * 点搜索按钮：搜索只有站内搜索一种，在发现页展开搜索框。从收藏、进度、历史、列表页点的话，
-     * 先记下当前页面再跳到发现页，关闭搜索时不刷新直接回到原来那一页。
-     */
-    fun openOnlineSearch() {
-        pushBack()
-        if (onlineSource != "discover") {
-            closeOnlineWork()
-            onlineSource = "discover"
-            onlinePlaylist = null
-        }
-        onlineSearchOpen = true
-    }
-
     /** 搜索框是否展开：点标签搜索时展开，让人看到条件并能继续叠加。 */
     var onlineSearchOpen by mutableStateOf(false)
 
-    /** 点标签、声优、社团：和发现页里已有的搜索条件叠加（同时满足），已经有就不重复。 */
-    fun onlineSearch(token: String) {
+    /**
+     * 点标签、声优、社团：和发现页里已有的搜索条件叠加（同时满足），已经有就不重复。
+     * 返回叠加后的搜索词，界面层据此叠一个搜索目的地，返回弹栈即恢复上一列表。
+     */
+    fun onlineSearchQuery(token: String): String {
         val base = if (onlineSource == "discover") onlineQuery.trim() else ""
-        val query = if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
-        pushBack()
-        closeOnlineWork()
-        onlineSource = "discover"
-        onlinePlaylist = null
-        onlineSearchOpen = true
-        onlineFilter(query = query)
+        return if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
     }
 
     /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
@@ -498,23 +459,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun gridState(key: String?): androidx.compose.foundation.lazy.grid.LazyGridState =
         grids.getOrPut(key ?: "history") { androidx.compose.foundation.lazy.grid.LazyGridState() }
 
-    /** 返回到点标签搜索之前的页面：列表内容、滚动位置和作品页位置都原样还原，不重新加载。 */
-    fun onlineBack() {
-        val s = onlineBackStack.removeLastOrNull() ?: return
-        closeOnlineWork()
-        onlineSource = s.source
-        onlineProgress = s.progress
-        onlinePlaylist = s.playlist
-        onlineQuery = s.query
-        onlineOrder = s.order
-        onlineSubtitleOnly = s.subtitleOnly
-        onlineFilters = s.filters
-        if (s.source == "history") showHistory()
-        onlineSearchOpen = s.searchOpen
-        s.work?.let {
-            openOnlineWork(it, record = false)
-            onlineWorkScroll = s.scroll
+    /** 在线列表目的地进入时按参数对齐状态（来源、搜索词、进度、搜索框）。 */
+    fun applyOnlineList(source: String, query: String, progress: String, search: Boolean) {
+        if (onlineSource != source || onlineProgress != progress) {
+            onlineShow(source, progress, playlist = if (source == "playlist") onlinePlaylist else null)
         }
+        if (onlineQuery != query) onlineFilter(query = query)
+        onlineSearchOpen = search
+        if (source == "history") showHistory()
     }
 
     /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
@@ -607,9 +559,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
-        onlineBackStack.clear()
-        seriesReturns.clear()
-        seriesOrigin = null
         onlineSearchOpen = false
         onlineSource = source
         onlineProgress = progress
@@ -705,21 +654,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         showHistory()
     }
 
-    /** 从正在播放的在线曲目回到它所属的作品页；返回目标站点，找不到返回 null，界面层据此 showOnline。 */
-    fun openOnlineFromTrack(uri: String): String? {
+    /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
+    fun openOnlineFromTrack(uri: String): OnlineTarget? {
         sitePosts[uri]?.let { (key, post) ->
             selectSource(key)
             browses[key]?.open(post)
-            return key
+            return OnlineTarget(key, postKey = post.key)
         }
         val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (!online) switchOnline(true)
-        openOnlineById(id)
-        return "asmr"
+        return OnlineTarget("asmr", workId = id)
+    }
+
+    /** 详情目的地进入时确保数据对得上：已是这部就不动，有缓存用缓存，没有才按 id 请求。 */
+    fun ensureOnlineWork(id: Long) {
+        if (onlineWork?.id == id) return
+        val cached = onlineWorkCache[id]
+        if (cached != null) openOnlineWork(cached, record = false) else openOnlineById(id)
     }
 
     fun openOnlineWork(work: OnlineWork, record: Boolean = true) {
+        onlineWorkCache[work.id] = work
         if (record) recordHistory(work)
         onlineWorkScroll = 0 to 0
         onlineWork = work
@@ -779,40 +735,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     class SeriesHit(val code: String, val siteKey: String, val siteName: String, val work: OnlineWork? = null, val post: SitePost? = null)
 
     var seriesHits by mutableStateOf<List<SeriesHit>?>(null)
-
-    /**
-     * 系列跳转前的位置：从哪个库的哪部作品跳出去的，返回时原样恢复，
-     * 不停留在跳转后的站点。连续跳几部就逐层入栈、逐层返回。
-     */
-    private class SeriesReturn(
-        /** 跳转前所在的库：local 或 asmr。 */
-        val source: String,
-        /** 跳转前记住的在线站点，回到本地时恢复，免得下次进在线页落在跳转后的站点。 */
-        val site: String,
-        val localWorks: List<String>,
-        val work: OnlineWork?,
-        val groups: List<OnlineGroup>?,
-        val images: List<String>,
-        val info: WorkInfo?,
-        val marks: OnlineMarks?,
-        val workError: String?,
-        val scroll: Pair<Int, Int>,
-    ) {
-        /** 跳到的站点与作品，真正跳转时才填；返回时核对当前打开的正是它，才恢复。 */
-        var destination: String = ""
-        var destinationWorkId: Long? = null
-        var destinationPostKey: String? = null
-    }
-
-    private val seriesReturns = mutableStateListOf<SeriesReturn>()
-
-    /** 点系列作品那一刻的位置：查找和弹窗选站点期间先放这里，真正跳转时入栈。 */
-    private var seriesOrigin: SeriesReturn? = null
-
-    private fun seriesSnapshot() = SeriesReturn(
-        currentSource, site, openWorks.toList(),
-        onlineWork, onlineGroups, onlineImages, onlineInfo, workMarks, onlineWorkError, onlineWorkScroll,
-    )
 
     /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（asmr.one 有就只记它；都没有是空列表）。封面上的标记读这个。 */
     val seriesLookup = mutableStateMapOf<String, List<SeriesHit>>()
@@ -888,10 +810,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
      * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
+     * 跳转是自然入栈：[onHit] 由界面层把详情目的地叠到当前页面上，返回逐层弹回。
      */
-    fun openSeriesWork(code: String, onNavigate: (String) -> Unit) {
-        // 先记下现在这部作品：查找要花时间，期间页面可能已经变了，返回仍要回到点的时候这部
-        seriesOrigin = seriesSnapshot()
+    fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
             val cached = seriesLookup[code]
@@ -899,88 +820,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val hits = lookupSeries(code)
             message = null
             when (hits.size) {
-                0 -> {
-                    seriesOrigin = null
-                    message = "没有站点收录 $code，可以在 DLsite 打开"
-                }
-                1 -> openSeriesHit(hits.first(), onNavigate)
+                0 -> message = "没有站点收录 $code，可以在 DLsite 打开"
+                1 -> openSeriesHit(hits.first(), onHit)
                 else -> seriesHits = hits
             }
         }
     }
 
-    fun openSeriesHit(hit: SeriesHit, onNavigate: (String) -> Unit) {
+    fun openSeriesHit(hit: SeriesHit, onHit: (SeriesHit) -> Unit) {
         if (hit.work == null && hit.post == null) return
         seriesHits = null
         message = null
-        val back = seriesOrigin ?: seriesSnapshot()
-        seriesOrigin = null
-        back.destination = hit.siteKey
-        back.destinationWorkId = hit.work?.id
-        back.destinationPostKey = hit.post?.key
-        seriesReturns += back
-        if (seriesReturns.size > 20) seriesReturns.removeAt(0)
         if (hit.work != null) {
-            if (!online || site != "asmr") selectSource("asmr", keepSeriesReturn = true)
+            if (!online || site != "asmr") selectSource("asmr")
             openOnlineWork(hit.work)
         } else if (hit.post != null) {
-            selectSource(hit.siteKey, keepSeriesReturn = true)
+            selectSource(hit.siteKey)
             browses[hit.siteKey]?.open(hit.post)
         }
-        onNavigate(hit.siteKey)
-    }
-
-    /** 从 asmr.one 作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
-    fun backFromOnlineWork(): SeriesBack {
-        val back = seriesReturns.lastOrNull()
-        return if (back != null && back.destination == "asmr" && onlineWork?.id == back.destinationWorkId) {
-            seriesReturns.removeAt(seriesReturns.lastIndex)
-            restoreSeriesReturn(back)
-        } else {
-            closeOnlineWork()
-            SeriesBack.Closed
-        }
-    }
-
-    /** 从网页站点作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
-    fun backFromSiteWork(browse: SiteBrowse): SeriesBack {
-        val back = seriesReturns.lastOrNull()
-        return if (back != null && back.destination == browse.site.key && browse.post?.key == back.destinationPostKey) {
-            seriesReturns.removeAt(seriesReturns.lastIndex)
-            restoreSeriesReturn(back)
-        } else {
-            browse.close()
-            SeriesBack.Closed
-        }
-    }
-
-    private fun restoreSeriesReturn(back: SeriesReturn): SeriesBack {
-        browses[back.destination]?.close()
-        if (back.source == "local") {
-            closeOnlineWork()
-            site = back.site
-            store.onlineSite = back.site
-            openWorks.clear()
-            openWorks.addAll(back.localWorks)
-            switchOnline(false)
-            return SeriesBack.RestoredLocal(back.localWorks)
-        }
-        selectSource(back.source, keepSeriesReturn = true)
-        val work = back.work ?: return SeriesBack.RestoredOnline
-        if (back.source != "asmr") return SeriesBack.RestoredOnline
-        workJob?.cancel()
-        onlineWork = work
-        onlineGroups = back.groups
-        onlineImages = back.images
-        onlineInfo = back.info
-        workMarks = back.marks
-        onlineWorkError = back.workError
-        onlineWorkScroll = back.scroll
-        // 跳走时还没加载完的部分，回来接着加载
-        if (back.groups == null && back.workError == null) loadOnlineTracks(work)
-        if (back.info == null) loadOnlineInfo(work)
-        if (account != null && back.marks == null) loadMarks(work)
-        return SeriesBack.RestoredOnline
+        onHit(hit)
     }
 
     private fun loadMarks(work: OnlineWork) {
@@ -1158,27 +1016,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 作品页的返回栈。 */
     val openWorks = mutableStateListOf<String>()
     var query by mutableStateOf("")
-
-    /** 点标签、声优等搜索之前的本地页面（搜索词和打开着的作品），按返回键依次回去。 */
-    val localBackStack = mutableStateListOf<Pair<String, List<String>>>()
-
-    /** 本地搜索：记下当前页面，返回空作品栈供界面层 setWorks。 */
-    fun localSearch(text: String): List<String> {
-        localBackStack += query to openWorks.toList()
-        if (localBackStack.size > 20) localBackStack.removeAt(0)
-        query = text
-        openWorks.clear()
-        return emptyList()
-    }
-
-    /** 本地搜索返回：恢复搜索词，返回作品栈供界面层 setWorks。 */
-    fun localBack(): List<String> {
-        val (previous, works) = localBackStack.removeLastOrNull() ?: return openWorks.toList()
-        query = previous
-        openWorks.clear()
-        openWorks.addAll(works)
-        return works
-    }
 
     private var trackKey: String? = null
     private var subtitleKey: String? = null
@@ -1874,16 +1711,3 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** 在线页的一个可返回位置：来源、关键字，以及当时打开的作品（没有则为 null）。 */
-class OnlineBack(
-    val source: String,
-    val progress: String,
-    val playlist: OnlinePlaylist?,
-    val query: String,
-    val order: String,
-    val subtitleOnly: Boolean,
-    val filters: OnlineFilters,
-    val work: OnlineWork?,
-    val scroll: Pair<Int, Int>,
-    val searchOpen: Boolean,
-)

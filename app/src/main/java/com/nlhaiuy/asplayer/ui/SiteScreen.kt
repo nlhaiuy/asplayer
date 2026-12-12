@@ -80,16 +80,27 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    BackHandler(enabled = browse.post != null) {
-        when (val result = model.backFromSiteWork(browse)) {
-            is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
-            com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
-            com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
+    BackHandler(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
+    SiteList(model, browse, navigator, onSettings) { verifying = true }
+    val url = browse.challenge
+    if (verifying && url != null) {
+        ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+    }
+}
+
+/** 网页站点作品详情目的地：按 postKey 加载，数据不匹配才打开。 */
+@Composable
+internal fun SiteWorkHost(model: PlayerViewModel, navigator: Navigator, site: String, postKey: String) {
+    val browse = model.browse(site) ?: return
+    var verifying by remember { mutableStateOf(false) }
+    LaunchedEffect(site, postKey) {
+        if (browse.post?.key != postKey) {
+            val post = (browse.items + browse.favorites + browse.history).firstOrNull { it.key == postKey }
+            if (post != null) browse.open(post)
         }
     }
-    BackHandler(enabled = browse.post == null && (browse.query != SiteQuery.Home || browse.shelf != "home")) { browse.show(SiteQuery.Home) }
-    val post = browse.post
-    if (post != null) SiteWork(model, browse, post, navigator) { verifying = true } else SiteList(model, browse, navigator, onSettings) { verifying = true }
+    val post = browse.post?.takeIf { it.key == postKey }
+    if (post != null) SiteWork(model, browse, post, navigator) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
@@ -176,12 +187,12 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, navigator: Navi
                 }
             }
         }
-        SiteGrid(browse, onVerify)
+        SiteGrid(browse, navigator, onVerify)
     }
 }
 
 @Composable
-private fun SiteGrid(browse: SiteBrowse, onVerify: () -> Unit) {
+private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> Unit) {
     val state = browse.grid
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
     LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
@@ -194,7 +205,7 @@ private fun SiteGrid(browse: SiteBrowse, onVerify: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(browse.items, key = { it.key }) { post ->
-            Column(Modifier.clickable { browse.open(post) }) {
+            Column(Modifier.clickable { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) }) {
                 Box {
                     Cover(post.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
@@ -294,13 +305,7 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
 
     Page(
         post.code ?: browse.site.name,
-        onBack = {
-            when (val result = model.backFromSiteWork(browse)) {
-                is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
-                com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
-                com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
-            }
-        },
+        onBack = { navigator.popTop(); browse.close() },
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {

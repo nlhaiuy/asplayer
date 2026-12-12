@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +93,7 @@ fun AppRoot(model: PlayerViewModel) {
     val backStack = rememberNavBackStack(
         *buildList<NavKey> {
             add(LibraryKey)
-            if (model.online) add(OnlineKey)
+            if (model.online) add(OnlineKey())
         }.toTypedArray(),
     )
     val navigator = remember(backStack) { Navigator(backStack) }
@@ -112,20 +113,17 @@ fun AppRoot(model: PlayerViewModel) {
                 NavDisplay(
                     backStack = backStack,
                     onBack = {
-                        when (navigator.top) {
-                            PickerKey -> navigator.closePicker()
-                            SettingsKey -> navigator.closeSettings()
-                            is WorkKey -> { model.closeWork(); navigator.closeWork() }
-                            OnlineKey -> when {
-                                model.site == "asmr" && model.onlineWork != null ->
-                                    when (val result = model.backFromOnlineWork()) {
-                                        is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
-                                        com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
-                                        com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
-                                    }
-                                model.onlineBackStack.isNotEmpty() -> model.onlineBack()
-                                else -> selectSource(model, navigator, "local")
+                        // 页面级返回一律弹栈，再同步清理 ViewModel 里对应的详情状态
+                        val popped = navigator.popTop()
+                        when (popped) {
+                            is WorkKey -> model.closeWork()
+                            is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) model.closeOnlineWork()
+                            is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
+                                model.browse(popped.site)?.close()
                             }
+                            is OnlineKey -> if (navigator.stack.none { it is OnlineKey }) model.switchOnline(false)
+                            is LibrarySearchKey -> model.query =
+                                (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
                             else -> Unit
                         }
                     },
@@ -151,7 +149,13 @@ fun AppRoot(model: PlayerViewModel) {
                         entry<LibraryKey> {
                             Page { LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
-                        entry<OnlineKey> { Page { OnlineHost(model, navigator) { navigator.openSettings() } } }
+                        entry<LibrarySearchKey> { key ->
+                            LaunchedEffect(key) { model.query = key.query }
+                            Page { LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                        }
+                        entry<OnlineKey> { key -> Page { OnlineHost(model, navigator, key) { navigator.openSettings() } } }
+                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(model, navigator, key.id) } }
+                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(model, navigator, key.site, key.postKey) } }
                         entry<WorkKey> { key ->
                             Page {
                                 model.work(key.key)?.let { WorkScreen(model, it, navigator) }
@@ -177,8 +181,6 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && navigator.top == LibraryKey && model.localBackStack.isNotEmpty()) { navigator.setWorks(model.localBack()) }
-
             AnimatedVisibility(
                 visible = expanded && model.state.track != null,
                 enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
@@ -193,7 +195,13 @@ fun AppRoot(model: PlayerViewModel) {
                         expanded = false
                     },
                     onOpenOnline = {
-                        model.state.track?.let { track -> if (model.openOnlineFromTrack(track.uri) != null) navigator.showOnline() }
+                        model.state.track?.let { track ->
+                            model.openOnlineFromTrack(track.uri)?.let { target ->
+                                navigator.showOnline()
+                                target.workId?.let { navigator.openOnlineWork(it) }
+                                target.postKey?.let { navigator.openSiteWork(target.site, it) }
+                            }
+                        }
                         expanded = false
                     },
                 )
