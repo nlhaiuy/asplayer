@@ -449,7 +449,12 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         if (track.subtitleUri != null) "字幕" else null,
         if (track.uri in libraryState.finished) "已听" else null,
     ).joinToString(" · ")
-    val accent = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val finished = !current && track.uri in libraryState.finished
+    val accent = when {
+        current -> MaterialTheme.colorScheme.primary
+        finished -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Row(
         Modifier.fillMaxWidth().clickable { playback.play(list, index) }
             .padding(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),

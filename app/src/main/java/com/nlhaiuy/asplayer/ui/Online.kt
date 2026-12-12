@@ -913,6 +913,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
+                        val finished = !playing && track.uri in state.finishedTracks
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(if (playing) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
@@ -920,19 +921,22 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // 已听标记占左侧图标位（打勾替代音符），右侧只留字幕图标，不挤在一起
                             Icon(
                                 when {
                                     playing -> Icons.Rounded.GraphicEq
+                                    finished -> Icons.Rounded.CheckCircle
                                     group.video -> Icons.Rounded.PlayArrow
                                     else -> Icons.Rounded.MusicNote
                                 },
-                                null,
-                                tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                if (finished) "已听" else null,
+                                tint = if (playing || finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(
                                     track.title,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    color = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -945,11 +949,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                     Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            if (!playing && track.uri in state.finishedTracks) {
-                                Icon(Icons.Rounded.CheckCircle, "已听", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
                             if (track.subtitleUri != null) {
-                                Icon(Icons.Rounded.Subtitles, "有字幕", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+                                Icon(
+                                    Icons.Rounded.Subtitles, "有字幕",
+                                    Modifier.padding(start = 8.dp).size(20.dp),
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                )
                             }
                         }
                     }
