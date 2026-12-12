@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -22,9 +24,29 @@ import com.nlhaiuy.asplayer.data.ThemeMode
 /** 官方默认 type scale：字号/字重/行高/字距全部用 Material 3 令牌，不做自定义收紧。 */
 private val typography = Typography()
 
+/**
+ * 字体大小档位缩放全部 typography 令牌。不能只靠 LocalDensity fontScale：
+ * ModalBottomSheet/Dialog 是独立窗口，窗口自带的 Density 会覆盖应用层提供的，
+ * 底部弹窗（如我的标签收藏）就不受字体设置影响。缩放放进主题令牌则全局一致。
+ */
+private fun Typography.scaled(factor: Float): Typography {
+    if (factor == 1f) return this
+    fun TextStyle.s() = copy(
+        fontSize = if (fontSize.isSpecified) fontSize * factor else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * factor else lineHeight,
+    )
+    return Typography(
+        displayLarge = displayLarge.s(), displayMedium = displayMedium.s(), displaySmall = displaySmall.s(),
+        headlineLarge = headlineLarge.s(), headlineMedium = headlineMedium.s(), headlineSmall = headlineSmall.s(),
+        titleLarge = titleLarge.s(), titleMedium = titleMedium.s(), titleSmall = titleSmall.s(),
+        bodyLarge = bodyLarge.s(), bodyMedium = bodyMedium.s(), bodySmall = bodySmall.s(),
+        labelLarge = labelLarge.s(), labelMedium = labelMedium.s(), labelSmall = labelSmall.s(),
+    )
+}
+
 /** Material 3 Expressive；Android 12 起跟随壁纸取色。纯黑模式适合关灯听音。 */
 @Composable
-fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -66,7 +88,7 @@ fun AppTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     MaterialExpressiveTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
-        typography = typography,
+        typography = typography.scaled(fontScale),
         content = content,
     )
 }

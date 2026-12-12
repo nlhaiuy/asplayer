@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val libraryState by library.uiState.collectAsStateWithLifecycle()
-            AppTheme(libraryState.settings.theme) {
+            AppTheme(libraryState.settings.theme, libraryState.settings.fontScale.factor) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalUriHandler provides androidx.compose.runtime.remember { com.nlhaiuy.asplayer.ui.InAppBrowser(this@MainActivity) },
                 ) { AppRoot(playback, online, library) }

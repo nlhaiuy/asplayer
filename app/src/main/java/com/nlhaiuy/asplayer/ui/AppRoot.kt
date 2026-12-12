@@ -130,14 +130,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val mini = playbackState.playerState.track != null && navigator.top != PickerKey && navigator.top != NowPlayingKey
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // 字体大小档位：系统 fontScale 乘档位系数，经 LocalDensity 全局生效
-    val systemDensity = LocalDensity.current
-    CompositionLocalProvider(
-        LocalDensity provides Density(
-            systemDensity.density,
-            systemDensity.fontScale * libraryState.settings.fontScale.factor,
-        ),
-    ) {
+    // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
@@ -245,7 +238,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             },
             text = { Text(message) },
         )
-    }
     }
 }
 
