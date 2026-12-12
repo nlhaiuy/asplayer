@@ -35,11 +35,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +73,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.FloatingActionButton
@@ -577,18 +577,22 @@ private fun WorkGrid(
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
-    Box(Modifier.fillMaxSize()) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp),
+    PullToRefreshBox(
+        isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
+        onRefresh = { paging?.refresh() },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(156.dp),
         state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalItemSpacing = 16.dp,
     ) {
         val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
-        items(local?.size ?: paging!!.itemCount, key = keyOf) { index ->
+        items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
             val work = (if (local != null) local[index] else paging!![index]) ?: return@items
-            Column(Modifier.clickable { model.openOnlineWork(work); navigator.openOnlineWork(work.id) }) {
+            Column(Modifier.animateItem().clickable { model.openOnlineWork(work); navigator.openOnlineWork(work.id) }) {
                 Box {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
@@ -606,7 +610,6 @@ private fun WorkGrid(
                     work.title,
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.titleSmall,
-                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -619,7 +622,7 @@ private fun WorkGrid(
                 )
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = StaggeredGridItemSpan.FullLine, contentType = "footer") {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 val load = paging?.loadState
                 when {

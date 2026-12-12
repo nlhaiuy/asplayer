@@ -454,10 +454,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 作品网格的滚动状态按列表分别放在这里：进作品页再回来、切换页面时状态对象一直在，
      * 列表内容又来自缓存、条目 key 稳定，位置就自然停在原处。
      */
-    private val grids = HashMap<String, androidx.compose.foundation.lazy.grid.LazyGridState>()
+    private val grids = HashMap<String, androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState>()
 
-    fun gridState(key: String?): androidx.compose.foundation.lazy.grid.LazyGridState =
-        grids.getOrPut(key ?: "history") { androidx.compose.foundation.lazy.grid.LazyGridState() }
+    fun gridState(key: String?): androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState =
+        grids.getOrPut(key ?: "history") { androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState() }
 
     /** 在线列表目的地进入时按参数对齐状态（来源、搜索词、进度、搜索框）。 */
     fun applyOnlineList(source: String, query: String, progress: String, search: Boolean) {
@@ -531,7 +531,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val mediator = com.nlhaiuy.asplayer.data.OnlineMediator(
             db = cache,
             key = key,
-            ttlMs = 5 * 60_000L,
             keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->

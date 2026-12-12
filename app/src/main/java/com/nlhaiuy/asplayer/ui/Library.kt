@@ -40,10 +40,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -209,9 +209,11 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
                 val shown = remember(works, query, sort, model.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, model.playedAt)
                 }
-                val recent = remember(works, model.playedAt) {
-                    works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10)
+                // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移
+                val recentKeys = rememberSaveable {
+                    works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10).map { it.key }
                 }
+                val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 WorkGrid(model, navigator, shown, if (query.isBlank()) recent else emptyList())
             }
             view == LibraryView.TRACKS -> {
@@ -374,14 +376,14 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
 
 @Composable
 private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp),
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Adaptive(156.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalItemSpacing = 16.dp,
     ) {
         if (recent.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = StaggeredGridItemSpan.FullLine, contentType = "recent") {
                 Column {
                     SectionTitle("继续收听")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -402,9 +404,9 @@ private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<W
                 }
             }
         }
-        if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Hint("没有匹配的作品") }
-        items(works, key = { it.key }) { item ->
-            Column(Modifier.clickable { model.openWork(item.key); navigator.openWork(item.key) }) {
+        if (works.isEmpty()) item(span = StaggeredGridItemSpan.FullLine, contentType = "empty") { Hint("没有匹配的作品") }
+        items(works, key = { it.key }, contentType = { "work" }) { item ->
+            Column(Modifier.animateItem().clickable { model.openWork(item.key); navigator.openWork(item.key) }) {
                 Box {
                     Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
@@ -413,7 +415,6 @@ private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<W
                     item.title,
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.titleSmall,
-                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
