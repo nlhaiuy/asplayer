@@ -100,5 +100,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.navigation3)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.profileinstaller)
     testImplementation(libs.junit)
 }

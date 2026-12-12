@@ -84,7 +84,7 @@ internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, navigator: Nav
     SiteList(model, browse, navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+        ChallengeDialog(url, model.japaneseClient.userAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
     }
 }
 
@@ -103,7 +103,7 @@ internal fun SiteWorkHost(model: PlayerViewModel, navigator: Navigator, site: St
     if (post != null) SiteWork(model, browse, post, navigator) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+        ChallengeDialog(url, model.japaneseClient.userAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
     }
 }
 
@@ -260,7 +260,7 @@ private fun ChallengeHint(onVerify: () -> Unit) {
 
 /** 在可见的 WebView 里打开网站，让人通过验证；通过后自动关闭并重试。 */
 @Composable
-private fun ChallengeDialog(address: String, onPassed: () -> Unit, onClose: () -> Unit) {
+private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> Unit, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding()) {
@@ -274,7 +274,7 @@ private fun ChallengeDialog(address: String, onPassed: () -> Unit, onClose: () -
                         WebView(context).apply {
                             @Suppress("SetJavaScriptEnabled")
                             settings.javaScriptEnabled = true
-                            settings.userAgentString = model.japaneseClient.userAgent()
+                            settings.userAgentString = userAgent
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, finished: String) {
                                     val title = view.title.orEmpty()
