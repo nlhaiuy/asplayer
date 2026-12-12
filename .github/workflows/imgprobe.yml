@@ -1,0 +1,9 @@
+name: imgprobe
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: probe asmr.one image variants
+        run: bash probe.sh
