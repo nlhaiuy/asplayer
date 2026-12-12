@@ -193,11 +193,11 @@ private fun SiteGrid(browse: SiteBrowse, onVerify: () -> Unit) {
                     if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
                     post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
                 }
-                Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(post.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }
-                if (sub != null) {
+                run {
                     Text(
-                        sub,
+                        sub.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
