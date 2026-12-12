@@ -96,10 +96,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上。
     // 多底栈（Navigation 3 官方模式）：本地、asmr.one、各站点各自独立返回栈，
     // 切换顶层只换显示的栈，各栈与页面保存状态保留，切回不重载。
-    val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey)
-    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineKey())
-    val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp"))
-    val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18"))
+    val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey as NavKey)
+    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineKey() as NavKey)
+    val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
+    val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18") as NavKey)
     val navigator = remember(localStack, asmrStack, jpStack, a18Stack) {
         Navigator(
             mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack),
