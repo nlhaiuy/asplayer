@@ -12,8 +12,12 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
@@ -29,6 +33,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
@@ -699,47 +710,72 @@ internal fun <T> Choices(
     }
 }
 
-/**
- * 取值 0..1 的滑块，官方 Slider 默认手柄/轨道。
- * [progress] 为播放进度时轨道换官方 LinearWavyProgressIndicator：
- * [wavy]（播放中）波浪流动，暂停振幅归零变直。
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private const val WAVE_PERIOD_SECONDS = 2.6f
+
+/** 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。 */
 @Composable
 internal fun ValueSlider(
     value: Float,
     description: String,
     modifier: Modifier = Modifier,
     wavy: Boolean = false,
-    progress: Boolean = false,
     onChange: (Float) -> Unit,
     onFinished: () -> Unit = {},
 ) {
     val slider = rememberSliderState()
-    SideEffect { slider.value = value.coerceIn(0f, 1f) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val dragged by interaction.collectIsDraggedAsState()
+    val thumbWidth by animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
+    SideEffect { slider.value = value }
+    val active = MaterialTheme.colorScheme.primary
+    val inactive = MaterialTheme.colorScheme.secondaryContainer
+    val amplitude by animateFloatAsState(if (wavy) 1f else 0f, label = "wave")
+    var phase by remember { mutableFloatStateOf(0f) }
+    // 只在播放时逐帧推进，暂停后不占用刷新
+    LaunchedEffect(wavy) {
+        var last = 0L
+        while (wavy) {
+            withFrameNanos { now ->
+                if (last != 0L) phase = (phase + (now - last) / (WAVE_PERIOD_SECONDS * 1_000_000_000f)) % 1f
+                last = now
+            }
+        }
+    }
     Slider(
         state = slider,
         onValueChange = onChange,
         onValueChangeFinished = onFinished,
         modifier = modifier.semantics { contentDescription = description },
-        track = { sliderState ->
-            if (progress) {
-                androidx.compose.material3.LinearWavyProgressIndicator(
-                    progress = { sliderState.value },
-                    modifier = Modifier.fillMaxWidth(),
-                    amplitude = if (wavy) {
-                        androidx.compose.material3.WavyProgressIndicatorDefaults.indicatorAmplitude
-                    } else {
-                        { 0f }
-                    },
-                    waveSpeed = if (wavy) {
-                        androidx.compose.material3.WavyProgressIndicatorDefaults.LinearDeterminateWavelength
-                    } else {
-                        0.dp
-                    },
-                )
-            } else {
-                androidx.compose.material3.SliderDefaults.Track(sliderState = sliderState)
+        interactionSource = interaction,
+        thumb = {
+            Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
+                Box(Modifier.size(width = thumbWidth, height = 22.dp).background(active, CircleShape))
+            }
+        },
+        track = {
+            Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+                val stroke = 4.dp.toPx()
+                val gap = 9.dp.toPx()
+                val middle = size.height / 2
+                val x = size.width * value.coerceIn(0f, 1f)
+                val end = x - gap
+                if (end > 0f) {
+                    val height = 3.dp.toPx() * amplitude
+                    val length = 28.dp.toPx()
+                    val path = Path()
+                    var at = 0f
+                    while (true) {
+                        val y = middle + height * sin((at / length - phase) * 2f * PI.toFloat())
+                        if (at == 0f) path.moveTo(at, y) else path.lineTo(at, y)
+                        if (at >= end) break
+                        at = (at + 2f).coerceAtMost(end)
+                    }
+                    drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                }
+                if (x + gap < size.width) {
+                    drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
+                }
             }
         },
     )
