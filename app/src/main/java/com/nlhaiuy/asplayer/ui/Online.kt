@@ -369,12 +369,12 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
     }
     if (account) AccountSheet(model) { account = false }
     if (filterSheet) FilterSheet(model) { filterSheet = false }
-    if (favSheet) FavoritesSheet(model) { favSheet = false }
+    if (favSheet) FavoritesSheet(model, navigator) { favSheet = false }
 }
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
 @Composable
-private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
+private fun FavoritesSheet(model: PlayerViewModel, navigator: Navigator, onDismiss: () -> Unit) {
     Sheet("我的标签收藏", onDismiss) {
         val named = model.favorites.filter { it.name.isNotBlank() }
         if (named.isEmpty() && model.seriesFavorites.isEmpty()) {
