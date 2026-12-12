@@ -79,7 +79,7 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+    Box(Modifier.fillMaxSize()) { content() }
 }
 
 @Composable
@@ -169,7 +169,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
                     entryProvider = entryProvider {
-                        // 每页垫不透明背景：转场时上下两页同时渲染，没有背景会透出叠加残影
+                        // 目的地不垫不透明背景（用户要求恢复透明背景；转场全幅滑动无淡出）
                         entry<LibraryKey> {
                             Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
