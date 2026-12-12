@@ -606,7 +606,7 @@ internal fun DirectoryTrackRow(
             Icon(
                 when {
                     playing -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
-                    isVideo -> androidx.compose.material.icons.Icons.Rounded.Movie
+                    isVideo -> androidx.compose.material.icons.Icons.Rounded.PlayArrow
                     else -> androidx.compose.material.icons.Icons.Rounded.MusicNote
                 },
                 if (isVideo) "视频" else null,
@@ -640,10 +640,11 @@ internal fun DirectoryTrackRow(
             )
         }
         if (progress != null && progress > 0f) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(3.dp),
-            )
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(3.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+            }
         }
     }
 }
