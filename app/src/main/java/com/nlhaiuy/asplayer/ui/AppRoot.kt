@@ -95,6 +95,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
     // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上。
     val backStack = rememberNavBackStack(
+        NavSavedStateConfiguration,
         *buildList<NavKey> {
             add(LibraryKey)
             if (onlineState.online) add(OnlineKey())

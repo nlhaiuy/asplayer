@@ -2,7 +2,11 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import androidx.savedstate.serialization.SavedStateConfiguration
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.polymorphic
+import kotlinx.serialization.modules.subclass
 
 /** Navigation 3 目的地。没有底栏：音声库是首页，其余页面叠在其上，返回就是逐层弹栈。 */
 @Serializable
@@ -140,4 +144,25 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
     fun closeSettings() = pop(SettingsKey)
     fun openPicker() = push(PickerKey)
     fun closePicker() = pop(PickerKey)
+}
+
+/**
+ * 返回栈保存/恢复的显式序列化配置：逐个注册全部目的地。
+ * 不依赖反射（R8 混淆后反射找序列化器可能失败，进程被杀后恢复即闪退，
+ * 清除应用数据才恢复正是这个症状）。
+ */
+val NavSavedStateConfiguration = SavedStateConfiguration {
+    serializersModule = SerializersModule {
+        polymorphic(NavKey::class) {
+            subclass(LibraryKey::class, LibraryKey.serializer())
+            subclass(LibrarySearchKey::class, LibrarySearchKey.serializer())
+            subclass(OnlineKey::class, OnlineKey.serializer())
+            subclass(OnlineWorkKey::class, OnlineWorkKey.serializer())
+            subclass(SiteWorkKey::class, SiteWorkKey.serializer())
+            subclass(WorkKey::class, WorkKey.serializer())
+            subclass(SettingsKey::class, SettingsKey.serializer())
+            subclass(PickerKey::class, PickerKey.serializer())
+            subclass(NowPlayingKey::class, NowPlayingKey.serializer())
+        }
+    }
 }

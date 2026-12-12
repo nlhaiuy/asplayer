@@ -14,6 +14,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.nlhaiuy.asplayer.core.DspSettings
 import kotlinx.coroutines.CoroutineScope
@@ -70,18 +72,22 @@ data class Settings(
 private val Context.asplayerDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "asplayer",
     produceMigrations = { listOf(SharedPreferencesMigration(it, "asplayer")) },
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 private val Context.positionsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "positions",
     produceMigrations = { listOf(SharedPreferencesMigration(it, "positions")) },
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 private val Context.finishedDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "finished",
     produceMigrations = { listOf(SharedPreferencesMigration(it, "finished")) },
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 private val Context.playedDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "played",
     produceMigrations = { listOf(SharedPreferencesMigration(it, "played")) },
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 /**
@@ -92,18 +98,23 @@ private val Context.playedDataStore: DataStore<Preferences> by preferencesDataSt
 private class Prefs(private val store: DataStore<Preferences>) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val state: StateFlow<Preferences> = store.data.stateIn(
-        scope, SharingStarted.Eagerly, runBlocking { store.data.first() },
+        scope, SharingStarted.Eagerly,
+        // 存档损坏/迁移异常时以空设置启动，不在启动期闪退（清除数据才能进正是这个症状）
+        runCatching { runBlocking { store.data.first() } }.getOrDefault(emptyPreferences()),
     )
 
     val all: Map<String, Any> get() = state.value.asMap().mapKeys { it.key.name }
     fun contains(key: String): Boolean = state.value.asMap().keys.any { it.name == key }
-    fun getString(key: String, default: String?): String? = state.value[stringPreferencesKey(key)] ?: default
-    fun getInt(key: String, default: Int): Int = state.value[intPreferencesKey(key)] ?: default
-    fun getLong(key: String, default: Long): Long = state.value[longPreferencesKey(key)] ?: default
-    fun getFloat(key: String, default: Float): Float = state.value[floatPreferencesKey(key)] ?: default
-    fun getBoolean(key: String, default: Boolean): Boolean = state.value[booleanPreferencesKey(key)] ?: default
+    // 旧存档里同名键类型可能不同（迁移/历史版本），按类型安全读取，类型不对用默认值不抛 ClassCast
+    private fun raw(key: String): Any? = state.value.asMap().entries.firstOrNull { it.key.name == key }?.value
+    fun getString(key: String, default: String?): String? = raw(key) as? String ?: default
+    fun getInt(key: String, default: Int): Int = (raw(key) as? Number)?.toInt() ?: default
+    fun getLong(key: String, default: Long): Long = (raw(key) as? Number)?.toLong() ?: default
+    fun getFloat(key: String, default: Float): Float = (raw(key) as? Number)?.toFloat() ?: default
+    fun getBoolean(key: String, default: Boolean): Boolean = raw(key) as? Boolean ?: default
+    @Suppress("UNCHECKED_CAST")
     fun getStringSet(key: String, default: Set<String>?): Set<String>? =
-        state.value[stringSetPreferencesKey(key)] ?: default
+        (raw(key) as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: default
 
     fun edit(transform: (MutablePreferences) -> Unit) {
         scope.launch { store.edit(transform) }
@@ -195,7 +206,7 @@ class Store(context: Context) {
              it[floatPreferencesKey("balance")] = v.balance; it[floatPreferencesKey("boost")] = v.boostDb; }
 
     var speed: Float
-        get() = prefs.getFloat("speed", 1f)
+        get() = prefs.getFloat("speed", 1f).takeIf { it.isFinite() && it > 0f }?.coerceIn(0.25f, 4f) ?: 1f
         set(value) = edit { it[floatPreferencesKey("speed")] = value; }
 
     var roots: Set<String>
