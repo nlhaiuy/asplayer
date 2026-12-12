@@ -24,7 +24,8 @@ object DebugLog {
     private var dir: File? = null
 
     fun init(context: Context) {
-        dir = File(context.applicationContext.filesDir, "debug")
+        // 日志初始化绝不能拖垮启动：attachBaseContext 阶段 Context 可能尚未就绪
+        runCatching { dir = File(context.filesDir, "debug") }
     }
 
     /** 关时直接返回，[message] 不求值。 */

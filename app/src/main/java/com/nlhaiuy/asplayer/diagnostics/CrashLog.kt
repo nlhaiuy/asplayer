@@ -23,12 +23,46 @@ object CrashLog {
     private const val UNSEEN = ".unseen"
 
     fun install(context: Context) {
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            // 记录本身出任何问题都不能影响原有的崩溃处理
-            runCatching { write(context, report(thread, error)) }
-            previous?.uncaughtException(thread, error)
+        // 日志本身绝不能拖垮启动：任何一步失败都静默放弃
+        runCatching {
+            val appContext = context.applicationContext ?: context
+            // 启动时清理超量旧文件（旧版本崩溃循环可能留了几百份）
+            runCatching { logs(appContext).drop(MAX).forEach { it.delete() } }
+            runCatching { pruneDownloads(appContext) }
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                // 记录本身出任何问题都不能影响原有的崩溃处理
+                runCatching { write(appContext, report(thread, error)) }
+                previous?.uncaughtException(thread, error)
+            }
         }
+    }
+
+    /** “下载/asplayer”只保留最近 [MAX] 份崩溃文件，其余删除。 */
+    private fun pruneDownloads(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            context.getExternalFilesDir(null)?.listFiles { f ->
+                f.name.startsWith("crash-") && f.name.endsWith(".txt")
+            }?.sortedByDescending { it.name }?.drop(MAX)?.forEach { it.delete() }
+            return
+        }
+        val resolver = context.contentResolver
+        val uris = mutableListOf<android.net.Uri>()
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads._ID),
+            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
+            arrayOf("${Environment.DIRECTORY_DOWNLOADS}/asplayer%", "crash-%.txt"),
+            "${MediaStore.Downloads.DATE_ADDED} DESC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+            while (cursor.moveToNext()) {
+                uris += android.content.ContentUris.withAppendedId(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn),
+                )
+            }
+        }
+        uris.drop(MAX).forEach { runCatching { resolver.delete(it, null, null) } }
     }
 
     private fun report(thread: Thread, error: Throwable): String = buildString {
@@ -51,7 +85,10 @@ object CrashLog {
             logs(context).drop(MAX).forEach { it.delete() }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            context.getExternalFilesDir(null)?.let { File(it, name).writeText(text) }
+            runCatching {
+                context.getExternalFilesDir(null)?.let { File(it, name).writeText(text) }
+                pruneDownloads(context)
+            }
             return
         }
         val values = ContentValues().apply {
@@ -62,27 +99,33 @@ object CrashLog {
         val resolver = context.contentResolver
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
         resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        runCatching { pruneDownloads(context) }
     }
 
     private fun dir(context: Context): File = File(context.filesDir, "crash")
 
     /** 应用内的崩溃日志，最新在前。 */
-    fun logs(context: Context): List<File> =
+    fun logs(context: Context): List<File> = runCatching {
         dir(context).listFiles { f -> f.name.startsWith("crash-") && f.name.endsWith(".txt") }
             ?.sortedByDescending { it.name }
             .orEmpty()
+    }.getOrDefault(emptyList())
 
     /** 上次崩溃后还没看过（启动提示用）。 */
-    fun hasUnseen(context: Context): Boolean =
+    fun hasUnseen(context: Context): Boolean = runCatching {
         File(dir(context), UNSEEN).exists() && logs(context).isNotEmpty()
+    }.getOrDefault(false)
 
     fun markSeen(context: Context) {
-        File(dir(context), UNSEEN).delete()
+        runCatching { File(dir(context), UNSEEN).delete() }
     }
 
     fun clear(context: Context) {
-        logs(context).forEach { it.delete() }
-        markSeen(context)
+        runCatching {
+            logs(context).forEach { it.delete() }
+            markSeen(context)
+            pruneDownloads(context)
+        }
     }
 
     /** 日志文件名里的时间，格式化给列表显示。 */

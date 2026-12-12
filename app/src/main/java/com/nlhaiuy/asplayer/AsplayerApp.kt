@@ -26,8 +26,8 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
     // 尽早安装：ContentProvider 和 Application 启动阶段的崩溃也要记下来
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        CrashLog.install(this)
-        DebugLog.init(this)
+        CrashLog.install(base)
+        DebugLog.init(base)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
