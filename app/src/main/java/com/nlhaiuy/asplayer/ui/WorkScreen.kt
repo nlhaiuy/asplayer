@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
@@ -184,7 +185,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             entry.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = favAction(online, "circle", c)) { search(c) } }
                             entry.voices.forEach { v -> Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = favAction(online, "va", v)) { search(v) } }
-                            info?.series?.takeIf { (onlineState.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s ->
+                            info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
                                 Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
                             }
                         }
@@ -432,7 +433,28 @@ internal fun SeriesSection(
     val id = info.seriesId ?: return
     androidx.compose.runtime.LaunchedEffect(id) { online.loadSeries(id, info.code) }
     val works = state.seriesWorks[id]
-    if (works == null || works.size < 2) return
+    if (works == null) {
+        // 一次骨架占位：标题行（含系列标签）先占好位，作品到了整栏替换，不闪烁、不跳动
+        val uriHandler = LocalUriHandler.current
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("系列", style = MaterialTheme.typography.titleSmall)
+                info.series?.let { name ->
+                    Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) {
+                    Box(
+                        Modifier.size(120.dp).clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                    )
+                }
+            }
+        }
+        return
+    }
+    if (works.size < 2) return
     val uriHandler = LocalUriHandler.current
     state.seriesHits?.let { hits ->
         androidx.compose.material3.AlertDialog(

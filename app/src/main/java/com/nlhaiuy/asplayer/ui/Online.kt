@@ -796,7 +796,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { navigator.pushOnlineSearch(online.onlineSearchQuery("\$va:$v\$")) }
                             }
                             state.onlineInfo?.let { i ->
-                                i.series?.takeIf { (state.seriesWorks[i.seriesId]?.size ?: 0) < 2 }?.let { s ->
+                                i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
                                     Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(online.onlineSearchQuery(s)) }
                                 }
                             }

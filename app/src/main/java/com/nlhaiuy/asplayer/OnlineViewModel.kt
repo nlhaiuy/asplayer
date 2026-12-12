@@ -94,6 +94,8 @@ data class OnlineUiState(
     val progressCounts: Map<String, Int> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
+    /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
+    val seriesLoading: Set<String> = emptySet(),
     /** 系列里的一部在多个站点都找到了：弹窗让人选去哪个。 */
     val seriesHits: List<SeriesHit>? = null,
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
@@ -170,6 +172,11 @@ class OnlineViewModel(
 
     /** 已打开过的在线作品缓存：详情目的地按 id 进入时先用缓存撑页面，返回上一部也不重新请求。 */
     private val onlineWorkCache = HashMap<Long, OnlineWork>()
+
+    /** 详情页状态按作品保留：从系列作品返回上一部时，资料/文件树/插图直接命中，不重载。 */
+    private val onlineInfoCache = HashMap<Long, WorkInfo?>()
+    private val onlineGroupsCache = HashMap<Long, List<OnlineGroup>>()
+    private val onlineImagesCache = HashMap<Long, List<String>>()
     private var favoriteId: String? = null
     private var workJob: Job? = null
     private var catalogJob: Job? = null
@@ -494,11 +501,11 @@ class OnlineViewModel(
         update {
             it.copy(
                 onlineWork = work,
-                onlineGroups = null,
-                onlineImages = emptyList(),
+                onlineGroups = onlineGroupsCache[work.id],
+                onlineImages = onlineImagesCache[work.id].orEmpty(),
                 onlineWorkError = null,
                 workMarks = null,
-                onlineInfo = null,
+                onlineInfo = onlineInfoCache[work.id],
             )
         }
         if (state.account != null) loadMarks(work)
@@ -508,27 +515,28 @@ class OnlineViewModel(
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
-        if (!state.settings.onlineInfo) return
+        if (!state.settings.onlineInfo || work.id in onlineInfoCache) return
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
                 onlineRepo.workInfo(work.code, library.localeOf(work.code, state.settings.infoLocale))
             }
+            onlineInfoCache[work.id] = info
             if (state.onlineWork?.id == work.id) update { it.copy(onlineInfo = info) }
         }
     }
 
     private fun loadOnlineTracks(work: OnlineWork) {
+        if (work.id in onlineGroupsCache) return
         workJob?.cancel()
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { onlineRepo.client.tracks(work.id) }
+                val groups = OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id))
+                val images = OnlineTracks.images(nodes).map { node -> node.url }
+                onlineGroupsCache[work.id] = groups
+                onlineImagesCache[work.id] = images
                 if (state.onlineWork?.id != work.id) return@launch
-                update {
-                    it.copy(
-                        onlineGroups = OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id)),
-                        onlineImages = OnlineTracks.images(nodes).map { node -> node.url },
-                    )
-                }
+                update { it.copy(onlineGroups = groups, onlineImages = images) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -561,12 +569,20 @@ class OnlineViewModel(
 
     /** DLsite 系列作品列表，详情页的“系列”一栏用。 */
     fun loadSeries(titleId: String, code: String) {
-        if (titleId in state.seriesWorks) return
+        // 已有结果（含空结果）或正在加载就不再取：从系列作品返回时直接命中，不重载。
+        // 底层 WorkInfoRepository 还有 Room 缓存（24 小时），进程重启后也不必联网。
+        if (titleId in state.seriesWorks || titleId in state.seriesLoading) return
+        update { it.copy(seriesLoading = it.seriesLoading + titleId) }
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) {
                 onlineRepo.seriesWorks(titleId, library.localeOf(code, state.settings.infoLocale))
             }
-            if (list.isNotEmpty()) update { it.copy(seriesWorks = it.seriesWorks + (titleId to list)) }
+            update {
+                it.copy(
+                    seriesWorks = it.seriesWorks + (titleId to list),
+                    seriesLoading = it.seriesLoading - titleId,
+                )
+            }
         }
     }
 
