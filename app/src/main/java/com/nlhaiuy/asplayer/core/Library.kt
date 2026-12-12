@@ -1,77 +1,49 @@
 package com.nlhaiuy.asplayer.core
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+
+@Serializable
 data class Track(
-    val uri: String,
-    val fileName: String,
+    val uri: String = "",
+    @SerialName("file") val fileName: String = "",
     /** 从所选根目录开始的相对路径，用于识别作品编号和区分版本。 */
-    val folderPath: String,
-    val title: String,
+    @SerialName("path") val folderPath: String = "",
+    val title: String = "",
     val artist: String? = null,
     val album: String? = null,
     val albumArtist: String? = null,
     val genre: String? = null,
     val year: String? = null,
     val composer: String? = null,
-    val trackNo: Int = 0,
-    val discNo: Int = 0,
-    val durationMs: Long = 0,
+    @SerialName("no") val trackNo: Int = 0,
+    @SerialName("disc") val discNo: Int = 0,
+    @SerialName("duration") val durationMs: Long = 0,
     val size: Long = 0,
     val modified: Long = 0,
-    val embeddedCover: String? = null,
-    val subtitleUri: String? = null,
-    val subtitleName: String? = null,
+    @SerialName("cover") val embeddedCover: String? = null,
+    @SerialName("sub") val subtitleUri: String? = null,
+    @SerialName("subName") val subtitleName: String? = null,
 ) {
-    val code: String? get() = WorkCode.find(folderPath) ?: WorkCode.find(fileName) ?: album?.let(WorkCode::find)
+    @Transient val code: String? get() = WorkCode.find(folderPath) ?: WorkCode.find(fileName) ?: album?.let(WorkCode::find)
     /** 同一编号的各个子目录归为一个作品，没有编号时按目录归类。 */
-    val workKey: String get() = code ?: "dir:$folderPath"
+    @Transient val workKey: String get() = code ?: "dir:$folderPath"
 
-    fun toMap(): Map<String, Any?> = mapOf(
-        "uri" to uri, "file" to fileName, "path" to folderPath, "title" to title, "artist" to artist,
-        "album" to album, "albumArtist" to albumArtist, "genre" to genre, "year" to year,
-        "composer" to composer, "no" to trackNo, "disc" to discNo, "duration" to durationMs,
-        "size" to size, "modified" to modified, "cover" to embeddedCover, "sub" to subtitleUri,
-        "subName" to subtitleName,
-    )
-
-    companion object {
-        fun fromMap(m: Map<*, *>): Track? {
-            return Track(
-                uri = m.str("uri") ?: return null,
-                fileName = m.str("file") ?: return null,
-                folderPath = m.str("path").orEmpty(),
-                title = m.str("title") ?: return null,
-                artist = m.str("artist"),
-                album = m.str("album"),
-                albumArtist = m.str("albumArtist"),
-                genre = m.str("genre"),
-                year = m.str("year"),
-                composer = m.str("composer"),
-                trackNo = m.long("no").toInt(),
-                discNo = m.long("disc").toInt(),
-                durationMs = m.long("duration"),
-                size = m.long("size"),
-                modified = m.long("modified"),
-                embeddedCover = m.str("cover"),
-                subtitleUri = m.str("sub"),
-                subtitleName = m.str("subName"),
-            )
-        }
-    }
 }
 
+@Serializable
 enum class ExtraKind { IMAGE, TEXT, SUBTITLE }
 
 /** 作品里的图片、台本和字幕。 */
-data class Extra(val uri: String, val name: String, val folderPath: String, val kind: ExtraKind) {
-    val workKey: String get() = WorkCode.find(folderPath) ?: WorkCode.find(name) ?: "dir:$folderPath"
-    fun toMap(): Map<String, Any?> = mapOf("uri" to uri, "name" to name, "path" to folderPath, "kind" to kind.name)
-
-    companion object {
-        fun fromMap(m: Map<*, *>): Extra? {
-            val kind = ExtraKind.entries.firstOrNull { it.name == m.str("kind") } ?: return null
-            return Extra(m.str("uri") ?: return null, m.str("name") ?: return null, m.str("path").orEmpty(), kind)
-        }
-    }
+@Serializable
+data class Extra(
+    val uri: String = "",
+    val name: String = "",
+    @SerialName("path") val folderPath: String = "",
+    val kind: ExtraKind = ExtraKind.IMAGE,
+) {
+    @Transient val workKey: String get() = WorkCode.find(folderPath) ?: WorkCode.find(name) ?: "dir:$folderPath"
 }
 
 data class Work(

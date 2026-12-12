@@ -1,4 +1,9 @@
 package com.nlhaiuy.asplayer.core
+import kotlinx.serialization.decodeFromString
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** asmr.one 上的作品。 */
 data class OnlineWork(
@@ -38,46 +43,6 @@ data class OnlineWork(
         else -> age
     }
 
-    companion object {
-        fun fromMap(m: Map<*, *>): OnlineWork? {
-            val id = m.long("id").takeIf { it > 0 } ?: return null
-            val own = m.str("source_id") ?: "RJ$id"
-            // 标签：站内后来把不少名字改成了委婉的说法（如“啊哦淫叫”→“哦吼淫叫”），这里用原名；
-            // 被踩多于被赞的排到最后
-            val tagItems = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { tag ->
-                val key = tag.str("name") ?: return@mapNotNull null
-                Triple(key, key, (tag.long("downvote") > tag.long("upvote")))
-            }.distinctBy { it.first }.sortedBy { it.third }
-            return OnlineWork(
-                id = id,
-                title = m.str("title") ?: own,
-                code = own,
-                circle = m["circle"].obj()?.str("name") ?: m.str("name"),
-                voices = m["vas"].list().mapNotNull { it.obj()?.str("name") },
-                tags = tagItems.map { it.first },
-                release = m.str("release"),
-                downloads = m.long("dl_count"),
-                rating = (m["rate_average_2dp"] as? Number)?.toDouble() ?: 0.0,
-                ratingCount = m.long("rate_count"),
-                hasSubtitle = m["has_subtitle"] == true,
-                durationSec = m.long("duration"),
-                // language_editions 列的是 DLsite 上的全部语言版本，很多在站内并不存在；
-                // other_language_editions_in_db 才是站内能打开的
-                editions = m["other_language_editions_in_db"].list().mapNotNull { edition ->
-                    val e = edition.obj() ?: return@mapNotNull null
-                    val other = e.long("id")?.takeIf { it != id } ?: return@mapNotNull null
-                    (e.str("lang") ?: other.toString()) to other
-                }.distinctBy { it.second },
-                progress = m.str("progress"),
-                tagKeys = tagItems.associate { it.first to it.second },
-                lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
-                age = m.str("age_category_string") ?: m.str("age"),
-                circleId = m["circle"].obj()?.idString(),
-                voiceIds = m["vas"].list().mapNotNull { it.obj() }.mapNotNull { v -> v.str("name")?.let { n -> v.idString()?.let { n to it } } }.toMap(),
-                tagIds = m["tags"].list().mapNotNull { it.obj() }.mapNotNull { t -> t.str("name")?.let { n -> t.idString()?.let { n to it } } }.toMap(),
-            )
-        }
-    }
 }
 
 data class OnlinePage(val works: List<OnlineWork>, val total: Int)
@@ -132,22 +97,31 @@ sealed interface OnlineNode {
     ) : OnlineNode
 
     companion object {
-        fun parse(value: Any?): List<OnlineNode> = value.list().mapNotNull { item ->
-            val m = item.obj() ?: return@mapNotNull null
-            val title = m.str("title") ?: return@mapNotNull null
-            if (m.str("type") == "folder") {
-                Folder(title, parse(m["children"]))
-            } else {
-                File(
-                    title,
-                    m.str("type") ?: "other",
-                    m.str("mediaStreamUrl") ?: return@mapNotNull null,
-                    m.long("size"),
-                    m.long("duration"),
-                )
+        @Serializable
+        private data class NodeDto(
+            val title: String? = null,
+            val type: String? = null,
+            val children: List<NodeDto>? = null,
+            val mediaStreamUrl: String? = null,
+            val size: Long = 0,
+            val duration: Long = 0,
+        ) {
+            fun toNode(): OnlineNode? {
+                val name = title?.takeIf { it.isNotBlank() } ?: return null
+                return if (type == "folder") {
+                    Folder(name, children.orEmpty().mapNotNull { it.toNode() })
+                } else {
+                    File(name, type ?: "other", mediaStreamUrl ?: return null, size, duration)
+                }
             }
         }
+
+        /** tracks 接口返回的文件树 JSON。 */
+        fun parse(text: String): List<OnlineNode> =
+            runCatching { AppJson.decodeFromString<List<NodeDto>>(text) }
+                .getOrDefault(emptyList()).mapNotNull { it.toNode() }
     }
+
 }
 
 /** 同一目录下的一组音频，作为一个播放队列。 */
@@ -236,23 +210,101 @@ object OnlineTracks {
     }
 }
 
-/** 转成与站内接口相同的结构，便于存进历史记录后再用 fromMap 读出。 */
-fun OnlineWork.toMap(): Map<String, Any?> = mapOf(
-    "id" to id,
-    "title" to title,
-    "source_id" to code,
-    "circle" to mapOf("name" to circle, "id" to circleId),
-    "vas" to voices.map { mapOf("name" to it, "id" to voiceIds[it]) },
-    "tags" to tags.map { mapOf("name" to it, "id" to tagIds[it], "upvote" to 0, "downvote" to if (it in lowTags) 1 else 0) },
-    "release" to release,
-    "dl_count" to downloads,
-    "rate_average_2dp" to rating,
-    "rate_count" to ratingCount,
-    "has_subtitle" to hasSubtitle,
-    "duration" to durationSec,
-    "age_category_string" to age,
-    "other_language_editions_in_db" to editions.map { mapOf("id" to it.second, "lang" to it.first) },
-)
+/** 站内接口/本地存档（历史、队列恢复、Room 列表缓存）共用的作品结构，字段名与接口一致。 */
+@Serializable
+data class OnlineWorkDto(
+    val id: Long = 0,
+    val title: String? = null,
+    @SerialName("source_id") val sourceId: String? = null,
+    val circle: NameIdDto? = null,
+    /** 旧存档/部分接口把社团名放在顶层 name。 */
+    val name: String? = null,
+    val vas: List<NameIdDto> = emptyList(),
+    val tags: List<TagDto> = emptyList(),
+    val release: String? = null,
+    @SerialName("dl_count") val downloads: Long = 0,
+    @SerialName("rate_average_2dp") val rating: Double = 0.0,
+    @SerialName("rate_count") val ratingCount: Long = 0,
+    @SerialName("has_subtitle") val hasSubtitle: Boolean = false,
+    val duration: Long = 0,
+    @SerialName("other_language_editions_in_db") val editions: List<EditionDto> = emptyList(),
+    val progress: String? = null,
+    @SerialName("age_category_string") val ageCategory: String? = null,
+    val age: String? = null,
+) {
+    @Serializable
+    data class NameIdDto(
+        val name: String? = null,
+        @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
+    )
+
+    @Serializable
+    data class TagDto(
+        val name: String? = null,
+        @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
+        val upvote: Long = 0,
+        val downvote: Long = 0,
+    )
+
+    @Serializable
+    data class EditionDto(val id: Long = 0, val lang: String? = null)
+
+    fun toWork(): OnlineWork? {
+        if (id <= 0) return null
+        val own = sourceId?.takeIf { it.isNotBlank() } ?: "RJ$id"
+        // 被踩多于被赞的标签排到最后、淡色显示
+        val tagItems = tags.mapNotNull { tag ->
+            val key = tag.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Triple(key, key, tag.downvote > tag.upvote)
+        }.distinctBy { it.first }.sortedBy { it.third }
+        return OnlineWork(
+            id = id,
+            title = title?.takeIf { it.isNotBlank() } ?: own,
+            code = own,
+            circle = circle?.name?.takeIf { it.isNotBlank() } ?: name?.takeIf { it.isNotBlank() },
+            voices = vas.mapNotNull { it.name?.takeIf { n -> n.isNotBlank() } },
+            tags = tagItems.map { it.first },
+            release = release?.takeIf { it.isNotBlank() },
+            downloads = downloads,
+            rating = rating,
+            ratingCount = ratingCount,
+            hasSubtitle = hasSubtitle,
+            durationSec = duration,
+            // language_editions 列的是 DLsite 上的全部语言版本，很多在站内并不存在；
+            // other_language_editions_in_db 才是站内能打开的
+            editions = editions.mapNotNull { e ->
+                e.id.takeIf { it > 0 && it != id }?.let { (e.lang?.takeIf { l -> l.isNotBlank() } ?: it.toString()) to it }
+            }.distinctBy { it.second },
+            progress = progress?.takeIf { it.isNotBlank() },
+            tagKeys = tagItems.associate { it.first to it.second },
+            lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
+            age = ageCategory?.takeIf { it.isNotBlank() } ?: age?.takeIf { it.isNotBlank() },
+            circleId = circle?.id,
+            voiceIds = vas.mapNotNull { v -> v.name?.takeIf { it.isNotBlank() }?.let { n -> v.id?.let { n to it } } }.toMap(),
+            tagIds = tags.mapNotNull { t -> t.name?.takeIf { it.isNotBlank() }?.let { n -> t.id?.let { n to it } } }.toMap(),
+        )
+    }
+
+    companion object {
+        fun fromWork(w: OnlineWork) = OnlineWorkDto(
+            id = w.id,
+            title = w.title,
+            sourceId = w.code,
+            circle = NameIdDto(w.circle, w.circleId),
+            vas = w.voices.map { NameIdDto(it, w.voiceIds[it]) },
+            tags = w.tags.map { TagDto(it, w.tagIds[it], upvote = 0, downvote = if (it in w.lowTags) 1 else 0) },
+            release = w.release,
+            downloads = w.downloads,
+            rating = w.rating,
+            ratingCount = w.ratingCount,
+            hasSubtitle = w.hasSubtitle,
+            duration = w.durationSec,
+            editions = w.editions.map { EditionDto(it.second, it.first) },
+            progress = w.progress,
+            ageCategory = w.age,
+        )
+    }
+}
 
 /** 发现页的筛选条件，拼成站内搜索语法（$rate:4.5$ 等）。 */
 data class OnlineFilters(
@@ -279,9 +331,10 @@ data class OnlineFilters(
 }
 
 /** 收藏的标签、声优、社团。 */
-data class Favorite(val kind: String, val name: String, val id: String = "") {
+@Serializable
+data class Favorite(val kind: String = "", val name: String = "", val id: String = "") {
     /** 同步用的身份：有编号按编号，没有就按名字。 */
-    val key: String get() = if (id.isNotBlank()) "$kind#$id" else "$kind:$name"
+    @Transient val key: String get() = if (id.isNotBlank()) "$kind#$id" else "$kind:$name"
 }
 
 /** 站内的标签、声优、社团目录里的一项，用来做联想。 */

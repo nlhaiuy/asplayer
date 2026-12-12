@@ -1,17 +1,20 @@
 package com.nlhaiuy.asplayer.data
 
 import android.content.Context
+import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Extra
-import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.Track
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.obj
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 data class Snapshot(val tracks: List<Track> = emptyList(), val extras: List<Extra> = emptyList()) {
     val byUri: Map<String, Track> by lazy { tracks.associateBy { it.uri } }
 }
+
+/** library.json 的存档结构（与旧版字段一致，旧缓存可直接读）。 */
+@Serializable
+private data class SnapshotDto(val tracks: List<Track> = emptyList(), val extras: List<Extra> = emptyList())
 
 /** 界面和播放服务共享的资料库缓存。load / save 须在后台线程调用。 */
 class LibraryRepository {
@@ -31,11 +34,8 @@ class LibraryRepository {
     fun load(context: Context): Snapshot {
         if (loaded) return snapshot.value
         val result = runCatching {
-            val root = Json.parse(file(context).readText()).obj()!!
-            Snapshot(
-                root["tracks"].list().mapNotNull { it.obj()?.let(Track::fromMap) },
-                root["extras"].list().mapNotNull { it.obj()?.let(Extra::fromMap) },
-            )
+            val dto = AppJson.decodeFromString<SnapshotDto>(file(context).readText())
+            Snapshot(dto.tracks.filter { it.uri.isNotBlank() }, dto.extras.filter { it.uri.isNotBlank() })
         }.getOrDefault(Snapshot())
         loaded = true
         snapshot.value = result
@@ -47,9 +47,7 @@ class LibraryRepository {
         loaded = true
         snapshot.value = value
         runCatching {
-            val text = Json.write(
-                mapOf("tracks" to value.tracks.map { it.toMap() }, "extras" to value.extras.map { it.toMap() })
-            )
+            val text = AppJson.encodeToString(SnapshotDto.serializer(), SnapshotDto(value.tracks, value.extras))
             // 先写临时文件，避免中途被杀导致缓存损坏
             val temp = File(context.filesDir, "library.tmp")
             temp.writeText(text)

@@ -1,20 +1,22 @@
 package com.nlhaiuy.asplayer.data
 
 import android.net.Uri
+import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.FavoriteCodec
+import com.nlhaiuy.asplayer.core.FlexibleStringSerializer
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
-import com.nlhaiuy.asplayer.core.FavoriteCodec
-import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlinePage
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlineWork
-import com.nlhaiuy.asplayer.core.idString
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.long
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.str
+import com.nlhaiuy.asplayer.core.OnlineWorkDto
 import java.io.IOException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -24,7 +26,7 @@ class OnlineException(message: String) : Exception(message)
 
 /**
  * asmr.one 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
- * 成功的那个记作首选。须在后台线程调用。
+ * 成功的那个记作首选。须在后台线程调用。请求/响应均为 @Serializable 类型化模型。
  */
 class OnlineClient(private val http: Http) {
     val defaults = listOf(
@@ -42,7 +44,7 @@ class OnlineClient(private val http: Http) {
     /** 封面图片地址，随首选域名变化。 */
     fun cover(id: Long): String = "${bases().first()}/cover/$id.jpg?type=main"
 
-    private fun call(path: String, method: String = "GET", body: String? = null): Any? {
+    private fun call(path: String, method: String = "GET", body: String? = null): String {
         var failure: Exception = OnlineException("无法连接服务器")
         for (base in bases()) {
             try {
@@ -59,11 +61,10 @@ class OnlineClient(private val http: Http) {
                         continue
                     }
                     val text = response.body?.string().orEmpty()
-                    val json = runCatching { Json.parse(text) }.getOrNull()
                     preferred = base
                     if (code == 401) throw OnlineException("登录状态已失效，请重新登录")
-                    if (code !in 200..299) throw OnlineException(errorMessage(json) ?: "请求失败（$code）")
-                    return json
+                    if (code !in 200..299) throw OnlineException(errorMessage(text) ?: "请求失败（$code）")
+                    return text
                 }
             } catch (e: OnlineException) {
                 if (e.message?.startsWith("服务器暂时") == true) continue
@@ -75,20 +76,42 @@ class OnlineClient(private val http: Http) {
         throw failure
     }
 
-    private fun errorMessage(json: Any?): String? {
-        val map = json.obj() ?: return null
-        val text = map.str("error")
-        if (text != null && (text.contains("jwt", true) || text.contains("authorization", true) || text.contains("unauthorized", true))) {
-            return "登录状态已失效，请重新登录"
-        }
-        return text
-            ?: map["errors"].list().firstNotNullOfOrNull { it.obj()?.str("msg") }
+    @Serializable
+    private data class ErrorDto(
+        val error: String? = null,
+        val errors: List<ErrorItemDto> = emptyList(),
+    ) {
+        @Serializable
+        data class ErrorItemDto(val msg: String? = null)
     }
 
-    private fun page(root: Any?): OnlinePage {
-        val map = root.obj() ?: throw OnlineException("返回内容无法识别")
-        val works = map["works"].list().mapNotNull { it.obj()?.let(OnlineWork::fromMap) }
-        return OnlinePage(works, map["pagination"].obj()?.long("totalCount")?.toInt() ?: works.size)
+    private fun errorMessage(text: String): String? {
+        val dto = runCatching { AppJson.decodeFromString<ErrorDto>(text) }.getOrNull() ?: return null
+        val error = dto.error?.takeIf { it.isNotBlank() }
+        if (error != null && (error.contains("jwt", true) || error.contains("authorization", true) || error.contains("unauthorized", true))) {
+            return "登录状态已失效，请重新登录"
+        }
+        return error ?: dto.errors.firstNotNullOfOrNull { it.msg?.takeIf { m -> m.isNotBlank() } }
+    }
+
+    @Serializable
+    private data class WorksPageDto(
+        // 逐条解码：一部作品字段异常不拖垮整页
+        val works: List<JsonElement> = emptyList(),
+        val pagination: PaginationDto? = null,
+    ) {
+        @Serializable
+        data class PaginationDto(val totalCount: Long = 0)
+    }
+
+    private fun page(text: String): OnlinePage {
+        val dto = runCatching { AppJson.decodeFromString<WorksPageDto>(text) }.getOrNull()
+            ?: throw OnlineException("返回内容无法识别")
+        val works = dto.works.mapNotNull { element ->
+            runCatching { AppJson.decodeFromJsonElement(OnlineWorkDto.serializer(), element) }
+                .getOrNull()?.toWork()
+        }
+        return OnlinePage(works, dto.pagination?.totalCount?.toInt() ?: works.size)
     }
 
     /** 本人按收听状态标记的作品。 */
@@ -97,82 +120,142 @@ class OnlineClient(private val http: Http) {
 
     fun playlists(): List<OnlinePlaylist> = allPlaylists().filter { !it.hidden }
 
-    private fun allPlaylists(): List<OnlinePlaylist> =
-        call("/playlist/get-playlists?page=1&pageSize=100&filterBy=all").obj()?.get("playlists").list()
-            .mapNotNull { it.obj()?.let(::playlist) }
+    @Serializable
+    private data class PlaylistDto(
+        @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
+        val name: String? = null,
+        @SerialName("works_count") val worksCount: Long = 0,
+        @SerialName("latestWorkID") val latestWorkId: Long = 0,
+        val mainCoverUrl: String? = null,
+        val description: String? = null,
+        val exist: Boolean = false,
+    ) {
+        fun toPlaylist(): OnlinePlaylist? = OnlinePlaylist(
+            id ?: return null,
+            name?.takeIf { it.isNotBlank() } ?: return null,
+            worksCount.toInt(),
+            // 接口若直接给了封面作品就用它，否则界面会取列表里的第一部
+            latestWorkId.takeIf { it > 0 }
+                ?: mainCoverUrl?.substringAfter("/cover/", "")?.takeWhile { it.isDigit() }?.toLongOrNull() ?: 0,
+            description.orEmpty(),
+        )
+    }
+
+    @Serializable
+    private data class PlaylistsDto(val playlists: List<JsonElement> = emptyList())
+
+    private fun allPlaylists(): List<OnlinePlaylist> {
+        val dto = runCatching {
+            AppJson.decodeFromString<PlaylistsDto>(call("/playlist/get-playlists?page=1&pageSize=100&filterBy=all"))
+        }.getOrNull() ?: return emptyList()
+        return dto.playlists.mapNotNull { element ->
+            runCatching { AppJson.decodeFromJsonElement(PlaylistDto.serializer(), element) }
+                .getOrNull()?.toPlaylist()
+        }
+    }
 
     /** 同步收藏用的分片列表，按序号排好。 */
     fun syncShards(): List<OnlinePlaylist> =
         allPlaylists().mapNotNull { p -> FavoriteCodec.shardIndex(p.name)?.let { it to p } }.sortedBy { it.first }.map { it.second }
-
-    private fun playlist(m: Map<*, *>): OnlinePlaylist? =
-        OnlinePlaylist(
-            m.str("id") ?: return null,
-            m.str("name") ?: return null,
-            m.long("works_count").toInt(),
-            // 接口若直接给了封面作品就用它，否则界面会取列表里的第一部
-            m.long("latestWorkID").takeIf { it > 0 }
-                ?: m.str("mainCoverUrl")?.substringAfter("/cover/", "")?.takeWhile { it.isDigit() }?.toLongOrNull() ?: 0,
-            (m["description"] as? String).orEmpty(),
-        )
 
     fun playlistWorks(id: String, page: Int): OnlinePage =
         page(call("/playlist/get-playlist-works?id=$id&page=$page&pageSize=20"))
 
     /** 作品在本人各播放列表里的情况。 */
     fun marks(workId: Long): OnlineMarks {
-        val lists = call("/playlist/get-work-exist-status-in-my-playlists?workID=$workId").list().mapNotNull { item ->
-            val m = item.obj() ?: return@mapNotNull null
-            playlist(m)?.takeIf { !it.hidden }?.let { it to (m["exist"] == true) }
+        val items = runCatching {
+            AppJson.decodeFromString<List<JsonElement>>(
+                call("/playlist/get-work-exist-status-in-my-playlists?workID=$workId")
+            )
+        }.getOrDefault(emptyList())
+        val lists = items.mapNotNull { element ->
+            val dto = runCatching { AppJson.decodeFromJsonElement(PlaylistDto.serializer(), element) }
+                .getOrNull() ?: return@mapNotNull null
+            dto.toPlaylist()?.takeIf { !it.hidden }?.let { it to dto.exist }
         }
         return OnlineMarks(work(workId)?.progress, lists)
     }
 
+    @Serializable
+    private data class ProgressRequest(@SerialName("work_id") val workId: Long, val progress: String)
+
     /** 传 null 清除标记。 */
     fun setProgress(workId: Long, progress: String?) {
         if (progress == null) call("/review?work_id=$workId", "DELETE")
-        else call("/review", "PUT", Json.write(mapOf("work_id" to workId, "progress" to progress)))
+        else call("/review", "PUT", AppJson.encodeToString(ProgressRequest(workId, progress)))
     }
 
+    @Serializable
+    private data class AddWorksRequest(val id: String, val works: List<String>)
+
+    @Serializable
+    private data class RemoveWorksRequest(val id: String, val works: List<Long>)
+
     fun addToPlaylist(id: String, code: String) {
-        call("/playlist/add-works-to-playlist", "POST", Json.write(mapOf("id" to id, "works" to listOf(code))))
+        call("/playlist/add-works-to-playlist", "POST", AppJson.encodeToString(AddWorksRequest(id, listOf(code))))
     }
 
     fun removeFromPlaylist(id: String, workId: Long) {
-        call("/playlist/remove-works-from-playlist", "POST", Json.write(mapOf("id" to id, "works" to listOf(workId))))
+        call("/playlist/remove-works-from-playlist", "POST", AppJson.encodeToString(RemoveWorksRequest(id, listOf(workId))))
     }
+
+    @Serializable
+    private data class CreatePlaylistRequest(
+        val name: String,
+        val description: String,
+        val privacy: Int,
+        val locale: String = "zh-CN",
+    )
 
     /** privacy：0 私享，1 不公开，2 公开。 */
     fun createPlaylist(name: String, description: String = "", privacy: Int = 0): OnlinePlaylist {
-        val body = Json.write(mapOf("name" to name, "description" to description, "privacy" to privacy, "locale" to "zh-CN"))
-        return call("/playlist/create-playlist", "POST", body).obj()?.let(::playlist)
-            ?: throw OnlineException("创建失败")
+        val body = AppJson.encodeToString(CreatePlaylistRequest(name, description, privacy))
+        return runCatching { AppJson.decodeFromString<PlaylistDto>(call("/playlist/create-playlist", "POST", body)) }
+            .getOrNull()?.toPlaylist() ?: throw OnlineException("创建失败")
+    }
+
+    @Serializable
+    private data class EditPlaylistRequest(val id: String, val data: Data) {
+        @Serializable
+        data class Data(val name: String, val privacy: Int, val description: String)
     }
 
     fun editPlaylist(id: String, name: String, description: String, privacy: Int = 0) {
-        call("/playlist/edit-playlist-metadata", "POST",
-            Json.write(mapOf("id" to id, "data" to mapOf("name" to name, "privacy" to privacy, "description" to description))))
+        call(
+            "/playlist/edit-playlist-metadata", "POST",
+            AppJson.encodeToString(EditPlaylistRequest(id, EditPlaylistRequest.Data(name, privacy, description))),
+        )
     }
 
+    @Serializable
+    private data class IdRequest(val id: String)
+
     fun deletePlaylist(id: String) {
-        call("/playlist/delete-playlist", "POST", Json.write(mapOf("id" to id)))
+        call("/playlist/delete-playlist", "POST", AppJson.encodeToString(IdRequest(id)))
     }
 
     val POPULAR = "popular"
+
+    @Serializable
+    private data class PopularRequest(
+        val keyword: String,
+        val page: Int,
+        val pageSize: Int = 20,
+        val subtitle: Int,
+        val localSubtitledWorks: List<String> = emptyList(),
+        val withPlaylistStatus: List<String> = emptyList(),
+    )
 
     /** 关键字为空时列出全部；支持 `$va:名字$`、`$tag:标签$`、`$circle:社团$` 等站内语法。 */
     fun works(page: Int, order: String, subtitleOnly: Boolean, keyword: String): OnlinePage {
         // 近期热门：站内专门的推荐接口，最多 100 部，不支持排序参数
         if (order == POPULAR) {
-            val body = Json.write(
-                mapOf(
-                    "keyword" to keyword.trim().ifEmpty { " " },
-                    "page" to page,
-                    "pageSize" to 20,
-                    "subtitle" to (if (subtitleOnly) 1 else 0),
-                    "localSubtitledWorks" to emptyList<Any>(),
-                    "withPlaylistStatus" to emptyList<Any>(),
-                ),
+            val body = AppJson.encodeToString(
+                PopularRequest(
+                    keyword = keyword.trim().ifEmpty { " " },
+                    page = page,
+                    subtitle = if (subtitleOnly) 1 else 0,
+                )
             )
             return page(call("/recommender/popular", "POST", body))
         }
@@ -182,12 +265,22 @@ class OnlineClient(private val http: Http) {
         return page(call(path))
     }
 
+    @Serializable
+    private data class CatalogDto(
+        val name: String? = null,
+        val count: Long = 0,
+        @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
+    )
+
     /** 标签、声优、社团目录（需要登录），用于搜索联想。 */
     fun catalog(): List<CatalogItem> = buildList {
         fun load(path: String, kind: String) {
-            call(path).list().forEach { item ->
-                val m = item.obj() ?: return@forEach
-                m.str("name")?.let { add(CatalogItem(kind, it, m.long("count"), m.idString().orEmpty())) }
+            val items = runCatching { AppJson.decodeFromString<List<JsonElement>>(call(path)) }
+                .getOrDefault(emptyList())
+            items.forEach { element ->
+                val dto = runCatching { AppJson.decodeFromJsonElement(CatalogDto.serializer(), element) }
+                    .getOrNull() ?: return@forEach
+                dto.name?.takeIf { it.isNotBlank() }?.let { add(CatalogItem(kind, it, dto.count, dto.id.orEmpty())) }
             }
         }
         load("/tags", "tag")
@@ -197,19 +290,32 @@ class OnlineClient(private val http: Http) {
 
     /** 部分线路只挂了 /work 或 /workInfo 其中一个，先试前者，失败再试后者。 */
     fun work(id: Long): OnlineWork? = try {
-        call("/work/$id").obj()?.let(OnlineWork::fromMap)
+        decodeWork(call("/work/$id"))
     } catch (e: OnlineException) {
-        runCatching { call("/workInfo/$id").obj()?.let(OnlineWork::fromMap) }.getOrNull() ?: throw e
+        runCatching { decodeWork(call("/workInfo/$id")) }.getOrNull() ?: throw e
     }
+
+    private fun decodeWork(text: String): OnlineWork? =
+        runCatching { AppJson.decodeFromString<OnlineWorkDto>(text) }.getOrNull()?.toWork()
 
     fun tracks(id: Long): List<OnlineNode> = OnlineNode.parse(call("/tracks/$id"))
 
     class Login(val token: String, val name: String)
 
+    @Serializable
+    private data class LoginRequest(val name: String, val password: String)
+
+    @Serializable
+    private data class LoginDto(val token: String? = null, val user: UserDto? = null) {
+        @Serializable
+        data class UserDto(val name: String? = null)
+    }
+
     fun login(name: String, password: String): Login {
-        val body = Json.write(mapOf("name" to name, "password" to password))
-        val root = call("/auth/me", "POST", body).obj() ?: throw OnlineException("返回内容无法识别")
-        val token = root.str("token") ?: throw OnlineException("登录失败")
-        return Login(token, root["user"].obj()?.str("name") ?: name)
+        val body = AppJson.encodeToString(LoginRequest(name, password))
+        val dto = runCatching { AppJson.decodeFromString<LoginDto>(call("/auth/me", "POST", body)) }
+            .getOrNull() ?: throw OnlineException("返回内容无法识别")
+        val token = dto.token?.takeIf { it.isNotBlank() } ?: throw OnlineException("登录失败")
+        return Login(token, dto.user?.name?.takeIf { it.isNotBlank() } ?: name)
     }
 }

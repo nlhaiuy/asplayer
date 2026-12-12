@@ -1,4 +1,5 @@
 package com.nlhaiuy.asplayer.data
+import kotlinx.serialization.decodeFromString
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -18,7 +19,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
 import okhttp3.Request
 import kotlin.coroutines.resume
 
@@ -114,7 +115,7 @@ class JapaneseClient(context: Context, private val http: Http) {
                         }
                         view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                             // 返回值是 JSON 编码的字符串
-                            val html = runCatching { Json.parse(raw.orEmpty()) as? String }.getOrNull() ?: raw.orEmpty()
+                            val html = runCatching { AppJson.decodeFromString<String>(raw.orEmpty()) }.getOrNull() ?: raw.orEmpty()
                             if (cont.isActive) cont.resume(html)
                             view.destroy()
                         }

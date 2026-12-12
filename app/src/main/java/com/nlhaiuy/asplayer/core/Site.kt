@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.core
 
+import kotlinx.serialization.Serializable
+
 /** 在线页里“按网页抓取”的站点共用的数据：各站各自解析成这些，界面和播放只认它们。 */
 sealed interface SiteQuery {
     data object Home : SiteQuery
@@ -13,39 +15,19 @@ data class SiteTab(val key: String, val label: String)
 
 data class SiteTerm(val name: String, val query: SiteQuery)
 
+@Serializable
 data class SitePost(
     /** 站内唯一的标识，列表去重和滚动位置用。 */
-    val key: String,
-    val url: String,
-    val title: String,
-    val date: String,
-    val code: String?,
-    val cv: String?,
-    val circle: String?,
-    val cover: String?,
-    val adult: Boolean,
+    val key: String = "",
+    val url: String = "",
+    val title: String = "",
+    val date: String = "",
+    val code: String? = null,
+    val cv: String? = null,
+    val circle: String? = null,
+    val cover: String? = null,
+    val adult: Boolean = false,
 )
-
-fun SitePost.toMap(): Map<String, Any?> = mapOf(
-    "key" to key, "url" to url, "title" to title, "date" to date, "code" to code,
-    "cv" to cv, "circle" to circle, "cover" to cover, "adult" to adult,
-)
-
-fun sitePostOf(m: Map<*, *>): SitePost? {
-    val key = m.str("key") ?: return null
-    val url = m.str("url") ?: return null
-    return SitePost(
-        key = key,
-        url = url,
-        title = m.str("title").orEmpty(),
-        date = m.str("date").orEmpty(),
-        code = m.str("code"),
-        cv = m.str("cv"),
-        circle = m.str("circle"),
-        cover = m.str("cover"),
-        adult = m["adult"] == true,
-    )
-}
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
 

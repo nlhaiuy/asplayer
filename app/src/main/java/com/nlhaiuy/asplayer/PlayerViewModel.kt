@@ -14,11 +14,11 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.core.Rules
-import com.nlhaiuy.asplayer.core.str
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.toMap
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.OnlineWorkDto
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.core.OnlinePage
@@ -151,6 +151,10 @@ data class PlayerState(
 
 /** 从正在播放的曲目回到所属作品页的目标，界面层据此入栈。 */
 data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
+
+/** 上次在线播放的存档：作品与所在目录。 */
+@Serializable
+private data class OnlineResumeDto(val work: OnlineWorkDto, val group: String = "")
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -305,7 +309,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { it.copy(blockWords = rules.block, allowWords = rules.allow) }
         seriesFavorites.clear()
         seriesFavorites.putAll(rules.series)
-        store.seriesFavorites = Json.write(rules.series)
+        store.seriesFavorites = AppJson.encodeToString(rules.series)
         if (filtersChanged) applyRulesChange()
     }
 
@@ -650,12 +654,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         ?: throw OnlineException("找不到收藏夹")
 
     private fun historyWorks(): List<OnlineWork> =
-        runCatching { Json.parse(store.onlineHistory).list().mapNotNull { it.obj()?.let(OnlineWork::fromMap) } }
-            .getOrDefault(emptyList())
+        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory) }
+            .getOrDefault(emptyList()).mapNotNull { it.toWork() }
 
     private fun recordHistory(work: OnlineWork) {
         val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
-        store.onlineHistory = Json.write(list.map { it.toMap() })
+        store.onlineHistory = AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) })
         noteTileCover("history", list.firstOrNull()?.id)
         if (onlineSource == "history") showHistory()
     }
@@ -951,7 +955,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playOnline(group: OnlineGroup, index: Int) {
         library.register(group.tracks)
-        onlineWork?.let { store.onlineResume = Json.write(mapOf("work" to it.toMap(), "group" to group.path)) }
+        onlineWork?.let {
+            store.onlineResume = AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(it), group.path))
+        }
         play(group.tracks, index)
     }
 
@@ -1000,24 +1006,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** 收藏的本地作品 key。 */
     var localFavorites by mutableStateOf(
-        runCatching { Json.parse(store.localFavorites).list().filterIsInstance<String>().toSet() }.getOrDefault(emptySet())
+        runCatching { AppJson.decodeFromString<List<String>>(store.localFavorites).toSet() }.getOrDefault(emptySet())
     )
         private set
 
     /** 收藏的作品系列：系列编号 → 系列名。 */
     val seriesFavorites = mutableStateMapOf<String, String>().also { map ->
-        runCatching { Json.parse(store.seriesFavorites).obj()?.forEach { (k, v) -> if (k is String && v is String) map[k] = v } }
+        runCatching { AppJson.decodeFromString<Map<String, String>>(store.seriesFavorites) }
+            .getOrDefault(emptyMap()).forEach { (k, v) -> map[k] = v }
     }
 
     fun toggleSeriesFavorite(id: String, name: String) {
         if (id in seriesFavorites) seriesFavorites.remove(id) else seriesFavorites[id] = name
-        store.seriesFavorites = Json.write(seriesFavorites.toMap())
+        store.seriesFavorites = AppJson.encodeToString(seriesFavorites.toMap())
         rulesChanged()
     }
 
     fun toggleLocalFavorite(key: String) {
         localFavorites = if (key in localFavorites) localFavorites - key else localFavorites + key
-        store.localFavorites = Json.write(localFavorites.toList())
+        store.localFavorites = AppJson.encodeToString(localFavorites.toList())
     }
 
     var playedAt by mutableStateOf(store.playedTimes())
@@ -1358,9 +1365,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
     private fun restoreOnline() {
         if (restoreJob?.isActive == true || store.queue.none { it.startsWith("http") }) return
-        val saved = store.onlineResume?.let { runCatching { Json.parse(it).obj() }.getOrNull() } ?: return
-        val work = saved["work"].obj()?.let(OnlineWork::fromMap) ?: return
-        val path = saved.str("group").orEmpty()
+        val saved = store.onlineResume?.let {
+            runCatching { AppJson.decodeFromString<OnlineResumeDto>(it) }.getOrNull()
+        } ?: return
+        val work = saved.work.toWork() ?: return
+        val path = saved.group
         restoreJob = viewModelScope.launch {
             try {
                 val groups = withContext(Dispatchers.IO) {

@@ -3,10 +3,11 @@ package com.nlhaiuy.asplayer.data
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.WorkInfo
-import com.nlhaiuy.asplayer.core.obj
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
@@ -25,22 +26,24 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
 
     private fun cached(context: Context, code: String, locale: String): WorkInfo? = runCatching {
         val row = runBlocking { db.workInfoDao().get(code, locale) }
-        if (row?.json != null) {
-            Json.parse(row.json).obj()?.let(WorkInfo::fromMap)
+        val decode = { text: String ->
+            runCatching { AppJson.decodeFromString<WorkInfo>(text) }.getOrNull()
+                ?.takeIf { it.code.isNotBlank() }
+                ?.let { if (it.title.isBlank()) it.copy(title = it.code) else it }
                 ?.takeUnless { it.series != null && it.seriesId == null }
+        }
+        if (row?.json != null) {
+            decode(row.json)
         } else {
             // 旧版资料是 filesDir/info 下的 JSON 文件：读到就导入 Room，之后只读 Room
             val file = infoFile(context, code, locale)
-            val legacy = if (file.exists()) {
-                Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap)
-                    ?.takeUnless { it.series != null && it.seriesId == null }
-            } else null
+            val legacy = if (file.exists()) decode(file.readText()) else null
             legacy?.also { saveInfo(code, locale, it) }
         }
     }.getOrNull()
 
     private fun saveInfo(code: String, locale: String, info: WorkInfo) {
-        runBlocking { db.workInfoDao().put(WorkInfoRow(code, locale, Json.write(info.toMap()), System.currentTimeMillis())) }
+        runBlocking { db.workInfoDao().put(WorkInfoRow(code, locale, AppJson.encodeToString(info), System.currentTimeMillis())) }
     }
 
     /** 查不到的标记行：locale 用空串与正常资料区分。 */

@@ -5,11 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
+import kotlinx.serialization.decodeFromString
 import com.nlhaiuy.asplayer.core.SiteDetail
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.sitePostOf
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
@@ -71,7 +69,8 @@ class SiteBrowse(
     }
 
     private fun loadLegacyShelf(name: String): List<SitePost> =
-        runCatching { Json.parse(store.siteShelf(site.key, name)).list().mapNotNull { it.obj()?.let(::sitePostOf) } }.getOrDefault(emptyList())
+        runCatching { AppJson.decodeFromString<List<SitePost>>(store.siteShelf(site.key, name)) }
+            .getOrDefault(emptyList()).filter { it.key.isNotBlank() && it.url.isNotBlank() }
 
     /** 整架替换写回 Room（收藏/历史最多百来条，事务里删后插入即可）；本地镜像已先行更新。 */
     private fun saveShelf(name: String, list: List<SitePost>) {

@@ -5,7 +5,9 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.ExtraKind
 import com.nlhaiuy.asplayer.core.Files
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.LibraryBuilder
 import com.nlhaiuy.asplayer.core.PcmDsp
 import com.nlhaiuy.asplayer.core.SampleType
@@ -83,7 +85,7 @@ class CoreTest {
         assertEquals("R18", info.ageRating)
         assertEquals("2020-10-05", info.releaseDate)
         assertEquals("https://img.dlsite.jp/a.jpg", info.coverUrl)
-        assertEquals(info, WorkInfo.fromMap(Json.parse(Json.write(info.toMap())) as Map<*, *>))
+        assertEquals(info, AppJson.decodeFromString<WorkInfo>(AppJson.encodeToString(info)))
         assertNull(WorkInfo.fromProductJson("RJ1", "[]"))
         assertEquals(emptyList<String>(), WorkInfo.fromProductJson("RJ1", """[{"work_name":"x","creaters":[]}]""")!!.voices)
     }
@@ -168,6 +170,6 @@ class CoreTest {
         assertEquals("RJ123456 作品", work.folderName)
         assertEquals(listOf("2.mp3", "10.mp3", "2.wav"), work.tracks.map { it.fileName })
         assertEquals(1, work.images.size)
-        assertEquals(tracks[0], Track.fromMap(Json.parse(Json.write(tracks[0].toMap())) as Map<*, *>))
+        assertEquals(tracks[0], AppJson.decodeFromString<Track>(AppJson.encodeToString(tracks[0])))
     }
 }

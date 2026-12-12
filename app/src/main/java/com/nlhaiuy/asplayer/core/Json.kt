@@ -12,6 +12,40 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json as KotlinxJson
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.nullable
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+
+/**
+ * 类型化 JSON（@Serializable 模型用）：忽略未知字段，旧存档/接口多给字段不报错。
+ * 结构动态或未知（DLsite product.json 的 creaters 可能是数组也可能是对象等）仍用下面的 [Json] 动态解析。
+ */
+val AppJson = KotlinxJson {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    coerceInputValues = true
+}
+
+/** 站内编号有时是数字、有时是字符串，统一读成字符串；空串/缺失为 null。 */
+object FlexibleStringSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING).nullable
+
+    override fun deserialize(decoder: Decoder): String? {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeString()
+        val primitive = element as? JsonPrimitive ?: return null
+        return primitive.content.takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
 
 /**
  * JSON 读写（kotlinx.serialization）：对象为 Map，数组为 List，数字为 Long 或 Double。
