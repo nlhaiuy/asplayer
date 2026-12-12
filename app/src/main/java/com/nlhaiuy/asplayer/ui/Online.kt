@@ -646,6 +646,14 @@ private fun WorkGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
         state = grid,
+        // 下拉先展开快捷行，完全展开后再下拉才触发刷新（见 CollapsingHeaderState.expandFirstConnection）
+        modifier = Modifier.nestedScroll(
+            remember(collapse, grid) {
+                collapse.expandFirstConnection {
+                    grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
+                }
+            },
+        ),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

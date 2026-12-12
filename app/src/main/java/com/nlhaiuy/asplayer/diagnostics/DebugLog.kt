@@ -33,6 +33,7 @@ object DebugLog {
         write(tag, level, message())
     }
 
+    @PublishedApi
     @Synchronized
     internal fun write(tag: String, level: String, message: String) {
         val directory = dir ?: return
