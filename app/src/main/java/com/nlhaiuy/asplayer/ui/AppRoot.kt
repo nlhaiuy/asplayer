@@ -49,6 +49,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawWithContent
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -143,8 +149,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
+    // TEMP-DIAG 帧记录：定位后删除（见 FrameProbe）
+    SideEffect { FrameProbeState.recompositions++ }
     Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().drawWithContent { FrameProbeState.draws++; drawContent() }) {
+            FrameProbe(navigator.top?.javaClass?.simpleName)
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                 NavDisplay(
                     backStack = backStack,
@@ -339,6 +348,78 @@ private fun ProgressOutline(progress: Float, modifier: Modifier, color: Color, t
             val part = androidx.compose.ui.graphics.Path()
             measure.getSegment(0f, measure.length * progress, part, true)
             drawPath(part, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+    }
+}
+
+/**
+ * TEMP-DIAG 轻量帧记录：排查点击画面闪一下，定位后删除。
+ * 导航变化后 700ms 窗口内逐帧采样：首帧延迟、帧间隔、卡顿帧数、
+ * 根绘制次数与重组次数，汇总判读空白帧/首帧迟到/绘制不足。
+ * 另有常驻卡顿帧检测（间隔 >50ms 立即记 E），覆盖不切页的点击闪烁。
+ * 调试日志关时不采样。
+ */
+private object FrameProbeState {
+    @Volatile var draws = 0
+    @Volatile var recompositions = 0
+}
+
+@Composable
+private fun FrameProbe(top: String?) {
+    val currentTop by rememberUpdatedState(top)
+    // 常驻卡顿帧检测
+    LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) {
+            if (!DebugLog.enabled) {
+                last = 0L
+                delay(500)
+                continue
+            }
+            val frame = withFrameNanos { it }
+            if (last != 0L) {
+                val gapMs = (frame - last) / 1_000_000
+                if (gapMs > 50) {
+                    DebugLog.log("frame", "E") { "卡顿帧 间隔=${gapMs}ms 当前页=$currentTop" }
+                }
+            }
+            last = frame
+        }
+    }
+    // 导航变化窗口采样
+    LaunchedEffect(top) {
+        if (top == null || !DebugLog.enabled) return@LaunchedEffect
+        val start = System.nanoTime()
+        val draws0 = FrameProbeState.draws
+        val recomp0 = FrameProbeState.recompositions
+        var last = 0L
+        var frames = 0
+        var maxGapMs = 0L
+        var stallFrames = 0
+        var firstDelayMs = -1L
+        while (true) {
+            val frame = withFrameNanos { it }
+            if (firstDelayMs < 0) firstDelayMs = (frame - start) / 1_000_000
+            if (last != 0L) {
+                val gapMs = (frame - last) / 1_000_000
+                if (gapMs > maxGapMs) maxGapMs = gapMs
+                if (gapMs > 34) stallFrames++
+            }
+            last = frame
+            frames++
+            if ((frame - start) / 1_000_000 >= 700) break
+        }
+        val draws = FrameProbeState.draws - draws0
+        val recomp = FrameProbeState.recompositions - recomp0
+        val verdict = when {
+            maxGapMs > 50 -> "有卡顿/空白帧嫌疑"
+            firstDelayMs > 34 -> "转场首帧迟到"
+            draws < frames / 2 -> "绘制次数不足，空白帧嫌疑"
+            else -> "帧正常，闪烁非帧问题（查内容重组/图片加载）"
+        }
+        DebugLog.log("frame") {
+            "转场窗口 页=$top 帧=$frames 首帧延迟=${firstDelayMs}ms 最大帧间隔=${maxGapMs}ms " +
+                "卡顿帧=$stallFrames 绘制=$draws 重组=$recomp 判读=$verdict"
         }
     }
 }
