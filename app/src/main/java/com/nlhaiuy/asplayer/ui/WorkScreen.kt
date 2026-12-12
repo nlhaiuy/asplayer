@@ -90,7 +90,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) = navigator.setWorks(model.localSearch(text))
+    fun search(text: String) { model.query = text; navigator.openLibrarySearch(text) }
 
     Page(
         entry.code ?: "作品",
@@ -189,7 +189,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                     SeriesSection(model, i, navigator, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
                         val owned = model.works.firstOrNull { it.code == other }
-                        if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) } else model.openSeriesWork(other) { navigator.showOnline() }
+                        if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(model, navigator, other)
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -436,7 +436,7 @@ internal fun SeriesSection(
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     hits.forEach { hit ->
-                        androidx.compose.material3.TextButton({ model.openSeriesHit(hit) { navigator.showOnline() } }) { Text("在 ${hit.siteName} 打开") }
+                        androidx.compose.material3.TextButton({ openSeriesHit(model, navigator, hit) }) { Text("在 ${hit.siteName} 打开") }
                     }
                 }
             },

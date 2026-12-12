@@ -149,14 +149,25 @@ private val ORDERS = listOf(
 )
 
 @Composable
-internal fun OnlineHost(model: PlayerViewModel, navigator: Navigator, onSettings: () -> Unit) {
+/** 在线列表目的地：asmr.one 列表或网页站点列表，按目的地参数对齐状态。 */
+@Composable
+internal fun OnlineHost(model: PlayerViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
     model.browse(model.site)?.let { browse ->
         // 按站点分别建立界面：切站点时账号按钮等状态重新开始，入场动画每次都播放
         androidx.compose.runtime.key(browse.site.key) { SiteHost(model, browse, navigator, onSettings) }
         return
     }
-    val work = model.onlineWork
-    if (work != null) OnlineWorkScreen(model, navigator, work) else OnlineScreen(model, navigator, onSettings)
+    LaunchedEffect(key) { model.applyOnlineList(key.source, key.query, key.progress, key.search) }
+    OnlineScreen(model, navigator, onSettings)
+}
+
+/** asmr.one 作品详情目的地：按 id 加载，数据不匹配才请求。 */
+@Composable
+internal fun OnlineWorkHost(model: PlayerViewModel, navigator: Navigator, id: Long) {
+    LaunchedEffect(id) { model.ensureOnlineWork(id) }
+    val work = model.onlineWork?.takeIf { it.id == id }
+    if (work != null) OnlineWorkScreen(model, navigator, work)
+    else Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
@@ -235,7 +246,6 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
     val discover = model.onlineSource == "discover"
-    BackHandler(enabled = model.onlineSource == "playlist") { model.onlineShow("lists") }
 
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
@@ -251,16 +261,10 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
     LaunchedEffect(model.onlineSource) { collapse.open() }
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {
-        when {
-            !searching -> model.openOnlineSearch()
-            model.onlineBackStack.isNotEmpty() -> model.onlineBack()
-            else -> {
-                text = ""
-                model.onlineSearchOpen = false
-            }
-        }
+        // 打开搜索是叠一个搜索目的地，关闭就是弹栈回到上一列表
+        if (!searching) navigator.pushOnlineSearch(model.onlineQuery)
+        else navigator.popTop()
     }
-    BackHandler(enabled = !discover && model.onlineSource != "playlist") { model.onlineShow("discover") }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
@@ -293,7 +297,7 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
                     Tile(label, icon, model.tileCovers[source]) {
                         when {
                             source != "discover" && source != "history" && model.account == null -> account = true
-                            else -> model.onlineShow(source)
+                            else -> { model.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source)) }
                         }
                     }
                 },
@@ -308,10 +312,10 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
                     when (model.onlineSource) {
                         "discover" -> items(ORDERS) { (order, label) -> SonaTab(label, model.onlineOrder == order) { model.onlineFilter(order = order) } }
                         "marks" -> items(PROGRESS) { (key, label) ->
-                            SonaTab(model.progressCounts[key]?.let { "$label $it" } ?: label, model.onlineProgress == key) { model.onlineShow("marks", key) }
+                            SonaTab(model.progressCounts[key]?.let { "$label $it" } ?: label, model.onlineProgress == key) { model.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
                         }
                         "playlist" -> {
-                            item { SonaTab("‹ 全部列表", false) { model.onlineShow("lists") } }
+                            item { SonaTab("‹ 全部列表", false) { model.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
                             item { SonaTab(model.onlinePlaylist?.label.orEmpty(), true) {} }
                         }
                         "history" -> item { SonaTab("清空历史", false) { model.clearOnlineHistory() } }
@@ -341,7 +345,7 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
         // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
         when {
-            model.onlineSource == "lists" -> PlaylistList(model)
+            model.onlineSource == "lists" -> PlaylistList(model, navigator)
             count == 0 && refresh is LoadState.Error -> Column(
                 Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -395,7 +399,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                 model.seriesFavorites.entries.toList().forEach { (id, name) ->
                     Pill(name, kindContainer("series"), actions = listOf("取消收藏" to { model.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
-                        model.onlineSearch(name)
+                        navigator.pushOnlineSearch(model.onlineSearchQuery(name))
                     }
                 }
             }
@@ -417,7 +421,7 @@ private fun FavoritesSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
                         actions = model.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
-                        model.onlineSearch(SearchSyntax.token(kind, fav.name))
+                        navigator.pushOnlineSearch(model.onlineSearchQuery(SearchSyntax.token(kind, fav.name)))
                     }
                 }
             }
@@ -584,7 +588,7 @@ private fun WorkGrid(
         val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
         items(local?.size ?: paging!!.itemCount, key = keyOf) { index ->
             val work = (if (local != null) local[index] else paging!![index]) ?: return@items
-            Column(Modifier.clickable { model.openOnlineWork(work) }) {
+            Column(Modifier.clickable { model.openOnlineWork(work); navigator.openOnlineWork(work.id) }) {
                 Box {
                     Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
@@ -670,13 +674,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, navigator: Navigator, work:
 
     Page(
         work.code,
-        onBack = {
-            when (val result = model.backFromOnlineWork()) {
-                is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
-                com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
-                com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
-            }
-        },
+        onBack = { navigator.popTop(); model.closeOnlineWork() },
         listState = listState,
         actions = {
             Box {
@@ -739,32 +737,32 @@ private fun OnlineWorkScreen(model: PlayerViewModel, navigator: Navigator, work:
                 if (work.circle != null || work.voices.isNotEmpty() || series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { model.onlineSearch("\$circle:$c\$") } }
+                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = model.pillActions("circle", c, work.circleId.orEmpty())) { navigator.pushOnlineSearch(model.onlineSearchQuery("\$circle:$c\$")) } }
                             work.voices.forEach { v ->
-                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { model.onlineSearch("\$va:$v\$") }
+                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = model.pillActions("va", v, work.voiceIds[v].orEmpty())) { navigator.pushOnlineSearch(model.onlineSearchQuery("\$va:$v\$")) }
                             }
                             model.onlineInfo?.let { i ->
                                 i.series?.takeIf { (model.seriesWorks[i.seriesId]?.size ?: 0) < 2 }?.let { s ->
-                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, i) { runCatching { uriHandler.openUri(it) } }) { model.onlineSearch(s) }
+                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(model.onlineSearchQuery(s)) }
                                 }
                             }
                         }
                     }
                 }
                 model.onlineInfo?.let { i ->
-                    SeriesSection(model, i, navigator, onSearch = model::onlineSearch) { other -> model.openSeriesWork(other) { navigator.showOnline() } }
+                    SeriesSection(model, i, navigator, onSearch = { navigator.pushOnlineSearch(model.onlineSearchQuery(it)) }) { other -> openSeries(model, navigator, other) }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.editions.forEach { (label, id) -> Pill(label) { model.openOnlineById(id) } }
+                            work.editions.forEach { (label, id) -> Pill(label) { navigator.openOnlineWork(id) } }
                         }
                     }
                 }
                 if (work.tags.isNotEmpty()) {
                     DetailSection("标签") {
                         TagFlow(work.tags, work.lowTags, { model.pillActions("tag", work.tagKeys[it] ?: it, work.tagIds[work.tagKeys[it] ?: it].orEmpty()) }) {
-                            model.onlineSearch("\$tag:${work.tagKeys[it] ?: it}\$")
+                            navigator.pushOnlineSearch(model.onlineSearchQuery("\$tag:${work.tagKeys[it] ?: it}\$"))
                         }
                     }
                 }
@@ -1014,7 +1012,7 @@ private fun ListsSheet(model: PlayerViewModel, work: OnlineWork, onDismiss: () -
 }
 
 @Composable
-private fun PlaylistList(model: PlayerViewModel) {
+private fun PlaylistList(model: PlayerViewModel, navigator: Navigator) {
     var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     LaunchedEffect(model.account) { if (model.playlists == null && model.account != null) model.loadPlaylists() }
@@ -1035,7 +1033,7 @@ private fun PlaylistList(model: PlayerViewModel) {
             items(lists, key = { it.id }) { list ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .clickable { model.onlineShow("playlist", playlist = list) }
+                        .clickable { model.onlineShow("playlist", playlist = list); navigator.replaceOnline(OnlineKey(source = "playlist")) }
                         .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -249,6 +249,27 @@ internal fun selectSource(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator
     if (source == "local") navigator.showLocal() else navigator.showOnline()
 }
 
+/** 系列跳转自然入栈：在线列表层（如不在栈）+ 详情目的地叠到当前页面上，返回逐层弹回。 */
+internal fun openSeriesHit(
+    model: com.nlhaiuy.asplayer.PlayerViewModel,
+    navigator: Navigator,
+    hit: com.nlhaiuy.asplayer.PlayerViewModel.SeriesHit,
+) {
+    model.openSeriesHit(hit) {
+        navigator.showOnline()
+        hit.work?.let { navigator.openOnlineWork(it.id) }
+        hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
+    }
+}
+
+internal fun openSeries(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, code: String) {
+    model.openSeriesWork(code) { hit ->
+        navigator.showOnline()
+        hit.work?.let { navigator.openOnlineWork(it.id) }
+        hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
+    }
+}
+
 private val SourceItemHeight = 48.dp
 private val SourceMenuPadding = 8.dp
 private val SourceMenuGap = 4.dp
