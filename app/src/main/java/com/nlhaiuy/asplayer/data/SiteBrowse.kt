@@ -47,10 +47,14 @@ class SiteBrowse(
                     if (db.siteShelfDao().count(site.key, name) == 0) {
                         val legacy = loadLegacyShelf(name)
                         if (legacy.isNotEmpty()) {
-                            db.siteShelfDao().insertAll(legacy.mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) })
+                            db.siteShelfDao().insertAll(
+                                legacy.distinctBy { it.key }
+                                    .mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) }
+                            )
                         }
-                        store.saveSiteShelf(site.key, name, "[]")
                     }
+                    // Room 已是唯一数据源：旧 JSON 键删掉，不留双份
+                    store.removeSiteShelf(site.key, name)
                 }
             }
         }

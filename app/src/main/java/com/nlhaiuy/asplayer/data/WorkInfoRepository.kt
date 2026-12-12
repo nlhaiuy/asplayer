@@ -38,7 +38,7 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
             // 旧版资料是 filesDir/info 下的 JSON 文件：读到就导入 Room，之后只读 Room
             val file = infoFile(context, code, locale)
             val legacy = if (file.exists()) decode(file.readText()) else null
-            legacy?.also { saveInfo(code, locale, it) }
+            legacy?.also { saveInfo(code, locale, it); file.delete() }
         }
     }.getOrNull()
 
@@ -54,7 +54,40 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         if (!file.exists()) return null
         val at = file.lastModified()
         runCatching { runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, at)) } }
+        file.delete()
         return at
+    }
+
+    /**
+     * 一次性清理旧版文件缓存：info 目录下的资料/系列 JSON 与 .none 标记已迁 Room，
+     * 导入后删文件，只保留 Room 一套。封面图片文件是现行缓存，不动。
+     */
+    fun cleanupLegacyFiles(context: Context) {
+        runCatching {
+            infoDir(context).listFiles()?.forEach { file ->
+                when {
+                    file.name.endsWith(".none") -> {
+                        val code = file.name.removeSuffix(".none")
+                        val at = file.lastModified()
+                        runCatching { runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, at)) } }
+                        file.delete()
+                    }
+                    file.name.startsWith("series.") && file.name.endsWith(".json") -> file.delete()
+                    file.name.endsWith(".json") -> {
+                        // 形如 CODE.locale.json：能解析就导入 Room 再删，解析不了直接删旧副本
+                        val parts = file.name.removeSuffix(".json").split(".")
+                        if (parts.size >= 2) {
+                            val code = parts.dropLast(1).joinToString(".")
+                            val locale = parts.last()
+                            runCatching { AppJson.decodeFromString<WorkInfo>(file.readText()) }
+                                .getOrNull()?.takeIf { it.code.isNotBlank() }
+                                ?.let { saveInfo(code, locale, it) }
+                        }
+                        file.delete()
+                    }
+                }
+            }
+        }
     }
 
     fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> =
@@ -101,6 +134,7 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
             legacy.exists() && System.currentTimeMillis() - legacy.lastModified() < SERIES_TTL_MS ->
                 legacy.readText().also {
                     runBlocking { db.workInfoDao().putSeries(SeriesRow(titleId, locale, it, legacy.lastModified())) }
+                    legacy.delete()
                 }
             else -> get("https://www.dlsite.com/maniax/api/=/product.json?title_id=$titleId&locale=$locale")
                 ?.let { String(it) }

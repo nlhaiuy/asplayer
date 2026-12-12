@@ -70,6 +70,11 @@ class OnlineRepository(
     private val browses: Map<String, SiteBrowse> =
         sites.all.associate { it.key to SiteBrowse(it, scope, store, db, hide = ::isHidden) }
 
+    init {
+        // 旧版 DLsite 资料文件已迁 Room：后台导入并删除旧文件，只保留一套数据源
+        scope.launch(Dispatchers.IO) { runCatching { workInfo.cleanupLegacyFiles(context) } }
+    }
+
     fun browse(key: String): SiteBrowse? = browses[key]
 
     fun refilterBrowses() = browses.values.forEach { it.refilter() }
@@ -88,7 +93,8 @@ class OnlineRepository(
         set(value) { store.onlineMode = value }
 
     var onlineSite: String
-        get() = store.onlineSite
+        // 旧存档站点值异常时回退 asmr.one，避免启动恢复到不存在的站点
+        get() = store.onlineSite.takeIf { it == "asmr" || browses.containsKey(it) } ?: "asmr"
         set(value) { store.onlineSite = value }
 
     fun cover(id: Long): String = client.cover(id)
@@ -118,7 +124,7 @@ class OnlineRepository(
 
     fun historyWorks(): List<OnlineWork> =
         runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory) }
-            .getOrDefault(emptyList()).mapNotNull { it.toWork() }
+            .getOrDefault(emptyList()).mapNotNull { it.toWork() }.distinctBy { it.id }
 
     fun recordHistory(work: OnlineWork): List<OnlineWork> {
         val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)

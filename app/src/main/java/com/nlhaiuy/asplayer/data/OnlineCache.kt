@@ -117,7 +117,12 @@ interface WorkInfoDao {
 
 @Dao
 interface OnlineDao {
-    @Query("SELECT * FROM work WHERE queryKey = :key ORDER BY pos")
+    // 旧缓存里同一作品可能有多行（两套数据并存期写入）：只取最早一行，
+    // 否则网格出现重复 key 直接闪退，且只在进 asmr.one 时触发
+    @Query(
+        "SELECT * FROM work WHERE queryKey = :key AND pos IN " +
+            "(SELECT MIN(pos) FROM work WHERE queryKey = :key GROUP BY workId) ORDER BY pos"
+    )
     fun pagingSource(key: String): PagingSource<Int, WorkRow>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -216,7 +221,7 @@ class OnlineMediator(
                 val result = withContext(Dispatchers.IO) { fetch(page) }
                 total = result.total
                 fetched += result.works.size
-                kept += result.works.filter(keep)
+                kept += result.works.filter(keep).distinctBy { it.id }
                 end = result.works.isEmpty() || fetched >= total
                 page++
                 tries++

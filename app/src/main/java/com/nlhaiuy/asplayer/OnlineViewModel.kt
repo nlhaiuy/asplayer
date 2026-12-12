@@ -196,9 +196,10 @@ class OnlineViewModel(
                 if (filtersChanged) applyRulesChange()
             }
         }
-        onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id)
-        syncFavorites()
-        onlineRepo.browse(state.site)?.show()
+        // 启动恢复防御：历史/同步/站点预加载任一异常都不应闪退，界面先起来再说
+        runCatching { onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id) }
+        runCatching { syncFavorites() }
+        runCatching { onlineRepo.browse(state.site)?.show() }
     }
 
     fun clearMessage() = update { it.copy(message = null) }
