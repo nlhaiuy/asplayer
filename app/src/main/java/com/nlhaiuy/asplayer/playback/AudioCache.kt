@@ -20,8 +20,8 @@ import java.io.File
 /** 在线音频的磁盘缓存：听过的、预加载的都存在这里，最多 2 GB，超出后删最久没用的。 */
 @OptIn(UnstableApi::class)
 class AudioCache {
-    private const val LIMIT = 2L * 1024 * 1024 * 1024
-    private const val PREFETCH_BYTES = 8L * 1024 * 1024
+    private val LIMIT = 2L * 1024 * 1024 * 1024
+    private val PREFETCH_BYTES = 8L * 1024 * 1024
 
     @Volatile private var cache: SimpleCache? = null
 

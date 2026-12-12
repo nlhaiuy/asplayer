@@ -34,7 +34,7 @@ class JapaneseException(message: String) : Exception(message)
  */
 class JapaneseClient(context: Context, private val http: Http) {
     private val context: Context = context.applicationContext
-    private const val CHALLENGE_TITLE = "Just a moment..."
+    private val CHALLENGE_TITLE = "Just a moment..."
 
 
     /** 一旦被拦过，之后的网页都直接走 WebView（它带着通过验证后的 cookie）。 */

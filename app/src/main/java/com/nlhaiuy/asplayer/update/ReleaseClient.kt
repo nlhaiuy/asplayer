@@ -17,8 +17,8 @@ data class Release(val versionCode: Int, val name: String, val url: String)
 
 /** 阻塞式网络操作，须在后台线程调用。 */
 class ReleaseClient(private val http: Http) {
-    private const val SITE = "https://github.com/nlhaiuy/asplayer"
-    private const val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
+    private val SITE = "https://github.com/nlhaiuy/asplayer"
+    private val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
 
     private fun open(url: String, followRedirects: Boolean = true, configure: Request.Builder.() -> Unit = {}): Response {
         val request = Request.Builder().url(url).header("User-Agent", "ASPlayer").apply(configure).build()

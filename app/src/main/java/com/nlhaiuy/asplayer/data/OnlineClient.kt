@@ -158,7 +158,7 @@ class OnlineClient(private val http: Http) {
         call("/playlist/delete-playlist", "POST", Json.write(mapOf("id" to id)))
     }
 
-    const val POPULAR = "popular"
+    val POPULAR = "popular"
 
     /** 关键字为空时列出全部；支持 `$va:名字$`、`$tag:标签$`、`$circle:社团$` 等站内语法。 */
     fun works(page: Int, order: String, subtitleOnly: Boolean, keyword: String): OnlinePage {
