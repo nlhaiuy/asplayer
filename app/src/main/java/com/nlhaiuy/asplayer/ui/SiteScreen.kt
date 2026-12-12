@@ -78,12 +78,18 @@ import kotlinx.coroutines.delay
 
 /** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：首页分栏、搜索、作品页与播放。 */
 @Composable
-internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit) {
+internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    BackHandler(enabled = browse.post != null) { model.backFromSiteWork(browse) }
+    BackHandler(enabled = browse.post != null) {
+        when (val result = model.backFromSiteWork(browse)) {
+            is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
+            com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
+            com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
+        }
+    }
     BackHandler(enabled = browse.post == null && (browse.query != SiteQuery.Home || browse.shelf != "home")) { browse.show(SiteQuery.Home) }
     val post = browse.post
-    if (post != null) SiteWork(model, browse, post) { verifying = true } else SiteList(model, browse, onSettings) { verifying = true }
+    if (post != null) SiteWork(model, browse, post, navigator) { verifying = true } else SiteList(model, browse, navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
@@ -91,7 +97,7 @@ internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, onSettings: ()
 }
 
 @Composable
-private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit, onVerify: () -> Unit) {
+private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit, onVerify: () -> Unit) {
     var searching by remember { mutableStateOf(browse.query is SiteQuery.Search) }
     var text by remember { mutableStateOf((browse.query as? SiteQuery.Search)?.text.orEmpty()) }
     // 只在用户真的输入后才去搜，打开搜索框本身不改变当前列表
@@ -120,6 +126,7 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
         Header(
             browse.site.name,
             sources = model,
+            navigator = navigator,
             actions = {
                 if (browse.loading && browse.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
@@ -132,7 +139,7 @@ private fun SiteList(model: PlayerViewModel, browse: SiteBrowse, onSettings: () 
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(model) { account = true }
+                    accountItem(model, navigator) { account = true }
                 }
             },
         ) {
@@ -279,7 +286,7 @@ private fun ChallengeDialog(address: String, onPassed: () -> Unit, onClose: () -
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost, onVerify: () -> Unit) {
+private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost, navigator: Navigator, onVerify: () -> Unit) {
     val detail = browse.detail
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
@@ -287,7 +294,13 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
 
     Page(
         post.code ?: browse.site.name,
-        onBack = { model.backFromSiteWork(browse) },
+        onBack = {
+            when (val result = model.backFromSiteWork(browse)) {
+                is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
+                com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
+                com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
+            }
+        },
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {

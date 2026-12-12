@@ -97,20 +97,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Drawable
-import android.widget.ImageView
-import androidx.compose.ui.viewinterop.AndroidView
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.DataSource
-import com.bumptech.glide.load.engine.GlideException
-import com.bumptech.glide.request.RequestListener
-import com.bumptech.glide.request.target.Target
 
 /** 盖在封面上的小标签。 */
 @Composable
@@ -170,8 +166,8 @@ fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = w
 }
 
 /**
- * Glide 加载图片（本地文件、content 地址、网络封面都行）。
- * 用 ImageView 承载，尺寸与裁剪交给 Glide 按控件大小解码，避免大图全尺寸进内存。
+ * Coil 加载图片（本地文件、content 地址、网络封面都行），官方推荐的 Compose 图片方案。
+ * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。adjustBounds 保留兼容旧调用点。
  */
 @Composable
 internal fun RemoteImage(
@@ -182,49 +178,16 @@ internal fun RemoteImage(
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
-    AndroidView(
-        factory = { context ->
-            ImageView(context).apply {
-                scaleType = when (contentScale) {
-                    ContentScale.Fit, ContentScale.Inside -> ImageView.ScaleType.FIT_CENTER
-                    ContentScale.FillBounds -> ImageView.ScaleType.FIT_XY
-                    ContentScale.FillWidth -> ImageView.ScaleType.FIT_START
-                    ContentScale.FillHeight -> ImageView.ScaleType.FIT_END
-                    else -> ImageView.ScaleType.CENTER_CROP
-                }
-                this.adjustViewBounds = adjustBounds
-            }
-        },
+    AsyncImage(
+        model = ImageRequest.Builder(LocalContext.current)
+            .data(uri)
+            .crossfade(true)
+            .build(),
+        contentDescription = null,
         modifier = modifier,
-        update = { view ->
-            if (view.tag != uri) {
-                view.tag = uri
-                if (uri == null) {
-                    Glide.with(view).clear(view)
-                    view.setImageDrawable(null)
-                } else {
-                    Glide.with(view).load(uri)
-                        .listener(object : RequestListener<Drawable> {
-                            override fun onLoadFailed(
-                                e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean,
-                            ): Boolean {
-                                onError()
-                                return false
-                            }
-
-                            override fun onResourceReady(
-                                resource: Drawable, model: Any, target: Target<Drawable>?,
-                                dataSource: DataSource, isFirstResource: Boolean,
-                            ): Boolean {
-                                onLoaded()
-                                return false
-                            }
-                        })
-                        .into(view)
-                }
-            }
-        },
-        onRelease = { view -> Glide.with(view).clear(view) },
+        contentScale = contentScale,
+        onSuccess = { onLoaded() },
+        onError = { onError() },
     )
 }
 
@@ -280,6 +243,12 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
 /** 音声库的来源：本地和三个在线站点。 */
 internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans")
 
+/** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
+internal fun selectSource(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, source: String) {
+    model.selectSource(source)
+    if (source == "local") navigator.showLocal() else navigator.showOnline()
+}
+
 private val SourceItemHeight = 48.dp
 private val SourceMenuPadding = 8.dp
 private val SourceMenuGap = 4.dp
@@ -289,7 +258,7 @@ private val SourceMenuGap = 4.dp
  * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。点开和滑开用的是同一份菜单。
  */
 @Composable
-private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, modifier: Modifier = Modifier) {
+private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
     // 锚点是标题区域在窗口里的位置
@@ -341,7 +310,7 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                                 change.consume()
                                 hovered?.let {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    model.selectSource(SOURCES[it].first)
+                                    selectSource(model, navigator, SOURCES[it].first)
                                 }
                             }
                             break
@@ -374,7 +343,7 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                 position,
                 onDismissRequest = { menu = false },
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
-            ) { SourceMenuCard(model, hovered = null) { key -> menu = false; model.selectSource(key) } }
+            ) { SourceMenuCard(model, hovered = null) { key -> menu = false; selectSource(model, navigator, key) } }
         }
         if (sliding) {
             androidx.compose.ui.window.Popup(
@@ -456,6 +425,7 @@ internal fun Header(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     sources: com.nlhaiuy.asplayer.PlayerViewModel? = null,
+    navigator: Navigator? = null,
     collapse: CollapsingHeaderState? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -475,7 +445,7 @@ internal fun Header(
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {
-                    SourceTitle(title, sources, Modifier.weight(1f))
+                    SourceTitle(title, sources, navigator!!, Modifier.weight(1f))
                 }
                 actions()
             }
@@ -797,7 +767,7 @@ internal fun <T> ConnectedTabs(
  * 拉到一定距离立刻切到下一个在线站点（不用等松手），新页面的图标从上方滑回原位。
  * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
-internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.nlhaiuy.asplayer.PlayerViewModel, onClick: () -> Unit) =
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, onClick: () -> Unit) =
     customItem(
         buttonGroupContent = {
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -840,7 +810,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
                         if (!fired && dragged >= triggerPx) {
                             fired = true
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            model.switchToNextWebsite()
+                            model.switchToNextWebsite(); navigator.showOnline()
                         }
                     }
                 },

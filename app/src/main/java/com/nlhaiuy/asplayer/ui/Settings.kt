@@ -161,7 +161,7 @@ private fun CacheSection(model: PlayerViewModel) {
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(tick) {
         sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val image = com.bumptech.glide.Glide.getPhotoCacheDir(context)?.walkTopDown()?.sumOf { it.length() } ?: 0L
+            val image = coil3.SingletonImageLoader.get(context).diskCache?.size ?: 0L
             image to com.nlhaiuy.asplayer.playback.AudioCache.size(context)
         }
     }
@@ -177,9 +177,9 @@ private fun CacheSection(model: PlayerViewModel) {
             detail = sizes?.let { "图片 ${fmt(it.first)} · 音频 ${fmt(it.second)}" } ?: "计算中…",
         ) {
             TextButton({
-                com.bumptech.glide.Glide.get(context).clearMemory()
+                coil3.SingletonImageLoader.get(context).memoryCache?.clear()
                 Thread {
-                    com.bumptech.glide.Glide.get(context).clearDiskCache()
+                    coil3.SingletonImageLoader.get(context).diskCache?.clear()
                     com.nlhaiuy.asplayer.playback.AudioCache.clear(context)
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()

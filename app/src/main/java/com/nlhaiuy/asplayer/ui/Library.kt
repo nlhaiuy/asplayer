@@ -110,7 +110,7 @@ private fun sorted(list: List<WorkItem>, mode: SortMode, played: Map<String, Lon
 }
 
 @Composable
-fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: () -> Unit) {
+fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -> Unit, onAddFolder: () -> Unit) {
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -144,6 +144,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
         Header(
             "音声库",
             sources = model,
+            navigator = navigator,
             actions = {
                 if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
                 // 搜索、设置、账号：和 asmr.one 一样的一组图标按钮，按下一个，相邻的让位
@@ -152,7 +153,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                         if (searchOpen) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(model) { account = true }
+                    accountItem(model, navigator) { account = true }
                 }
             },
         ) {
@@ -211,7 +212,7 @@ fun LibraryScreen(model: PlayerViewModel, onSettings: () -> Unit, onAddFolder: (
                 val recent = remember(works, model.playedAt) {
                     works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10)
                 }
-                WorkGrid(model, shown, if (query.isBlank()) recent else emptyList())
+                WorkGrid(model, navigator, shown, if (query.isBlank()) recent else emptyList())
             }
             view == LibraryView.TRACKS -> {
                 val matched = remember(works, query) {
@@ -372,7 +373,7 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .sortedByDescending { it.second }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List<WorkItem>) {
+private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
@@ -403,7 +404,7 @@ private fun WorkGrid(model: PlayerViewModel, works: List<WorkItem>, recent: List
         }
         if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Hint("没有匹配的作品") }
         items(works, key = { it.key }) { item ->
-            Column(Modifier.clickable { model.openWork(item.key) }) {
+            Column(Modifier.clickable { model.openWork(item.key); navigator.openWork(item.key) }) {
                 Box {
                     Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
