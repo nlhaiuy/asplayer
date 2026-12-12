@@ -88,6 +88,8 @@ import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.PlaybackService
 import com.nlhaiuy.asplayer.playback.SleepMode
 import com.nlhaiuy.asplayer.update.UpdateManager
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -803,30 +805,48 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** asmr.one 里没有的系列作品的 RJ 号：弹窗让人选去别的站点找。 */
-    var seriesMissing by mutableStateOf<String?>(null)
+    /** 系列里的一部在多个站点都找到了：弹窗让人选去哪个。 */
+    class SeriesHit(val code: String, val siteKey: String, val siteName: String, val work: OnlineWork? = null, val post: SitePost? = null)
 
-    /** 打开系列里的一部：先找 asmr.one，站内没有就记下来，由界面问去哪个站点。 */
+    var seriesHits by mutableStateOf<List<SeriesHit>?>(null)
+
+    /**
+     * 打开系列里的一部：同时到 asmr.one 和各网页站点按 RJ 号查，查到几个站点就怎么办——
+     * 只有一个就直接跳过去，有多个弹窗让人选，一个都没有就提示。
+     */
     fun openSeriesWork(code: String) {
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
         workJob?.cancel()
+        message = "正在各站点查找 $code …"
         workJob = viewModelScope.launch {
-            try {
-                val work = withContext(Dispatchers.IO) { OnlineClient.work(id) }
-                if (work != null) openOnlineWork(work) else seriesMissing = code
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message = e.message
+            val hits = kotlinx.coroutines.coroutineScope {
+                val asmr = async(Dispatchers.IO) { runCatching { OnlineClient.work(id) }.getOrNull() }
+                val others = Sites.all.map { site ->
+                    async {
+                        runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items.firstOrNull { it.code.equals(code, true) } }
+                            .getOrNull()?.let { SeriesHit(code, site.key, site.name, post = it) }
+                    }
+                }
+                listOfNotNull(asmr.await()?.let { SeriesHit(code, "asmr", "asmr.one", work = it) }) + others.awaitAll().filterNotNull()
+            }
+            when (hits.size) {
+                0 -> message = "没有站点收录 $code，可以在 DLsite 打开"
+                1 -> openSeriesHit(hits.first())
+                else -> seriesHits = hits
             }
         }
     }
 
-    /** 切到另一个在线站点，用 RJ 号搜索。 */
-    fun searchOnSite(siteKey: String, code: String) {
-        seriesMissing = null
-        selectSource(siteKey)
-        browses[siteKey]?.show(query = SiteQuery.Search(code))
+    fun openSeriesHit(hit: SeriesHit) {
+        seriesHits = null
+        message = null
+        if (hit.work != null) {
+            if (!online || site != "asmr") selectSource("asmr")
+            openOnlineWork(hit.work)
+        } else if (hit.post != null) {
+            selectSource(hit.siteKey)
+            browses[hit.siteKey]?.open(hit.post)
+        }
     }
 
     private fun loadMarks(work: OnlineWork) {

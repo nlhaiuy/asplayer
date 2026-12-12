@@ -427,23 +427,19 @@ internal fun SeriesSection(
     val works = model.seriesWorks[id]
     if (works == null || works.size < 2) return
     val uriHandler = LocalUriHandler.current
-    model.seriesMissing?.let { code ->
+    model.seriesHits?.let { hits ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { model.seriesMissing = null },
-            title = { Text("asmr.one 没有 $code") },
-            text = { Text("这部作品可以去别的站点找，会用 RJ 号搜索。") },
+            onDismissRequest = { model.seriesHits = null },
+            title = { Text("${hits.first().code} 在这些站点都有") },
+            text = { Text("选一个站点打开。") },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    com.nlhaiuy.asplayer.data.Sites.all.forEach { site ->
-                        androidx.compose.material3.TextButton({ model.searchOnSite(site.key, code) }) { Text("在 ${site.name} 搜索") }
+                    hits.forEach { hit ->
+                        androidx.compose.material3.TextButton({ model.openSeriesHit(hit) }) { Text("在 ${hit.siteName} 打开") }
                     }
-                    androidx.compose.material3.TextButton({
-                        model.seriesMissing = null
-                        runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(code)) }
-                    }) { Text("在 DLsite 打开") }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ model.seriesMissing = null }) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ model.seriesHits = null }) { Text("取消") } },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
