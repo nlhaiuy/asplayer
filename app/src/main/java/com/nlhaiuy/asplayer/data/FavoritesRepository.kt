@@ -6,6 +6,7 @@ import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.Rules
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,9 +66,14 @@ class FavoritesRepository(
 
     /** 云端来的黑白名单和系列收藏。 */
     private fun applyRules(rules: Rules) {
-        val filtersChanged = rules.block != settings.current.blockWords ||
-            rules.allow != settings.current.allowWords
-        settings.update { it.copy(blockWords = rules.block, allowWords = rules.allow) }
+        // 按词条集合比较，不按原始字符串：云端回来的顺序/空格不同不算规则变化，
+        // 否则每次同步都会误判变更、触发列表刷新，滑动中的作品会消失。
+        fun same(a: String, b: String) = SearchSyntax.tokens(a).toSet() == SearchSyntax.tokens(b).toSet()
+        val filtersChanged = !same(rules.block, settings.current.blockWords) ||
+            !same(rules.allow, settings.current.allowWords)
+        if (filtersChanged) {
+            settings.update { it.copy(blockWords = rules.block, allowWords = rules.allow) }
+        }
         _seriesFavorites.value = rules.series
         saveSeriesFavorites()
         _cloudRulesChanged.tryEmit(filtersChanged)

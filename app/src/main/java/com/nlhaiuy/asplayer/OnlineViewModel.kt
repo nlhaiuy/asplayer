@@ -118,7 +118,9 @@ data class OnlineUiState(
             "favorites" -> "fav"
             "marks" -> "marks|$onlineProgress"
             "playlist" -> "pl|${onlinePlaylist?.id}"
-            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}|${settings.blockWords.hashCode()}|${settings.allowWords.hashCode()}"
+            // 黑白名单不进缓存键：规则变化（尤其云端同步在滑动中途到达）不能让列表换键整表重载、
+            // 已显示的作品消失。过滤在取数时按最新规则做，显式改规则时才主动刷新（applyRulesChange）。
+            else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}"
         }
 }
 
@@ -191,11 +193,9 @@ class OnlineViewModel(
         viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
-        viewModelScope.launch {
-            favoritesRepo.cloudRulesChanged.collect { filtersChanged ->
-                if (filtersChanged) applyRulesChange()
-            }
-        }
+        // 云端同步来的黑白名单不刷新当前列表：同步可能在滑动中途到达，整表刷新会让
+        // 已显示的作品消失。新规则只影响之后取的页（buildPager 的 keep 实时读设置），
+        // 用户显式改规则时才主动刷新（applyRulesChange）。
         // 启动恢复防御：历史/同步/站点预加载任一异常都不应闪退，界面先起来再说
         runCatching { onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id) }
         runCatching { syncFavorites() }
@@ -269,6 +269,7 @@ class OnlineViewModel(
     fun blockWord(kind: String, name: String) {
         settingsRepo.update { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
         favoritesRepo.rulesChanged()
+        applyRulesChange()
         onlineRepo.toast("已屏蔽 $name，可在设置里修改")
     }
 
@@ -279,9 +280,10 @@ class OnlineViewModel(
         applyRulesChange()
     }
 
+    /** 用户显式改了黑白名单（设置页/长按屏蔽）：所有发现页排序的缓存过期，按新规则重取。 */
     private fun applyRulesChange() {
         onlineRepo.refilterBrowses()
-        onlineReload()
+        expireOnline("d|")
     }
 
     // ---- 列表 ----
@@ -350,8 +352,7 @@ class OnlineViewModel(
 
     /** 发现页某个排序的缓存键：与 [OnlineUiState.onlineKey] 同构，只是排序换成 [order]。 */
     fun onlineKeyForOrder(order: String): String =
-        "d|${state.onlineQuery}|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}|" +
-            "${state.settings.blockWords.hashCode()}|${state.settings.allowWords.hashCode()}"
+        "d|${state.onlineQuery}|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}"
 
     /** 发现页某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
     fun onlinePagerForOrder(order: String): Flow<PagingData<OnlineWork>> {
@@ -371,12 +372,18 @@ class OnlineViewModel(
         val (query, order, subtitle) = Triple(current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
         val filters = current.onlineFilters
         val (progress, list) = current.onlineProgress to current.onlinePlaylist
-        // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
-        val blocked = if (source == "discover") SearchSyntax.parse(current.settings.blockWords) else emptyList()
-        val allowed = SearchSyntax.parse(current.settings.allowWords)
         return onlineRepo.pager(
             key = key,
-            keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
+            // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏。
+            // 规则每次取数时实时读最新设置：新页按新规则过滤，已显示的不动。
+            keep = { work ->
+                if (source != "discover") true else {
+                    val blocked = SearchSyntax.parse(settingsRepo.current.blockWords)
+                    blocked.isEmpty() || !SearchSyntax.blocked(
+                        blocked, SearchSyntax.parse(settingsRepo.current.allowWords), onlineFields(work),
+                    )
+                }
+            },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->
                 if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
