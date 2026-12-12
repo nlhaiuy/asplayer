@@ -105,7 +105,7 @@ fun AppRoot(model: PlayerViewModel) {
 
     // 返回栈由当前状态推导：来源页（本地/在线/作品）在底，设置与文件夹选择叠在其上。
     // NavDisplay 负责渲染、转场动画、预测性返回与每页的保存状态。
-    val backStack = rememberNavBackStack<NavKey>(LibraryKey)
+    val backStack = rememberNavBackStack(LibraryKey)
     val desired = buildList<NavKey> {
         add(
             when {
