@@ -106,6 +106,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 }
             }
         }
+        item { CrashLogSection() }
         item { Section("软件更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
     }
 }

@@ -103,6 +103,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     )
     val navigator = remember(backStack) { Navigator(backStack) }
 
+    // 上次崩溃留了没看过的日志，启动时提示一次
+    CrashLogPrompt(onView = { navigator.openSettings() })
+
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) {
             library.addRoot(it)
