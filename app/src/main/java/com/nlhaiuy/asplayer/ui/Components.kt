@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -255,6 +256,7 @@ internal fun WorkCard(
     cover: String?,
     title: String,
     subtitle: String,
+    trailingSubtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
@@ -279,14 +281,29 @@ internal fun WorkCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 社团在左、声优在右同一行；无声优时不留空位，社团占满整行
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    subtitle,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = 1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                trailingSubtitle?.takeIf { it.isNotBlank() }?.let { voice ->
+                    Text(
+                        voice,
+                        Modifier.padding(start = 8.dp).widthIn(max = 72.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

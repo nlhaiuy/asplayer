@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.asplayer.ui
 
 import android.webkit.WebView
@@ -46,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -160,9 +163,9 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             }
             ShortcutRow(
                 listOf(
-                    Tile("发现", Icons.Outlined.Explore, null) { browse.show(SiteQuery.Home) },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, null) { browse.showShelf("favorites") },
-                    Tile("历史", Icons.Outlined.History, null) { browse.showShelf("history") },
+                    Tile("发现", Icons.Outlined.Explore, MaterialShapes.Oval) { browse.show(SiteQuery.Home) },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.ClamShell) { browse.showShelf("favorites") },
+                    Tile("历史", Icons.Outlined.History, MaterialShapes.Ghostish) { browse.showShelf("history") },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
@@ -208,7 +211,8 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
             WorkCard(
                 cover = post.cover,
                 title = post.title,
-                subtitle = (post.cv ?: post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
+                subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
+                trailingSubtitle = post.cv,
                 modifier = Modifier.animateItem(),
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ) {

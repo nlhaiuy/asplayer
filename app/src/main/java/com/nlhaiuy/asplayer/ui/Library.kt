@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -59,6 +61,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -164,9 +167,9 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { library.setQuery(it) }
             ShortcutRow(
                 listOf(
-                    Tile("全部", Icons.Outlined.Explore, null) { shelf = "all" },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, null) { shelf = "favorites" },
-                    Tile("历史", Icons.Outlined.History, null) { shelf = "history" },
+                    Tile("全部", Icons.Outlined.Explore, MaterialShapes.Arch) { shelf = "all" },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Flower) { shelf = "favorites" },
+                    Tile("历史", Icons.Outlined.History, MaterialShapes.Sunny) { shelf = "history" },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
@@ -413,7 +416,8 @@ private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, nav
             WorkCard(
                 cover = item.cover,
                 title = item.title,
-                subtitle = item.subtitle,
+                subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
+                trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
                 modifier = Modifier.animateItem(),
                 onClick = { library.openWork(item.key); navigator.openWork(item.key) },
             ) {

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material.icons.outlined.Public
@@ -70,6 +72,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -319,7 +322,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
-                    Tile(label, icon, state.tileCovers[source]?.let(online::cover)) {
+                    // 图标底形全应用互不重复：发现 Clover4Leaf、进度 Square、列表 Diamond、历史 Cookie6Sided
+                    val tileShape = when (source) {
+                        "discover" -> MaterialShapes.Clover4Leaf
+                        "marks" -> MaterialShapes.Square
+                        "lists" -> MaterialShapes.Diamond
+                        else -> MaterialShapes.Cookie6Sided
+                    }
+                    Tile(label, icon, tileShape) {
                         when {
                             source != "discover" && source != "history" && state.account == null -> account = true
                             else -> { online.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source)) }
@@ -665,18 +675,15 @@ private fun WorkGrid(
                 cover = online.cover(work.id),
                 title = work.title,
                 subtitle = work.circle.orEmpty(),
+                trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
                 modifier = Modifier.animateItem(),
                 onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
             ) {
                 work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                // 编号（有字幕时后面带图标）在左下，销量和评分叠在右下，下面只留标题和社团
+                // 编号（有字幕时后面带图标）在左下；销量和评分不在封面上显示
                 Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     CoverTag(work.code)
                     if (work.hasSubtitle) CoverTag(null, icon = Icons.Rounded.Subtitles)
-                }
-                Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (work.downloads > 0) CoverTag(count(work.downloads), icon = Icons.Rounded.ShoppingCart)
-                    if (work.rating > 0) CoverTag("%.2f".format(work.rating), icon = Icons.Rounded.Star)
                 }
             }
         }

@@ -2,8 +2,6 @@
 
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,7 +29,6 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -156,7 +153,13 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-internal class Tile(val label: String, val icon: ImageVector, val cover: String?, val onClick: () -> Unit)
+/** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），每张显式指定、全应用互不重复。 */
+internal class Tile(
+    val label: String,
+    val icon: ImageVector,
+    val shape: androidx.graphics.shapes.RoundedPolygon,
+    val onClick: () -> Unit,
+)
 
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
@@ -177,22 +180,6 @@ internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: (
         orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
         onDragStopped = { state.settle() },
     )
-}
-
-/** 封面按静止宽度排版再横向拉伸到卡片现在的宽度，按压变宽时封面跟着拉，不重新裁切。 */
-private fun Modifier.stretchedFromWidth(restingWidthPx: Int) = layout { measurable, constraints ->
-    if (restingWidthPx <= 0) {
-        val p = measurable.measure(constraints)
-        return@layout layout(p.width, p.height) { p.place(0, 0) }
-    }
-    val p = measurable.measure(constraints.copy(minWidth = restingWidthPx, maxWidth = restingWidthPx))
-    val width = constraints.constrainWidth(restingWidthPx)
-    layout(width, p.height) {
-        p.placeWithLayer(0, 0) {
-            scaleX = width / restingWidthPx.toFloat()
-            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-        }
-    }
 }
 
 /**
@@ -261,64 +248,33 @@ private fun ButtonGroupScope.tileItem(
             label = "tilePress",
         )
         val shape = remember(index, last) { TileShape(index, last) { press } }
-        val poly = when (index) {
-            0 -> MaterialShapes.Clover4Leaf
-            1 -> MaterialShapes.Square
-            2 -> MaterialShapes.Pentagon
-            else -> MaterialShapes.Cookie6Sided
-        }
-        val tileColor = MaterialTheme.colorScheme.surfaceContainer
+        // 图标底形由每张卡显式指定（MaterialShapes），不按下标分配，避免不同页面的卡片形状重复
+        val poly = tile.shape.toShape()
+        // 纯色主题卡片（Material 3 filled card 配色），不放图片、不做模糊，四张一致
         Surface(
             onClick = tile.onClick,
             interactionSource = source,
             modifier = Modifier.weight(1f).fillMaxHeight().animateWidth(source),
             shape = shape,
-            color = Color.Transparent,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
-            Box(Modifier.drawBehind { drawRect(tileColor) }) {
-                // 封面换了、有了或没了都淡入淡出，不生硬跳变（和 Sona 一样用 Crossfade）
-                androidx.compose.animation.Crossfade(
-                    targetState = tile.cover,
-                    modifier = Modifier.matchParentSize(),
-                    label = "tileCover",
-                ) { id ->
-                    if (id != null) {
-                        Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
-                            // 封面本身高斯模糊（官方 Modifier.blur，RenderEffect 需 API 31+），
-                            // 再叠一层半透明 surface 保可读；文字与图标在模糊层之上，不参与模糊。
-                            // API 31 以下 blur 无效，降级为更厚的半透明底色（原来的蒙板做法）。
-                            val canBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                            Cover(
-                                id,
-                                Modifier.matchParentSize().then(
-                                    if (canBlur) Modifier.blur(16.dp, BlurredEdgeTreatment.Unbounded) else Modifier,
-                                ),
-                                corner = 0.dp,
-                            )
-                            val overlay = MaterialTheme.colorScheme.surface
-                                .copy(alpha = if (canBlur) 0.35f else 0.6f)
-                            Box(Modifier.matchParentSize().drawBehind { drawRect(overlay) })
-                        }
-                    }
-                }
-                Column(
-                    Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
+            Column(
+                Modifier.shiftedWithWidth(restingWidthPx).height(64.dp).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly.toShape()),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                    Text(
-                        tile.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
+                Text(
+                    tile.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     },
