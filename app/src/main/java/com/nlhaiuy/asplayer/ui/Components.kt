@@ -75,7 +75,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledCard
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -245,7 +245,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
 
 
 /**
- * 作品卡片（Material 3 FilledCard 官方做法）：封面贴顶 4:3，标签叠在封面上，
+ * 作品卡片（Material 3 filled card（Card）官方做法）：封面贴顶 4:3，标签叠在封面上，
  * 文字区水平 16dp、垂直 12dp；标题 titleMedium 两行、副标题 bodyMedium 一行，
  * minLines 固定行数使同排卡片等高。本地、asmr.one、网页站点三处列表共用。
  */
@@ -258,11 +258,11 @@ internal fun WorkCard(
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    FilledCard(
+    Card(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.filledCardColors(
+        colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
