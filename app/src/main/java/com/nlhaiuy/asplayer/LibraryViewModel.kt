@@ -1,0 +1,437 @@
+package com.nlhaiuy.asplayer
+
+import android.app.Application
+import android.content.Intent
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.nlhaiuy.asplayer.core.AudioHeader
+import com.nlhaiuy.asplayer.core.Fields
+import com.nlhaiuy.asplayer.core.SearchSyntax
+import com.nlhaiuy.asplayer.core.Work
+import com.nlhaiuy.asplayer.core.WorkInfo
+import com.nlhaiuy.asplayer.core.DspSettings
+import com.nlhaiuy.asplayer.core.WorkCode
+import com.nlhaiuy.asplayer.data.AppContainer
+import com.nlhaiuy.asplayer.data.FloatingConfig
+import com.nlhaiuy.asplayer.data.LibraryCatalog
+import com.nlhaiuy.asplayer.data.LibraryRepository
+import com.nlhaiuy.asplayer.data.PlaybackRepository
+import com.nlhaiuy.asplayer.data.Settings
+import com.nlhaiuy.asplayer.data.SettingsRepository
+import com.nlhaiuy.asplayer.data.Storage
+import com.nlhaiuy.asplayer.data.WorkInfoRepository
+import com.nlhaiuy.asplayer.playback.AudioCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** 界面展示用的作品：本地文件加上 DLsite 资料。 */
+data class WorkItem(
+    val work: Work,
+    val code: String?,
+    val info: WorkInfo?,
+    val cover: String?,
+    val customCover: Boolean,
+) {
+    val key: String get() = work.key
+    val title: String get() = info?.title ?: work.folderName
+    val voices: List<String>
+        get() = info?.voices?.takeIf { it.isNotEmpty() }
+            ?: work.tracks.mapNotNull { it.artist }.distinct().take(4)
+    val circle: String? get() = info?.circle ?: work.tracks.firstNotNullOfOrNull { it.albumArtist }
+    val subtitle: String
+        get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
+            .distinct()
+            .joinToString(" · ")
+            .ifEmpty { "${work.tracks.size} 首" }
+    val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
+
+    /** 支持多个词条（空格分隔），语法见 [SearchSyntax]。 */
+    fun matches(query: String): Boolean {
+        val terms = SearchSyntax.parse(query)
+        if (terms.isEmpty()) return true
+        return SearchSyntax.matches(
+            terms,
+            Fields(title, code, circle, voices, info?.tags.orEmpty(), listOfNotNull(work.folderName, info?.series)),
+        )
+    }
+}
+
+/**
+ * 本地库的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
+ * 目录、根目录、已听/最近播放、本地收藏、资料语言、设置来自 Repository 的共享状态，
+ * 这里镜像进 UiState；扫描/取资料的进度与搜索词是本地库页自己的状态。
+ */
+data class LibraryUiState(
+    val settings: Settings = Settings(),
+    val catalog: LibraryCatalog = LibraryCatalog(),
+    val loading: Boolean = true,
+    val scanning: Boolean = false,
+    val fetching: Boolean = false,
+    /** 各作品单独选择的资料语言。 */
+    val locales: Map<String, String> = emptyMap(),
+    val roots: Set<String> = emptySet(),
+    val finished: Set<String> = emptySet(),
+    val playedAt: Map<String, Long> = emptyMap(),
+    /** 收藏的本地作品 key。 */
+    val localFavorites: Set<String> = emptySet(),
+    val query: String = "",
+    /** 作品页的返回栈镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
+    val openWorks: List<String> = emptyList(),
+    val message: String? = null,
+) {
+    val works: List<WorkItem> get() = catalog.works
+}
+
+/**
+ * 本地库 ViewModel（官方 UDF）：UiState 经 StateFlow 暴露，界面事件从这里进入。
+ * 扫描、目录合成、联网资料在 [LibraryRepository]；设置变化引发的资料重建/自动扫描在这里编排。
+ */
+class LibraryViewModel(
+    private val app: Application,
+    private val library: LibraryRepository,
+    private val settingsRepo: SettingsRepository,
+    private val playbackRepo: PlaybackRepository,
+    private val audioCache: AudioCache,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        LibraryUiState(
+            settings = settingsRepo.current,
+            locales = library.locales.value,
+            roots = library.roots.value,
+            finished = library.finished.value,
+            playedAt = library.playedAt.value,
+            localFavorites = library.localFavorites.value,
+        )
+    )
+    val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private fun update(transform: (LibraryUiState) -> LibraryUiState) = _uiState.update(transform)
+
+    private val state: LibraryUiState get() = _uiState.value
+
+    private var catalogJob: Job? = null
+    private var fetchJob: Job? = null
+    private var scanJob: Job? = null
+    private var scanAgain = false
+    private var lastScan = 0L
+    private var foreground = false
+    private var mediaChange: Job? = null
+    private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (!state.settings.autoScan || !foreground) return
+            mediaChange?.cancel()
+            mediaChange = viewModelScope.launch {
+                delay(3_000)
+                rescan()
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch { library.catalog.collect { c -> update { it.copy(catalog = c) } } }
+        viewModelScope.launch { library.loading.collect { v -> update { it.copy(loading = v) } } }
+        viewModelScope.launch { library.locales.collect { v -> update { it.copy(locales = v) } } }
+        viewModelScope.launch { library.roots.collect { v -> update { it.copy(roots = v) } } }
+        viewModelScope.launch { library.finished.collect { v -> update { it.copy(finished = v) } } }
+        viewModelScope.launch { library.playedAt.collect { v -> update { it.copy(playedAt = v) } } }
+        viewModelScope.launch { library.localFavorites.collect { v -> update { it.copy(localFavorites = v) } } }
+        viewModelScope.launch {
+            var previous: Settings? = null
+            settingsRepo.settings.collect { new ->
+                val old = previous
+                previous = new
+                update { it.copy(settings = new) }
+                if (old == null) return@collect
+                if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
+                    fetchJob?.cancel()
+                    update { it.copy(fetching = false) }
+                    launch {
+                        rebuild().join()
+                        fetchInfo()
+                    }
+                }
+                if (new.autoScan && !old.autoScan && state.roots.isNotEmpty()) rescan()
+            }
+        }
+        runCatching {
+            app.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, mediaObserver)
+        }
+        settingsRepo.restorePlaybackBus()
+        viewModelScope.launch { loadLibrary() }
+    }
+
+    override fun onCleared() {
+        app.contentResolver.unregisterContentObserver(mediaObserver)
+    }
+
+    fun clearMessage() = update { it.copy(message = null) }
+
+    private fun setMessage(value: String?) = update { it.copy(message = value) }
+
+    fun localeOf(code: String): String = library.localeOf(code, state.settings.infoLocale)
+
+    fun workOf(uri: String): WorkItem? = state.catalog.workByTrack[uri]
+
+    fun coverOf(uri: String): String? = state.catalog.trackCovers[uri] ?: library.coverOf(uri)
+
+    fun work(key: String): WorkItem? = state.works.firstOrNull { it.key == key }
+
+    fun setQuery(query: String) = update { it.copy(query = query) }
+
+    fun openWork(key: String) = update { it.copy(openWorks = it.openWorks - key + key) }
+
+    fun closeWork() = update { it.copy(openWorks = it.openWorks.dropLast(1)) }
+
+    fun toggleLocalFavorite(key: String) = library.toggleLocalFavorite(key)
+
+    // ---- 设置事件（状态在 SettingsRepository，副作用在上面的订阅里） ----
+
+    fun updateSettings(change: (Settings) -> Settings) = settingsRepo.update(change)
+
+    fun updateDsp(change: (DspSettings) -> DspSettings) = settingsRepo.updateDsp(change)
+
+    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) = settingsRepo.updateFloating(change)
+
+    fun audioCacheSize(context: android.content.Context): Long = audioCache.size(context)
+
+    fun clearAudioCache(context: android.content.Context) = audioCache.clear(context)
+
+    // ---- 加载、扫描与联网资料 ----
+
+    /** 先读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
+    private suspend fun loadLibrary() {
+        val cached = withContext(Dispatchers.IO) { library.load() }
+        rebuild().join()
+        library.setLoading(false)
+        playbackRepo.restoreQueue()
+        if (cached.tracks.isNotEmpty()) delay(2_000)
+        if (state.roots.isNotEmpty() && (state.settings.autoScan || cached.tracks.isEmpty())) {
+            rescan()
+        } else {
+            fetchInfo()
+        }
+    }
+
+    /** 把本地文件、手动设置和联网资料合成界面数据。 */
+    private fun rebuild(): Job {
+        catalogJob?.cancel()
+        val source = library.snapshot.value
+        val default = state.settings.infoLocale
+        val chosen = state.locales
+        val online = state.settings.onlineInfo
+        val job = viewModelScope.launch {
+            val catalog = withContext(Dispatchers.IO) {
+                library.buildCatalog(source, { chosen[it] ?: default }, online)
+            }
+            update { it.copy(catalog = catalog) }
+        }
+        catalogJob = job
+        return job
+    }
+
+    fun rescan() {
+        if (scanJob?.isActive == true) {
+            scanAgain = true
+            return
+        }
+        scanJob = viewModelScope.launch {
+            update { it.copy(scanning = true) }
+            do {
+                scanAgain = false
+                val target = state.roots
+                val previous = library.snapshot.value
+                val result = withContext(Dispatchers.IO) { library.scan(target, previous) }
+                if (target != state.roots) {
+                    scanAgain = true
+                    continue
+                }
+                if (result != library.snapshot.value) {
+                    withContext(Dispatchers.IO) { library.save(result) }
+                    rebuild().join()
+                }
+            } while (scanAgain)
+            lastScan = SystemClock.elapsedRealtime()
+            update { it.copy(scanning = false) }
+            playbackRepo.relocatePending()
+            playbackRepo.restoreQueue()
+            fetchInfo()
+        }
+    }
+
+    private fun fetchInfo() {
+        if (!state.settings.onlineInfo || fetchJob?.isActive == true) return
+        fetchJob = viewModelScope.launch {
+            val codes = state.works.mapNotNull { it.code }.distinct()
+            val pending = withContext(Dispatchers.IO) {
+                codes.filter { library.needsFetch(it, localeOf(it)) }
+            }
+            if (pending.isEmpty()) return@launch
+            update { it.copy(fetching = true) }
+            var failures = 0
+            var fetched = 0
+            for (code in pending) {
+                when (withContext(Dispatchers.IO) { library.fetchInfo(code, localeOf(code)) }) {
+                    WorkInfoRepository.Result.OK -> {
+                        failures = 0
+                        // 分批刷新界面，避免大量作品时反复重建
+                        if (++fetched % 4 == 1) rebuild().join()
+                    }
+                    WorkInfoRepository.Result.NOT_FOUND -> failures = 0
+                    // 连续失败多半是连不上，下次再试
+                    WorkInfoRepository.Result.FAILED -> if (++failures >= 3) break
+                }
+                delay(300)
+            }
+            if (fetched > 0) rebuild()
+            if (failures >= 3) setMessage("无法连接 DLsite，请检查网络或代理后在设置中重新扫描")
+            update { it.copy(fetching = false) }
+        }
+    }
+
+    fun refreshInfo(item: WorkItem) {
+        val code = item.code ?: return
+        val locale = localeOf(code)
+        viewModelScope.launch {
+            update { it.copy(fetching = true) }
+            val result = withContext(Dispatchers.IO) {
+                library.forgetInfo(code)
+                library.fetchInfo(code, locale)
+            }
+            rebuild()
+            update { it.copy(fetching = false) }
+            setMessage(
+                when (result) {
+                    WorkInfoRepository.Result.OK -> null
+                    WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
+                    WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
+                }
+            )
+        }
+    }
+
+    /** 切换某个作品的资料语言；该语言没有缓存时联网获取。 */
+    fun setLocale(item: WorkItem, locale: String) {
+        val code = item.code ?: return
+        if (localeOf(code) == locale) return
+        library.saveLocale(code, locale)
+        viewModelScope.launch {
+            rebuild().join()
+            fetchInfo()
+        }
+    }
+
+    /** 输入为空时解除绑定。 */
+    fun bindCode(item: WorkItem, input: String) {
+        val code = if (input.isBlank()) null else WorkCode.fromInput(input)
+        if (input.isNotBlank() && code == null) {
+            setMessage("请输入 RJ / VJ / BJ 编号")
+            return
+        }
+        library.saveBoundCode(item.key, code)
+        viewModelScope.launch {
+            rebuild().join()
+            work(item.key)?.let { if (code != null) refreshInfo(it) }
+        }
+    }
+
+    fun setCover(item: WorkItem, uri: Uri?) {
+        uri?.let(::persistRead)
+        library.saveCustomCover(item.key, uri?.toString())
+        rebuild()
+    }
+
+    private fun persistRead(uri: Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    // ---- 根目录 ----
+
+    fun addRoot(uri: Uri) {
+        persistRead(uri)
+        library.setRoots(state.roots + uri.toString())
+        rescan()
+    }
+
+    var pickerDir: String?
+        get() = library.pickerDir
+        set(value) { library.pickerDir = value }
+
+    /** 应用内选择器添加的目录。同一位置原先经系统选择器添加的记录会被它替换。 */
+    fun addFolder(dir: File) {
+        val path = dir.absolutePath
+        fun inside(other: String) = other == path || other.startsWith("$path/")
+        val replaced = state.roots.filter { root -> Storage.pathOf(root)?.let(::inside) == true }.toSet()
+        val moved = library.snapshot.value.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
+            val file = Storage.pathOf(track.uri)?.takeIf(::inside) ?: return@mapNotNull null
+            track.uri to Uri.fromFile(File(file)).toString()
+        }.toMap()
+        library.migrate(moved)
+        library.setRoots(state.roots - replaced + path)
+        rescan()
+    }
+
+    fun removeRoot(root: String) {
+        runCatching {
+            app.contentResolver.releasePersistableUriPermission(Uri.parse(root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        library.setRoots(state.roots - root)
+        rescan()
+    }
+
+    suspend fun readText(uri: String): String? =
+        withContext(Dispatchers.IO) { library.readText(uri) }
+
+    suspend fun header(uri: String): AudioHeader? =
+        withContext(Dispatchers.IO) { library.header(uri) }
+
+    // ---- 前后台 ----
+
+    fun onForeground() {
+        foreground = true
+        // 首次扫描由启动流程负责
+        if (state.settings.autoScan && lastScan > 0 &&
+            SystemClock.elapsedRealtime() - lastScan > 30_000
+        ) {
+            rescan()
+        }
+    }
+
+    fun onBackground() {
+        foreground = false
+    }
+
+    companion object {
+        /** 手动 DI 的 ViewModel factory（官方推荐的轻量方案）。 */
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                LibraryViewModel(
+                    container.application,
+                    container.library,
+                    container.settings,
+                    container.playback,
+                    container.audioCache,
+                )
+            }
+        }
+    }
+}

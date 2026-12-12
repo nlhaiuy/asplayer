@@ -82,7 +82,20 @@ class OnlineRepository(
         return SearchSyntax.blocked(block, SearchSyntax.parse(settings.current.allowWords), fields)
     }
 
+    /** 是否停留在在线模式、上次用的站点（存盘，启动时恢复）。 */
+    var onlineMode: Boolean
+        get() = store.onlineMode
+        set(value) { store.onlineMode = value }
+
+    var onlineSite: String
+        get() = store.onlineSite
+        set(value) { store.onlineSite = value }
+
     fun cover(id: Long): String = client.cover(id)
+
+    fun toast(text: String) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     fun japaneseUserAgent(): String = japaneseClient.userAgent()
 

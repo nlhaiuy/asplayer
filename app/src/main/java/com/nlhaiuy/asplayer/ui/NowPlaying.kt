@@ -22,7 +22,6 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.sp
 import com.nlhaiuy.asplayer.core.Subtitles
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -76,7 +75,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.playback.PlaybackBus
@@ -86,10 +86,11 @@ import kotlin.math.roundToInt
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO }
 
 @Composable
-fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit, onOpenOnline: () -> Unit) {
-    val state = model.state
+fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit, onOpenOnline: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val state = playbackState.playerState
     val track = state.track ?: return
-    val work = model.workOf(track.uri)
+    val work = library.workOf(track.uri)
     val isOnline = track.uri.startsWith("http")
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
@@ -131,7 +132,7 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${state.queueIndex + 1} / ${model.queue.size.coerceAtLeast(1)}",
+                        "${state.queueIndex + 1} / ${playbackState.queue.size.coerceAtLeast(1)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -146,14 +147,14 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
 
             if (lyrics) {
                 BackHandler { lyrics = false }
-                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(model) { lyrics = false } }
+                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(playback, library) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
-                    if (model.hasVideo) {
-                        VideoFrame(model.player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    if (playbackState.hasVideo) {
+                        VideoFrame(playbackState.player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                     } else {
                         Cover(
-                            model.coverOf(track.uri),
+                            library.coverOf(track.uri),
                             Modifier.size(min(maxWidth, maxHeight))
                                 .clickable(onClickLabel = "显示歌词") { lyrics = true },
                             corner = 20.dp,
@@ -162,26 +163,25 @@ fun NowPlaying(model: PlayerViewModel, onClose: () -> Unit, onOpenWork: (String)
                 }
             }
 
-            TitleRow(model, track) { panel = Panel.OPTIONS }
-            if (!lyrics) CurrentLine(model) { lyrics = true }
-            Progress(model, track) { panel = Panel.INFO }
-            Transport(model)
-            Toolbar(model) { panel = it }
+            TitleRow(library, track) { panel = Panel.OPTIONS }
+            if (!lyrics) CurrentLine(playback) { lyrics = true }
+            Progress(playback, track) { panel = Panel.INFO }
+            Transport(playback)
+            Toolbar(playback) { panel = it }
         }
     }
 
     val close = { panel = Panel.NONE }
     when (panel) {
         Panel.NONE -> Unit
-        Panel.OPTIONS -> OptionsSheet(
-            model,
+        Panel.OPTIONS -> OptionsSheet(playback,
             onOpenWork = if (isOnline) { { close(); onOpenOnline() } } else work?.let { item -> { close(); onOpenWork(item.key) } },
             onDismiss = close,
         )
-        Panel.SOUND -> SoundSheet(model, close)
-        Panel.SLEEP -> SleepSheet(model, close)
-        Panel.QUEUE -> QueueSheet(model, close)
-        Panel.INFO -> AudioInfoSheet(model, close)
+        Panel.SOUND -> SoundSheet(playback, close)
+        Panel.SLEEP -> SleepSheet(playback, close)
+        Panel.QUEUE -> QueueSheet(playback, close)
+        Panel.INFO -> AudioInfoSheet(playback, library, close)
     }
 }
 
@@ -190,8 +190,8 @@ private fun activeTint(active: Boolean) =
     if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
 @Composable
-private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
-    val work = model.workOf(track.uri)
+private fun TitleRow(playback: PlaybackViewModel, track: Track, onMore: () -> Unit) {
+    val work = library.workOf(track.uri)
     Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
@@ -215,9 +215,10 @@ private fun TitleRow(model: PlayerViewModel, track: Track, onMore: () -> Unit) {
 
 /** 封面模式下显示当前一句歌词；没有歌词时同样占位，版面不跳动。 */
 @Composable
-private fun CurrentLine(model: PlayerViewModel, onClick: () -> Unit) {
-    val cues = model.cues
-    val index = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
+private fun CurrentLine(playback: PlaybackViewModel, onClick: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val cues = playbackState.cues
+    val index = Subtitles.indexAt(cues, playbackState.playerState.positionMs + playbackState.lyricOffset)
     val text = cues.getOrNull(index)?.text?.replace('\n', ' ').orEmpty()
     // 高度固定为一行，随系统字体缩放
     val height = with(LocalDensity.current) { MaterialTheme.typography.titleMedium.lineHeight.toDp() }
@@ -240,8 +241,9 @@ private fun CurrentLine(model: PlayerViewModel, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
-    val state = model.state
+private fun Progress(playback: PlaybackViewModel, track: Track, onInfo: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val state = playbackState.playerState
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -253,7 +255,7 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
         wavy = state.playing && dragging == null,
         onChange = { dragging = it },
         onFinished = {
-            dragging?.let { if (model.state.durationMs > 0) model.seekTo((it * model.state.durationMs).toLong()) }
+            dragging?.let { if (playbackState.playerState.durationMs > 0) playback.seekTo((it * playbackState.playerState.durationMs).toLong()) }
             dragging = null
         },
     )
@@ -261,7 +263,7 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
         Text(TextRules.time(shown), style = MaterialTheme.typography.labelMedium)
         // 中间一行格式摘要，点开看完整音频信息
         Text(
-            formatBadge(model, track),
+            formatBadge(playback, track),
             Modifier.weight(1f).padding(horizontal = 8.dp).clickable(onClickLabel = "音频信息", onClick = onInfo),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,8 +276,9 @@ private fun Progress(model: PlayerViewModel, track: Track, onInfo: () -> Unit) {
 }
 
 @Composable
-private fun Transport(model: PlayerViewModel) {
-    val playing = model.state.playing
+private fun Transport(playback: PlaybackViewModel) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val playing = playbackState.playerState.playing
     // 按钮组：按下一个按钮时，它会变宽，相邻的按钮跟着让位
     val sources = remember { List(5) { MutableInteractionSource() } }
     ButtonGroup(
@@ -283,10 +286,10 @@ private fun Transport(model: PlayerViewModel) {
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        item { SeekButton(SKIP_BACK, forward = false, sources[0], Modifier.animateWidth(sources[0])) { model.skip(-SKIP_BACK) } }
+        item { SeekButton(SKIP_BACK, forward = false, sources[0], Modifier.animateWidth(sources[0])) { playback.skip(-SKIP_BACK) } }
         item {
             IconButton(
-                model::previous,
+                playback::previous,
                 IconButtonDefaults.shapes(),
                 Modifier.animateWidth(sources[1]).size(56.dp),
                 interactionSource = sources[1],
@@ -294,10 +297,10 @@ private fun Transport(model: PlayerViewModel) {
                 Icon(Icons.Rounded.SkipPrevious, "上一曲", Modifier.size(32.dp))
             }
         }
-        item { PlayButton(playing, sources[2], Modifier.animateWidth(sources[2]), model::toggle) }
+        item { PlayButton(playing, sources[2], Modifier.animateWidth(sources[2]), playback::toggle) }
         item {
             IconButton(
-                model::next,
+                playback::next,
                 IconButtonDefaults.shapes(),
                 Modifier.animateWidth(sources[3]).size(56.dp),
                 interactionSource = sources[3],
@@ -305,7 +308,7 @@ private fun Transport(model: PlayerViewModel) {
                 Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(32.dp))
             }
         }
-        item { SeekButton(SKIP_FORWARD, forward = true, sources[4], Modifier.animateWidth(sources[4])) { model.skip(SKIP_FORWARD) } }
+        item { SeekButton(SKIP_FORWARD, forward = true, sources[4], Modifier.animateWidth(sources[4])) { playback.skip(SKIP_FORWARD) } }
     }
 }
 
@@ -359,16 +362,16 @@ private fun SeekButton(seconds: Int, forward: Boolean, source: MutableInteractio
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Replay, null, Modifier.size(34.dp).scale(if (forward) -1f else 1f, 1f))
-            Text("$seconds", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp)
+            Text("$seconds", Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
 
 /** 悬浮胶囊工具栏：开启中的功能高亮。 */
 @Composable
-private fun Toolbar(model: PlayerViewModel, onPanel: (Panel) -> Unit) {
+private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val setFloating = rememberFloatingToggle(model)
+    val setFloating = rememberFloatingToggle(playback)
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
@@ -388,7 +391,7 @@ private fun Toolbar(model: PlayerViewModel, onPanel: (Panel) -> Unit) {
         item {
             FilledIconToggleButton(
                 loop.startMs != null,
-                { model.cycleAbLoop() },
+                { playback.cycleAbLoop() },
                 IconButtonDefaults.toggleableShapes(),
                 Modifier.animateWidth(sources[3]).semantics { contentDescription = label },
                 interactionSource = sources[3],

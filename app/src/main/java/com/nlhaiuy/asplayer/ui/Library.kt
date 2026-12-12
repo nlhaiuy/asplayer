@@ -40,10 +40,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -89,7 +89,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.OnlineViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -110,20 +113,21 @@ private fun sorted(list: List<WorkItem>, mode: SortMode, played: Map<String, Lon
 }
 
 @Composable
-fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -> Unit, onAddFolder: () -> Unit) {
+fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, onSettings: () -> Unit, onAddFolder: () -> Unit) {
+    val state by library.uiState.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
-    val query = model.query
+    val query = state.query
     // 快捷卡片：全部 / 收藏 / 历史（播放过的，按最近播放排）
     var shelf by rememberSaveable { mutableStateOf("all") }
     var account by remember { mutableStateOf(false) }
-    val allWorks = model.works
-    val works = remember(allWorks, shelf, model.localFavorites, model.playedAt) {
+    val allWorks = state.works
+    val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
         when (shelf) {
-            "favorites" -> allWorks.filter { it.key in model.localFavorites }
-            "history" -> allWorks.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }
+            "favorites" -> allWorks.filter { it.key in state.localFavorites }
+            "history" -> allWorks.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }
             else -> allWorks
         }
     }
@@ -131,33 +135,33 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
     val bottom = LocalBottomInset.current
 
     fun closeSearch() {
-        model.query = ""
+        state.query = ""
         searching = false
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
     BackHandler(enabled = !searchOpen && shelf != "all") { shelf = "all" }
-    if (account) AccountSheet(model) { account = false }
+    if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
             "音声库",
-            sources = model,
+            sources = online,
             navigator = navigator,
             actions = {
-                if (model.scanning || model.fetching) LoadingIndicator(Modifier.size(32.dp))
+                if (state.scanning || state.fetching) LoadingIndicator(Modifier.size(32.dp))
                 // 搜索、设置、账号：和 asmr.one 一样的一组图标按钮，按下一个，相邻的让位
                 androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
                     iconItem({ if (searchOpen) closeSearch() else searching = true }) {
                         if (searchOpen) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(model, navigator) { account = true }
+                    accountItem(online, navigator) { account = true }
                 }
             },
         ) {
-            if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { model.query = it }
+            if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { library.setQuery(it) }
             ShortcutRow(
                 listOf(
                     Tile("全部", Icons.Outlined.Explore, null) { shelf = "all" },
@@ -193,28 +197,28 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
 
         val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
         when {
-            works.isEmpty() && model.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
+            works.isEmpty() && state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
                 LoadingIndicator()
             }
             works.isEmpty() && shelf == "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
             works.isEmpty() && shelf == "history" -> Hint("还没有播放过的作品")
             works.isEmpty() -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Hint(
-                    if (model.scanning) "正在扫描…"
+                    if (state.scanning) "正在扫描…"
                     else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
                 )
                 Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
             view == LibraryView.WORKS -> {
-                val shown = remember(works, query, sort, model.playedAt) {
-                    sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, model.playedAt)
+                val shown = remember(works, query, sort, state.playedAt) {
+                    sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, state.playedAt)
                 }
                 // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移
                 val recentKeys = rememberSaveable {
-                    works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10).map { it.key }
+                    works.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }.take(10).map { it.key }
                 }
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
-                WorkGrid(model, navigator, shown, if (query.isBlank()) recent else emptyList())
+                WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList())
             }
             view == LibraryView.TRACKS -> {
                 val matched = remember(works, query) {
@@ -225,7 +229,7 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
                 }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
-                    tracks(model, matched)
+                    tracks(library, playback, matched)
                 }
             }
             else -> {
@@ -236,7 +240,7 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
                         SettingRow(
                             name,
                             padding = 24.dp,
-                            onClick = { model.query = name; view = LibraryView.WORKS },
+                            onClick = { library.setQuery(name); view = LibraryView.WORKS },
                         ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
@@ -375,20 +379,20 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .sortedByDescending { it.second }
 
 @Composable
-private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
-    LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Adaptive(156.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = LocalBottomInset.current + 16.dp),
+private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(156.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalItemSpacing = 16.dp,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (recent.isNotEmpty()) {
-            item(span = StaggeredGridItemSpan.FullLine, contentType = "recent") {
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                 Column {
                     SectionTitle("继续收听")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(recent, key = { it.key }) { item ->
-                            Column(Modifier.width(120.dp).clickable { model.resumeWork(item) }) {
+                            Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
                                 Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
                                 Text(
                                     item.title,
@@ -404,55 +408,46 @@ private fun WorkGrid(model: PlayerViewModel, navigator: Navigator, works: List<W
                 }
             }
         }
-        if (works.isEmpty()) item(span = StaggeredGridItemSpan.FullLine, contentType = "empty") { Hint("没有匹配的作品") }
+        if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") { Hint("没有匹配的作品") }
         items(works, key = { it.key }, contentType = { "work" }) { item ->
-            Column(Modifier.animateItem().clickable { model.openWork(item.key); navigator.openWork(item.key) }) {
-                Box {
-                    Cover(item.cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
-                    item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-                }
-                Text(
-                    item.title,
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    item.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            WorkCard(
+                cover = item.cover,
+                title = item.title,
+                subtitle = item.subtitle,
+                modifier = Modifier.animateItem(),
+                onClick = { library.openWork(item.key); navigator.openWork(item.key) },
+            ) {
+                item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
             }
         }
     }
 }
 
 @Composable
-internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, showCover: Boolean = true) {
+internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, index: Int, showCover: Boolean = true) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
     val track = list[index]
-    val current = model.state.track?.uri == track.uri
+    val current = playbackState.playerState.track?.uri == track.uri
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val work = model.workOf(track.uri)
+    val work = library.workOf(track.uri)
     val details = listOfNotNull(
         // 跨作品的列表显示声优，作品页内显示格式
         if (showCover) work?.voices?.joinToString("、")?.ifEmpty { null } ?: work?.circle
         else track.fileName.substringAfterLast('.', "").uppercase(),
         track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
         if (track.subtitleUri != null) "字幕" else null,
-        if (track.uri in model.finished) "已听" else null,
+        if (track.uri in libraryState.finished) "已听" else null,
     ).joinToString(" · ")
     val accent = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.fillMaxWidth().clickable { model.play(list, index) }
+        Modifier.fillMaxWidth().clickable { playback.play(list, index) }
             .padding(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showCover) {
-            Cover(model.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
+            Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
         } else {
             Text(
                 "${index + 1}",
@@ -483,12 +478,12 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(
                     { Text("下一首播放") },
-                    { model.playNext(track); menu = false },
+                    { playback.playNext(track); menu = false },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
                 )
                 DropdownMenuItem(
                     { Text("加入队列") },
-                    { model.addToQueue(track); menu = false },
+                    { playback.addToQueue(track); menu = false },
                     leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                 )
                 DropdownMenuItem(
@@ -499,11 +494,11 @@ internal fun TrackItem(model: PlayerViewModel, list: List<Track>, index: Int, sh
             }
         }
     }
-    if (info) TrackInfoSheet(model, track) { info = false }
+    if (info) TrackInfoSheet(library, track) { info = false }
 }
 
-private fun LazyListScope.tracks(model: PlayerViewModel, list: List<Track>) {
-    itemsIndexed(list, key = { _, t -> t.uri }) { index, _ -> TrackItem(model, list, index) }
+private fun LazyListScope.tracks(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>) {
+    itemsIndexed(list, key = { _, t -> t.uri }) { index, _ -> TrackItem(library, playback, list, index) }
 }
 
 /** 横向滚动内容两端的渐隐：还能往那个方向滑时，那一端的内容淡出。 */

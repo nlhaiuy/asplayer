@@ -40,8 +40,14 @@ data class FloatingConfig(
 
 enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色"), BLACK("纯黑") }
 
+/** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
+enum class FontScale(val label: String, val factor: Float) {
+    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f), XLARGE("特大", 1.3f)
+}
+
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val fontScale: FontScale = FontScale.STANDARD,
     val hiRes: Boolean = true,
     val resume: Boolean = true,
     val rewindSeconds: Int = 3,
@@ -131,6 +137,7 @@ class Store(context: Context) {
             }
             return Settings(
                 theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
+                fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1)) { d.fontScale },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
                 resume = d.resume,
                 rewindSeconds = d.rewindSeconds,
@@ -147,6 +154,7 @@ class Store(context: Context) {
         }
         set(v) = edit {
             it[intPreferencesKey("theme")] = v.theme.ordinal
+            it[intPreferencesKey("fontScale")] = v.fontScale.ordinal
             it[booleanPreferencesKey("hiRes")] = v.hiRes
             it[booleanPreferencesKey("resume")] = v.resume
             it[intPreferencesKey("rewind")] = v.rewindSeconds

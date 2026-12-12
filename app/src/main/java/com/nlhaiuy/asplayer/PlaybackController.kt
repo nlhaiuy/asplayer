@@ -60,6 +60,7 @@ data class PlaybackUiState(
     val header: AudioHeader? = null,
     /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
     val onlineSubtitles: List<Pair<String, String>>? = null,
+    val message: String? = null,
 )
 class PlaybackController(
     private val app: Application,
@@ -72,7 +73,6 @@ class PlaybackController(
     val mediaItem: (Track) -> MediaItem,
     /** 是否记住播放位置（设置项）。 */
     private val resumeEnabled: () -> Boolean,
-    private val onMessage: (String?) -> Unit,
     /** 换曲时刷新已听/最近播放等本地库状态。 */
     private val onTrackChangedExtra: () -> Unit,
     /** MediaController 就绪后恢复上次队列（本地/在线恢复逻辑在 ViewModel）。 */
@@ -89,6 +89,8 @@ class PlaybackController(
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
     val state: PlayerState get() = _uiState.value.playerState
+
+    fun setMessage(value: String?) = _uiState.update { it.copy(message = value) }
     val queue: List<String> get() = _uiState.value.queue
 
     private var trackKey: String? = null
@@ -106,7 +108,7 @@ class PlaybackController(
             })
             c.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    onMessage(
+                    setMessage(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) {
                             "没有访问这个文件的权限，请到设置里重新授权"
                         } else {

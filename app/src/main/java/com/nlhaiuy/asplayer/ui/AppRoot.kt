@@ -59,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -67,7 +69,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.OnlineViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
@@ -80,8 +85,11 @@ private fun Page(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun AppRoot(model: PlayerViewModel) {
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
+fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: LibraryViewModel) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { online.flushFavorites() }
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
@@ -89,20 +97,28 @@ fun AppRoot(model: PlayerViewModel) {
     val backStack = rememberNavBackStack(
         *buildList<NavKey> {
             add(LibraryKey)
-            if (model.online) add(OnlineKey())
+            if (onlineState.online) add(OnlineKey())
         }.toTypedArray(),
     )
     val navigator = remember(backStack) { Navigator(backStack) }
 
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) {
-            model.addRoot(it)
+            library.addRoot(it)
             navigator.closePicker()
         }
     }
-    val mini = model.state.track != null && navigator.top != PickerKey && navigator.top != NowPlayingKey
+    val mini = playbackState.playerState.track != null && navigator.top != PickerKey && navigator.top != NowPlayingKey
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    // 字体大小档位：系统 fontScale 乘档位系数，经 LocalDensity 全局生效
+    val systemDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            systemDensity.density,
+            systemDensity.fontScale * libraryState.settings.fontScale.factor,
+        ),
+    ) {
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
@@ -112,14 +128,15 @@ fun AppRoot(model: PlayerViewModel) {
                         // 页面级返回一律弹栈，再同步清理 ViewModel 里对应的详情状态
                         val popped = navigator.popTop()
                         when (popped) {
-                            is WorkKey -> model.closeWork()
-                            is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) model.closeOnlineWork()
+                            is WorkKey -> library.closeWork()
+                            is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) online.closeOnlineWork()
                             is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
-                                model.browse(popped.site)?.close()
+                                online.browse(popped.site)?.close()
                             }
-                            is OnlineKey -> if (navigator.stack.none { it is OnlineKey }) model.switchOnline(false)
-                            is LibrarySearchKey -> model.query =
+                            is OnlineKey -> if (navigator.stack.none { it is OnlineKey }) online.switchOnline(false)
+                            is LibrarySearchKey -> library.setQuery(
                                 (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
+                            )
                             else -> Unit
                         }
                     },
@@ -143,36 +160,36 @@ fun AppRoot(model: PlayerViewModel) {
                     entryProvider = entryProvider {
                         // 每页垫不透明背景：转场时上下两页同时渲染，没有背景会透出叠加残影
                         entry<LibraryKey> {
-                            Page { LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
                         entry<LibrarySearchKey> { key ->
-                            LaunchedEffect(key) { model.query = key.query }
-                            Page { LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            LaunchedEffect(key) { library.setQuery(key.query) }
+                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
-                        entry<OnlineKey> { key -> Page { OnlineHost(model, navigator, key) { navigator.openSettings() } } }
-                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(model, navigator, key.id) } }
-                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(model, navigator, key.site, key.postKey) } }
+                        entry<OnlineKey> { key -> Page { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(online, playback, navigator, key.id) } }
+                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                         entry<WorkKey> { key ->
                             Page {
-                                model.work(key.key)?.let { WorkScreen(model, it, navigator) }
-                                    ?: LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
+                                library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
+                                    ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
                             }
                         }
                         entry<SettingsKey> {
-                            Page { SettingsScreen(model, { navigator.closeSettings() }) { navigator.openPicker() } }
+                            Page { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
                         }
                         entry<PickerKey> {
-                            Page { FolderPicker(model, { navigator.closePicker() }) { systemPicker.launch(null) } }
+                            Page { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
                         }
                         entry<NowPlayingKey> {
                             Page {
-                                NowPlaying(
-                                    model,
+                                NowPlaying(playback,
+                                    library,
                                     onClose = { navigator.closeNowPlaying() },
-                                    onOpenWork = { model.openWork(it); navigator.openWork(it) },
+                                    onOpenWork = { library.openWork(it); navigator.openWork(it) },
                                     onOpenOnline = {
-                                        model.state.track?.let { track ->
-                                            model.openOnlineFromTrack(track.uri)?.let { target ->
+                                        playbackState.playerState.track?.let { track ->
+                                            online.openOnlineFromTrack(track.uri)?.let { target ->
                                                 navigator.showOnline()
                                                 target.workId?.let { navigator.openOnlineWork(it) }
                                                 target.postKey?.let { navigator.openSiteWork(target.site, it) }
@@ -192,27 +209,30 @@ fun AppRoot(model: PlayerViewModel) {
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
                         .navigationBarsPadding(),
-                ) { MiniPlayer(model) { navigator.openNowPlaying() } }
+                ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
             }
 
         }
     }
 
-    UpdateDialog(model)
-    Box(Modifier.fillMaxSize()) { UpdateBanner(model, Modifier.align(Alignment.TopCenter)) }
+    UpdateDialog(playback)
+    Box(Modifier.fillMaxSize()) { UpdateBanner(playback, Modifier.align(Alignment.TopCenter)) }
 
-    model.message?.let { message ->
+    (playbackState.message ?: onlineState.message ?: libraryState.message)?.let { message ->
         AlertDialog(
-            onDismissRequest = { model.message = null },
-            confirmButton = { TextButton({ model.message = null }, ButtonDefaults.shapes()) { Text("好") } },
+            onDismissRequest = { playback.clearMessage(); online.clearMessage(); library.clearMessage() },
+            confirmButton = {
+                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text("好") }
+            },
             text = { Text(message) },
         )
     }
 }
 
 @Composable
-private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
-    val state = model.state
+private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, onOpen: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val state = playbackState.playerState
     val track = state.track ?: return
     Surface(
         onClick = onOpen,
@@ -223,12 +243,12 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
         shadowElevation = 3.dp,
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(model.coverOf(track.uri), Modifier.size(46.dp), corner = 23.dp)
+            Cover(library.coverOf(track.uri), Modifier.size(46.dp), corner = 23.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    (model.workOf(track.uri)?.title ?: track.album).orEmpty(),
+                    (library.workOf(track.uri)?.title ?: track.album).orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -249,7 +269,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
                     MaterialTheme.colorScheme.primary,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                FilledTonalIconButton(model::toggle, IconButtonDefaults.shapes(), Modifier.fillMaxSize().padding(4.dp), interactionSource = playSource) {
+                FilledTonalIconButton(playback::toggle, IconButtonDefaults.shapes(), Modifier.fillMaxSize().padding(4.dp), interactionSource = playSource) {
                     Icon(
                         if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (state.playing) "暂停" else "播放",
@@ -259,7 +279,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             }
             item {
             FilledTonalIconButton(
-                model::next,
+                playback::next,
                 IconButtonDefaults.shapes(),
                 Modifier.animateWidth(nextSource).size(46.dp),
                 interactionSource = nextSource,
@@ -272,6 +292,7 @@ private fun MiniPlayer(model: PlayerViewModel, onOpen: () -> Unit) {
             }
             }
         }
+    }
     }
 }
 

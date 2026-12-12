@@ -20,6 +20,9 @@ import kotlinx.coroutines.SupervisorJob
 class AppContainer(context: Context) {
     private val app = context.applicationContext as Application
 
+    /** 应用 Context，ViewModel factory 注入用。 */
+    val application: Application get() = app
+
     /** 应用级作用域：Repository 的后台同步、站点浏览、播放状态都在这里跑。 */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 

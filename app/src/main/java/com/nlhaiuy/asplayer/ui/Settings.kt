@@ -24,90 +24,99 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.OnlineViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 
 @Composable
-fun SettingsScreen(model: PlayerViewModel, onBack: () -> Unit, onAddFolder: () -> Unit) {
+fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, onBack: () -> Unit, onAddFolder: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val settings = model.settings
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val settings = libraryState.settings
     Page("设置", onBack) {
         item {
             Section("资料库") {
                 val context = LocalContext.current
-                val access = rememberStorageAccess(model)
-                if (!access.granted && model.roots.any(Storage::isPath)) {
+                val access = rememberStorageAccess(library, playback)
+                if (!access.granted && libraryState.roots.any(Storage::isPath)) {
                     SettingRow("未获得文件访问权限", detail = "授权后才能扫描和播放已添加的文件夹") {
                         TextButton(access.request, ButtonDefaults.shapes()) { Text("授权") }
                     }
                 }
                 val volumes = remember { Storage.volumes(context) }
-                model.roots.forEach { root ->
+                libraryState.roots.forEach { root ->
                     val path = Storage.pathOf(root)
                     val shown = path?.let { Storage.display(it, volumes) }
                     SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
-                        IconButton({ model.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "移除文件夹") }
+                        IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "移除文件夹") }
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onAddFolder, ButtonDefaults.shapes()) { Text("添加文件夹") }
-                    OutlinedButton(model::rescan, ButtonDefaults.shapes(), enabled = !model.scanning) {
-                        Text(if (model.scanning) "扫描中…" else "重新扫描")
+                    OutlinedButton(library::rescan, ButtonDefaults.shapes(), enabled = !libraryState.scanning) {
+                        Text(if (libraryState.scanning) "扫描中…" else "重新扫描")
                     }
                 }
             }
         }
         item {
             Section("在线") {
-                FilterWordsRows(model)
+                FilterWordsRows(online)
             }
         }
         item {
-            CacheSection(model)
+            CacheSection(library)
         }
         item {
             Section("播放") {
                 SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
-                    model.updateSettings { it.copy(pauseOnSpeaker = v) }
+                    library.updateSettings { it.copy(pauseOnSpeaker = v) }
                 }
                 SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
-                    model.updateSettings { it.copy(hiRes = v) }
+                    library.updateSettings { it.copy(hiRes = v) }
                 }
             }
         }
         item {
             Section("外观与歌词") {
                 Choices("主题", ThemeMode.entries.toList(), settings.theme, { it.label }) { v ->
-                    model.updateSettings { it.copy(theme = v) }
+                    library.updateSettings { it.copy(theme = v) }
+                }
+                Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
+                    library.updateSettings { it.copy(fontScale = v) }
                 }
                 PickRow(
                     "歌词字号",
                     listOf(18, 22, 28),
                     settings.lyricSize,
                     { if (it == 18) "小" else if (it == 22) "中" else "大" },
-                ) { v -> model.updateSettings { it.copy(lyricSize = v) } }
+                ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
                 SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
-                    model.updateSettings { it.copy(keepScreenOn = v) }
+                    library.updateSettings { it.copy(keepScreenOn = v) }
                 }
                 if (floating.enabled) {
                     SwitchRow("锁定悬浮歌词", floating.locked, detail = "触摸穿透") { locked ->
-                        model.updateFloating { it.copy(locked = locked) }
+                        library.updateFloating { it.copy(locked = locked) }
                     }
-                    SettingRow("悬浮歌词回到默认位置", onClick = { model.updateFloating { it.copy(y = -1) } })
+                    SettingRow("悬浮歌词回到默认位置", onClick = { library.updateFloating { it.copy(y = -1) } })
                 }
             }
         }
-        item { Section("软件更新") { UpdateSettings(model.updates) { model.state.playing } } }
+        item { Section("软件更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
     }
 }
 
 /** 全局筛选：黑名单（命中就不出现）和白名单（命中就保留，不受黑名单影响），作用于所有在线站点的发现、搜索列表，随账号同步。 */
 @Composable
-private fun FilterWordsRows(model: PlayerViewModel) {
+private fun FilterWordsRows(online: OnlineViewModel) {
+    val state by online.uiState.collectAsStateWithLifecycle()
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
-    val block = model.settings.blockWords
-    val allow = model.settings.allowWords
+    val block = state.settings.blockWords
+    val allow = state.settings.allowWords
     fun count(text: String) = com.nlhaiuy.asplayer.core.SearchSyntax.tokens(text).size
     SettingRow(
         "黑名单",
@@ -146,7 +155,7 @@ private fun FilterWordsRows(model: PlayerViewModel) {
         },
         confirmButton = {
             androidx.compose.material3.TextButton({
-                if (isBlock) model.updateFilterWords(draft, allow) else model.updateFilterWords(block, draft)
+                if (isBlock) online.updateFilterWords(draft, allow) else online.updateFilterWords(block, draft)
                 editing = null
             }, ButtonDefaults.shapes()) { Text("保存") }
         },
@@ -155,22 +164,23 @@ private fun FilterWordsRows(model: PlayerViewModel) {
 }
 
 @Composable
-private fun CacheSection(model: PlayerViewModel) {
+private fun CacheSection(library: LibraryViewModel) {
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var sizes by remember { androidx.compose.runtime.mutableStateOf<Pair<Long, Long>?>(null) }
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(tick) {
         sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val image = coil3.SingletonImageLoader.get(context).diskCache?.size ?: 0L
-            image to model.audioCache.size(context)
+            image to library.audioCacheSize(context)
         }
     }
     Section("缓存") {
         SwitchRow(
             "预加载下一首",
-            model.settings.preloadNext,
+            libraryState.settings.preloadNext,
             detail = "当前这首快播完时，先把下一首的开头下载好；听过的在线音频也会缓存",
-        ) { v -> model.updateSettings { it.copy(preloadNext = v) } }
+        ) { v -> library.updateSettings { it.copy(preloadNext = v) } }
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
         SettingRow(
             "图片与音频缓存",
@@ -180,7 +190,7 @@ private fun CacheSection(model: PlayerViewModel) {
                 coil3.SingletonImageLoader.get(context).memoryCache?.clear()
                 Thread {
                     coil3.SingletonImageLoader.get(context).diskCache?.clear()
-                    model.audioCache.clear(context)
+                    library.clearAudioCache(context)
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
             }, ButtonDefaults.shapes()) { Text("清除") }

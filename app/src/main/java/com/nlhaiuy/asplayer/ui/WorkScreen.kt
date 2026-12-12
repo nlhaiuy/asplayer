@@ -67,14 +67,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.OnlineViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
 @Composable
-fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
+fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, entry: WorkItem, navigator: Navigator) {
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
     val info = entry.info
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
@@ -83,21 +88,21 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
     var document by remember { mutableStateOf<Extra?>(null) }
     var fullIntro by remember(entry.key) { mutableStateOf(false) }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.setCover(entry, it)
+        if (it != null) library.setCover(entry, it)
     }
-    val online = entry.code != null && model.settings.onlineInfo
+    val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) { model.query = text; navigator.openLibrarySearch(text) }
+    fun search(text: String) { library.setQuery(text); navigator.openLibrarySearch(text) }
 
     Page(
         entry.code ?: "作品",
-        onBack = { model.closeWork(); navigator.closeWork() },
+        onBack = { library.closeWork(); navigator.closeWork() },
         actions = {
-            val fav = entry.key in model.localFavorites
-            IconButton({ model.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
+            val fav = entry.key in libraryState.localFavorites
+            IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
                 if (fav) Icon(Icons.Rounded.Favorite, "取消收藏", tint = MaterialTheme.colorScheme.primary)
                 else Icon(Icons.Outlined.FavoriteBorder, "收藏")
             }
@@ -116,14 +121,14 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                     }
                     DropdownMenuItem({ Text("更换封面") }, { menu = false; pickCover.launch(arrayOf("image/*")) })
                     if (entry.customCover) {
-                        DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; model.setCover(entry, null) })
+                        DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; library.setCover(entry, null) })
                     }
                     DropdownMenuItem({ Text("指定 RJ 号") }, { menu = false; binding = true })
                 }
             }
         },
-        onRefresh = if (online) ({ model.refreshInfo(entry) }) else null,
-        refreshing = model.fetching,
+        onRefresh = if (onlineInfo) ({ library.refreshInfo(entry) }) else null,
+        refreshing = libraryState.fetching,
     ) {
         item {
             DetailCover(entry.cover, Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -146,20 +151,20 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                 ).joinToString(" · ")
                 Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Button({ model.resumeWork(entry) }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(44.dp)) {
+                Button({ playback.resumeWork(entry) }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(44.dp)) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
 
-                if (online) {
+                if (onlineInfo) {
                     val code = entry.code.orEmpty()
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         var open by remember { mutableStateOf(false) }
                         Box {
-                            Pill("资料语言：${LOCALES[model.localeOf(code)] ?: model.localeOf(code)} ▾") { open = true }
+                            Pill("资料语言：${LOCALES[library.localeOf(code)] ?: library.localeOf(code)} ▾") { open = true }
                             DropdownMenu(open, { open = false }) {
                                 LOCALES.forEach { (locale, name) ->
-                                    DropdownMenuItem({ Text(name) }, { open = false; model.setLocale(entry, locale) })
+                                    DropdownMenuItem({ Text(name) }, { open = false; library.setLocale(entry, locale) })
                                 }
                             }
                         }
@@ -167,8 +172,8 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                         // 其他语言版本：资料库里有就直接打开，否则去 asmr.one
                         info?.editions?.forEach { (label, other) ->
                             Pill("$label $other") {
-                                val owned = model.works.firstOrNull { it.code == other }
-                                if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) }
+                                val owned = libraryState.works.firstOrNull { it.code == other }
+                                if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
                                 else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
                             }
                         }
@@ -177,19 +182,19 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                 if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = favAction(model, "circle", c)) { search(c) } }
-                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = favAction(model, "va", v)) { search(v) } }
-                            info?.series?.takeIf { (model.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s ->
-                                Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
+                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = favAction(online, "circle", c)) { search(c) } }
+                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = favAction(online, "va", v)) { search(v) } }
+                            info?.series?.takeIf { (onlineState.seriesWorks[info.seriesId]?.size ?: 0) < 2 }?.let { s ->
+                                Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
                             }
                         }
                     }
                 }
                 info?.let { i ->
-                    SeriesSection(model, i, navigator, onSearch = { search(it) }) { other ->
+                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
-                        val owned = model.works.firstOrNull { it.code == other }
-                        if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(model, navigator, other)
+                        val owned = libraryState.works.firstOrNull { it.code == other }
+                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -257,7 +262,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
                 }
             }
             if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
-                TrackItem(model, tracks, index, showCover = false)
+                TrackItem(library, playback, tracks, index, showCover = false)
             }
         }
     }
@@ -270,12 +275,12 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
             text = {
                 TextField(input, { input = it }, singleLine = true, placeholder = { Text("例如 RJ299717") })
             },
-            confirmButton = { TextButton({ model.bindCode(entry, input); binding = false }, ButtonDefaults.shapes()) { Text("确定") } },
+            confirmButton = { TextButton({ library.bindCode(entry, input); binding = false }, ButtonDefaults.shapes()) { Text("确定") } },
             dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
     image?.let { start -> ImageViewer(entry.work.images, start) { image = null } }
-    document?.let { extra -> DocumentViewer(model, extra) { document = null } }
+    document?.let { extra -> DocumentViewer(library, extra) { document = null } }
 }
 
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
@@ -326,8 +331,8 @@ internal fun Pill(
     }
 }
 
-private fun favAction(model: PlayerViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
-    listOf((if (model.isFavorite(kind, name)) "取消收藏" else "收藏") to { model.toggleFavorite(kind, name) })
+private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
+    listOf((if (online.isFavorite(kind, name)) "取消收藏" else "收藏") to { online.toggleFavorite(kind, name) })
 
 /** 详情页的分段：小标题加内容。 */
 @Composable
@@ -395,9 +400,9 @@ private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
 }
 
 @Composable
-private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> Unit) {
+private fun DocumentViewer(library: LibraryViewModel, extra: Extra, onClose: () -> Unit) {
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(extra.uri) { lines = model.readText(extra.uri)?.lines() ?: listOf("无法读取此文件") }
+    LaunchedEffect(extra.uri) { lines = library.readText(extra.uri)?.lines() ?: listOf("无法读取此文件") }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.padding(16.dp)) {
@@ -417,30 +422,31 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
  */
 @Composable
 internal fun SeriesSection(
-    model: PlayerViewModel,
+    online: OnlineViewModel,
     info: com.nlhaiuy.asplayer.core.WorkInfo,
     navigator: Navigator,
     onSearch: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
+    val state by online.uiState.collectAsStateWithLifecycle()
     val id = info.seriesId ?: return
-    androidx.compose.runtime.LaunchedEffect(id) { model.loadSeries(id, info.code) }
-    val works = model.seriesWorks[id]
+    androidx.compose.runtime.LaunchedEffect(id) { online.loadSeries(id, info.code) }
+    val works = state.seriesWorks[id]
     if (works == null || works.size < 2) return
     val uriHandler = LocalUriHandler.current
-    model.seriesHits?.let { hits ->
+    state.seriesHits?.let { hits ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { model.seriesHits = null },
+            onDismissRequest = { online.dismissSeriesHits() },
             title = { Text("${hits.first().code} 在这些站点都有") },
             text = { Text("选一个站点打开。") },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     hits.forEach { hit ->
-                        androidx.compose.material3.TextButton({ openSeriesHit(model, navigator, hit) }) { Text("在 ${hit.siteName} 打开") }
+                        androidx.compose.material3.TextButton({ openSeriesHit(online, navigator, hit) }) { Text("在 ${hit.siteName} 打开") }
                     }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ model.seriesHits = null }) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesHits() }) { Text("取消") } },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -448,7 +454,7 @@ internal fun SeriesSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
             info.series?.let { name ->
-                Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(model, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+                Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -456,7 +462,7 @@ internal fun SeriesSection(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(works) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
-                    .collect { codes -> model.prefetchSeries(codes.filter { it != info.code }) }
+                    .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
             }
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }) { work ->
@@ -466,7 +472,7 @@ internal fun SeriesSection(
                             Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
                             if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
                             // 查到了就标出在哪个站点；asmr.one 有的不标，都没有的标“无”
-                            else model.seriesLookup[work.code]?.let { hits ->
+                            else state.seriesLookup[work.code]?.let { hits ->
                                 val label = when {
                                     hits.isEmpty() -> "无"
                                     hits.any { it.siteKey == "asmr" } -> null
@@ -496,11 +502,11 @@ internal fun SeriesSection(
 }
 
 /** 系列标签的长按菜单：收藏或取消收藏这个系列，以及在 DLsite 打开系列页面。 */
-internal fun seriesActions(model: PlayerViewModel, info: com.nlhaiuy.asplayer.core.WorkInfo, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
+internal fun seriesActions(online: OnlineViewModel, state: com.nlhaiuy.asplayer.OnlineUiState, info: com.nlhaiuy.asplayer.core.WorkInfo, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
     val id = info.seriesId ?: return emptyList()
     val name = info.series ?: return emptyList()
     return listOf(
-        (if (id in model.seriesFavorites) "取消收藏" else "收藏") to { model.toggleSeriesFavorite(id, name) },
+        (if (id in state.seriesFavorites) "取消收藏" else "收藏") to { online.toggleSeriesFavorite(id, name) },
         "在 DLsite 打开系列页面" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }
