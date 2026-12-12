@@ -5,8 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -151,18 +149,20 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             else -> Unit
                         }
                     },
-                    // 一致的横向滑动+淡入淡出，避免默认缩放转场与预测性返回叠加后页面缩小残留
+                    // 全幅横向滑动 + 下层视差，不淡入淡出：旧转场只滑 1/3 幅宽却整页淡出，
+                    // 页面近乎静止地变透明，作品页大封面在列表上留一层影子残留。
+                    // 每页已有不透明背景，全幅滑动即可干净遮挡（官方 activity 转场做法）。
                     transitionSpec = {
-                        (slideInHorizontally(tween(300)) { it / 3 } + fadeIn(tween(300))) togetherWith
-                            (slideOutHorizontally(tween(300)) { -it / 3 } + fadeOut(tween(300)))
+                        slideInHorizontally(tween(300)) { it } togetherWith
+                            slideOutHorizontally(tween(300)) { -it / 4 }
                     },
                     popTransitionSpec = {
-                        (slideInHorizontally(tween(300)) { -it / 3 } + fadeIn(tween(300))) togetherWith
-                            (slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(300)))
+                        slideInHorizontally(tween(300)) { -it / 4 } togetherWith
+                            slideOutHorizontally(tween(300)) { it }
                     },
                     predictivePopTransitionSpec = {
-                        (slideInHorizontally(tween(300)) { -it / 3 } + fadeIn(tween(300))) togetherWith
-                            (slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(300)))
+                        slideInHorizontally(tween(300)) { -it / 4 } togetherWith
+                            slideOutHorizontally(tween(300)) { it }
                     },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),

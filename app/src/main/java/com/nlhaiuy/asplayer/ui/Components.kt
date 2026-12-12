@@ -186,13 +186,14 @@ internal fun RemoteImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     adjustBounds: Boolean = false,
+    crossfade: Boolean = true,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
             .data(uri)
-            .crossfade(true)
+            .crossfade(crossfade)
             .build(),
         contentDescription = null,
         modifier = modifier,
@@ -229,6 +230,7 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
                 Modifier.fillMaxWidth().heightIn(max = cap),
                 contentScale = ContentScale.Fit,
                 adjustBounds = true,
+                crossfade = false,
             )
         }
         if (uri != null) {
@@ -237,6 +239,7 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
                 Modifier.fillMaxWidth().heightIn(max = cap),
                 contentScale = ContentScale.Fit,
                 adjustBounds = true,
+                crossfade = false,
                 onLoaded = { shown = uri },
                 // 新图加载失败就继续显示上一张（或占位），不清空
             )
