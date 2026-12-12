@@ -11,7 +11,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.ButtonGroup
@@ -141,10 +140,6 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 顶部只留队列；查看作品收进标题旁更多菜单（作品名本身也可点）
-                IconButton({ panel = Panel.QUEUE }, IconButtonDefaults.shapes()) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放队列")
-                }
             }
 
             if (lyrics) {
@@ -178,6 +173,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         Panel.NONE -> Unit
         Panel.OPTIONS -> OptionsSheet(playback,
             onOpenWork = if (isOnline) { { close(); onOpenOnline() } } else work?.let { item -> { close(); onOpenWork(item.key) } },
+            onSound = { panel = Panel.SOUND },
             onDismiss = close,
         )
         Panel.SOUND -> SoundSheet(playback, close)
@@ -391,15 +387,13 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
     val setFloating = rememberFloatingToggle(playback)
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
     val sources = remember { List(4) { MutableInteractionSource() } }
     HorizontalFloatingToolbar(expanded = true, modifier = Modifier.padding(bottom = 16.dp).height(64.dp)) {
-      // 五个按钮是一组：按下一个，相邻的让位
+      // 四个按钮是一组：按下一个，相邻的让位；播放列表在最右
       ButtonGroup(overflowIndicator = {}) {
         item { ToolbarToggle(floating.enabled, Icons.Rounded.PictureInPictureAlt, "悬浮歌词", sources[0], Modifier.animateWidth(sources[0])) { setFloating(it) } }
-        item { ToolbarToggle(!dsp.bypass, Icons.Rounded.GraphicEq, "声场与音量", sources[1], Modifier.animateWidth(sources[1])) { onPanel(Panel.SOUND) } }
-        item { ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭", sources[2], Modifier.animateWidth(sources[2])) { onPanel(Panel.SLEEP) } }
+        item { ToolbarToggle(sleep != SleepMode.Off, Icons.Rounded.Bedtime, "定时关闭", sources[1], Modifier.animateWidth(sources[1])) { onPanel(Panel.SLEEP) } }
         // 依次点按：设起点、设终点、清除
         val label = when {
             loop.startMs == null -> "A-B 循环：设置起点"
@@ -412,8 +406,8 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
                     loop.startMs != null,
                     { playback.cycleAbLoop() },
                     IconButtonDefaults.toggleableShapes(),
-                    Modifier.animateWidth(sources[3]).semantics { contentDescription = label },
-                    interactionSource = sources[3],
+                    Modifier.animateWidth(sources[2]).semantics { contentDescription = label },
+                    interactionSource = sources[2],
                 ) {
                     Text(
                         if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
@@ -422,6 +416,7 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
                 }
             }
         }
+        item { ToolbarToggle(false, Icons.AutoMirrored.Rounded.QueueMusic, "播放列表", sources[3], Modifier.animateWidth(sources[3])) { onPanel(Panel.QUEUE) } }
       }
     }
 }

@@ -60,10 +60,11 @@ private fun Chips(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun OptionsSheet(playback: PlaybackViewModel, onOpenWork: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun OptionsSheet(playback: PlaybackViewModel, onOpenWork: (() -> Unit)?, onSound: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     Sheet("更多", onDismiss) {
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
+        SettingRow("声场与音量", padding = 0.dp, onClick = onSound)
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),
