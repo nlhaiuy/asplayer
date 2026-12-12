@@ -9,6 +9,7 @@ import com.bumptech.glide.load.engine.cache.InternalCacheDiskCacheFactory
 import com.bumptech.glide.load.engine.cache.LruResourceCache
 import com.bumptech.glide.load.model.GlideUrl
 import com.nlhaiuy.asplayer.core.MediaReferer
+import com.nlhaiuy.asplayer.data.AppContainer
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.io.InputStream
@@ -18,6 +19,8 @@ import java.io.InputStream
  * 网络层走 OkHttp，带上站点需要的 Referer。
  */
 class AsplayerApp : Application() {
+    val container: AppContainer by lazy { AppContainer(this) }
+
     override fun onCreate() {
         super.onCreate()
         val keep = Interceptor { chain ->

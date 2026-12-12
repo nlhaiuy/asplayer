@@ -150,7 +150,7 @@ data class PlayerState(
 )
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = Store(app)
+    private val store = (app as AsplayerApp).container.store
     private var controller: MediaController? = null
     private val controllerFuture = MediaController.Builder(
         app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
@@ -593,7 +593,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val cache by lazy { com.nlhaiuy.asplayer.data.OnlineDb.build(getApplication()) }
+    private val cache get() = (getApplication<Application>() as AsplayerApp).container.onlineDb
     private val pagers = HashMap<String, kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>>>()
 
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
