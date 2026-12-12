@@ -668,7 +668,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
 
     Page(
         work.code,
-        onBack = model::closeOnlineWork,
+        onBack = model::backFromOnlineWork,
         listState = listState,
         actions = {
             Box {

@@ -108,7 +108,7 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && !picking && model.online && model.onlineWork != null) { model.closeOnlineWork() }
+            BackHandler(enabled = !expanded && !picking && model.online && model.site == "asmr" && model.onlineWork != null) { model.backFromOnlineWork() }
             BackHandler(enabled = !expanded && !picking && !settings && model.online && model.site == "asmr" && model.onlineWork == null && model.onlineBackStack.isNotEmpty()) { model.onlineBack() }
             BackHandler(enabled = !expanded && !picking && settings) { settings = false }
             BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork != null) { model.closeWork() }
