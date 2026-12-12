@@ -381,18 +381,28 @@ class OnlineViewModel(
         return pagers.getOrPut(key) { buildPager(key, order) }
     }
 
+    /** 进度页某个分类的分页数据：HorizontalPager 每页一份，互不影响（与发现页排序同构）。 */
+    fun onlinePagerForProgress(progress: String): Flow<PagingData<OnlineWork>> {
+        val key = "marks|$progress"
+        return pagers.getOrPut(key) { buildPager(key, progressOverride = progress) }
+    }
+
     fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(key)
 
     private fun onlineFields(work: OnlineWork) =
         Fields(work.title, work.code, work.circle, work.voices, work.tags)
 
-    private fun buildPager(key: String, orderOverride: String? = null): Flow<PagingData<OnlineWork>> {
+    private fun buildPager(key: String, orderOverride: String? = null, progressOverride: String? = null): Flow<PagingData<OnlineWork>> {
         val current = state
         // 指定排序时是发现页 Pager 的某一页：来源按发现页算，排序用该页的，不随当前选中页变
-        val source = if (orderOverride != null) "discover" else current.onlineSource
+        val source = when {
+            orderOverride != null -> "discover"
+            progressOverride != null -> "marks"
+            else -> current.onlineSource
+        }
         val (query, order, subtitle) = Triple(current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
         val filters = current.onlineFilters
-        val (progress, list) = current.onlineProgress to current.onlinePlaylist
+        val (progress, list) = (progressOverride ?: current.onlineProgress) to current.onlinePlaylist
         return onlineRepo.pager(
             key = key,
             // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏。

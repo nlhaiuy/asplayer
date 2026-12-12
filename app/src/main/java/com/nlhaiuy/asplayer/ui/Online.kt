@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +80,9 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -100,6 +105,7 @@ import androidx.paging.compose.itemKey
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -127,6 +133,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Schedule
@@ -251,9 +258,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
     val key = state.onlineKey
     val discover = state.onlineSource == "discover"
-    // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
+    // 发现页排序、进度页分类的 pager 已在 HorizontalPager 里逐页收集，这里不再重复收集同一份：
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = if (discover) null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
+    val marks = state.onlineSource == "marks"
+    val paging = if (discover || marks) null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
@@ -269,21 +277,46 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
 
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
-    // 发现页排序用官方 HorizontalPager 左右滑动：每种排序一页，标签与 Pager 双向联动
-    val pagerState = rememberPagerState(
-        initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0),
-        pageCount = { ORDERS.size },
-    )
-    val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
-    // 滑动停在哪页，哪页的排序就是当前排序（列表键、封面、刷新都以它为准）
-    LaunchedEffect(pagerState.currentPage) {
-        val order = ORDERS[pagerState.currentPage].first
-        if (discover && order != state.onlineOrder) online.onlineFilter(order = order)
+    // 官方完整做法：PrimaryTabRow + HorizontalPager 共用同一个 PagerState 作为唯一选中状态。
+    // 发现页排序、进度页分类各一份（按来源重建，初始页对齐当前排序/分类），
+    // 点标签 animateScrollToPage，滑动时指示器按 currentPageOffsetFraction 实时跟随（见页签行）。
+    val pagerTabs: List<Pair<String, String>> = when {
+        discover -> ORDERS
+        marks -> PROGRESS
+        else -> emptyList()
     }
-    // 外部改了排序（比如恢复状态）时滑过去；滑动进行中不打断手势
-    LaunchedEffect(state.onlineOrder) {
-        val target = ORDERS.indexOfFirst { it.first == state.onlineOrder }
-        if (discover && target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
+    val pagerState = key(state.onlineSource) {
+        rememberPagerState(
+            initialPage = when {
+                discover -> ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0)
+                marks -> PROGRESS.indexOfFirst { it.first == state.onlineProgress }.coerceAtLeast(0)
+                else -> 0
+            },
+            pageCount = { pagerTabs.size.coerceAtLeast(1) },
+        )
+    }
+    val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 滑动停在哪页，哪页就是当前排序/分类（列表键、封面、刷新都以它为准）；
+    // 进度分类同时写回目的地键，返回时 applyOnlineList 不会把分类重置回旧值。
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerTabs.isEmpty()) return@LaunchedEffect
+        val tabKey = pagerTabs[pagerState.settledPage.coerceIn(0, pagerTabs.lastIndex)].first
+        when {
+            discover && tabKey != state.onlineOrder -> online.onlineFilter(order = tabKey)
+            marks && tabKey != state.onlineProgress -> {
+                online.onlineShow("marks", tabKey)
+                navigator.replaceOnline(OnlineKey(source = "marks", progress = tabKey))
+            }
+        }
+    }
+    // 外部改了排序/分类（比如恢复状态）时滑过去；滑动进行中不打断手势
+    LaunchedEffect(state.onlineOrder, state.onlineProgress) {
+        val target = when {
+            discover -> ORDERS.indexOfFirst { it.first == state.onlineOrder }
+            marks -> PROGRESS.indexOfFirst { it.first == state.onlineProgress }
+            else -> -1
+        }
+        if (target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
             pagerState.animateScrollToPage(target)
         }
     }
@@ -344,27 +377,64 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 },
                 Modifier.collapsingHeader(collapse),
             )
-            if (state.onlineSource != "lists") Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                LazyRow(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    when (state.onlineSource) {
-                        "discover" -> items(ORDERS.size) { index ->
-                            SonaTab(ORDERS[index].second, pagerState.currentPage == index) {
-                                pagerScope.launch { pagerState.animateScrollToPage(index) }
+            if (state.onlineSource != "lists") Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (pagerTabs.isNotEmpty()) {
+                    // 官方 PrimaryTabRow：选中状态只读 PagerState，点标签 animateScrollToPage；
+                    // 指示器按 currentPage + currentPageOffsetFraction 在相邻标签间插值，
+                    // 滑动时实时跟随手指，而不是等翻页完成才跳过去。
+                    PrimaryTabRow(
+                        selectedTabIndex = pagerState.currentPage.coerceIn(0, pagerTabs.lastIndex),
+                        modifier = Modifier.weight(1f),
+                        containerColor = Color.Transparent,
+                        divider = {},
+                        indicator = { positions ->
+                            if (positions.isNotEmpty()) {
+                                val pageFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                    .coerceIn(0f, positions.lastIndex.toFloat())
+                                val from = pageFloat.toInt()
+                                val to = (from + 1).coerceAtMost(positions.lastIndex)
+                                val fraction = pageFloat - from
+                                val left = lerp(positions[from].left, positions[to].left, fraction)
+                                val width = lerp(positions[from].width, positions[to].width, fraction)
+                                TabRowDefaults.PrimaryIndicator(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .wrapContentSize(Alignment.BottomStart)
+                                        .offset(x = left + 12.dp)
+                                        .width((width - 24.dp).coerceAtLeast(0.dp)),
+                                    width = (width - 24.dp).coerceAtLeast(0.dp),
+                                )
                             }
+                        },
+                    ) {
+                        pagerTabs.forEachIndexed { index, (tabKey, label) ->
+                            Tab(
+                                selected = pagerState.currentPage == index,
+                                onClick = { pagerScope.launch { pagerState.animateScrollToPage(index) } },
+                                text = {
+                                    Text(
+                                        if (marks) state.progressCounts[tabKey]?.let { "$label $it" } ?: label else label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
                         }
-                        "marks" -> items(PROGRESS) { (key, label) ->
-                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, state.onlineProgress == key) { online.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
+                    }
+                } else {
+                    LazyRow(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        when (state.onlineSource) {
+                            "playlist" -> {
+                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
+                                item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) {} }
+                            }
+                            "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                            else -> Unit
                         }
-                        "playlist" -> {
-                            item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
-                            item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) {} }
-                        }
-                        "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
-                        else -> Unit
                     }
                 }
                 if (discover) {
@@ -389,14 +459,20 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
 
         // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
-        if (discover) {
-            // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
-            // 都是纵向手势，与 Pager 的横向滑动不冲突
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                val order = ORDERS[page].first
-                val pageKey = online.onlineKeyForOrder(order)
-                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order) }
-                    .collectAsLazyPagingItems()
+        if (pagerTabs.isNotEmpty()) {
+            // 每页独立的分页数据与网格滚动状态（按排序/分类的 onlineKey）；下拉刷新、折叠头部
+            // 都是纵向手势，与 Pager 的横向滑动不冲突。相邻页预加载一页，滑过去直接显示。
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+                key = { page -> pagerTabs[page].first },
+            ) { page ->
+                val tabKey = pagerTabs[page].first
+                val pageKey = if (discover) online.onlineKeyForOrder(tabKey) else "marks|$tabKey"
+                val pagePaging = remember(pageKey, state.pagerEpoch) {
+                    if (discover) online.onlinePagerForOrder(tabKey) else online.onlinePagerForProgress(tabKey)
+                }.collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
                     WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
                     val pageRefresh = pagePaging.loadState.refresh
@@ -409,7 +485,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                             Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
                         }
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
-                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("没有找到作品") }
+                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) {
+                            Hint(if (marks) "这个状态下还没有作品" else "没有找到作品")
+                        }
                         else -> Unit
                     }
                 }
