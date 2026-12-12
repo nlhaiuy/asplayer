@@ -72,6 +72,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
@@ -540,6 +546,104 @@ internal fun Header(
                 actions()
             }
             Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
+        }
+    }
+}
+
+
+/** 音频/视频目录分组头：容器化组头，折叠箭头 + 数量；长目录配合 stickyHeader 粘性显示。 */
+@Composable
+internal fun DirectoryGroupHeader(title: String, count: Int, closed: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            if (closed) androidx.compose.material.icons.Icons.Rounded.ExpandMore
+            else androidx.compose.material.icons.Icons.Rounded.ExpandLess,
+            if (closed) "展开" else "折叠",
+        )
+    }
+}
+
+/**
+ * 目录条目行（音频/视频同结构）：图标区分类型，副标题只留格式/大小，
+ * 时长右对齐固定列，字幕弱化为小 CC，已听打勾、正在播放显示进度细条。
+ * [last] 为组内最后一行时底部圆角收尾，组内行间分隔线由调用方在行间插入。
+ */
+@Composable
+internal fun DirectoryTrackRow(
+    title: String,
+    format: String?,
+    sizeBytes: Long,
+    durationText: String?,
+    playing: Boolean,
+    finished: Boolean,
+    progress: Float?,
+    hasSubtitle: Boolean,
+    isVideo: Boolean,
+    last: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(
+                if (playing) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                if (last) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(0.dp),
+            )
+            .clip(if (last) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(0.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                when {
+                    playing -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
+                    isVideo -> androidx.compose.material.icons.Icons.Rounded.Movie
+                    else -> androidx.compose.material.icons.Icons.Rounded.MusicNote
+                },
+                if (isVideo) "视频" else null,
+                tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val line = listOfNotNull(
+                    format?.takeIf { it.isNotEmpty() },
+                    "%.1f MB".format(sizeBytes / 1_048_576.0).takeIf { sizeBytes > 0 },
+                ).joinToString(" · ")
+                if (line.isNotEmpty()) {
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (hasSubtitle) {
+                Text("CC", Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (finished && !playing) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.CheckCircle, "已听",
+                    Modifier.size(18.dp).padding(end = 4.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                durationText.orEmpty(),
+                Modifier.width(56.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
+        }
+        if (progress != null && progress > 0f) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(3.dp),
+            )
         }
     }
 }

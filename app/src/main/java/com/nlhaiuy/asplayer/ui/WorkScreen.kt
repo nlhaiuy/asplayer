@@ -77,6 +77,7 @@ import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, entry: WorkItem, navigator: Navigator) {
     val onlineState by online.uiState.collectAsStateWithLifecycle()
@@ -241,29 +242,39 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
         folders.forEach { (path, tracks) ->
             val open = opened[path] == true
-            item(key = "folder:$path") {
-                // 只显示作品目录以下的部分，如 “mp3 / SEなし”
+            stickyHeader(key = "folder:$path") {
                 val relative = path.substringAfter(entry.work.folderName, path).trim('/')
                 val formats = tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/")
-                androidx.compose.foundation.layout.Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                        .clickable { opened[path] = !open }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else "") + " · ${tracks.size}",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-                }
+                DirectoryGroupHeader(
+                    relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else ""),
+                    tracks.size, !open,
+                ) { opened[path] = !open }
             }
-            if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
-                TrackItem(library, playback, tracks, index, showCover = false)
+            if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, track ->
+                val playbackState by playback.uiState.collectAsStateWithLifecycle()
+                val playing = playbackState.playerState.track?.uri == track.uri
+                Column {
+                    if (index > 0) {
+                        androidx.compose.material3.HorizontalDivider(
+                            Modifier.padding(start = 52.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
+                    DirectoryTrackRow(
+                        title = track.title,
+                        format = track.fileName.substringAfterLast('.', "").uppercase(),
+                        sizeBytes = track.size,
+                        durationText = track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
+                        playing = playing,
+                        finished = track.uri in libraryState.finished,
+                        progress = if (playing && playbackState.playerState.durationMs > 0)
+                            playbackState.playerState.positionMs.toFloat() / playbackState.playerState.durationMs else null,
+                        hasSubtitle = track.subtitleUri != null,
+                        isVideo = track.fileName.substringAfterLast('.', "").lowercase() in
+                            setOf("mp4", "mkv", "webm", "mov", "avi"),
+                        last = index == tracks.lastIndex,
+                    ) { playback.play(tracks, index) }
+                }
             }
         }
     }
