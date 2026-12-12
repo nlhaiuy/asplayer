@@ -680,11 +680,9 @@ private fun WorkGrid(
                 onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
             ) {
                 work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                // 编号（有字幕时后面带图标）在左下；销量和评分不在封面上显示
-                Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CoverTag(work.code)
-                    if (work.hasSubtitle) CoverTag(null, icon = Icons.Rounded.Subtitles)
-                }
+                // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
+                if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
+                CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
