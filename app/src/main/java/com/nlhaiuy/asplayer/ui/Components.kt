@@ -97,20 +97,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Drawable
-import android.widget.ImageView
-import androidx.compose.ui.viewinterop.AndroidView
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.DataSource
-import com.bumptech.glide.load.engine.GlideException
-import com.bumptech.glide.request.RequestListener
-import com.bumptech.glide.request.target.Target
 
 /** 盖在封面上的小标签。 */
 @Composable
@@ -170,8 +166,8 @@ fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = w
 }
 
 /**
- * Glide 加载图片（本地文件、content 地址、网络封面都行）。
- * 用 ImageView 承载，尺寸与裁剪交给 Glide 按控件大小解码，避免大图全尺寸进内存。
+ * Coil 加载图片（本地文件、content 地址、网络封面都行），官方推荐的 Compose 图片方案。
+ * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。adjustBounds 保留兼容旧调用点。
  */
 @Composable
 internal fun RemoteImage(
@@ -182,53 +178,22 @@ internal fun RemoteImage(
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
-    AndroidView(
-        factory = { context ->
-            ImageView(context).apply {
-                scaleType = when (contentScale) {
-                    ContentScale.Fit, ContentScale.Inside -> ImageView.ScaleType.FIT_CENTER
-                    ContentScale.FillBounds -> ImageView.ScaleType.FIT_XY
-                    ContentScale.FillWidth -> ImageView.ScaleType.FIT_START
-                    ContentScale.FillHeight -> ImageView.ScaleType.FIT_END
-                    else -> ImageView.ScaleType.CENTER_CROP
-                }
-                this.adjustViewBounds = adjustBounds
-            }
-        },
+    AsyncImage(
+        model = ImageRequest.Builder(LocalContext.current)
+            .data(uri)
+            .crossfade(true)
+            .build(),
+        contentDescription = null,
         modifier = modifier,
-        update = { view ->
-            if (view.tag != uri) {
-                view.tag = uri
-                if (uri == null) {
-                    Glide.with(view).clear(view)
-                    view.setImageDrawable(null)
-                } else {
-                    // 换图时保留旧图作占位，避免先清空闪一下底色
-                    Glide.with(view).load(uri)
-                        .placeholder(view.drawable)
-                        .listener(object : RequestListener<Drawable> {
-                            override fun onLoadFailed(
-                                e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean,
-                            ): Boolean {
-                                onError()
-                                return false
-                            }
-
-                            override fun onResourceReady(
-                                resource: Drawable, model: Any, target: Target<Drawable>?,
-                                dataSource: DataSource, isFirstResource: Boolean,
-                            ): Boolean {
-                                onLoaded()
-                                return false
-                            }
-                        })
-                        .into(view)
-                }
-            }
-        },
-        onRelease = { view -> Glide.with(view).clear(view) },
+        contentScale = contentScale,
+        onSuccess = { onLoaded() },
+        onError = { onError() },
     )
 }
+
+/** 封面周围固定浅底，深色主题下也一样；占位耳机图标用中灰。 */
+private val CoverBackground = Color(0xFFECECEC)
+private val CoverPlaceholderIcon = Color(0xFF9E9E9E)
 
 /**
  * 作品页的封面：宽度铺满，高度按图片本身的比例；4:3 既是占位框的比例，也是最高的限制。
@@ -238,13 +203,13 @@ internal fun RemoteImage(
 fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
     var loaded by remember(uri) { mutableStateOf(false) }
     BoxWithConstraints(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
+        modifier.clip(RoundedCornerShape(corner)).background(CoverBackground),
         contentAlignment = Alignment.Center,
     ) {
         val cap = maxWidth * 3 / 4
         if (!loaded) {
             Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
-                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = CoverPlaceholderIcon)
             }
         }
         if (uri != null) {
@@ -264,14 +229,14 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
+        modifier.clip(RoundedCornerShape(corner)).background(CoverBackground),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.Headphones,
             null,
             Modifier.fillMaxSize(0.42f),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            tint = CoverPlaceholderIcon,
         )
         if (uri != null && !failed) {
             RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })

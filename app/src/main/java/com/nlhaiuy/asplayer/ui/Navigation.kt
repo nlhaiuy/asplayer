@@ -6,19 +6,19 @@ import kotlinx.serialization.Serializable
 
 /** Navigation 3 目的地。没有底栏：音声库是首页，其余页面叠在其上。 */
 @Serializable
-internal data object LibraryKey : NavKey
+data object LibraryKey : NavKey
 
 @Serializable
-internal data object OnlineKey : NavKey
+data object OnlineKey : NavKey
 
 @Serializable
-internal data class WorkKey(val key: String) : NavKey
+data class WorkKey(val key: String) : NavKey
 
 @Serializable
-internal data object SettingsKey : NavKey
+data object SettingsKey : NavKey
 
 @Serializable
-internal data object PickerKey : NavKey
+data object PickerKey : NavKey
 
 /**
  * 顶层导航的唯一入口（Navigation 3 教科书做法）：返回栈由界面层持有，
@@ -26,7 +26,7 @@ internal data object PickerKey : NavKey
  * ViewModel 只准备状态（选站点、打开作品、恢复系列位置），不持有导航回调。
  * 音声库常驻栈底，保住列表滚动位置；栈里多于一层时 NavDisplay 接管系统返回。
  */
-internal class Navigator(private val backStack: NavBackStack<NavKey>) {
+class Navigator(private val backStack: NavBackStack<NavKey>) {
     val top: NavKey? get() = backStack.lastOrNull()
 
     private fun pop(key: NavKey) { backStack.removeAll { it == key } }
