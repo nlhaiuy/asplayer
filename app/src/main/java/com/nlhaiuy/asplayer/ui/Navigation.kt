@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.navigation3.runtime.NavBackStack
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
 import kotlinx.serialization.Serializable
@@ -61,12 +62,33 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
     /** 栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
     val stack: List<NavKey> get() = backStack.toList()
 
-    private fun pop(key: NavKey) { backStack.removeAll { it == key } }
-    private fun push(key: NavKey) { if (backStack.lastOrNull() != key) backStack.add(key) }
+    private fun describe(key: NavKey?): String = when (key) {
+        null -> "无"
+        is OnlineKey -> "Online(source=${key.source},search=${key.search})"
+        is OnlineWorkKey -> "OnlineWork(id=${key.id})"
+        is SiteWorkKey -> "SiteWork(site=${key.site})"
+        else -> key.javaClass.simpleName
+    }
+
+    private fun logNav(action: String) =
+        DebugLog.log("nav") { "$action 栈=${backStack.map { describe(it) }}" }
+
+    private fun pop(key: NavKey) {
+        backStack.removeAll { it == key }
+        logNav("pop ${describe(key)}")
+    }
+
+    private fun push(key: NavKey) {
+        if (backStack.lastOrNull() != key) backStack.add(key)
+        logNav("push ${describe(key)}")
+    }
 
     /** 弹掉栈顶，返回被弹掉的目的地（栈底不弹）。 */
-    fun popTop(): NavKey? =
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
+    fun popTop(): NavKey? {
+        val popped = if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
+        logNav("返回 popTop=${describe(popped)}")
+        return popped
+    }
 
     fun openNowPlaying() = push(NowPlayingKey)
     fun closeNowPlaying() = pop(NowPlayingKey)
@@ -75,11 +97,13 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
         pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
         backStack.removeAll { it is WorkKey && it.key == key }
         backStack.add(WorkKey(key))
+        logNav("openWork")
     }
 
     fun closeWork() {
         val index = backStack.indexOfLast { it is WorkKey }
         if (index >= 0) backStack.removeAt(index)
+        logNav("closeWork")
     }
 
     fun openLibrarySearch(query: String) = push(LibrarySearchKey(query))
@@ -88,6 +112,7 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
     fun showOnline() {
         pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
         if (backStack.none { it is OnlineKey }) backStack.add(OnlineKey())
+        logNav("showOnline")
     }
 
     /** 回到本地：揭掉全部在线层（列表、搜索、详情）与设置/选择层。 */
@@ -95,6 +120,7 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
         backStack.removeAll {
             it is OnlineKey || it is OnlineWorkKey || it is SiteWorkKey || it == SettingsKey || it == PickerKey
         }
+        logNav("showLocal")
     }
 
     /** 切换在线来源分区：清掉搜索/详情层，列表目的地换成新来源。 */
@@ -109,6 +135,7 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
         } else {
             backStack.add(key)
         }
+        logNav("replaceOnline ${describe(key)}")
     }
 
     fun pushOnlineSearch(query: String) = push(OnlineKey(query = query, search = true))
@@ -116,11 +143,13 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
     fun openOnlineWork(id: Long) {
         pop(SettingsKey); pop(PickerKey)
         backStack.add(OnlineWorkKey(id))
+        logNav("openOnlineWork id=$id")
     }
 
     fun openSiteWork(site: String, postKey: String) {
         pop(SettingsKey); pop(PickerKey)
         backStack.add(SiteWorkKey(site, postKey))
+        logNav("openSiteWork site=$site")
     }
 
     /**
@@ -138,6 +167,7 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
                 it == SettingsKey || it == PickerKey
         }
         backStack.addAll(keys.map(::WorkKey))
+        logNav("setWorks count=${keys.size}")
     }
 
     fun openSettings() = push(SettingsKey)

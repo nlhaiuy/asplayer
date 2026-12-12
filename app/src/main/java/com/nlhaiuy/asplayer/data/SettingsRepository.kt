@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.DspSettings
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +15,10 @@ import kotlinx.coroutines.flow.update
  */
 class SettingsRepository(private val store: Store) {
     private val _settings = MutableStateFlow(store.settings)
+
+    init {
+        DebugLog.enabled = _settings.value.debugLog
+    }
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
     val current: Settings get() = _settings.value
@@ -22,6 +27,7 @@ class SettingsRepository(private val store: Store) {
         val new = change(_settings.value)
         _settings.value = new
         store.settings = new
+        DebugLog.enabled = new.debugLog
         PlaybackBus.hiRes.value = new.hiRes
     }
 

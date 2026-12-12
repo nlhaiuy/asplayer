@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,6 +48,9 @@ class SiteBrowse(
                 runCatching {
                     if (db.siteShelfDao().count(site.key, name) == 0) {
                         val legacy = loadLegacyShelf(name)
+                        DebugLog.log("migrate") {
+                            "站点收藏/历史旧 JSON 导入 site=${site.key} shelf=$name 条数=${legacy.size}"
+                        }
                         if (legacy.isNotEmpty()) {
                             db.siteShelfDao().insertAll(
                                 legacy.distinctBy { it.key }

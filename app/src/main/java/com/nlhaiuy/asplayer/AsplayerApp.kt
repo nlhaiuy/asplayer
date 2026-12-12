@@ -11,6 +11,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.nlhaiuy.asplayer.core.MediaReferer
 import com.nlhaiuy.asplayer.data.AppContainer
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -26,6 +27,7 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         CrashLog.install(this)
+        DebugLog.init(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

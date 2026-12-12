@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -64,15 +66,17 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
      */
     fun cleanupLegacyFiles(context: Context) {
         runCatching {
+            var imported = 0
+            var deleted = 0
             infoDir(context).listFiles()?.forEach { file ->
                 when {
                     file.name.endsWith(".none") -> {
                         val code = file.name.removeSuffix(".none")
                         val at = file.lastModified()
                         runCatching { runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, at)) } }
-                        file.delete()
+                        file.delete(); deleted++
                     }
-                    file.name.startsWith("series.") && file.name.endsWith(".json") -> file.delete()
+                    file.name.startsWith("series.") && file.name.endsWith(".json") -> { file.delete(); deleted++ }
                     file.name.endsWith(".json") -> {
                         // 形如 CODE.locale.json：能解析就导入 Room 再删，解析不了直接删旧副本
                         val parts = file.name.removeSuffix(".json").split(".")
@@ -81,12 +85,17 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
                             val locale = parts.last()
                             runCatching { AppJson.decodeFromString<WorkInfo>(file.readText()) }
                                 .getOrNull()?.takeIf { it.code.isNotBlank() }
-                                ?.let { saveInfo(code, locale, it) }
+                                ?.let { saveInfo(code, locale, it); imported++ }
                         }
-                        file.delete()
+                        file.delete(); deleted++
                     }
                 }
             }
+            if (deleted > 0 || imported > 0) {
+                DebugLog.log("migrate") { "旧资料文件清理：导入 Room $imported 个，删除旧文件 $deleted 个" }
+            }
+        }.onFailure { e ->
+            DebugLog.log("migrate", "E") { "旧资料文件清理失败 ${e.javaClass.simpleName}: ${e.message}" }
         }
     }
 

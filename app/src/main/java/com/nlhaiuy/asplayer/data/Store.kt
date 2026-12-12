@@ -1,4 +1,6 @@
 package com.nlhaiuy.asplayer.data
+
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 
@@ -66,6 +68,8 @@ data class Settings(
     val allowWords: String = "",
     /** 预加载下一首：提前缓冲，并在非流量计费网络下把整首下载进缓存。 */
     val preloadNext: Boolean = true,
+    /** 调试日志开关（诊断用，默认关）：开启后关键路径写文件。 */
+    val debugLog: Boolean = false,
 )
 
 
@@ -161,6 +165,7 @@ class Store(context: Context) {
                 blockWords = block,
                 allowWords = allow,
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
+                debugLog = prefs.getBoolean("debugLog", d.debugLog),
             )
         }
         set(v) = edit {
@@ -178,6 +183,7 @@ class Store(context: Context) {
             it[stringPreferencesKey("blockWords")] = v.blockWords
             it[stringPreferencesKey("allowWords")] = v.allowWords
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
+            it[booleanPreferencesKey("debugLog")] = v.debugLog
         }
 
     /** 在线页快捷卡片的封面：来源 → 作品编号。 */
@@ -311,8 +317,10 @@ class Store(context: Context) {
     fun saveSiteShelf(site: String, shelf: String, json: String) = edit { it[stringPreferencesKey("site:$site:$shelf")] = json; }
 
     /** 站点收藏/历史已迁 Room：旧 JSON 键导入后删除，不留双份数据。 */
-    fun removeSiteShelf(site: String, shelf: String) =
+    fun removeSiteShelf(site: String, shelf: String) {
+        DebugLog.log("migrate") { "删除站点收藏/历史旧 JSON 键 site=$site shelf=$shelf" }
         edit { it.remove(stringPreferencesKey("site:$site:$shelf")) }
+    }
 
     /** 收藏的本地作品（作品 key，JSON 数组）。 */
     var localFavorites: String

@@ -27,11 +27,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.io.File
 
 /** 设置页「诊断」一节：崩溃日志列表/详情、复制、分享、清空。 */
 @Composable
-internal fun CrashLogSection() {
+internal fun CrashLogSection(debugEnabled: Boolean, onDebugEnabledChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val logs = remember(tick) { CrashLog.logs(context) }
@@ -44,6 +45,7 @@ internal fun CrashLogSection() {
             detail = if (logs.isEmpty()) "暂无崩溃记录" else "最近 ${logs.size} 次，点开查看",
             onClick = { showList = true },
         )
+        DebugLogRows(debugEnabled, onDebugEnabledChange)
     }
 
     if (showList) {
@@ -135,11 +137,69 @@ internal fun CrashLogPrompt(onView: () -> Unit) {
     )
 }
 
-private fun shareCrashLog(context: Context, text: String) {
+private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, "崩溃日志")
+
+private fun shareLog(context: Context, text: String, kind: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "asplayer 崩溃日志")
+        putExtra(Intent.EXTRA_SUBJECT, "asplayer $kind")
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(intent, "分享崩溃日志"))
+    context.startActivity(Intent.createChooser(intent, "分享$kind"))
+}
+
+/**
+ * 设置页「诊断」一节的调试日志部分：开关（默认关，DataStore 持久化）+
+ * 查看/复制/分享/清空。与崩溃日志分开存，互不混。
+ */
+@Composable
+internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var show by remember { mutableStateOf(false) }
+    SwitchRow(
+        "调试日志",
+        enabled,
+        detail = "开启后记录导航、网络、数据迁移与列表刷新，排查完请关闭",
+    ) { v ->
+        onEnabledChange(v)
+        tick++
+    }
+    SettingRow(
+        "查看调试日志",
+        detail = remember(tick, show) {
+            val size = DebugLog.sizeBytes()
+            if (size == 0L) "暂无记录" else "约 ${size / 1024} KB，点开查看"
+        },
+        onClick = { show = true },
+    )
+    if (show) {
+        val text = remember(tick) { DebugLog.read().ifBlank { "暂无记录" } }
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("调试日志") },
+            text = {
+                Text(
+                    text,
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            },
+            confirmButton = {
+                TextButton({ shareLog(context, text, "调试日志") }, ButtonDefaults.shapes()) { Text("分享") }
+            },
+            dismissButton = {
+                TextButton({
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("调试日志", text))
+                }, ButtonDefaults.shapes()) { Text("复制") }
+                TextButton({
+                    DebugLog.clear()
+                    tick++
+                    show = false
+                }, ButtonDefaults.shapes()) { Text("清空") }
+                TextButton({ show = false }, ButtonDefaults.shapes()) { Text("关闭") }
+            },
+        )
+    }
 }

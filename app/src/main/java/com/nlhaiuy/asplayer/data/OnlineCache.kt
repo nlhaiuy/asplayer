@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import android.content.Context
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.LoadType
 import androidx.paging.PagingSource
@@ -190,6 +191,7 @@ class OnlineMediator(
     override suspend fun initialize(): InitializeAction {
         // 有缓存就不自动刷新：点进作品再返回时整表替换会让作品换列。
         // 刷新只由下拉刷新、黑白名单变更、换站点触发（那些路径会删掉 page_key）。
+        DebugLog.log("online") { "列表初始化 key=$key 有缓存=${db.dao().pageKey(key) != null}" }
         return if (db.dao().pageKey(key) != null) {
             InitializeAction.SKIP_INITIAL_REFRESH
         } else {
@@ -232,11 +234,16 @@ class OnlineMediator(
                 dao.insertWorks(kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, AppJson.encodeToString(OnlineWorkDto.fromWork(w))) })
                 dao.putKey(PageKeyRow(key, page, fetched, total, System.currentTimeMillis(), end))
             }
+            DebugLog.log("online") {
+                "列表${if (first) "刷新" else "追加"} key=$key 取回=$fetched 保留=${kept.size} " +
+                    "过滤=${fetched - kept.size} 总数=$total 到底=$end"
+            }
             if (first) onFirstPage(kept)
             MediatorResult.Success(endOfPaginationReached = end)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            DebugLog.log("online", "E") { "列表加载失败 key=$key ${e.javaClass.simpleName}: ${e.message}" }
             MediatorResult.Error(e)
         }
     }
