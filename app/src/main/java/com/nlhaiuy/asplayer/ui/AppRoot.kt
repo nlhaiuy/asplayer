@@ -103,24 +103,26 @@ fun AppRoot(model: PlayerViewModel) {
     val mini = model.state.track != null && !picking
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // 返回栈由当前状态推导：来源页（本地/在线/作品）在底，设置与文件夹选择叠在其上。
-    // NavDisplay 负责渲染、转场动画、预测性返回与每页的保存状态。
+    // 返回栈由当前状态推导：音声库永远在底（保住列表滚动位置），在线页/作品页叠在其上，
+    // 设置与文件夹选择再叠一层。栈里至少两层时 NavDisplay 才会接管系统返回，
+    // 否则在在线页/作品页按返回会直接退出应用。
     val backStack = rememberNavBackStack(LibraryKey)
     val desired = buildList<NavKey> {
-        add(
-            when {
-                model.online -> OnlineKey
-                openWork != null -> WorkKey(openWork.key)
-                else -> LibraryKey
-            },
-        )
+        add(LibraryKey)
+        when {
+            model.online -> add(OnlineKey)
+            openWork != null -> add(WorkKey(openWork.key))
+        }
         if (settings) add(SettingsKey)
         if (picking) add(PickerKey)
     }
     LaunchedEffect(desired) {
-        if (backStack.toList() != desired) {
-            backStack.clear()
-            backStack.addAll(desired)
+        // 只改动变化的尾部，保留下层页面的保存状态（滚动位置等）
+        val current = backStack.toList()
+        if (current != desired) {
+            val common = current.zip(desired).takeWhile { (a, b) -> a == b }.size
+            repeat(current.size - common) { backStack.removeAt(backStack.lastIndex) }
+            backStack.addAll(desired.drop(common))
         }
     }
 
