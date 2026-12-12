@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -63,16 +62,16 @@ internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
 internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val pager = rememberPagerState(start) { urls.size }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page -> ZoomableImage(urls[page]) }
             Text(
                 "${pager.currentPage + 1} / ${urls.size}",
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelLarge,
             )
             IconButton(onClose, Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-                Icon(Icons.Rounded.Close, "关闭", tint = Color.White)
+                Icon(Icons.Rounded.Close, "关闭", tint = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

@@ -199,13 +199,13 @@ internal fun RemoteImage(
 fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
     var loaded by remember(uri) { mutableStateOf(false) }
     BoxWithConstraints(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         val cap = maxWidth * 3 / 4
         if (!loaded) {
             Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
-                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
         if (uri != null) {
@@ -225,14 +225,14 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.Headphones,
             null,
             Modifier.fillMaxSize(0.42f),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {
             RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })
