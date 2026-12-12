@@ -1,0 +1,261 @@
+package com.nlhaiuy.asplayer.data
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaController
+import com.nlhaiuy.asplayer.PlaybackController
+import com.nlhaiuy.asplayer.PlaybackUiState
+import com.nlhaiuy.asplayer.PlayerState
+import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.OnlineGroup
+import com.nlhaiuy.asplayer.core.OnlineTracks
+import com.nlhaiuy.asplayer.core.OnlineWork
+import com.nlhaiuy.asplayer.core.SiteDetail
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.Track
+import com.nlhaiuy.asplayer.core.WorkCode
+import com.nlhaiuy.asplayer.playback.SleepMode
+import com.nlhaiuy.asplayer.update.ReleaseClient
+import com.nlhaiuy.asplayer.update.UpdateManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 播放的单一数据源：MediaController 状态、队列恢复（本地/在线）、
+ * 从各浏览页面发起播放的入口，以及应用更新。PlaybackViewModel 只转发事件，
+ * Online/LibraryViewModel 经这里播放，不互相引用。
+ */
+class PlaybackRepository(
+    private val app: Application,
+    private val store: Store,
+    private val library: LibraryRepository,
+    private val online: OnlineRepository,
+    private val settings: SettingsRepository,
+    scanner: Scanner,
+    releaseClient: ReleaseClient,
+    private val scope: CoroutineScope,
+) {
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun setMessage(value: String?) {
+        _message.value = value
+    }
+
+    private val controller = PlaybackController(
+        app, scope, store, library, scanner, online.client,
+        mediaItem = ::mediaItem,
+        resumeEnabled = { settings.current.resume },
+        onMessage = { _message.value = it },
+        onTrackChangedExtra = { library.refreshProgress() },
+        onControllerReady = { restoreQueue() },
+        persistRead = ::persistRead,
+    )
+
+    val uiState: StateFlow<PlaybackUiState> = controller.uiState
+    val state: PlayerState get() = controller.state
+
+    val updates = UpdateManager(releaseClient, app, scope, store) { state.playing }
+
+    /** 文件换地址后待搬的队列：扫描完成、新快照就绪后再搬一次。 */
+    private var pendingMoved: Map<String, String> = emptyMap()
+
+    init {
+        scope.launch {
+            library.queueRelocations.collect {
+                pendingMoved = it
+                if (relocateQueue(it)) pendingMoved = emptyMap()
+            }
+        }
+    }
+
+    /** 扫描完成后调用：把队列搬到文件的新地址。 */
+    fun relocatePending() {
+        if (pendingMoved.isNotEmpty() && relocateQueue(pendingMoved)) pendingMoved = emptyMap()
+    }
+
+    fun onForeground() {
+        library.refreshProgress()
+        updates.onForeground()
+    }
+
+    fun onBackground() {
+        updates.onBackground()
+    }
+
+    private fun persistRead(uri: Uri) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    // ---- MediaItem 组装与队列恢复 ----
+
+    private fun mediaItem(track: Track): MediaItem {
+        val item = library.workOf(track.uri)
+        return MediaItem.Builder()
+            .setMediaId(track.uri)
+            .setUri(track.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(item?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: item?.circle ?: track.artist)
+                    .setAlbumTitle(item?.title ?: track.album)
+                    .setArtworkUri(library.coverOf(track.uri)?.let(Uri::parse))
+                    .build()
+            )
+            .build()
+    }
+
+    private fun startPosition(uri: String) = controller.startPosition(uri)
+
+    /** 同一批文件换了地址后，把正在播放的队列搬过去。 */
+    private fun relocateQueue(moved: Map<String, String>): Boolean {
+        val c = controller.controller ?: return false
+        if (moved.isEmpty() || c.mediaItemCount == 0) return true
+        val ids = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+        if (ids.none { it in moved }) return true
+        val current = c.currentMediaItem?.mediaId?.let { moved[it] ?: it }
+        val position = c.currentPosition
+        val list = ids.mapNotNull { library.snapshot.value.byUri[moved[it] ?: it] }
+        if (list.isEmpty()) return false
+        c.setMediaItems(list.map(::mediaItem), list.indexOfFirst { it.uri == current }.coerceAtLeast(0), position)
+        c.prepare()
+        return true
+    }
+
+    /** 启动后恢复上次队列：本地文件直接接上，在线作品重新取目录。 */
+    fun restoreQueue() {
+        val c = controller.controller ?: return
+        if (c.mediaItemCount > 0 || library.loading.value) return
+        val list = store.queue.mapNotNull { library.snapshot.value.byUri[it] }
+        if (list.isEmpty()) {
+            restoreOnline()
+            return
+        }
+        // 权限被收回时先不恢复队列，否则一启动就报错
+        if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(app)) return
+        val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
+        c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
+        c.setPlaybackSpeed(store.speed)
+        c.prepare()
+    }
+
+    private var restoreJob: Job? = null
+
+    /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
+    private fun restoreOnline() {
+        if (restoreJob?.isActive == true || !online.hasOnlineQueue()) return
+        val (work, path) = online.resume() ?: return
+        restoreJob = scope.launch {
+            try {
+                val groups = withContext(Dispatchers.IO) {
+                    OnlineTracks.groups(work, online.client.tracks(work.id), online.client.cover(work.id))
+                }
+                val group = groups.firstOrNull { it.path == path } ?: return@launch
+                val c: MediaController = controller.controller ?: return@launch
+                if (c.mediaItemCount > 0) return@launch
+                library.register(group.tracks)
+                val index = group.tracks.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
+                store.queue = group.tracks.map { it.uri }
+                c.setMediaItems(group.tracks.map(::mediaItem), index, startPosition(group.tracks[index].uri))
+                c.setPlaybackSpeed(store.speed)
+                c.prepare()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // ---- 从浏览页面发起播放 ----
+
+    fun play(list: List<Track>, index: Int) = controller.play(list, index)
+
+    fun shufflePlay(list: List<Track>) = controller.shufflePlay(list)
+
+    /** 继续收听本地作品：从上次听到一半的曲目（或第一首没听完的）接着放。 */
+    fun resumeWork(item: WorkItem) {
+        val list = item.work.tracks
+        val index = list.indexOfFirst { store.position(it.uri) > 0 }
+            .takeIf { it >= 0 }
+            ?: list.indexOfFirst { it.uri !in store.finishedSet() }.coerceAtLeast(0)
+        // 只排当前版本目录，避免 mp3 / wav 两版接连播放
+        val folder = list.filter { it.folderPath == list[index].folderPath }
+        play(folder, folder.indexOf(list[index]))
+    }
+
+    fun playOnline(work: OnlineWork?, group: OnlineGroup, index: Int) {
+        library.register(group.tracks)
+        work?.let { online.saveResume(it, group.path) }
+        play(group.tracks, index)
+    }
+
+    /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。没有可播放音频返回 false。 */
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0): Boolean {
+        val folder = detail.code ?: post.key
+        val tracks = detail.streams.mapIndexed { i, stream ->
+            library.registerSiteTrack(stream.url, detail.cover, siteKey, post)
+            val suffix = stream.label.ifEmpty { "${i + 1}" }
+            Track(
+                uri = stream.url,
+                fileName = stream.url.substringAfterLast('/'),
+                folderPath = folder,
+                title = if (detail.streams.size == 1) detail.title else "${detail.title} $suffix",
+                artist = detail.artist,
+                album = detail.title,
+                trackNo = i + 1,
+            )
+        }
+        if (tracks.isEmpty()) return false
+        library.register(tracks)
+        play(tracks, 0)
+        if (startSeconds > 0) seekTo(startSeconds * 1000L)
+        return true
+    }
+
+    /** 从正在播放的曲目回到所属作品页的目标：站点与作品标识，找不到返回 null。 */
+    class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
+
+    fun onlineTargetOf(uri: String): OnlineTarget? {
+        library.sitePost(uri)?.let { (key, post) ->
+            return OnlineTarget(key, postKey = post.key)
+        }
+        val code = library.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
+        return OnlineTarget("asmr", workId = id)
+    }
+
+    // ---- 传输控制与字幕（转发 PlaybackController） ----
+
+    fun playNext(track: Track) = controller.playNext(track)
+    fun addToQueue(track: Track) = controller.addToQueue(track)
+    fun playQueueItem(index: Int) = controller.playQueueItem(index)
+    fun removeQueueItem(index: Int) = controller.removeQueueItem(index)
+    fun trackByUri(uri: String): Track? = library.find(uri)
+    fun toggle() = controller.toggle()
+    fun seekTo(ms: Long) = controller.seekTo(ms)
+    fun skip(seconds: Int) = controller.skip(seconds)
+    fun next() = controller.next()
+    fun previous() = controller.previous()
+    fun cycleRepeat() = controller.cycleRepeat()
+    fun toggleShuffle() = controller.toggleShuffle()
+    fun setSpeed(speed: Float) = controller.setSpeed(speed)
+    fun setSleepMinutes(minutes: Int) = controller.setSleepMinutes(minutes)
+    fun setSleep(mode: SleepMode) = controller.setSleep(mode)
+    fun cycleAbLoop() = controller.cycleAbLoop()
+    fun loadOnlineSubtitles() = controller.loadOnlineSubtitles()
+    fun useOnlineSubtitle(name: String, url: String) = controller.useOnlineSubtitle(name, url)
+    fun loadManualSubtitle(uri: Uri) = controller.loadManualSubtitle(uri)
+    fun adjustLyricOffset(deltaMs: Long) = controller.adjustLyricOffset(deltaMs)
+}

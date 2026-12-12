@@ -1,15 +1,27 @@
 package com.nlhaiuy.asplayer.data
 
+import android.app.Application
 import android.content.Context
 import com.nlhaiuy.asplayer.playback.AudioCache
 import com.nlhaiuy.asplayer.update.ReleaseClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * 手动依赖注入容器（官方推荐的轻量方案）：应用级单例在这里组装，
  * ViewModel/服务从 Application 取，类之间靠构造参数注入，不再用 object 单例。
+ *
+ * 数据层按官方 UDF 分工：Repository 是各领域状态的单一数据源
+ * （[SettingsRepository]/[AccountRepository]/[FavoritesRepository]/
+ * [OnlineRepository]/[LibraryRepository]/[PlaybackRepository]），
+ * ViewModel 订阅它们组装 UiState、转发界面事件。
  */
 class AppContainer(context: Context) {
-    private val app = context.applicationContext
+    private val app = context.applicationContext as Application
+
+    /** 应用级作用域：Repository 的后台同步、站点浏览、播放状态都在这里跑。 */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val store: Store by lazy { Store(app) }
     val onlineDb: OnlineDb by lazy { OnlineDb.build(app) }
@@ -18,8 +30,20 @@ class AppContainer(context: Context) {
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
     val sites: Sites by lazy { Sites(japaneseClient) }
     val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(http, onlineDb) }
-    val library: LibraryRepository by lazy { LibraryRepository() }
     val scanner: Scanner by lazy { Scanner() }
     val audioCache: AudioCache by lazy { AudioCache() }
     val releaseClient: ReleaseClient by lazy { ReleaseClient(http) }
+
+    val settings: SettingsRepository by lazy { SettingsRepository(store) }
+    val account: AccountRepository by lazy { AccountRepository(store, onlineClient) }
+    val favorites: FavoritesRepository by lazy {
+        FavoritesRepository(app, store, onlineClient, account, settings, appScope)
+    }
+    val library: LibraryRepository by lazy { LibraryRepository(app, store, scanner, workInfo) }
+    val online: OnlineRepository by lazy {
+        OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope)
+    }
+    val playback: PlaybackRepository by lazy {
+        PlaybackRepository(app, store, library, online, settings, scanner, releaseClient, appScope)
+    }
 }

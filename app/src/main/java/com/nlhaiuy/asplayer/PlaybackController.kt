@@ -5,9 +5,6 @@ import android.content.ComponentName
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -38,6 +35,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,8 +46,21 @@ import kotlinx.coroutines.withContext
  * 播放状态与控制，从 PlayerViewModel 拆出的独立状态持有者：
  * MediaController 连接、播放状态/队列/歌词/音频头、传输控制与字幕。
  * 与本地库、在线浏览的联系（曲目元数据、队列恢复、已听状态刷新）通过回调注入，
- * 避免和 ViewModel 互相引用。界面仍经 PlayerViewModel 门面读这里的状态。
+ * 避免和 ViewModel 互相引用。状态以不可变 [PlaybackUiState] 经 StateFlow 暴露（UDF）。
  */
+
+/** 播放界面的不可变状态：播放器、当前曲目状态、队列、歌词与音频头。 */
+data class PlaybackUiState(
+    val player: Player? = null,
+    val hasVideo: Boolean = false,
+    val playerState: PlayerState = PlayerState(),
+    val queue: List<String> = emptyList(),
+    val cues: List<Cue> = emptyList(),
+    val lyricOffset: Long = 0L,
+    val header: AudioHeader? = null,
+    /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
+    val onlineSubtitles: List<Pair<String, String>>? = null,
+)
 class PlaybackController(
     private val app: Application,
     private val scope: CoroutineScope,
@@ -71,24 +85,11 @@ class PlaybackController(
         app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
     ).buildAsync()
 
-    /** 播放器本身，视频画面直接挂在它上面。 */
-    var player by mutableStateOf<Player?>(null)
-        private set
+    private val _uiState = MutableStateFlow(PlaybackUiState())
+    val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
-    /** 当前播放的内容有没有视频轨：有就在播放页显示画面，不看扩展名。 */
-    var hasVideo by mutableStateOf(false)
-        private set
-
-    var state by mutableStateOf(PlayerState())
-        private set
-    var queue by mutableStateOf(emptyList<String>())
-        private set
-    var cues by mutableStateOf(emptyList<Cue>())
-        private set
-    var lyricOffset by mutableStateOf(0L)
-        private set
-    var header by mutableStateOf<AudioHeader?>(null)
-        private set
+    val state: PlayerState get() = _uiState.value.playerState
+    val queue: List<String> get() = _uiState.value.queue
 
     private var trackKey: String? = null
     private var subtitleKey: String? = null
@@ -97,11 +98,10 @@ class PlaybackController(
         controllerFuture.addListener({
             val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
             controller = c
-            player = c
-            hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            _uiState.update { it.copy(player = c, hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
             c.addListener(object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
-                    hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                    _uiState.update { it.copy(hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
                 }
             })
             c.addListener(object : Player.Listener {
@@ -134,14 +134,14 @@ class PlaybackController(
     }
 
     fun readQueue(c: MediaController) {
-        queue = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
+        _uiState.update { it.copy(queue = List(c.mediaItemCount) { i -> c.getMediaItemAt(i).mediaId }) }
     }
 
     private fun refresh() {
         val c = controller ?: return
         val uri = c.currentMediaItem?.mediaId
         val track = uri?.let(library::find)
-        state = PlayerState(
+        val newState = PlayerState(
             track = track,
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
             positionMs = c.currentPosition.coerceAtLeast(0),
@@ -151,6 +151,7 @@ class PlaybackController(
             speed = c.playbackParameters.speed,
             queueIndex = c.currentMediaItemIndex,
         )
+        _uiState.update { it.copy(playerState = newState) }
         if (track?.uri != trackKey) {
             trackKey = track?.uri
             onTrackChanged(track)
@@ -160,11 +161,11 @@ class PlaybackController(
 
     private fun onTrackChanged(track: Track?) {
         onTrackChangedExtra()
-        header = null
+        _uiState.update { it.copy(header = null) }
         if (track == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) { scanner.header(app, track.uri) }
-            if (trackKey == track.uri) header = loaded
+            if (trackKey == track.uri) _uiState.update { it.copy(header = loaded) }
         }
     }
 
@@ -175,14 +176,15 @@ class PlaybackController(
         val key = "${track?.uri}|${source?.first}"
         if (key == subtitleKey) return
         subtitleKey = key
-        cues = emptyList()
-        lyricOffset = track?.let { store.lyricOffset(it.uri) } ?: 0L
+        _uiState.update {
+            it.copy(cues = emptyList(), lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L)
+        }
         if (source == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
-            if (key == subtitleKey) cues = loaded
+            if (key == subtitleKey) _uiState.update { it.copy(cues = loaded) }
         }
     }
 
@@ -319,13 +321,9 @@ class PlaybackController(
 
     // ---- 字幕 ----
 
-    /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
-    var onlineSubtitles by mutableStateOf<List<Pair<String, String>>?>(null)
-        private set
-
     fun loadOnlineSubtitles() {
         val track = state.track ?: return
-        onlineSubtitles = null
+        _uiState.update { it.copy(onlineSubtitles = null) }
         scope.launch {
             val found = try {
                 withContext(Dispatchers.IO) {
@@ -353,7 +351,7 @@ class PlaybackController(
             } catch (_: Exception) {
                 emptyList()
             }
-            onlineSubtitles = found
+            _uiState.update { it.copy(onlineSubtitles = found) }
         }
     }
 
@@ -380,7 +378,8 @@ class PlaybackController(
     /** 正值表示字幕提前显示。 */
     fun adjustLyricOffset(deltaMs: Long) {
         val track = state.track ?: return
-        lyricOffset += deltaMs
-        store.saveLyricOffset(track.uri, lyricOffset)
+        val offset = _uiState.value.lyricOffset + deltaMs
+        _uiState.update { it.copy(lyricOffset = offset) }
+        store.saveLyricOffset(track.uri, offset)
     }
 }
