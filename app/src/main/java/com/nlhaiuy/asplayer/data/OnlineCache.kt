@@ -19,6 +19,7 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlinePage
+import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.obj
 import com.nlhaiuy.asplayer.core.toMap
@@ -44,6 +45,74 @@ data class PageKeyRow(
     val updatedAt: Long,
     val end: Boolean,
 )
+
+/** 网页站点（jp、a18）的收藏/历史一行：[shelf] 为 favorites 或 history，[pos] 为显示顺序（最近在前）。 */
+@Entity(tableName = "site_shelf", primaryKeys = ["site", "shelf", "postKey"], indices = [Index("site", "shelf", "pos")])
+data class SiteShelfRow(
+    val site: String,
+    val shelf: String,
+    val postKey: String,
+    val pos: Int,
+    val url: String,
+    val title: String,
+    val date: String,
+    val code: String?,
+    val cv: String?,
+    val circle: String?,
+    val cover: String?,
+    val adult: Boolean,
+) {
+    fun toPost() = SitePost(postKey, url, title, date, code, cv, circle, cover, adult)
+
+    companion object {
+        fun of(site: String, shelf: String, pos: Int, p: SitePost) =
+            SiteShelfRow(site, shelf, p.key, pos, p.url, p.title, p.date, p.code, p.cv, p.circle, p.cover, p.adult)
+    }
+}
+
+/** DLsite 作品资料缓存一行；[json] 为空表示查不到（missing 标记，[updatedAt] 为标记时间）。 */
+@Entity(tableName = "work_info", primaryKeys = ["code", "locale"])
+data class WorkInfoRow(val code: String, val locale: String, val json: String?, val updatedAt: Long)
+
+/** DLsite 系列作品列表缓存（原始 product.json，[updatedAt] 判断一天有效期）。 */
+@Entity(tableName = "series_cache", primaryKeys = ["titleId", "locale"])
+data class SeriesRow(val titleId: String, val locale: String, val json: String, val updatedAt: Long)
+
+@Dao
+interface SiteShelfDao {
+    @Query("SELECT * FROM site_shelf WHERE site = :site AND shelf = :shelf ORDER BY pos")
+    fun flow(site: String, shelf: String): Flow<List<SiteShelfRow>>
+
+    @Query("SELECT COUNT(*) FROM site_shelf WHERE site = :site AND shelf = :shelf")
+    suspend fun count(site: String, shelf: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(rows: List<SiteShelfRow>)
+
+    @Query("DELETE FROM site_shelf WHERE site = :site AND shelf = :shelf")
+    suspend fun clear(site: String, shelf: String)
+}
+
+@Dao
+interface WorkInfoDao {
+    @Query("SELECT * FROM work_info WHERE code = :code AND locale = :locale")
+    suspend fun get(code: String, locale: String): WorkInfoRow?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(row: WorkInfoRow)
+
+    @Query("DELETE FROM work_info WHERE code = :code")
+    suspend fun deleteCode(code: String)
+
+    @Query("DELETE FROM work_info WHERE code = :code AND locale = '' AND json IS NULL")
+    suspend fun deleteMissing(code: String)
+
+    @Query("SELECT * FROM series_cache WHERE titleId = :titleId AND locale = :locale")
+    suspend fun series(titleId: String, locale: String): SeriesRow?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putSeries(row: SeriesRow)
+}
 
 @Dao
 interface OnlineDao {
@@ -79,12 +148,18 @@ interface OnlineDao {
     suspend fun clearPrefix(prefix: String)
 }
 
-@Database(entities = [WorkRow::class, PageKeyRow::class], version = 1, exportSchema = true)
+@Database(
+    entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class],
+    version = 2,
+    exportSchema = true,
+)
 abstract class OnlineDb : RoomDatabase() {
     abstract fun dao(): OnlineDao
+    abstract fun siteShelfDao(): SiteShelfDao
+    abstract fun workInfoDao(): WorkInfoDao
 
     companion object {
-        // 只是缓存，结构变了直接重建，不写迁移
+        // 列表只是缓存，结构变了直接重建；收藏/历史与作品资料重建后从旧 DataStore/文件导入，不丢数据
         fun build(context: Context): OnlineDb =
             Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db").fallbackToDestructiveMigration(true).build()
     }

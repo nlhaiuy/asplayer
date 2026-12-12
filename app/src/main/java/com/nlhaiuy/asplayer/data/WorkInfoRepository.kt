@@ -8,10 +8,11 @@ import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.core.obj
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 
-/** DLsite 作品资料与封面的获取和缓存。全部方法须在后台线程调用。 */
-class WorkInfoRepository(private val http: Http) {
+/** DLsite 作品资料与封面的获取和缓存。资料/系列缓存存 Room（work_info、series_cache 表），封面是图片文件。全部方法须在后台线程调用。 */
+class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
     enum class Result { OK, NOT_FOUND, FAILED }
 
     private val RETRY_MISSING_MS = 7 * 24 * 60 * 60 * 1000L
@@ -23,10 +24,35 @@ class WorkInfoRepository(private val http: Http) {
     private fun coverFile(context: Context, code: String) = File(coverDir(context), "online-$code.jpg")
 
     private fun cached(context: Context, code: String, locale: String): WorkInfo? = runCatching {
-        val file = infoFile(context, code, locale)
-        // 旧缓存只存了系列名、没有系列编号：当作没缓存，重新取一次才能列出系列作品
-        if (file.exists()) Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap)?.takeUnless { it.series != null && it.seriesId == null } else null
+        val row = runBlocking { db.workInfoDao().get(code, locale) }
+        if (row?.json != null) {
+            Json.parse(row.json).obj()?.let(WorkInfo::fromMap)
+                ?.takeUnless { it.series != null && it.seriesId == null }
+        } else {
+            // 旧版资料是 filesDir/info 下的 JSON 文件：读到就导入 Room，之后只读 Room
+            val file = infoFile(context, code, locale)
+            val legacy = if (file.exists()) {
+                Json.parse(file.readText()).obj()?.let(WorkInfo::fromMap)
+                    ?.takeUnless { it.series != null && it.seriesId == null }
+            } else null
+            legacy?.also { saveInfo(code, locale, it) }
+        }
     }.getOrNull()
+
+    private fun saveInfo(code: String, locale: String, info: WorkInfo) {
+        runBlocking { db.workInfoDao().put(WorkInfoRow(code, locale, Json.write(info.toMap()), System.currentTimeMillis())) }
+    }
+
+    /** 查不到的标记行：locale 用空串与正常资料区分。 */
+    private fun missingAt(context: Context, code: String): Long? {
+        val row = runCatching { runBlocking { db.workInfoDao().get(code, "") } }.getOrNull()
+        if (row != null && row.json == null) return row.updatedAt
+        val file = missingFile(context, code)
+        if (!file.exists()) return null
+        val at = file.lastModified()
+        runCatching { runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, at)) } }
+        return at
+    }
 
     fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> =
         codes.mapNotNull { code -> cached(context, code, localeOf(code))?.let { code to it } }.toMap()
@@ -39,12 +65,13 @@ class WorkInfoRepository(private val http: Http) {
         }.toMap()
 
     fun needsFetch(context: Context, code: String, locale: String): Boolean {
-        val missing = missingFile(context, code)
-        if (missing.exists() && System.currentTimeMillis() - missing.lastModified() < RETRY_MISSING_MS) return false
+        val missing = missingAt(context, code)
+        if (missing != null && System.currentTimeMillis() - missing < RETRY_MISSING_MS) return false
         return cached(context, code, locale) == null || !coverFile(context, code).exists()
     }
 
     fun forget(context: Context, code: String) {
+        runCatching { runBlocking { db.workInfoDao().deleteCode(code) } }
         missingFile(context, code).delete()
         coverFile(context, code).delete()
         infoDir(context).listFiles()?.filter { it.name.startsWith("$code.") }?.forEach { it.delete() }
@@ -54,7 +81,7 @@ class WorkInfoRepository(private val http: Http) {
     fun info(context: Context, code: String, locale: String): WorkInfo? = try {
         cached(context, code, locale) ?: get("https://www.dlsite.com/maniax/api/=/product.json?workno=$code&locale=$locale")
             ?.let { WorkInfo.fromProductJson(code, String(it)) }
-            ?.also { infoFile(context, code, locale).writeText(Json.write(it.toMap())) }
+            ?.also { saveInfo(code, locale, it) }
     } catch (e: Exception) {
         null
     }
@@ -63,12 +90,20 @@ class WorkInfoRepository(private val http: Http) {
 
     /** 同一系列的全部作品（新的在前），一天内用缓存。失败或没有返回空列表。 */
     fun series(context: Context, titleId: String, locale: String): List<WorkInfo> = try {
-        val file = File(infoDir(context), "series.$titleId.$locale.json")
-        val text = if (file.exists() && System.currentTimeMillis() - file.lastModified() < SERIES_TTL_MS) {
-            file.readText()
-        } else {
-            get("https://www.dlsite.com/maniax/api/=/product.json?title_id=$titleId&locale=$locale")?.let { String(it) }
-                ?.also { file.writeText(it) }
+        val row = runBlocking { db.workInfoDao().series(titleId, locale) }
+        val legacy = File(infoDir(context), "series.$titleId.$locale.json")
+        val text = when {
+            row != null && System.currentTimeMillis() - row.updatedAt < SERIES_TTL_MS -> row.json
+            // 旧版系列缓存是文件：新鲜就导入 Room 用
+            legacy.exists() && System.currentTimeMillis() - legacy.lastModified() < SERIES_TTL_MS ->
+                legacy.readText().also {
+                    runBlocking { db.workInfoDao().putSeries(SeriesRow(titleId, locale, it, legacy.lastModified())) }
+                }
+            else -> get("https://www.dlsite.com/maniax/api/=/product.json?title_id=$titleId&locale=$locale")
+                ?.let { String(it) }
+                ?.also {
+                    runBlocking { db.workInfoDao().putSeries(SeriesRow(titleId, locale, it, System.currentTimeMillis())) }
+                }
         }
         text?.let(WorkInfo::listFromProductJson).orEmpty()
     } catch (e: Exception) {
@@ -82,7 +117,7 @@ class WorkInfoRepository(private val http: Http) {
             info = product?.let { WorkInfo.fromProductJson(code, String(it)) }
                 ?: get("https://www.dlsite.com/maniax/product/info/ajax?product_id=$code")
                     ?.let { runCatching { WorkInfo.fromAjaxJson(code, String(it)) }.getOrNull() }
-            info?.let { infoFile(context, code, locale).writeText(Json.write(it.toMap())) }
+            info?.let { saveInfo(code, locale, it) }
         }
         if (!coverFile(context, code).exists()) {
             val urls = listOfNotNull(info?.coverUrl, WorkCode.coverUrl(code)).distinct()
@@ -91,9 +126,10 @@ class WorkInfoRepository(private val http: Http) {
             }
         }
         if (info == null && !coverFile(context, code).exists()) {
-            missingFile(context, code).writeText("")
+            runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, System.currentTimeMillis())) }
             Result.NOT_FOUND
         } else {
+            runCatching { runBlocking { db.workInfoDao().deleteMissing(code) } }
             missingFile(context, code).delete()
             Result.OK
         }

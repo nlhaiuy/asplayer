@@ -366,7 +366,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    private val browses = sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, hide = ::isHidden) }
+    private val browses = sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, container.onlineDb, hide = ::isHidden) }
 
     /** 网页抓取站点的浏览状态；asmr.one 没有。 */
     fun browse(key: String): SiteBrowse? = browses[key]
