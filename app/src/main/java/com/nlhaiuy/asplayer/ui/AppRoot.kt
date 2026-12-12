@@ -3,7 +3,10 @@ package com.nlhaiuy.asplayer.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -73,11 +76,9 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
-private fun Page(key: NavKey, content: @Composable () -> Unit) {
-    // Navigation 3 官方转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    // 日志里只要目的地类型，不带搜索词等参数
-    val name = key.toString().substringBefore('(')
-    Box(Modifier.fillMaxSize().transitionProbe(name).background(MaterialTheme.colorScheme.surface)) { content() }
+private fun Page(content: @Composable () -> Unit) {
+    // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @Composable
@@ -147,7 +148,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             else -> Unit
                         }
                     },
-                    // 转场用 Navigation 3 官方默认（前进/返回/predictive back 均不自定义 transitionSpec）
+                    // Navigation 3 官方转场接口统一三条路径：默认前进/返回是约 700ms 长淡入淡出、
+                    // predictive back 另带 0.7 缩放，三者不一致造成缩放停留与时长漂移（373-746ms）。
+                    // 统一为同一规格淡入淡出（无缩放）：手势与按钮一致，打断后按同一变换接续。
+                    transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
+                    popTransitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
+                    predictivePopTransitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
@@ -155,30 +161,30 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     entryProvider = entryProvider {
                         // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
                         entry<LibraryKey> {
-                            Page(it) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
                         entry<LibrarySearchKey> { key ->
                             LaunchedEffect(key) { library.setQuery(key.query) }
-                            Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
-                        entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
-                        entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                        entry<OnlineWorkKey> { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                        entry<SiteWorkKey> { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                        entry<OnlineKey> { key -> Page { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                        entry<SiteKey> { key -> Page { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
+                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(online, playback, navigator, key.id) } }
+                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                         entry<WorkKey> { key ->
-                            Page(key) {
+                            Page {
                                 library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                     ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
                             }
                         }
                         entry<SettingsKey> {
-                            Page(it) { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
+                            Page { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
                         }
                         entry<PickerKey> {
-                            Page(it) { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
+                            Page { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
                         }
                         entry<NowPlayingKey> {
-                            Page(it) {
+                            Page {
                                 NowPlaying(playback,
                                     library,
                                     onClose = { navigator.closeNowPlaying() },
