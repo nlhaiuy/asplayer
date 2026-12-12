@@ -73,9 +73,11 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
-private fun Page(content: @Composable () -> Unit) {
+private fun Page(key: NavKey, content: @Composable () -> Unit) {
     // Navigation 3 官方转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+    // 日志里只要目的地类型，不带搜索词等参数
+    val name = key.toString().substringBefore('(')
+    Box(Modifier.fillMaxSize().transitionProbe(name).background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @Composable
@@ -153,30 +155,30 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     entryProvider = entryProvider {
                         // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
                         entry<LibraryKey> {
-                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            Page(it) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
                         entry<LibrarySearchKey> { key ->
                             LaunchedEffect(key) { library.setQuery(key.query) }
-                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
-                        entry<OnlineKey> { key -> Page { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
-                        entry<SiteKey> { key -> Page { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(online, playback, navigator, key.id) } }
-                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                        entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                        entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
+                        entry<OnlineWorkKey> { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                        entry<SiteWorkKey> { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                         entry<WorkKey> { key ->
-                            Page {
+                            Page(key) {
                                 library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                     ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
                             }
                         }
                         entry<SettingsKey> {
-                            Page { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
+                            Page(it) { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
                         }
                         entry<PickerKey> {
-                            Page { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
+                            Page(it) { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
                         }
                         entry<NowPlayingKey> {
-                            Page {
+                            Page(it) {
                                 NowPlaying(playback,
                                     library,
                                     onClose = { navigator.closeNowPlaying() },
