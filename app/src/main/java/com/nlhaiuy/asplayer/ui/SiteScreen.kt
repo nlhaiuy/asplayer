@@ -291,8 +291,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost, navigator: Navigator, onVerify: () -> Unit) {
     val detail = browse.detail
