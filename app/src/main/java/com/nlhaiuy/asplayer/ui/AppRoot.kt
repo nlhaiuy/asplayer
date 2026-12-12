@@ -4,6 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -121,6 +128,19 @@ fun AppRoot(model: PlayerViewModel) {
                             }
                             else -> Unit
                         }
+                    },
+                    // 一致的横向滑动+淡入淡出，避免默认缩放转场与预测性返回叠加后页面缩小残留
+                    transitionSpec = {
+                        (slideInHorizontally(tween(300)) { it / 3 } + fadeIn(tween(300))) togetherWith
+                            (slideOutHorizontally(tween(300)) { -it / 3 } + fadeOut(tween(300)))
+                    },
+                    popTransitionSpec = {
+                        (slideInHorizontally(tween(300)) { -it / 3 } + fadeIn(tween(300))) togetherWith
+                            (slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(300)))
+                    },
+                    predictivePopTransitionSpec = {
+                        (slideInHorizontally(tween(300)) { -it / 3 } + fadeIn(tween(300))) togetherWith
+                            (slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(300)))
                     },
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
