@@ -74,7 +74,7 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
 @Composable
-fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
+fun WorkScreen(model: PlayerViewModel, entry: WorkItem, navigator: Navigator) {
     val info = entry.info
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
@@ -90,11 +90,11 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) = model.localSearch(text)
+    fun search(text: String) = navigator.setWorks(model.localSearch(text))
 
     Page(
         entry.code ?: "作品",
-        onBack = { model.closeWork() },
+        onBack = { model.closeWork(); navigator.closeWork() },
         actions = {
             val fav = entry.key in model.localFavorites
             IconButton({ model.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
@@ -168,7 +168,7 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                         info?.editions?.forEach { (label, other) ->
                             Pill("$label $other") {
                                 val owned = model.works.firstOrNull { it.code == other }
-                                if (owned != null) model.openWork(owned.key)
+                                if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) }
                                 else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
                             }
                         }
@@ -186,10 +186,10 @@ fun WorkScreen(model: PlayerViewModel, entry: WorkItem) {
                     }
                 }
                 info?.let { i ->
-                    SeriesSection(model, i, onSearch = { search(it) }) { other ->
+                    SeriesSection(model, i, navigator, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
                         val owned = model.works.firstOrNull { it.code == other }
-                        if (owned != null) model.openWork(owned.key) else model.openSeriesWork(other)
+                        if (owned != null) { model.openWork(owned.key); navigator.openWork(owned.key) } else model.openSeriesWork(other) { navigator.showOnline() }
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -419,6 +419,7 @@ private fun DocumentViewer(model: PlayerViewModel, extra: Extra, onClose: () -> 
 internal fun SeriesSection(
     model: PlayerViewModel,
     info: com.nlhaiuy.asplayer.core.WorkInfo,
+    navigator: Navigator,
     onSearch: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
@@ -435,7 +436,7 @@ internal fun SeriesSection(
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     hits.forEach { hit ->
-                        androidx.compose.material3.TextButton({ model.openSeriesHit(hit) }) { Text("在 ${hit.siteName} 打开") }
+                        androidx.compose.material3.TextButton({ model.openSeriesHit(hit) { navigator.showOnline() } }) { Text("在 ${hit.siteName} 打开") }
                     }
                 }
             },

@@ -149,18 +149,17 @@ data class PlayerState(
     val queueIndex: Int = 0,
 )
 
-/** 顶层导航意图：ViewModel 只发意图，返回栈由界面层（AppRoot）持有并直接操作，符合 Navigation 3 的做法。 */
-sealed interface NavIntent {
-    data class OpenWork(val key: String) : NavIntent
-    data object CloseWork : NavIntent
-    data object ShowOnline : NavIntent
-    data object ShowLocal : NavIntent
-    data class SetWorks(val keys: List<String>) : NavIntent
+/**
+ * 从在线作品页返回的结果，界面层据此操作 Navigator：
+ * 回到本地作品栈、回到在线来源页、或只是关掉当前在线作品。
+ */
+sealed interface SeriesBack {
+    data class RestoredLocal(val keys: List<String>) : SeriesBack
+    data object RestoredOnline : SeriesBack
+    data object Closed : SeriesBack
 }
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
-    /** 界面层注册的导航处理器；未注册时意图丢弃（界面重建间隙）。 */
-    var navigate: ((NavIntent) -> Unit)? = null
 
     private val store = (app as AsplayerApp).container.store
     private var controller: MediaController? = null
@@ -372,11 +371,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var switchEnter = false
 
     /** 下拉账号图标：只在在线站点之间换（asmr.one → japaneseasmr → asmr18 → 回到 asmr.one）；在本地时进入上次用的站点。 */
-    fun switchToNextWebsite() {
+    /** 切到下一个站点，返回目标站点，界面层据此 showOnline。 */
+    fun switchToNextWebsite(): String {
         val sites = listOf("asmr", "jp", "a18")
         val next = if (!online) site else sites[(sites.indexOf(site) + 1) % sites.size]
         switchEnter = true
         selectSource(next)
+        return next
     }
 
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
@@ -432,7 +433,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun switchOnline(value: Boolean) {
         online = value
         store.onlineMode = value
-        navigate?.invoke(if (value) NavIntent.ShowOnline else NavIntent.ShowLocal)
     }
 
     fun onlineFilter(
@@ -705,17 +705,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         showHistory()
     }
 
-    /** 从正在播放的在线曲目回到它所属的作品页。 */
-    fun openOnlineFromTrack(uri: String) {
+    /** 从正在播放的在线曲目回到它所属的作品页；返回目标站点，找不到返回 null，界面层据此 showOnline。 */
+    fun openOnlineFromTrack(uri: String): String? {
         sitePosts[uri]?.let { (key, post) ->
             selectSource(key)
             browses[key]?.open(post)
-            return
+            return key
         }
-        val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return
-        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return
+        val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (!online) switchOnline(true)
         openOnlineById(id)
+        return "asmr"
     }
 
     fun openOnlineWork(work: OnlineWork, record: Boolean = true) {
@@ -888,7 +889,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
      * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
      */
-    fun openSeriesWork(code: String) {
+    fun openSeriesWork(code: String, onNavigate: (String) -> Unit) {
         // 先记下现在这部作品：查找要花时间，期间页面可能已经变了，返回仍要回到点的时候这部
         seriesOrigin = seriesSnapshot()
         workJob?.cancel()
@@ -902,13 +903,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     seriesOrigin = null
                     message = "没有站点收录 $code，可以在 DLsite 打开"
                 }
-                1 -> openSeriesHit(hits.first())
+                1 -> openSeriesHit(hits.first(), onNavigate)
                 else -> seriesHits = hits
             }
         }
     }
 
-    fun openSeriesHit(hit: SeriesHit) {
+    fun openSeriesHit(hit: SeriesHit, onNavigate: (String) -> Unit) {
         if (hit.work == null && hit.post == null) return
         seriesHits = null
         message = null
@@ -926,31 +927,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             selectSource(hit.siteKey, keepSeriesReturn = true)
             browses[hit.siteKey]?.open(hit.post)
         }
+        onNavigate(hit.siteKey)
     }
 
     /** 从 asmr.one 作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
-    fun backFromOnlineWork() {
+    fun backFromOnlineWork(): SeriesBack {
         val back = seriesReturns.lastOrNull()
-        if (back != null && back.destination == "asmr" && onlineWork?.id == back.destinationWorkId) {
+        return if (back != null && back.destination == "asmr" && onlineWork?.id == back.destinationWorkId) {
             seriesReturns.removeAt(seriesReturns.lastIndex)
             restoreSeriesReturn(back)
         } else {
             closeOnlineWork()
+            SeriesBack.Closed
         }
     }
 
     /** 从网页站点作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
-    fun backFromSiteWork(browse: SiteBrowse) {
+    fun backFromSiteWork(browse: SiteBrowse): SeriesBack {
         val back = seriesReturns.lastOrNull()
-        if (back != null && back.destination == browse.site.key && browse.post?.key == back.destinationPostKey) {
+        return if (back != null && back.destination == browse.site.key && browse.post?.key == back.destinationPostKey) {
             seriesReturns.removeAt(seriesReturns.lastIndex)
             restoreSeriesReturn(back)
         } else {
             browse.close()
+            SeriesBack.Closed
         }
     }
 
-    private fun restoreSeriesReturn(back: SeriesReturn) {
+    private fun restoreSeriesReturn(back: SeriesReturn): SeriesBack {
         browses[back.destination]?.close()
         if (back.source == "local") {
             closeOnlineWork()
@@ -959,12 +963,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             openWorks.clear()
             openWorks.addAll(back.localWorks)
             switchOnline(false)
-            navigate?.invoke(NavIntent.SetWorks(back.localWorks))
-            return
+            return SeriesBack.RestoredLocal(back.localWorks)
         }
         selectSource(back.source, keepSeriesReturn = true)
-        val work = back.work ?: return
-        if (back.source != "asmr") return
+        val work = back.work ?: return SeriesBack.RestoredOnline
+        if (back.source != "asmr") return SeriesBack.RestoredOnline
         workJob?.cancel()
         onlineWork = work
         onlineGroups = back.groups
@@ -977,6 +980,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (back.groups == null && back.workError == null) loadOnlineTracks(work)
         if (back.info == null) loadOnlineInfo(work)
         if (account != null && back.marks == null) loadMarks(work)
+        return SeriesBack.RestoredOnline
     }
 
     private fun loadMarks(work: OnlineWork) {
@@ -1158,20 +1162,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 点标签、声优等搜索之前的本地页面（搜索词和打开着的作品），按返回键依次回去。 */
     val localBackStack = mutableStateListOf<Pair<String, List<String>>>()
 
-    fun localSearch(text: String) {
+    /** 本地搜索：记下当前页面，返回空作品栈供界面层 setWorks。 */
+    fun localSearch(text: String): List<String> {
         localBackStack += query to openWorks.toList()
         if (localBackStack.size > 20) localBackStack.removeAt(0)
         query = text
         openWorks.clear()
-        navigate?.invoke(NavIntent.SetWorks(emptyList()))
+        return emptyList()
     }
 
-    fun localBack() {
-        val (previous, works) = localBackStack.removeLastOrNull() ?: return
+    /** 本地搜索返回：恢复搜索词，返回作品栈供界面层 setWorks。 */
+    fun localBack(): List<String> {
+        val (previous, works) = localBackStack.removeLastOrNull() ?: return openWorks.toList()
         query = previous
         openWorks.clear()
         openWorks.addAll(works)
-        navigate?.invoke(NavIntent.SetWorks(works))
+        return works
     }
 
     private var trackKey: String? = null
@@ -1300,15 +1306,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: siteCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
+    /** 只维护 openWorks 镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
     fun openWork(key: String) {
         openWorks.remove(key)
         openWorks.add(key)
-        navigate?.invoke(NavIntent.OpenWork(key))
     }
 
     fun closeWork() {
         if (openWorks.isNotEmpty()) openWorks.removeAt(openWorks.lastIndex)
-        navigate?.invoke(NavIntent.CloseWork)
     }
 
     // ---- 扫描与联网资料 ----

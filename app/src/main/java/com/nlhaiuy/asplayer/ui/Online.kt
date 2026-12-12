@@ -149,14 +149,14 @@ private val ORDERS = listOf(
 )
 
 @Composable
-internal fun OnlineHost(model: PlayerViewModel, onSettings: () -> Unit) {
+internal fun OnlineHost(model: PlayerViewModel, navigator: Navigator, onSettings: () -> Unit) {
     model.browse(model.site)?.let { browse ->
         // 按站点分别建立界面：切站点时账号按钮等状态重新开始，入场动画每次都播放
-        androidx.compose.runtime.key(browse.site.key) { SiteHost(model, browse, onSettings) }
+        androidx.compose.runtime.key(browse.site.key) { SiteHost(model, browse, navigator, onSettings) }
         return
     }
     val work = model.onlineWork
-    if (work != null) OnlineWorkScreen(model, work) else OnlineScreen(model, onSettings)
+    if (work != null) OnlineWorkScreen(model, navigator, work) else OnlineScreen(model, navigator, onSettings)
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
@@ -208,7 +208,7 @@ private fun SearchAssist(model: PlayerViewModel, text: String, onText: (String) 
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
+private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -> Unit) {
     // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
     // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
     var text by remember { mutableStateOf(model.onlineQuery) }
@@ -266,6 +266,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
         Header(
             "asmr.one",
             sources = model,
+            navigator = navigator,
             actions = {
                 if (busy && count > 0) LoadingIndicator(Modifier.size(32.dp))
                 // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位
@@ -274,7 +275,7 @@ private fun OnlineScreen(model: PlayerViewModel, onSettings: () -> Unit) {
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(model) { account = true }
+                    accountItem(model, navigator) { account = true }
                 }
             },
         ) {
@@ -653,7 +654,7 @@ private fun WorkGrid(
 }
 
 @Composable
-private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
+private fun OnlineWorkScreen(model: PlayerViewModel, navigator: Navigator, work: OnlineWork) {
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     val collapsed = remember(work.id) { mutableStateMapOf<String, Boolean>() }
@@ -669,7 +670,13 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
 
     Page(
         work.code,
-        onBack = model::backFromOnlineWork,
+        onBack = {
+            when (val result = model.backFromOnlineWork()) {
+                is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
+                com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
+                com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
+            }
+        },
         listState = listState,
         actions = {
             Box {
@@ -745,7 +752,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, work: OnlineWork) {
                     }
                 }
                 model.onlineInfo?.let { i ->
-                    SeriesSection(model, i, onSearch = model::onlineSearch) { other -> model.openSeriesWork(other) }
+                    SeriesSection(model, i, navigator, onSearch = model::onlineSearch) { other -> model.openSeriesWork(other) { navigator.showOnline() } }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {

@@ -56,37 +56,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import com.nlhaiuy.asplayer.NavIntent
 import com.nlhaiuy.asplayer.PlayerViewModel
-import kotlinx.serialization.Serializable
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
-
-/** Navigation 3 的目的地。没有底栏：音声库是首页，设置和作品页叠在其上。 */
-@Serializable
-private data object LibraryKey : NavKey
-
-@Serializable
-private data object OnlineKey : NavKey
-
-@Serializable
-private data class WorkKey(val key: String) : NavKey
-
-@Serializable
-private data object SettingsKey : NavKey
-
-@Serializable
-private data object PickerKey : NavKey
 
 @Composable
 private fun Page(content: @Composable () -> Unit) {
@@ -98,53 +79,24 @@ fun AppRoot(model: PlayerViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
     var expanded by rememberSaveable { mutableStateOf(false) }
 
-    // Navigation 3 官方做法：返回栈是顶层导航的唯一事实来源，导航事件直接操作它。
-    // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上；
-    // ViewModel 只通过 NavIntent 发意图，不再持有顶层导航状态。
+    // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
+    // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
+    // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上。
     val backStack = rememberNavBackStack(
         *buildList<NavKey> {
             add(LibraryKey)
             if (model.online) add(OnlineKey)
         }.toTypedArray(),
     )
-    fun pop(key: NavKey) { backStack.removeAll { it == key } }
-    fun push(key: NavKey) { if (backStack.lastOrNull() != key) backStack.add(key) }
-
-    DisposableEffect(model, backStack) {
-        model.navigate = { intent ->
-            when (intent) {
-                is NavIntent.OpenWork -> {
-                    pop(SettingsKey); pop(PickerKey)
-                    backStack.removeAll { it is WorkKey && it.key == intent.key }
-                    backStack.add(WorkKey(intent.key))
-                }
-                NavIntent.CloseWork -> {
-                    val index = backStack.indexOfLast { it is WorkKey }
-                    if (index >= 0) backStack.removeAt(index)
-                }
-                NavIntent.ShowOnline -> {
-                    pop(SettingsKey); pop(PickerKey)
-                    if (OnlineKey !in backStack) backStack.add(OnlineKey)
-                }
-                NavIntent.ShowLocal -> {
-                    pop(OnlineKey); pop(SettingsKey); pop(PickerKey)
-                }
-                is NavIntent.SetWorks -> {
-                    backStack.removeAll { it is WorkKey || it == OnlineKey || it == SettingsKey || it == PickerKey }
-                    backStack.addAll(intent.keys.map(::WorkKey))
-                }
-            }
-        }
-        onDispose { model.navigate = null }
-    }
+    val navigator = remember(backStack) { Navigator(backStack) }
 
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) {
             model.addRoot(it)
-            pop(PickerKey)
+            navigator.closePicker()
         }
     }
-    val mini = model.state.track != null && backStack.lastOrNull() != PickerKey
+    val mini = model.state.track != null && navigator.top != PickerKey
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Surface(Modifier.fillMaxSize()) {
@@ -153,14 +105,19 @@ fun AppRoot(model: PlayerViewModel) {
                 NavDisplay(
                     backStack = backStack,
                     onBack = {
-                        when (backStack.lastOrNull()) {
-                            PickerKey -> pop(PickerKey)
-                            SettingsKey -> pop(SettingsKey)
-                            is WorkKey -> model.closeWork()
+                        when (navigator.top) {
+                            PickerKey -> navigator.closePicker()
+                            SettingsKey -> navigator.closeSettings()
+                            is WorkKey -> { model.closeWork(); navigator.closeWork() }
                             OnlineKey -> when {
-                                model.site == "asmr" && model.onlineWork != null -> model.backFromOnlineWork()
+                                model.site == "asmr" && model.onlineWork != null ->
+                                    when (val result = model.backFromOnlineWork()) {
+                                        is com.nlhaiuy.asplayer.SeriesBack.RestoredLocal -> navigator.setWorks(result.keys)
+                                        com.nlhaiuy.asplayer.SeriesBack.RestoredOnline -> navigator.showOnline()
+                                        com.nlhaiuy.asplayer.SeriesBack.Closed -> Unit
+                                    }
                                 model.onlineBackStack.isNotEmpty() -> model.onlineBack()
-                                else -> model.selectSource("local")
+                                else -> selectSource(model, navigator, "local")
                             }
                             else -> Unit
                         }
@@ -172,20 +129,20 @@ fun AppRoot(model: PlayerViewModel) {
                     entryProvider = entryProvider {
                         // 每页垫不透明背景：转场时上下两页同时渲染，没有背景会透出叠加残影
                         entry<LibraryKey> {
-                            Page { LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) } }
+                            Page { LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
-                        entry<OnlineKey> { Page { OnlineHost(model) { push(SettingsKey) } } }
+                        entry<OnlineKey> { Page { OnlineHost(model, navigator) { navigator.openSettings() } } }
                         entry<WorkKey> { key ->
                             Page {
-                                model.work(key.key)?.let { WorkScreen(model, it) }
-                                    ?: LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
+                                model.work(key.key)?.let { WorkScreen(model, it, navigator) }
+                                    ?: LibraryScreen(model, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
                             }
                         }
                         entry<SettingsKey> {
-                            Page { SettingsScreen(model, { pop(SettingsKey) }) { push(PickerKey) } }
+                            Page { SettingsScreen(model, { navigator.closeSettings() }) { navigator.openPicker() } }
                         }
                         entry<PickerKey> {
-                            Page { FolderPicker(model, { pop(PickerKey) }) { systemPicker.launch(null) } }
+                            Page { FolderPicker(model, { navigator.closePicker() }) { systemPicker.launch(null) } }
                         }
                     },
                 )
@@ -200,7 +157,7 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && backStack.lastOrNull() == LibraryKey && model.localBackStack.isNotEmpty()) { model.localBack() }
+            BackHandler(enabled = !expanded && navigator.top == LibraryKey && model.localBackStack.isNotEmpty()) { navigator.setWorks(model.localBack()) }
 
             AnimatedVisibility(
                 visible = expanded && model.state.track != null,
@@ -212,11 +169,11 @@ fun AppRoot(model: PlayerViewModel) {
                     model,
                     onClose = { expanded = false },
                     onOpenWork = {
-                        model.openWork(it)
+                        model.openWork(it); navigator.openWork(it)
                         expanded = false
                     },
                     onOpenOnline = {
-                        model.state.track?.let { track -> model.openOnlineFromTrack(track.uri) }
+                        model.state.track?.let { track -> if (model.openOnlineFromTrack(track.uri) != null) navigator.showOnline() }
                         expanded = false
                     },
                 )
