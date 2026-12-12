@@ -338,15 +338,27 @@ class OnlineViewModel(
     fun onlinePager(key: String): Flow<PagingData<OnlineWork>> =
         pagers.getOrPut(key) { buildPager(key) }
 
+    /** 发现页某个排序的缓存键：与 [OnlineUiState.onlineKey] 同构，只是排序换成 [order]。 */
+    fun onlineKeyForOrder(order: String): String =
+        "d|${state.onlineQuery}|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}|" +
+            "${state.settings.blockWords.hashCode()}|${state.settings.allowWords.hashCode()}"
+
+    /** 发现页某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
+    fun onlinePagerForOrder(order: String): Flow<PagingData<OnlineWork>> {
+        val key = onlineKeyForOrder(order)
+        return pagers.getOrPut(key) { buildPager(key, order) }
+    }
+
     fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(key)
 
     private fun onlineFields(work: OnlineWork) =
         Fields(work.title, work.code, work.circle, work.voices, work.tags)
 
-    private fun buildPager(key: String): Flow<PagingData<OnlineWork>> {
+    private fun buildPager(key: String, orderOverride: String? = null): Flow<PagingData<OnlineWork>> {
         val current = state
-        val source = current.onlineSource
-        val (query, order, subtitle) = Triple(current.onlineQuery, current.onlineOrder, current.onlineSubtitleOnly)
+        // 指定排序时是发现页 Pager 的某一页：来源按发现页算，排序用该页的，不随当前选中页变
+        val source = if (orderOverride != null) "discover" else current.onlineSource
+        val (query, order, subtitle) = Triple(current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
         val filters = current.onlineFilters
         val (progress, list) = current.onlineProgress to current.onlinePlaylist
         // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏

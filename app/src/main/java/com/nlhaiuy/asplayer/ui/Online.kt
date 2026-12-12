@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -262,6 +264,24 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
 
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
+    // 发现页排序用官方 HorizontalPager 左右滑动：每种排序一页，标签与 Pager 双向联动
+    val pagerState = rememberPagerState(
+        initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0),
+        pageCount = { ORDERS.size },
+    )
+    val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 滑动停在哪页，哪页的排序就是当前排序（列表键、封面、刷新都以它为准）
+    LaunchedEffect(pagerState.currentPage) {
+        val order = ORDERS[pagerState.currentPage].first
+        if (discover && order != state.onlineOrder) online.onlineFilter(order = order)
+    }
+    // 外部改了排序（比如恢复状态）时滑过去；滑动进行中不打断手势
+    LaunchedEffect(state.onlineOrder) {
+        val target = ORDERS.indexOfFirst { it.first == state.onlineOrder }
+        if (discover && target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
     LaunchedEffect(state.onlineSource) { collapse.open() }
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {
@@ -314,7 +334,11 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     when (state.onlineSource) {
-                        "discover" -> items(ORDERS) { (order, label) -> SonaTab(label, state.onlineOrder == order) { online.onlineFilter(order = order) } }
+                        "discover" -> items(ORDERS.size) { index ->
+                            SonaTab(ORDERS[index].second, pagerState.currentPage == index) {
+                                pagerScope.launch { pagerState.animateScrollToPage(index) }
+                            }
+                        }
                         "marks" -> items(PROGRESS) { (key, label) ->
                             SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, state.onlineProgress == key) { online.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
                         }
@@ -348,7 +372,33 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
 
         // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
-        when {
+        if (discover) {
+            // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
+            // 都是纵向手势，与 Pager 的横向滑动不冲突
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                val order = ORDERS[page].first
+                val pageKey = online.onlineKeyForOrder(order)
+                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order) }
+                    .collectAsLazyPagingItems()
+                Box(Modifier.fillMaxSize()) {
+                    WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
+                    val pageRefresh = pagePaging.loadState.refresh
+                    when {
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error -> Column(
+                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Hint(pageRefresh.error.message ?: "加载失败")
+                            Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
+                        }
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading ->
+                            Box(Modifier.align(Alignment.Center)) { LoadingIndicator() }
+                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("没有找到作品") }
+                        else -> Unit
+                    }
+                }
+            }
+        } else when {
             state.onlineSource == "lists" -> PlaylistList(online, navigator)
             count == 0 && refresh is LoadState.Error -> Column(
                 Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -570,14 +620,16 @@ private fun WorkGrid(
     key: String?,
     paging: LazyPagingItems<OnlineWork>?,
     collapse: CollapsingHeaderState,
+    active: Boolean = true,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     // 滚动状态按列表分别保存：切走再切回来，位置还在
     val grid = online.gridState(key)
+    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
+    LaunchedEffect(active, grid) { if (active) onList(grid) }
     androidx.compose.runtime.DisposableEffect(grid) {
-        onList(grid)
-        onDispose { onList(null) }
+        onDispose { if (active) onList(null) }
     }
     // 历史是本地数据，直接用列表；其余走分页，滚到哪、加载到哪
     val local: List<OnlineWork>? = if (paging == null) state.onlineWorks else null
