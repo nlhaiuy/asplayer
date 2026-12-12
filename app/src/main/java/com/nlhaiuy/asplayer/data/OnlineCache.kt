@@ -191,8 +191,9 @@ class OnlineMediator(
     override suspend fun initialize(): InitializeAction {
         // 有缓存就不自动刷新：点进作品再返回时整表替换会让作品换列。
         // 刷新只由下拉刷新、黑白名单变更、换站点触发（那些路径会删掉 page_key）。
-        DebugLog.log("online") { "列表初始化 key=$key 有缓存=${db.dao().pageKey(key) != null}" }
-        return if (db.dao().pageKey(key) != null) {
+        val cached = db.dao().pageKey(key) != null
+        DebugLog.log("online") { "列表初始化 key=$key 有缓存=$cached" }
+        return if (cached) {
             InitializeAction.SKIP_INITIAL_REFRESH
         } else {
             InitializeAction.LAUNCH_INITIAL_REFRESH
