@@ -202,9 +202,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
 
         val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
         when {
-            works.isEmpty() && state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
-                LoadingIndicator()
-            }
+            works.isEmpty() && state.loading -> Unit
             works.isEmpty() && shelf == "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
             works.isEmpty() && shelf == "history" -> Hint("还没有播放过的作品")
             works.isEmpty() -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

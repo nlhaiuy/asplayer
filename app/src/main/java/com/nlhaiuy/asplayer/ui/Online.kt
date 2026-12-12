@@ -174,7 +174,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
     LaunchedEffect(id) { online.ensureOnlineWork(id) }
     val work = state.onlineWork?.takeIf { it.id == id }
     if (work != null) OnlineWorkScreen(online, playback, navigator, work)
-    else Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+    else Box(Modifier.fillMaxSize())
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
@@ -408,8 +408,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                             Hint(pageRefresh.error.message ?: "加载失败")
                             Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
                         }
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading ->
-                            Box(Modifier.align(Alignment.Center)) { LoadingIndicator() }
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
                         pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("没有找到作品") }
                         else -> Unit
                     }
@@ -424,7 +423,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 Hint(refresh.error.message ?: "加载失败")
                 Button({ paging?.retry() }, ButtonDefaults.shapes()) { Text("重试") }
             }
-            count == 0 && busy -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+            count == 0 && busy -> Unit
             count == 0 -> Hint(
                 when (state.onlineSource) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
@@ -661,7 +660,6 @@ private fun WorkGrid(
     }
     // 数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
     if (paging != null && paging.itemCount == 0 && paging.loadState.refresh is LoadState.Loading) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
         return
     }
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
@@ -890,9 +888,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     Button({ online.openOnlineWork(work) }, ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
-            groups == null -> item {
-                Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { LoadingIndicator() }
-            }
+            groups == null -> Unit
             groups.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
             else -> groups.forEach { group ->
                 val closed = collapsed[group.path] != false
@@ -1142,7 +1138,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             Hint(state.playlistsError.orEmpty())
             Button(online::loadPlaylists, ButtonDefaults.shapes()) { Text("重试") }
         }
-        lists == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+        lists == null -> Unit
         else -> LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),

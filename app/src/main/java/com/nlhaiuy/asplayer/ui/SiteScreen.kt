@@ -395,7 +395,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost
                     Button(browse::reloadDetail, shapes = ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
-            detail == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { LoadingIndicator() } }
+            detail == null -> Unit
             detail.streams.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {

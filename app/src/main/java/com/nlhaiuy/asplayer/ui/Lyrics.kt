@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -235,7 +234,7 @@ private fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDi
         )
         val list = playbackState.onlineSubtitles
         when {
-            list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator(Modifier.size(40.dp)) }
+            list == null -> Unit
             list.isEmpty() -> Text(
                 "没有找到这部作品的在线字幕",
                 Modifier.padding(horizontal = 8.dp, vertical = 12.dp),

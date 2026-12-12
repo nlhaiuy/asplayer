@@ -45,7 +45,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -191,7 +190,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
             label = "folder",
         ) { shown ->
             if (shown == null) {
-                Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+                Box(Modifier.fillMaxSize())
             } else {
                 states.SaveableStateProvider(shown.first) {
                     FolderList(shown.second, added.keys) { path = it.absolutePath }
