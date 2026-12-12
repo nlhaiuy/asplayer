@@ -1,8 +1,8 @@
 package com.nlhaiuy.asplayer
 
 import android.app.Application
-import android.content.Context
 import coil3.ImageLoader
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
@@ -11,6 +11,7 @@ import com.nlhaiuy.asplayer.core.MediaReferer
 import com.nlhaiuy.asplayer.data.AppContainer
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 
 /**
  * 图片缓存（Coil，官方推荐的 Compose 图片方案）：封面落盘保存 30 天，
@@ -19,7 +20,7 @@ import okhttp3.OkHttpClient
 class AsplayerApp : Application(), SingletonImageLoader.Factory {
     val container: AppContainer by lazy { AppContainer(this) }
 
-    override fun newImageLoader(context: Context): ImageLoader {
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
         val keep = Interceptor { chain ->
             chain.proceed(chain.request()).newBuilder()
                 .removeHeader("Pragma")
@@ -38,10 +39,10 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
             .build()
         return ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
-            .memoryCache { MemoryCache.Builder().maxSizeBytes(64L * 1024 * 1024).build() }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("images"))
+                    .directory(context.cacheDir.resolve("images").toOkioPath())
                     .maxSizeBytes(512L * 1024 * 1024)
                     .build()
             }

@@ -191,10 +191,6 @@ internal fun RemoteImage(
     )
 }
 
-/** 封面周围固定浅底，深色主题下也一样；占位耳机图标用中灰。 */
-private val CoverBackground = Color(0xFFECECEC)
-private val CoverPlaceholderIcon = Color(0xFF9E9E9E)
-
 /**
  * 作品页的封面：宽度铺满，高度按图片本身的比例；4:3 既是占位框的比例，也是最高的限制。
  * 更高的图用 Fit 完整显示，两边留出底色。
@@ -203,13 +199,13 @@ private val CoverPlaceholderIcon = Color(0xFF9E9E9E)
 fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
     var loaded by remember(uri) { mutableStateOf(false) }
     BoxWithConstraints(
-        modifier.clip(RoundedCornerShape(corner)).background(CoverBackground),
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         val cap = maxWidth * 3 / 4
         if (!loaded) {
             Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
-                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = CoverPlaceholderIcon)
+                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (uri != null) {
@@ -229,14 +225,14 @@ fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp)
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(CoverBackground),
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Rounded.Headphones,
             null,
             Modifier.fillMaxSize(0.42f),
-            tint = CoverPlaceholderIcon,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (uri != null && !failed) {
             RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })
