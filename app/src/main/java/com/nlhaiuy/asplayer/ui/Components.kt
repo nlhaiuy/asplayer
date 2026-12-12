@@ -264,7 +264,7 @@ internal fun WorkCard(
     Card(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -273,7 +273,7 @@ internal fun WorkCard(
             Cover(cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 0.dp)
             coverOverlay()
         }
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
