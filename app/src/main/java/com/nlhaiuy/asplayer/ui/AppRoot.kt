@@ -4,10 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -149,27 +145,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             else -> Unit
                         }
                     },
-                    // 全幅横向滑动 + 下层视差，不淡入淡出：旧转场只滑 1/3 幅宽却整页淡出，
-                    // 页面近乎静止地变透明，作品页大封面在列表上留一层影子残留。
-                    // 每页已有不透明背景，全幅滑动即可干净遮挡（官方 activity 转场做法）。
-                    transitionSpec = {
-                        slideInHorizontally(tween(300)) { it } togetherWith
-                            slideOutHorizontally(tween(300)) { 0 }
-                    },
-                    popTransitionSpec = {
-                        slideInHorizontally(tween(300)) { 0 } togetherWith
-                            slideOutHorizontally(tween(300)) { it }
-                    },
-                    predictivePopTransitionSpec = {
-                        slideInHorizontally(tween(300)) { 0 } togetherWith
-                            slideOutHorizontally(tween(300)) { it }
-                    },
+                    // 转场用 Navigation 3 官方默认（前进/返回/predictive back 均不自定义 transitionSpec）
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
                     entryProvider = entryProvider {
-                        // 目的地不垫不透明背景（用户要求恢复透明背景；转场全幅滑动无淡出）
+                        // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
                         entry<LibraryKey> {
                             Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
