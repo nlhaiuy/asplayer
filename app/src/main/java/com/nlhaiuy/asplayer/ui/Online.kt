@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,7 +131,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Schedule
@@ -387,24 +384,40 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                         modifier = Modifier.weight(1f),
                         containerColor = Color.Transparent,
                         divider = {},
-                        indicator = { positions ->
-                            if (positions.isNotEmpty()) {
-                                val pageFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                    .coerceIn(0f, positions.lastIndex.toFloat())
-                                val from = pageFloat.toInt()
-                                val to = (from + 1).coerceAtMost(positions.lastIndex)
-                                val fraction = pageFloat - from
-                                val left = lerp(positions[from].left, positions[to].left, fraction)
-                                val width = lerp(positions[from].width, positions[to].width, fraction)
-                                TabRowDefaults.PrimaryIndicator(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .wrapContentSize(Alignment.BottomStart)
-                                        .offset(x = left + 12.dp)
-                                        .width((width - 24.dp).coerceAtLeast(0.dp)),
-                                    width = (width - 24.dp).coerceAtLeast(0.dp),
-                                )
-                            }
+                        indicator = {
+                            // 新版 Material3 的 indicator 是 TabIndicatorScope：
+                            // 用 tabIndicatorLayout 拿到各标签位置，按滑动进度插值布局指示器。
+                            TabRowDefaults.PrimaryIndicator(
+                                Modifier.tabIndicatorLayout { measurable, constraints, positions ->
+                                    if (positions.isEmpty()) {
+                                        layout(constraints.maxWidth, constraints.maxHeight) {}
+                                    } else {
+                                        val pageFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                            .coerceIn(0f, positions.lastIndex.toFloat())
+                                        val from = pageFloat.toInt()
+                                        val to = (from + 1).coerceAtMost(positions.lastIndex)
+                                        val fraction = pageFloat - from
+                                        val leftPx = androidx.compose.ui.util.lerp(
+                                            positions[from].left.roundToPx(), positions[to].left.roundToPx(), fraction,
+                                        )
+                                        val widthPx = androidx.compose.ui.util.lerp(
+                                            positions[from].width.roundToPx(), positions[to].width.roundToPx(), fraction,
+                                        )
+                                        val insetPx = 12.dp.roundToPx()
+                                        val indicatorWidth = (widthPx - insetPx * 2).coerceAtLeast(0)
+                                        val placeable = measurable.measure(
+                                            constraints.copy(minWidth = indicatorWidth, maxWidth = indicatorWidth),
+                                        )
+                                        layout(constraints.maxWidth, constraints.maxHeight) {
+                                            placeable.placeRelative(
+                                                leftPx + insetPx,
+                                                constraints.maxHeight - placeable.height,
+                                            )
+                                        }
+                                    }
+                                },
+                                width = androidx.compose.ui.unit.Dp.Unspecified,
+                            )
                         },
                     ) {
                         pagerTabs.forEachIndexed { index, (tabKey, label) ->
