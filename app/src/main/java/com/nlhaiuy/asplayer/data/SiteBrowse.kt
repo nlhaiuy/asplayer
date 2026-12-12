@@ -15,8 +15,12 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.room.withTransaction
@@ -148,6 +152,48 @@ class SiteBrowse(
         private set
     private var detailJob: Job? = null
 
+    /** 详情预取缓存：列表可见区及接下来几个提前取好，点进作品页直接显示，不再等加载。 */
+    private val detailCache = LinkedHashMap<String, SiteDetail>()
+    private val detailInFlight = HashMap<String, Deferred<SiteDetail?>>()
+    private val prefetchJobs = HashMap<String, Job>()
+    private val prefetchGate = Semaphore(2)
+
+    private fun cacheDetail(key: String, d: SiteDetail) {
+        detailCache[key] = d
+        while (detailCache.size > 60) detailCache.remove(detailCache.keys.first())
+    }
+
+    /** 取详情：缓存命中直接返回；在途的同一作品只发一次请求（预取与点开共用）。 */
+    private suspend fun fetchDetail(p: SitePost): SiteDetail? {
+        detailCache[p.key]?.let { return it }
+        val deferred = detailInFlight[p.key] ?: scope.async {
+            try {
+                withContext(Dispatchers.Default) { site.detail(p) }
+                    ?.also { cacheDetail(p.key, it) }
+            } finally {
+                detailInFlight.remove(p.key)
+            }
+        }.also { detailInFlight[p.key] = it }
+        return deferred.await()
+    }
+
+    /**
+     * 预取一批作品详情（列表可见区 + 接下来几个）：限并发 2、已缓存/在途跳过；
+     * 不在这一批里的旧预取取消，快速滑动时不堆积过期请求。失败静默，点开时正常加载。
+     */
+    fun prefetch(posts: List<SitePost>) {
+        val wanted = posts.map { it.key }.toSet()
+        prefetchJobs.entries.removeAll { (key, job) ->
+            if (key !in wanted && key != post?.key) { job.cancel(); true } else false
+        }
+        for (p in posts) {
+            if (p.key in detailCache || p.key in detailInFlight || prefetchJobs[p.key]?.isActive == true) continue
+            prefetchJobs[p.key] = scope.launch {
+                runCatching { prefetchGate.withPermit { fetchDetail(p) } }
+            }
+        }
+    }
+
     /** 换查询或分栏，从第一页重新开始，并回到列表。 */
     fun show(query: SiteQuery = this.query, tab: SiteTab = this.tab) {
         job?.cancel()
@@ -223,12 +269,15 @@ class SiteBrowse(
 
     private fun loadDetail(p: SitePost) {
         detailJob?.cancel()
-        detail = null
+        // 预取缓存命中直接显示；没命中先用列表数据渲染，详情回来再补全
+        detail = detailCache[p.key]
         detailError = null
         challenge = null
+        if (detail != null) return
         detailJob = scope.launch {
             try {
-                val d = withContext(Dispatchers.Default) { site.detail(p) }
+                val d = fetchDetail(p)
+                if (post?.key != p.key) return@launch
                 if (d == null) detailError = "网站上没有这部作品" else detail = d
             } catch (e: CancellationException) {
                 throw e

@@ -199,6 +199,26 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
     val state = browse.grid
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
     LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
+    // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
+    val visibleRange by remember {
+        derivedStateOf {
+            val info = state.layoutInfo.visibleItemsInfo
+            (info.firstOrNull()?.index ?: 0) to (info.lastOrNull()?.index ?: 0)
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(visibleRange, browse.items.size) {
+        delay(300)
+        val from = visibleRange.first.coerceAtLeast(0)
+        val to = (visibleRange.second + 6).coerceAtMost(browse.items.lastIndex)
+        if (from > to) return@LaunchedEffect
+        val posts = browse.items.subList(from, to + 1).toList()
+        browse.prefetch(posts)
+        val loader = coil3.SingletonImageLoader.get(context)
+        posts.forEach { p ->
+            p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(156.dp),
         state = state,
