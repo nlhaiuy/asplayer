@@ -386,43 +386,50 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                         containerColor = Color.Transparent,
                         divider = {},
                         indicator = {
-                            // 新版 Material3 的 indicator 是 TabIndicatorScope：
-                            // 用 tabIndicatorLayout 拿到各标签位置，按滑动进度插值布局指示器。
-                            TabRowDefaults.PrimaryIndicator(
-                                Modifier.tabIndicatorLayout { measurable, constraints, positions ->
-                                    if (positions.isEmpty()) {
-                                        layout(constraints.maxWidth, constraints.maxHeight) {}
-                                    } else {
-                                        // 索引以实际布局出的 positions 数为准并 clamp：
-                                        // 滑到末尾或标签数切换瞬间 currentPage+offset 会越界（v2.0.266 崩溃）
-                                        val interp = tabIndicatorInterpolation(
-                                            pagerState.currentPage,
-                                            pagerState.currentPageOffsetFraction,
-                                            positions.size,
-                                        )
-                                        val from = interp.from
-                                        val to = interp.to
-                                        val fraction = interp.fraction
-                                        val leftPx = androidx.compose.ui.util.lerp(
-                                            positions[from].left.roundToPx(), positions[to].left.roundToPx(), fraction,
-                                        )
-                                        val widthPx = androidx.compose.ui.util.lerp(
-                                            positions[from].width.roundToPx(), positions[to].width.roundToPx(), fraction,
-                                        )
-                                        val insetPx = 12.dp.roundToPx()
-                                        val indicatorWidth = (widthPx - insetPx * 2).coerceAtLeast(0)
-                                        val placeable = measurable.measure(
-                                            constraints.copy(minWidth = indicatorWidth, maxWidth = indicatorWidth),
-                                        )
-                                        layout(constraints.maxWidth, constraints.maxHeight) {
-                                            placeable.placeRelative(
-                                                leftPx + insetPx,
-                                                constraints.maxHeight - placeable.height,
+                            // 选中态椭圆底（pill）：指示器是全高圆角底，随滑动进度在相邻标签间插值，
+                            // 发现页排序与进度页分类共用这一行，样式一致。
+                            // 索引以实际布局出的 positions 数为准并 clamp：
+                            // 滑到末尾或标签数切换瞬间 currentPage+offset 会越界（v2.0.266 崩溃）
+                            Box(
+                                Modifier
+                                    .tabIndicatorLayout { measurable, constraints, positions ->
+                                        if (positions.isEmpty()) {
+                                            layout(constraints.maxWidth, constraints.maxHeight) {}
+                                        } else {
+                                            val interp = tabIndicatorInterpolation(
+                                                pagerState.currentPage,
+                                                pagerState.currentPageOffsetFraction,
+                                                positions.size,
                                             )
+                                            val leftPx = androidx.compose.ui.util.lerp(
+                                                positions[interp.from].left.roundToPx(),
+                                                positions[interp.to].left.roundToPx(),
+                                                interp.fraction,
+                                            )
+                                            val widthPx = androidx.compose.ui.util.lerp(
+                                                positions[interp.from].width.roundToPx(),
+                                                positions[interp.to].width.roundToPx(),
+                                                interp.fraction,
+                                            )
+                                            val hInsetPx = 4.dp.roundToPx()
+                                            val vInsetPx = 6.dp.roundToPx()
+                                            val pillWidth = (widthPx - hInsetPx * 2).coerceAtLeast(0)
+                                            val pillHeight = (constraints.maxHeight - vInsetPx * 2).coerceAtLeast(0)
+                                            val placeable = measurable.measure(
+                                                constraints.copy(
+                                                    minWidth = pillWidth, maxWidth = pillWidth,
+                                                    minHeight = pillHeight, maxHeight = pillHeight,
+                                                ),
+                                            )
+                                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                                placeable.placeRelative(leftPx + hInsetPx, vInsetPx)
+                                            }
                                         }
                                     }
-                                },
-                                width = androidx.compose.ui.unit.Dp.Unspecified,
+                                    .background(
+                                        MaterialTheme.colorScheme.secondaryContainer,
+                                        RoundedCornerShape(50),
+                                    ),
                             )
                         },
                     ) {
