@@ -4,10 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -78,7 +74,7 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(content: @Composable () -> Unit) {
-    // 转场前提：目的地不透明，否则下层透出与上层文字重叠。
+    // Navigation 3 官方转场前提：目的地不透明，否则下层透出与上层文字重叠。
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
@@ -149,26 +145,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             else -> Unit
                         }
                     },
-                    // Navigation 3 默认转场是 700ms 整页淡入淡出，预测性返回还会把页面缩到 0.7；
-                    // 这里三种情况统一为全幅滑动：不缩放、不淡化，下层页面原地不动。
-                    transitionSpec = {
-                        slideInHorizontally(tween(300)) { it } togetherWith
-                            slideOutHorizontally(tween(300)) { 0 }
-                    },
-                    popTransitionSpec = {
-                        slideInHorizontally(tween(300)) { 0 } togetherWith
-                            slideOutHorizontally(tween(300)) { it }
-                    },
-                    predictivePopTransitionSpec = {
-                        slideInHorizontally(tween(300)) { 0 } togetherWith
-                            slideOutHorizontally(tween(300)) { it }
-                    },
+                    // 转场用 Navigation 3 官方默认（前进/返回/predictive back 均不自定义 transitionSpec）
                     entryDecorators = listOf(
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
                     entryProvider = entryProvider {
-                        // 目的地不透明背景：滑动时干净遮挡下层，避免上下层透出重叠
+                        // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
                         entry<LibraryKey> {
                             Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
