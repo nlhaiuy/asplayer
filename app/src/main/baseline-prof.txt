@@ -1,7 +1,0 @@
-# 手写启动类清单（无真机 macrobenchmark 生成）：覆盖 Application、MainActivity、AppRoot 与播放服务
-HSPLcom/nlhaiuy/asplayer/AsplayerApp;-><init>()V
-HSPLcom/nlhaiuy/asplayer/MainActivity;-><init>()V
-HSPLcom/nlhaiuy/asplayer/ui/AppRootKt;
-HSPLcom/nlhaiuy/asplayer/PlayerViewModel;-><init>(Landroid/app/Application;)V
-HSPLcom/nlhaiuy/asplayer/playback/PlaybackService;-><init>()V
-HSPLcom/nlhaiuy/asplayer/data/AppContainer;-><init>(Landroid/content/Context;)V
