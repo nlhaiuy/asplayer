@@ -70,8 +70,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
-import com.nlhaiuy.asplayer.diagnostics.DebugLog
-import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
@@ -82,64 +80,6 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 @Composable
 private fun Page(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) { content() }
-}
-
-/**
- * TEMP-DIAG 临时检测工具（查完删除）：检测四条导航路径的转场问题。
- * 路径分类：进作品页 / 作品页返回 / 进设置 / 设置返回，其余导航只记一行。
- * 每条路径记录：转场参数（全幅滑动、下层 1/4 视差、无淡入淡出、300ms）、
- * 页面背景（目的地透明 alpha=0、根 Surface 不透明，下层可能透出）、
- * 封面 crossfade（详情封面关、列表封面开）、转场 400ms 内帧耗时
- * （帧数、最大帧间隔、>32ms 掉帧数）。
- * 判读规则：
- * - 最大帧间隔 >50ms 或掉帧 >=3：转场卡顿/影子残留多半是掉帧造成；
- * - 帧正常但仍见下层透出：透明背景必然结果，非转场 bug；
- * - 进/出作品页帧正常且无透出异常：封面影子已修复，可删本工具；
- * - 设置路径异常而作品路径正常：问题在设置页自身组合/加载，不在转场。
- */
-@Composable
-private fun TempDiagNav(navigator: Navigator) {
-    val top = navigator.top
-    val topLevel = navigator.topLevel
-    val depth = navigator.stack.size
-    var prev by remember { mutableStateOf<Pair<String, NavKey?>?>(null) }
-    LaunchedEffect(topLevel, top, depth) {
-        val from = prev?.second
-        prev = topLevel to top
-        if (from == null && prev != null) return@LaunchedEffect
-        fun isWork(k: NavKey?) = k is WorkKey || k is OnlineWorkKey || k is SiteWorkKey
-        val path = when {
-            isWork(top) && !isWork(from) -> "进作品页"
-            isWork(from) && !isWork(top) -> "作品页返回"
-            top is SettingsKey -> "进设置"
-            from is SettingsKey -> "设置返回"
-            else -> "其他导航"
-        }
-        DebugLog.log("temp-diag") {
-            "$path $from -> $top 顶层=$topLevel 栈深=$depth " +
-                "转场=全幅滑动/下层1/4视差/无淡入淡出/300ms " +
-                "背景=目的地透明alpha0/根Surface不透明/下层可能透出 " +
-                "封面crossfade=详情关/列表开"
-        }
-        if (path == "其他导航") return@LaunchedEffect
-        var frames = 0
-        var maxMs = 0L
-        var jank = 0
-        var last = withFrameNanos { it }
-        val start = last
-        while ((last - start) / 1_000_000 < 400) {
-            val now = withFrameNanos { it }
-            val ms = (now - last) / 1_000_000
-            if (ms > maxMs) maxMs = ms
-            if (ms > 32) jank++
-            frames++
-            last = now
-        }
-        DebugLog.log("temp-diag") {
-            "$path 帧检测: 帧数=$frames 最大帧间隔=${maxMs}ms 掉帧(>32ms)=$jank " +
-                if (maxMs > 50 || jank >= 3) "判定=转场卡顿" else "判定=帧正常"
-        }
-    }
 }
 
 @Composable
@@ -175,8 +115,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     BackHandler(enabled = navigator.atRoot && navigator.previousTop != null) {
         navigator.backToPreviousTop()?.let { online.selectSource(it) }
     }
-
-    TempDiagNav(navigator) // TEMP-DIAG 临时检测，查完删除
 
     // 上次崩溃留了没看过的日志，启动时提示一次
     CrashLogPrompt(onView = { navigator.openSettings() })

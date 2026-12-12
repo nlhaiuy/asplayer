@@ -83,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberSaveable
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
@@ -287,7 +288,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
             pagerState.animateScrollToPage(target)
         }
     }
-    LaunchedEffect(state.onlineSource) { collapse.open() }
+    // 只在来源真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
+    var lastSource by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.onlineSource) {
+        if (lastSource != null && lastSource != state.onlineSource) collapse.open()
+        lastSource = state.onlineSource
+    }
     // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
     fun toggleSearch() {
         // 打开搜索是叠一个搜索目的地，关闭就是弹栈回到上一列表

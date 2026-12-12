@@ -34,6 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -136,7 +139,19 @@ internal class CollapsingHeaderState(
 internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     val scope = rememberCoroutineScope()
     val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    return remember(scope, behavior) { CollapsingHeaderState(behavior, scope) }
+    val state = remember(scope, behavior) { CollapsingHeaderState(behavior, scope) }
+    // 折叠偏移按目的地 saved state 保存：进作品页再返回恢复原折叠状态，不展开。
+    // heightPx 重新测量前 offsetPx 被钳到 0，所以保存像素偏移、测高后恢复。
+    var savedOffset by rememberSaveable { mutableFloatStateOf(0f) }
+    LaunchedEffect(state.heightPx) {
+        if (state.heightPx > 0 && savedOffset > 0f && behavior.state.heightOffset == 0f) {
+            behavior.state.heightOffset = -savedOffset.coerceAtMost(state.heightPx.toFloat())
+        }
+    }
+    DisposableEffect(state) {
+        onDispose { savedOffset = state.offsetPx }
+    }
+    return state
 }
 
 /** 头部随 [state] 收起：高度缩小、内容在剩下的高度里被裁掉，前半程淡出。 */
