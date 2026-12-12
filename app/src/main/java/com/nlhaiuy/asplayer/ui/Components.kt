@@ -72,7 +72,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -240,30 +243,77 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
     }
 }
 
+
+/**
+ * 作品卡片（Material 3 filled card（Card）官方做法）：封面贴顶 4:3，标签叠在封面上，
+ * 文字区水平 16dp、垂直 12dp；标题 titleMedium 两行、副标题 bodyMedium 一行，
+ * minLines 固定行数使同排卡片等高。本地、asmr.one、网页站点三处列表共用。
+ */
+@Composable
+internal fun WorkCard(
+    cover: String?,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    coverOverlay: @Composable BoxScope.() -> Unit = {},
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Box {
+            Cover(cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 0.dp)
+            coverOverlay()
+        }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                minLines = 1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /** 音声库的来源：本地和三个在线站点。 */
 internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans")
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
-internal fun selectSource(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, source: String) {
-    model.selectSource(source)
+internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
+    online.selectSource(source)
     if (source == "local") navigator.showLocal() else navigator.showOnline()
 }
 
 /** 系列跳转自然入栈：在线列表层（如不在栈）+ 详情目的地叠到当前页面上，返回逐层弹回。 */
 internal fun openSeriesHit(
-    model: com.nlhaiuy.asplayer.PlayerViewModel,
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
-    hit: com.nlhaiuy.asplayer.PlayerViewModel.SeriesHit,
+    hit: com.nlhaiuy.asplayer.data.SeriesHit,
 ) {
-    model.openSeriesHit(hit) {
+    online.openSeriesHit(hit) {
         navigator.showOnline()
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
 }
 
-internal fun openSeries(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, code: String) {
-    model.openSeriesWork(code) { hit ->
+internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, code: String) {
+    online.openSeriesWork(code) { hit ->
         navigator.showOnline()
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
@@ -279,7 +329,7 @@ private val SourceMenuGap = 4.dp
  * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。点开和滑开用的是同一份菜单。
  */
 @Composable
-private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
+private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
     // 锚点是标题区域在窗口里的位置
@@ -331,7 +381,7 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                                 change.consume()
                                 hovered?.let {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    selectSource(model, navigator, SOURCES[it].first)
+                                    selectSource(online, navigator, SOURCES[it].first)
                                 }
                             }
                             break
@@ -364,13 +414,13 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
                 position,
                 onDismissRequest = { menu = false },
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
-            ) { SourceMenuCard(model, hovered = null) { key -> menu = false; selectSource(model, navigator, key) } }
+            ) { SourceMenuCard(online, hovered = null) { key -> menu = false; selectSource(online, navigator, key) } }
         }
         if (sliding) {
             androidx.compose.ui.window.Popup(
                 position,
                 properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
-            ) { SourceMenuCard(model, hovered = hovered, onPick = null) }
+            ) { SourceMenuCard(online, hovered = hovered, onPick = null) }
         }
     }
 }
@@ -380,7 +430,8 @@ private fun SourceTitle(title: String, model: com.nlhaiuy.asplayer.PlayerViewMod
  * 从标题处带弹簧弹开（缩放加淡入）；高亮是一整块，随手指在各项之间弹簧滑动，手指离开菜单时淡出；当前站点打勾。
  */
 @Composable
-private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
+private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
+    val state by online.uiState.collectAsStateWithLifecycle()
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val grow by androidx.compose.animation.core.animateFloatAsState(
@@ -389,7 +440,7 @@ private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered:
         label = "menuGrow",
     )
     // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
-    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == model.currentSource }.coerceAtLeast(0)) }
+    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == state.currentSource }.coerceAtLeast(0)) }
     if (hovered != null) last = hovered
     val slideY by androidx.compose.animation.core.animateDpAsState(
         SourceItemHeight * last,
@@ -429,7 +480,7 @@ private fun SourceMenuCard(model: com.nlhaiuy.asplayer.PlayerViewModel, hovered:
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (key == model.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
+                        if (key == state.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
                         else Spacer(Modifier.size(24.dp))
                         Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
                     }
@@ -445,7 +496,7 @@ internal fun Header(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    sources: com.nlhaiuy.asplayer.PlayerViewModel? = null,
+    sources: com.nlhaiuy.asplayer.OnlineViewModel? = null,
     navigator: Navigator? = null,
     collapse: CollapsingHeaderState? = null,
     below: @Composable ColumnScope.() -> Unit = {},
@@ -788,9 +839,10 @@ internal fun <T> ConnectedTabs(
  * 拉到一定距离立刻切到下一个在线站点（不用等松手），新页面的图标从上方滑回原位。
  * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
-internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.nlhaiuy.asplayer.PlayerViewModel, navigator: Navigator, onClick: () -> Unit) =
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, onClick: () -> Unit) =
     customItem(
         buttonGroupContent = {
+            val state by online.uiState.collectAsStateWithLifecycle()
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             val density = androidx.compose.ui.platform.LocalDensity.current
             val maxPx = with(density) { 40.dp.toPx() }
@@ -799,9 +851,9 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
             var dragged by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
             var dragging by remember { mutableStateOf(false) }
             // 刚切过来的页面：图标先在上方，随后弹下来
-            var entered by remember { mutableStateOf(!model.switchEnter) }
+            var entered by remember { mutableStateOf(!online.switchEnter) }
             LaunchedEffect(Unit) {
-                model.switchEnter = false
+                online.switchEnter = false
                 entered = true
             }
             val offset by androidx.compose.animation.core.animateFloatAsState(
@@ -831,7 +883,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
                         if (!fired && dragged >= triggerPx) {
                             fired = true
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            model.switchToNextWebsite(); navigator.showOnline()
+                            online.switchToNextWebsite(); navigator.showOnline()
                         }
                     }
                 },
@@ -848,8 +900,8 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(model: com.
                 ) {
                     Icon(
                         Icons.Outlined.AccountCircle,
-                        if (model.account == null) "登录" else "账号",
-                        tint = if (model.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        if (state.account == null) "登录" else "账号",
+                        tint = if (state.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
             }

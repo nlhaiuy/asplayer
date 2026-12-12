@@ -24,15 +24,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 
 /** 播放页上的一行格式摘要，如 “FLAC · 24 bit · 96 kHz”。 */
-internal fun formatBadge(model: PlayerViewModel, track: Track): String {
-    val header = model.header
+internal fun formatBadge(playback: PlaybackViewModel, track: Track): String {
+    val header = playback.uiState.value.header
     return listOfNotNull(
         header?.container ?: Files.ext(track.fileName).uppercase(),
         header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit" },
@@ -97,31 +98,33 @@ private fun InfoRow(label: String, value: String?) {
 }
 
 @Composable
-internal fun AudioInfoSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
-    val track = model.state.track ?: return
+internal fun AudioInfoSheet(playback: PlaybackViewModel, library: LibraryViewModel, onDismiss: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val track = playbackState.playerState.track ?: return
     val path by PlaybackBus.audio.collectAsStateWithLifecycle()
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val header = model.header
+    val header = playbackState.header
     val device = outputDevice(manager)
     // 读取播放进度，使耳机插拔后面板跟着更新
-    model.state.positionMs
+    playbackState.playerState.positionMs
 
     Sheet("音频信息", onDismiss) {
         SelectionContainer {
             Column {
                 FileSection(track, header, path.sampleRate, path.channels)
-                TagSection(model, track)
+                TagSection(library, track)
                 Section("解码与输出") {
                     InfoRow("编码格式", path.codecs ?: path.mimeType)
                     InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
                     InfoRow("输出格式", encodingName(path.outputEncoding))
                     InfoRow("输出采样率", path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
                     InfoRow("缓冲区", path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
-                    InfoRow("高解析度", if (model.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
+                    InfoRow("高解析度", if (libraryState.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
                     InfoRow("声场处理", if (dsp.bypass) "无（原样送出）" else "已启用")
-                    InfoRow("倍速", if (model.state.speed == 1f) "原速" else "${model.state.speed}×")
+                    InfoRow("倍速", if (playbackState.playerState.speed == 1f) "原速" else "${playbackState.playerState.speed}×")
                 }
                 Section("播放设备") {
                     InfoRow("类型", device?.let { deviceType(it.type) })
@@ -164,7 +167,7 @@ private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0,
 }
 
 @Composable
-private fun TagSection(model: PlayerViewModel, track: Track) {
+private fun TagSection(library: LibraryViewModel, track: Track) {
     Section("歌曲标签") {
         InfoRow("标题", track.title)
         InfoRow("艺术家", track.artist)
@@ -175,21 +178,20 @@ private fun TagSection(model: PlayerViewModel, track: Track) {
         InfoRow("年份", track.year)
         InfoRow("流派", track.genre)
         InfoRow("作曲", track.composer)
-        InfoRow("RJ 号", model.workOf(track.uri)?.code)
+        InfoRow("RJ 号", library.workOf(track.uri)?.code)
     }
 }
 
 /** 任意曲目的标签与文件信息，无需先播放。 */
 @Composable
-internal fun TrackInfoSheet(model: PlayerViewModel, track: Track, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+internal fun TrackInfoSheet(library: LibraryViewModel, track: Track, onDismiss: () -> Unit) {
     val header by produceState<AudioHeader?>(null, track.uri) {
-        value = withContext(Dispatchers.IO) { model.scanner.header(context, track.uri) }
+        value = library.header(track.uri)
     }
     Sheet("歌曲信息", onDismiss) {
         SelectionContainer {
             Column {
-                TagSection(model, track)
+                TagSection(library, track)
                 FileSection(track, header)
             }
         }

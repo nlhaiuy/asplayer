@@ -24,7 +24,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -45,18 +44,12 @@ class PlaybackRepository(
     releaseClient: ReleaseClient,
     private val scope: CoroutineScope,
 ) {
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
-
-    fun setMessage(value: String?) {
-        _message.value = value
-    }
+    fun setMessage(value: String?) = controller.setMessage(value)
 
     private val controller = PlaybackController(
         app, scope, store, library, scanner, online.client,
         mediaItem = ::mediaItem,
         resumeEnabled = { settings.current.resume },
-        onMessage = { _message.value = it },
         onTrackChangedExtra = { library.refreshProgress() },
         onControllerReady = { restoreQueue() },
         persistRead = ::persistRead,
@@ -225,11 +218,11 @@ class PlaybackRepository(
     }
 
     /** 从正在播放的曲目回到所属作品页的目标：站点与作品标识，找不到返回 null。 */
-    class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
+    class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null, val post: SitePost? = null)
 
     fun onlineTargetOf(uri: String): OnlineTarget? {
         library.sitePost(uri)?.let { (key, post) ->
-            return OnlineTarget(key, postKey = post.key)
+            return OnlineTarget(key, postKey = post.key, post = post)
         }
         val code = library.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null

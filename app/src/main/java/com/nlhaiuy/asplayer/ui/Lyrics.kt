@@ -56,10 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.core.Subtitles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -67,12 +67,14 @@ import kotlinx.coroutines.flow.first
 private const val RESUME_FOLLOW_MS = 5_000L
 
 @Composable
-internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
+internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) model.loadManualSubtitle(it)
+        if (it != null) playback.loadManualSubtitle(it)
     }
     val view = LocalView.current
-    val keepOn = model.settings.keepScreenOn
+    val keepOn = libraryState.settings.keepScreenOn
     DisposableEffect(keepOn) {
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
@@ -80,7 +82,7 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
 
     var choosing by remember { mutableStateOf(false) }
     val pick = { choosing = true }
-    if (choosing) SubtitleSheet(model, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
+    if (choosing) SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
     // 点歌词以外的空白处回到封面
     val back = Modifier.clickable(
         interactionSource = remember { MutableInteractionSource() },
@@ -89,7 +91,7 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
         onClick = onClose,
     )
 
-    val cues = model.cues
+    val cues = playbackState.cues
     if (cues.isEmpty()) {
         Column(
             Modifier.fillMaxSize().then(back),
@@ -103,25 +105,25 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).then(back)) { Lines(model) }
+        Box(Modifier.weight(1f).then(back)) { Lines(playback, library) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val minus = remember { MutableInteractionSource() }
             val plus = remember { MutableInteractionSource() }
             ButtonGroup(overflowIndicator = {}) {
                 item {
-                    IconButton({ model.adjustLyricOffset(-500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(minus), interactionSource = minus) {
+                    IconButton({ playback.adjustLyricOffset(-500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(minus), interactionSource = minus) {
                         Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
                     }
                 }
                 item {
                     Text(
-                        "${if (model.lyricOffset >= 0) "+" else ""}${model.lyricOffset / 1000f} 秒",
+                        "${if (playbackState.lyricOffset >= 0) "+" else ""}${playbackState.lyricOffset / 1000f} 秒",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 item {
-                    IconButton({ model.adjustLyricOffset(500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(plus), interactionSource = plus) {
+                    IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes(), Modifier.animateWidth(plus), interactionSource = plus) {
                         Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
                     }
                 }
@@ -133,9 +135,11 @@ internal fun LyricsView(model: PlayerViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Lines(model: PlayerViewModel) {
-    val cues = model.cues
-    val current = Subtitles.indexAt(cues, model.state.positionMs + model.lyricOffset)
+private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val cues = playbackState.cues
+    val current = Subtitles.indexAt(cues, playbackState.playerState.positionMs + playbackState.lyricOffset)
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     // 手动滑动后进入浏览状态，停下一段时间才恢复跟随
@@ -151,11 +155,11 @@ private fun Lines(model: PlayerViewModel) {
         }
     }
 
-    // 设置里的小 / 中 / 大三档
-    val fontSize = when (model.settings.lyricSize) {
-        18 -> 16
-        22 -> 19
-        else -> 23
+    // 设置里的小 / 中 / 大三档，映射到官方 type scale 令牌
+    val lyricStyle = when (libraryState.settings.lyricSize) {
+        18 -> MaterialTheme.typography.titleMedium
+        22 -> MaterialTheme.typography.titleLarge
+        else -> MaterialTheme.typography.headlineSmall
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val half = maxHeight / 2
@@ -192,14 +196,12 @@ private fun Lines(model: PlayerViewModel) {
                     // 只有文字本身响应跳转，两侧空白留给返回封面
                     Modifier.clickable {
                             browsing = false
-                            model.seekTo(cue.startMs - model.lyricOffset)
+                            playback.seekTo(cue.startMs - playbackState.lyricOffset)
                         }
                         .padding(vertical = 10.dp),
                     color = (if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         .copy(alpha = alpha),
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize * 1.45f).sp,
-                    fontWeight = FontWeight.Bold,
+                    style = lyricStyle,
                 )
             }
         }
@@ -213,8 +215,9 @@ private fun Lines(model: PlayerViewModel) {
 
 /** 选择字幕：本机文件，或当前作品在 asmr.one 上的字幕。 */
 @Composable
-private fun SubtitleSheet(model: PlayerViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
-    LaunchedEffect(Unit) { model.loadOnlineSubtitles() }
+private fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { playback.loadOnlineSubtitles() }
     Sheet("选择字幕", onDismiss) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onDismiss(); onLocal() }
@@ -230,7 +233,7 @@ private fun SubtitleSheet(model: PlayerViewModel, onLocal: () -> Unit, onDismiss
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
-        val list = model.onlineSubtitles
+        val list = playbackState.onlineSubtitles
         when {
             list == null -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { LoadingIndicator(Modifier.size(40.dp)) }
             list.isEmpty() -> Text(
@@ -242,7 +245,7 @@ private fun SubtitleSheet(model: PlayerViewModel, onLocal: () -> Unit, onDismiss
             else -> list.forEach { (name, url) ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable { model.useOnlineSubtitle(name, url); onDismiss() }
+                        .clickable { playback.useOnlineSubtitle(name, url); onDismiss() }
                         .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

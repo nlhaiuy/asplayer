@@ -68,7 +68,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.nlhaiuy.asplayer.PlayerViewModel
+import com.nlhaiuy.asplayer.LibraryViewModel
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.Text as TextTools
 import com.nlhaiuy.asplayer.core.WorkCode
@@ -82,19 +84,19 @@ internal class StorageAccess(val granted: Boolean, val request: () -> Unit)
 
 /** 当前是否能读取存储；从系统设置返回或 Shizuku 授权完成后自动刷新。 */
 @Composable
-internal fun rememberStorageAccess(model: PlayerViewModel): StorageAccess {
+internal fun rememberStorageAccess(library: LibraryViewModel, playback: PlaybackViewModel): StorageAccess {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(Storage.hasAccess(context)) }
     fun refresh() {
         val now = Storage.hasAccess(context)
-        if (now && !granted) model.rescan()
+        if (now && !granted) library.rescan()
         granted = now
     }
     LifecycleResumeEffect(Unit) {
         refresh()
         onPauseOrDispose {}
     }
-    LaunchedEffect(model.updates.grantResult) { refresh() }
+    LaunchedEffect(playback.updates.grantResult) { refresh() }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         // 被永久拒绝时系统不再弹窗，只能去设置里打开
         if (ok) refresh() else Storage.openSettings(context)
@@ -127,16 +129,17 @@ private fun list(dir: File): Listing {
 
 /** 应用内文件夹选择器：逐级浏览，确认后添加当前文件夹。 */
 @Composable
-internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemPicker: () -> Unit) {
-    val access = rememberStorageAccess(model)
+internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel, onClose: () -> Unit, onSystemPicker: () -> Unit) {
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val access = rememberStorageAccess(library, playback)
     if (!access.granted) {
-        AccessRequest(model, access, onClose, onSystemPicker)
+        AccessRequest(playback, access, onClose, onSystemPicker)
         return
     }
     val context = LocalContext.current
     val volumes = remember { Storage.volumes(context) }
     var path by rememberSaveable {
-        val last = model.pickerDir?.let(::File)?.takeIf { it.isDirectory }
+        val last = library.pickerDir?.let(::File)?.takeIf { it.isDirectory }
         val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
         mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
     }
@@ -147,7 +150,7 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
     BackHandler(onBack = up)
 
     // 已经添加的目录（含经系统选择器添加的），用来标记和防止重复扫描
-    val added = remember(model.roots) { model.roots.mapNotNull { root -> Storage.pathOf(root)?.let { it to root } }.toMap() }
+    val added = remember(libraryState.roots) { libraryState.roots.mapNotNull { root -> Storage.pathOf(root)?.let { it to root } }.toMap() }
     val coveredBy = added.entries.firstOrNull { (known, root) ->
         path.startsWith("$known/") || (known == path && Storage.isPath(root))
     }?.key
@@ -220,8 +223,8 @@ internal fun FolderPicker(model: PlayerViewModel, onClose: () -> Unit, onSystemP
                 )
                 Button(
                     onClick = {
-                        model.pickerDir = dir.parent
-                        model.addFolder(dir)
+                        library.pickerDir = dir.parent
+                        library.addFolder(dir)
                         onClose()
                     },
                     enabled = !atVolumeRoot && coveredBy == null && current?.readable == true,
@@ -347,8 +350,8 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
 }
 
 @Composable
-private fun AccessRequest(model: PlayerViewModel, access: StorageAccess, onClose: () -> Unit, onSystemPicker: () -> Unit) {
-    val updates = model.updates
+private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, onClose: () -> Unit, onSystemPicker: () -> Unit) {
+    val updates = playback.updates
     var waiting by remember { mutableStateOf(false) }
     // 先申请 Shizuku 授权时，拿到后接着完成文件权限
     LaunchedEffect(updates.shizuku) {
