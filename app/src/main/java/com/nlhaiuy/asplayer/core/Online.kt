@@ -3,6 +3,7 @@ import kotlinx.serialization.decodeFromString
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** asmr.one 上的作品。 */
 data class OnlineWork(
@@ -333,7 +334,7 @@ data class OnlineFilters(
 @Serializable
 data class Favorite(val kind: String = "", val name: String = "", val id: String = "") {
     /** 同步用的身份：有编号按编号，没有就按名字。 */
-    val key: String get() = if (id.isNotBlank()) "$kind#$id" else "$kind:$name"
+    @Transient val key: String get() = if (id.isNotBlank()) "$kind#$id" else "$kind:$name"
 }
 
 /** 站内的标签、声优、社团目录里的一项，用来做联想。 */

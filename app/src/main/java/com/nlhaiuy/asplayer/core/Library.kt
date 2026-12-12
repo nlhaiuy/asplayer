@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class Track(
@@ -25,9 +26,9 @@ data class Track(
     @SerialName("sub") val subtitleUri: String? = null,
     @SerialName("subName") val subtitleName: String? = null,
 ) {
-    val code: String? get() = WorkCode.find(folderPath) ?: WorkCode.find(fileName) ?: album?.let(WorkCode::find)
+    @Transient val code: String? get() = WorkCode.find(folderPath) ?: WorkCode.find(fileName) ?: album?.let(WorkCode::find)
     /** 同一编号的各个子目录归为一个作品，没有编号时按目录归类。 */
-    val workKey: String get() = code ?: "dir:$folderPath"
+    @Transient val workKey: String get() = code ?: "dir:$folderPath"
 
 }
 
@@ -42,7 +43,7 @@ data class Extra(
     @SerialName("path") val folderPath: String = "",
     val kind: ExtraKind = ExtraKind.IMAGE,
 ) {
-    val workKey: String get() = WorkCode.find(folderPath) ?: WorkCode.find(name) ?: "dir:$folderPath"
+    @Transient val workKey: String get() = WorkCode.find(folderPath) ?: WorkCode.find(name) ?: "dir:$folderPath"
 }
 
 data class Work(
