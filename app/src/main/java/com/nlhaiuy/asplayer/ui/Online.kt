@@ -283,7 +283,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                         if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
                     }
                     iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(playback, navigator) { account = true }
+                    accountItem(online, navigator) { account = true }
                 }
             },
         ) {
@@ -294,7 +294,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     hint = "标题、RJ 号、社团、声优、标签",
                     trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
                 ) { text = it }
-                SearchAssist(playback, text) { text = it }
+                SearchAssist(online, text) { text = it }
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
@@ -349,7 +349,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
         when {
-            state.onlineSource == "lists" -> PlaylistList(playback, navigator)
+            state.onlineSource == "lists" -> PlaylistList(online, navigator)
             count == 0 && refresh is LoadState.Error -> Column(
                 Modifier.fillMaxWidth().padding(top = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -367,14 +367,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(playback, navigator, key, paging, collapse) { listRef = it }
+            else -> WorkGrid(online, navigator, key, paging, collapse) { listRef = it }
         }
         }
     }
     }
     if (account) AccountSheet(online) { account = false }
-    if (filterSheet) FilterSheet(playback) { filterSheet = false }
-    if (favSheet) FavoritesSheet(playback, navigator) { favSheet = false }
+    if (filterSheet) FilterSheet(online) { filterSheet = false }
+    if (favSheet) FavoritesSheet(online, navigator) { favSheet = false }
 }
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
@@ -733,7 +733,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     Icon(Icons.Rounded.PlayArrow, null)
                     Text("播放")
                 }
-                AccountActions(playback, work)
+                AccountActions(online, work)
                 // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
                 val series = state.onlineInfo?.series
                 if (work.circle != null || work.voices.isNotEmpty() || series != null) {
@@ -745,14 +745,14 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             }
                             state.onlineInfo?.let { i ->
                                 i.series?.takeIf { (state.seriesWorks[i.seriesId]?.size ?: 0) < 2 }?.let { s ->
-                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(playback, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(online.onlineSearchQuery(s)) }
+                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(online.onlineSearchQuery(s)) }
                                 }
                             }
                         }
                     }
                 }
                 state.onlineInfo?.let { i ->
-                    SeriesSection(playback, i, navigator, onSearch = { navigator.pushOnlineSearch(online.onlineSearchQuery(it)) }) { other -> openSeries(playback, navigator, other) }
+                    SeriesSection(online, i, navigator, onSearch = { navigator.pushOnlineSearch(online.onlineSearchQuery(it)) }) { other -> openSeries(online, navigator, other) }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
@@ -985,7 +985,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
         }
     }
     if (account) AccountSheet(online) { account = false }
-    if (lists) ListsSheet(playback, work) { lists = false }
+    if (lists) ListsSheet(online, work) { lists = false }
 }
 
 @Composable
@@ -1029,7 +1029,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Hint(state.playlistsError.orEmpty())
-            Button(playback::loadPlaylists, ButtonDefaults.shapes()) { Text("重试") }
+            Button(online::loadPlaylists, ButtonDefaults.shapes()) { Text("重试") }
         }
         lists == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
         else -> LazyColumn(

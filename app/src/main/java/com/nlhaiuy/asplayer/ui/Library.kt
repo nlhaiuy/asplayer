@@ -135,7 +135,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     val bottom = LocalBottomInset.current
 
     fun closeSearch() {
-        state.query = ""
+        library.setQuery("")
         searching = false
     }
     BackHandler(enabled = searchOpen) { closeSearch() }
