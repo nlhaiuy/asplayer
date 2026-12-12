@@ -149,7 +149,19 @@ data class PlayerState(
     val queueIndex: Int = 0,
 )
 
+/** 顶层导航意图：ViewModel 只发意图，返回栈由界面层（AppRoot）持有并直接操作，符合 Navigation 3 的做法。 */
+sealed interface NavIntent {
+    data class OpenWork(val key: String) : NavIntent
+    data object CloseWork : NavIntent
+    data object ShowOnline : NavIntent
+    data object ShowLocal : NavIntent
+    data class SetWorks(val keys: List<String>) : NavIntent
+}
+
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
+    /** 界面层注册的导航处理器；未注册时意图丢弃（界面重建间隙）。 */
+    var navigate: ((NavIntent) -> Unit)? = null
+
     private val store = (app as AsplayerApp).container.store
     private var controller: MediaController? = null
     private val controllerFuture = MediaController.Builder(
@@ -382,8 +394,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         site = source
         store.onlineSite = source
-        online = true
-        store.onlineMode = true
+        switchOnline(true)
         val browse = browses[source]
         if (browse != null) {
             if (browse.items.isEmpty() && !browse.loading) browse.show()
@@ -421,6 +432,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun switchOnline(value: Boolean) {
         online = value
         store.onlineMode = value
+        navigate?.invoke(if (value) NavIntent.ShowOnline else NavIntent.ShowLocal)
     }
 
     fun onlineFilter(
@@ -944,9 +956,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             closeOnlineWork()
             site = back.site
             store.onlineSite = back.site
-            switchOnline(false)
             openWorks.clear()
             openWorks.addAll(back.localWorks)
+            switchOnline(false)
+            navigate?.invoke(NavIntent.SetWorks(back.localWorks))
             return
         }
         selectSource(back.source, keepSeriesReturn = true)
@@ -1150,6 +1163,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (localBackStack.size > 20) localBackStack.removeAt(0)
         query = text
         openWorks.clear()
+        navigate?.invoke(NavIntent.SetWorks(emptyList()))
     }
 
     fun localBack() {
@@ -1157,6 +1171,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         query = previous
         openWorks.clear()
         openWorks.addAll(works)
+        navigate?.invoke(NavIntent.SetWorks(works))
     }
 
     private var trackKey: String? = null
@@ -1288,10 +1303,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun openWork(key: String) {
         openWorks.remove(key)
         openWorks.add(key)
+        navigate?.invoke(NavIntent.OpenWork(key))
     }
 
     fun closeWork() {
         if (openWorks.isNotEmpty()) openWorks.removeAt(openWorks.lastIndex)
+        navigate?.invoke(NavIntent.CloseWork)
     }
 
     // ---- 扫描与联网资料 ----

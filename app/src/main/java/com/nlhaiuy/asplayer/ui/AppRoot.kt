@@ -56,13 +56,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.nlhaiuy.asplayer.NavIntent
 import com.nlhaiuy.asplayer.PlayerViewModel
 import kotlinx.serialization.Serializable
 
@@ -90,41 +91,56 @@ private data object PickerKey : NavKey
 @Composable
 fun AppRoot(model: PlayerViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
-    var settings by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+
+    // Navigation 3 官方做法：返回栈是顶层导航的唯一事实来源，导航事件直接操作它。
+    // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上；
+    // ViewModel 只通过 NavIntent 发意图，不再持有顶层导航状态。
+    val backStack = rememberNavBackStack(
+        *buildList<NavKey> {
+            add(LibraryKey)
+            if (model.online) add(OnlineKey)
+        }.toTypedArray(),
+    )
+    fun pop(key: NavKey) { backStack.removeAll { it == key } }
+    fun push(key: NavKey) { if (backStack.lastOrNull() != key) backStack.add(key) }
+
+    DisposableEffect(model, backStack) {
+        model.navigate = { intent ->
+            when (intent) {
+                is NavIntent.OpenWork -> {
+                    pop(SettingsKey); pop(PickerKey)
+                    backStack.removeAll { it is WorkKey && it.key == intent.key }
+                    backStack.add(WorkKey(intent.key))
+                }
+                NavIntent.CloseWork -> {
+                    val index = backStack.indexOfLast { it is WorkKey }
+                    if (index >= 0) backStack.removeAt(index)
+                }
+                NavIntent.ShowOnline -> {
+                    pop(SettingsKey); pop(PickerKey)
+                    if (OnlineKey !in backStack) backStack.add(OnlineKey)
+                }
+                NavIntent.ShowLocal -> {
+                    pop(OnlineKey); pop(SettingsKey); pop(PickerKey)
+                }
+                is NavIntent.SetWorks -> {
+                    backStack.removeAll { it is WorkKey || it == OnlineKey || it == SettingsKey || it == PickerKey }
+                    backStack.addAll(intent.keys.map(::WorkKey))
+                }
+            }
+        }
+        onDispose { model.navigate = null }
+    }
+
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) {
             model.addRoot(it)
-            picking = false
+            pop(PickerKey)
         }
     }
-    val openWork = model.openWorks.lastOrNull()?.let(model::work)
-    val mini = model.state.track != null && !picking
+    val mini = model.state.track != null && backStack.lastOrNull() != PickerKey
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    // 返回栈由当前状态推导：音声库永远在底（保住列表滚动位置），在线页/作品页叠在其上，
-    // 设置与文件夹选择再叠一层。栈里至少两层时 NavDisplay 才会接管系统返回，
-    // 否则在在线页/作品页按返回会直接退出应用。
-    val backStack = rememberNavBackStack(LibraryKey)
-    val desired = buildList<NavKey> {
-        add(LibraryKey)
-        when {
-            model.online -> add(OnlineKey)
-            openWork != null -> add(WorkKey(openWork.key))
-        }
-        if (settings) add(SettingsKey)
-        if (picking) add(PickerKey)
-    }
-    LaunchedEffect(desired) {
-        // 只改动变化的尾部，保留下层页面的保存状态（滚动位置等）
-        val current = backStack.toList()
-        if (current != desired) {
-            val common = current.zip(desired).takeWhile { (a, b) -> a == b }.size
-            repeat(current.size - common) { backStack.removeAt(backStack.lastIndex) }
-            backStack.addAll(desired.drop(common))
-        }
-    }
 
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
@@ -133,8 +149,8 @@ fun AppRoot(model: PlayerViewModel) {
                     backStack = backStack,
                     onBack = {
                         when (backStack.lastOrNull()) {
-                            PickerKey -> picking = false
-                            SettingsKey -> settings = false
+                            PickerKey -> pop(PickerKey)
+                            SettingsKey -> pop(SettingsKey)
                             is WorkKey -> model.closeWork()
                             OnlineKey -> when {
                                 model.site == "asmr" && model.onlineWork != null -> model.backFromOnlineWork()
@@ -150,18 +166,18 @@ fun AppRoot(model: PlayerViewModel) {
                     ),
                     entryProvider = entryProvider {
                         entry<LibraryKey> {
-                            LibraryScreen(model, onSettings = { settings = true }) { picking = true }
+                            LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
                         }
-                        entry<OnlineKey> { OnlineHost(model) { settings = true } }
+                        entry<OnlineKey> { OnlineHost(model) { push(SettingsKey) } }
                         entry<WorkKey> { key ->
                             model.work(key.key)?.let { WorkScreen(model, it) }
-                                ?: LibraryScreen(model, onSettings = { settings = true }) { picking = true }
+                                ?: LibraryScreen(model, onSettings = { push(SettingsKey) }) { push(PickerKey) }
                         }
                         entry<SettingsKey> {
-                            SettingsScreen(model, { settings = false }) { picking = true }
+                            SettingsScreen(model, { pop(SettingsKey) }) { push(PickerKey) }
                         }
                         entry<PickerKey> {
-                            FolderPicker(model, { picking = false }) { systemPicker.launch(null) }
+                            FolderPicker(model, { pop(PickerKey) }) { systemPicker.launch(null) }
                         }
                     },
                 )
@@ -176,7 +192,7 @@ fun AppRoot(model: PlayerViewModel) {
                 ) { MiniPlayer(model) { expanded = true } }
             }
 
-            BackHandler(enabled = !expanded && !picking && !model.online && !settings && openWork == null && model.localBackStack.isNotEmpty()) { model.localBack() }
+            BackHandler(enabled = !expanded && backStack.lastOrNull() == LibraryKey && model.localBackStack.isNotEmpty()) { model.localBack() }
 
             AnimatedVisibility(
                 visible = expanded && model.state.track != null,
@@ -189,12 +205,10 @@ fun AppRoot(model: PlayerViewModel) {
                     onClose = { expanded = false },
                     onOpenWork = {
                         model.openWork(it)
-                        settings = false
                         expanded = false
                     },
                     onOpenOnline = {
                         model.state.track?.let { track -> model.openOnlineFromTrack(track.uri) }
-                        settings = false
                         expanded = false
                     },
                 )
