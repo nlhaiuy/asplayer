@@ -26,7 +26,7 @@ class OnlineException(message: String) : Exception(message)
  * asmr.one 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
  * 成功的那个记作首选。须在后台线程调用。
  */
-object OnlineClient {
+class OnlineClient(private val http: Http) {
     val defaults = listOf(
         "https://api.asmr-200.com/api",
         "https://api.asmr.one/api",
@@ -52,7 +52,7 @@ object OnlineClient {
                     .apply { token?.let { header("Authorization", "Bearer $it") } }
                     .method(method, body?.toRequestBody("application/json".toMediaType()))
                     .build()
-                Http.client(8, 20).newCall(request).execute().use { response ->
+                http.client(8, 20).newCall(request).execute().use { response ->
                     val code = response.code
                     if (code >= 500) {
                         failure = OnlineException("服务器暂时不可用（$code）")
@@ -158,7 +158,7 @@ object OnlineClient {
         call("/playlist/delete-playlist", "POST", Json.write(mapOf("id" to id)))
     }
 
-    const val POPULAR = "popular"
+    val POPULAR = "popular"
 
     /** 关键字为空时列出全部；支持 `$va:名字$`、`$tag:标签$`、`$circle:社团$` 等站内语法。 */
     fun works(page: Int, order: String, subtitleOnly: Boolean, keyword: String): OnlinePage {

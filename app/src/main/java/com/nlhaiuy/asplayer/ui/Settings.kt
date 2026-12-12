@@ -162,7 +162,7 @@ private fun CacheSection(model: PlayerViewModel) {
     androidx.compose.runtime.LaunchedEffect(tick) {
         sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val image = coil3.SingletonImageLoader.get(context).diskCache?.size ?: 0L
-            image to com.nlhaiuy.asplayer.playback.AudioCache.size(context)
+            image to model.audioCache.size(context)
         }
     }
     Section("缓存") {
@@ -180,7 +180,7 @@ private fun CacheSection(model: PlayerViewModel) {
                 coil3.SingletonImageLoader.get(context).memoryCache?.clear()
                 Thread {
                     coil3.SingletonImageLoader.get(context).diskCache?.clear()
-                    com.nlhaiuy.asplayer.playback.AudioCache.clear(context)
+                    model.audioCache.clear(context)
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
             }, ButtonDefaults.shapes()) { Text("清除") }

@@ -16,13 +16,13 @@ import java.io.IOException
 data class Release(val versionCode: Int, val name: String, val url: String)
 
 /** 阻塞式网络操作，须在后台线程调用。 */
-object ReleaseClient {
-    private const val SITE = "https://github.com/nlhaiuy/asplayer"
-    private const val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
+class ReleaseClient(private val http: Http) {
+    private val SITE = "https://github.com/nlhaiuy/asplayer"
+    private val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
 
     private fun open(url: String, followRedirects: Boolean = true, configure: Request.Builder.() -> Unit = {}): Response {
         val request = Request.Builder().url(url).header("User-Agent", "ASPlayer").apply(configure).build()
-        val client = Http.client(15, 30).newBuilder().followRedirects(followRedirects).build()
+        val client = http.client(15, 30).newBuilder().followRedirects(followRedirects).build()
         return client.newCall(request).execute()
     }
 

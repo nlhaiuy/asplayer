@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
-import com.nlhaiuy.asplayer.data.OnlineClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,7 +139,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-internal class Tile(val label: String, val icon: ImageVector, val coverId: Long?, val onClick: () -> Unit)
+internal class Tile(val label: String, val icon: ImageVector, val cover: String?, val onClick: () -> Unit)
 
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
@@ -262,13 +261,13 @@ private fun ButtonGroupScope.tileItem(
             Box(Modifier.drawBehind { drawRect(tileColor) }) {
                 // 封面换了、有了或没了都淡入淡出，不生硬跳变（和 Sona 一样用 Crossfade）
                 androidx.compose.animation.Crossfade(
-                    targetState = tile.coverId,
+                    targetState = tile.cover,
                     modifier = Modifier.matchParentSize(),
                     label = "tileCover",
                 ) { id ->
                     if (id != null) {
                         Box(Modifier.fillMaxSize().stretchedFromWidth(restingWidthPx)) {
-                            Cover(OnlineClient.cover(id), Modifier.matchParentSize(), corner = 0.dp)
+                            Cover(id, Modifier.matchParentSize(), corner = 0.dp)
                             Box(Modifier.matchParentSize().drawBehind { drawRect(tileColor.copy(alpha = 0.6f)) })
                         }
                     }

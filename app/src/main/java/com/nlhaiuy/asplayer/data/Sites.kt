@@ -28,12 +28,12 @@ interface Site {
     suspend fun detail(post: SitePost): SiteDetail?
 }
 
-object Sites {
-    val all: List<Site> = listOf(JapaneseSite, Asmr18Site)
+class Sites(client: JapaneseClient) {
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
-object JapaneseSite : Site {
+class JapaneseSite(private val client: JapaneseClient) : Site {
     override val key = "jp"
     override val name = "japaneseasmr"
     override val searchHint = "标题、RJ 号、社团、声优、标签"
@@ -58,13 +58,13 @@ object JapaneseSite : Site {
             is SiteQuery.Term -> JpQuery.Tag(query.path.removePrefix("tag/"), query.label)
         }
         val sort = JpSort.entries.firstOrNull { it.name == tab.key } ?: JpSort.Newest
-        val result = JapaneseClient.page(q, page, sort)
+        val result = client.page(q, page, sort)
         return SitePage(result.items.map(::post), result.hasNext)
     }
 
     override suspend fun detail(post: SitePost): SiteDetail? {
         val id = post.key.removePrefix("jp:").toIntOrNull() ?: return null
-        val d = JapaneseClient.post(id) ?: return null
+        val d = client.post(id) ?: return null
         val voices = d.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }
         return SiteDetail(
             title = d.title,
@@ -84,7 +84,7 @@ object JapaneseSite : Site {
     }
 }
 
-object Asmr18Site : Site {
+class Asmr18Site(private val client: JapaneseClient) : Site {
     override val key = "a18"
     override val name = "asmr18.fans"
     override val searchHint = "标题、RJ 号、社团、声优"
@@ -99,11 +99,11 @@ object Asmr18Site : Site {
             is SiteQuery.Term -> Asmr18Parser.pathUrl(query.path, page) to true
         }
         if (url == null) return SitePage(emptyList(), false)
-        val html = JapaneseClient.html(url) ?: return SitePage(emptyList(), false)
+        val html = client.html(url) ?: return SitePage(emptyList(), false)
         val result = Asmr18Parser.parseList(html)
         return if (paged) result else result.copy(hasNext = false)
     }
 
     override suspend fun detail(post: SitePost): SiteDetail? =
-        JapaneseClient.html(post.url)?.let { Asmr18Parser.parseDetail(it, post.url) }
+        client.html(post.url)?.let { Asmr18Parser.parseDetail(it, post.url) }
 }

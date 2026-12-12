@@ -30,7 +30,6 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nlhaiuy.asplayer.MainActivity
-import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,18 +69,19 @@ class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var store: Store
+    private val container get() = (application as com.nlhaiuy.asplayer.AsplayerApp).container
     private var lyrics: FloatingLyricsController? = null
     private var pausedAt = 0L
 
     override fun onCreate() {
         super.onCreate()
-        store = Store(this)
+        store = container.store
         PlaybackBus.floating.value = store.floating
         PlaybackBus.dsp.value = store.dsp
         PlaybackBus.hiRes.value = store.settings.hiRes
         player = createPlayer(PlaybackBus.hiRes.value)
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
-        lyrics = FloatingLyricsController(this, store, { player }, scope)
+        lyrics = FloatingLyricsController(this, store, container.library, container.scanner, { player }, scope)
         val activity = PendingIntent.getActivity(
             this,
             0,
@@ -102,7 +102,7 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
-        scope.launch(Dispatchers.IO) { LibraryRepository.load(this@PlaybackService) }
+        scope.launch(Dispatchers.IO) { container.library.load(this@PlaybackService) }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         scope.launch { monitor() }
         scope.launch { watchEnd() }
@@ -114,7 +114,7 @@ class PlaybackService : MediaSessionService() {
             .setEnableAudioOutputPlaybackParameters(hiRes)
             .setEnableDecoderFallback(true)
         val player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(AudioCache.factory(this)))
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(container.audioCache.factory(this)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -206,7 +206,7 @@ class PlaybackService : MediaSessionService() {
         prefetched = uri
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
-            val task = AudioCache.Prefetch(this@PlaybackService, uri)
+            val task = container.audioCache.Prefetch(this@PlaybackService, uri)
             val handle = coroutineContext[kotlinx.coroutines.Job]!!.invokeOnCompletion { task.cancel() }
             try {
                 task.run()
@@ -313,7 +313,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun markPlayed(uri: String) {
-        LibraryRepository.find(uri)?.let { store.markPlayed(it.workKey) }
+        container.library.find(uri)?.let { store.markPlayed(it.workKey) }
     }
 
     private fun finish(uri: String) {

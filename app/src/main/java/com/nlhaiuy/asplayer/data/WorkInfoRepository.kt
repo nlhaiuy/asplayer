@@ -11,10 +11,10 @@ import java.io.File
 import okhttp3.Request
 
 /** DLsite 作品资料与封面的获取和缓存。全部方法须在后台线程调用。 */
-object WorkInfoRepository {
+class WorkInfoRepository(private val http: Http) {
     enum class Result { OK, NOT_FOUND, FAILED }
 
-    private const val RETRY_MISSING_MS = 7 * 24 * 60 * 60 * 1000L
+    private val RETRY_MISSING_MS = 7 * 24 * 60 * 60 * 1000L
 
     private fun infoDir(context: Context) = File(context.filesDir, "info").apply { mkdirs() }
     private fun coverDir(context: Context) = File(context.filesDir, "covers").apply { mkdirs() }
@@ -59,7 +59,7 @@ object WorkInfoRepository {
         null
     }
 
-    private const val SERIES_TTL_MS = 24 * 60 * 60 * 1000L
+    private val SERIES_TTL_MS = 24 * 60 * 60 * 1000L
 
     /** 同一系列的全部作品（新的在前），一天内用缓存。失败或没有返回空列表。 */
     fun series(context: Context, titleId: String, locale: String): List<WorkInfo> = try {
@@ -117,7 +117,7 @@ object WorkInfoRepository {
             .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
             .header("Cookie", "adultchecked=1")
             .build()
-        return Http.client(10, 15).newCall(request).execute().use { response ->
+        return http.client(10, 15).newCall(request).execute().use { response ->
             when (response.code) {
                 200 -> response.body?.bytes()
                 404 -> null
