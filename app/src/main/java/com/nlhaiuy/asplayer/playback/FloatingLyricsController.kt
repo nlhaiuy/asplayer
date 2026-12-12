@@ -19,6 +19,8 @@ import kotlinx.coroutines.withContext
 class FloatingLyricsController(
     private val context: Context,
     private val store: Store,
+    private val library: LibraryRepository,
+    private val scanner: Scanner,
     private val currentPlayer: () -> Player,
     private val scope: CoroutineScope,
 ) {
@@ -67,7 +69,7 @@ class FloatingLyricsController(
     }
 
     private fun load(id: String) {
-        val track = LibraryRepository.find(id)
+        val track = library.find(id)
         val source = store.manualSubtitle(id)
             ?: track?.subtitleUri?.let { it to (track.subtitleName ?: "subtitle.vtt") }
         val key = "$id|${source?.first}"
@@ -78,7 +80,7 @@ class FloatingLyricsController(
         if (source == null) return
         loading = scope.launch {
             cues = withContext(Dispatchers.IO) {
-                Scanner.readText(context, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
+                scanner.readText(context, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
         }
     }

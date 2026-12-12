@@ -42,6 +42,7 @@ private const val PERMISSION_REQUEST = 1001
  * 自动模式下静默下载；有 Shizuku 权限时，等应用进入后台且没有播放再安装，避免打断使用。
  */
 class UpdateManager(
+    private val releaseClient: ReleaseClient,
     private val context: Context,
     private val scope: CoroutineScope,
     private val store: Store,
@@ -86,7 +87,7 @@ class UpdateManager(
     private fun restorePending() {
         if (!auto) return
         scope.launch {
-            val (name, apk) = withContext(Dispatchers.IO) { ReleaseClient.pending(context) } ?: return@launch
+            val (name, apk) = withContext(Dispatchers.IO) { releaseClient.pending(context) } ?: return@launch
             if (state == UpdateState.Idle) {
                 state = UpdateState.Ready(name, apk)
                 prompt = true
@@ -183,7 +184,7 @@ class UpdateManager(
             val pending = (previous as? UpdateState.Ready)?.takeIf { !manual }
             if (pending == null) state = UpdateState.Checking
             try {
-                val release = withContext(Dispatchers.IO) { ReleaseClient.latest() }
+                val release = withContext(Dispatchers.IO) { releaseClient.latest() }
                 store.lastUpdateCheck = System.currentTimeMillis()
                 if (release == null || release.versionCode <= BuildConfig.VERSION_CODE) {
                     state = UpdateState.UpToDate
@@ -193,7 +194,7 @@ class UpdateManager(
                 if (pendingCode != null && release.versionCode <= pendingCode) return@launch
                 state = UpdateState.Downloading(0f)
                 val apk = withContext(Dispatchers.IO) {
-                    ReleaseClient.download(context, release) { progress ->
+                    releaseClient.download(context, release) { progress ->
                         scope.launch {
                             if (state is UpdateState.Downloading) state = UpdateState.Downloading(progress)
                         }

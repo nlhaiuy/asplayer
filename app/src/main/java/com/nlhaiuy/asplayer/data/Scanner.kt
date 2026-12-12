@@ -22,7 +22,7 @@ import java.security.MessageDigest
  * 递归扫描用户添加的目录。须在后台线程调用。
  * 根目录是绝对路径时直接读文件；是 content 地址时走系统文件访问框架。
  */
-object Scanner {
+class Scanner {
     private data class Entry(val id: String, val name: String, val isDir: Boolean, val size: Long, val modified: Long)
 
     private class Run(val context: Context, val previous: Map<String, Track>) {

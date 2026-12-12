@@ -274,7 +274,7 @@ private fun ChallengeDialog(address: String, onPassed: () -> Unit, onClose: () -
                         WebView(context).apply {
                             @Suppress("SetJavaScriptEnabled")
                             settings.javaScriptEnabled = true
-                            settings.userAgentString = JapaneseClient.userAgent()
+                            settings.userAgentString = model.japaneseClient.userAgent()
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, finished: String) {
                                     val title = view.title.orEmpty()

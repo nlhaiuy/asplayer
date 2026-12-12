@@ -154,7 +154,15 @@ data class OnlineTarget(val site: String, val workId: Long? = null, val postKey:
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val store = (app as AsplayerApp).container.store
+    private val container = (app as AsplayerApp).container
+    private val store = container.store
+    val onlineClient = container.onlineClient
+    val japaneseClient = container.japaneseClient
+    val audioCache = container.audioCache
+    val scanner = container.scanner
+    private val workInfo = container.workInfo
+    private val library = container.library
+    private val sites = container.sites
     private var controller: MediaController? = null
     private val controllerFuture = MediaController.Builder(
         app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
@@ -216,7 +224,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var onlineProgress by mutableStateOf("marked")
         private set
     private val favoritesController = FavoritesController(
-        store, viewModelScope,
+        onlineClient, store, viewModelScope,
         account = { account },
         catalog = { onlineCatalog },
         readRules = { Rules(settings.blockWords, settings.allowWords, seriesFavorites.toMap()) },
@@ -241,7 +249,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun loadCatalog() {
         if (onlineCatalog != null || account == null || onlineCatalogJob?.isActive == true) return
         onlineCatalogJob = viewModelScope.launch {
-            onlineCatalog = runCatching { withContext(Dispatchers.IO) { OnlineClient.catalog() } }.getOrNull()
+            onlineCatalog = runCatching { withContext(Dispatchers.IO) { onlineClient.catalog() } }.getOrNull()
             resolveFavorites()
         }
     }
@@ -313,7 +321,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun loadSeries(titleId: String, code: String) {
         if (titleId in seriesWorks) return
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { WorkInfoRepository.series(getApplication(), titleId, localeOf(code)) }
+            val list = withContext(Dispatchers.IO) { workInfo.series(getApplication(), titleId, localeOf(code)) }
             if (list.isNotEmpty()) seriesWorks[titleId] = list
         }
     }
@@ -330,16 +338,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         noteTileCover("history", historyWorks().firstOrNull()?.id)
-        OnlineClient.token = store.onlineToken
-        OnlineClient.preferred = store.onlineHost
-        JapaneseClient.init(getApplication())
-        syncFavorites()
+        onlineClient.token = store.onlineToken
+        onlineClient.preferred = store.onlineHost
+                syncFavorites()
     }
 
     /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    private val browses = Sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, hide = ::isHidden) }
+    private val browses = sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, hide = ::isHidden) }
 
     /** 网页抓取站点的浏览状态；asmr.one 没有。 */
     fun browse(key: String): SiteBrowse? = browses[key]
@@ -410,13 +417,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             message = "这部作品没有可播放的音频"
             return
         }
-        LibraryRepository.register(tracks)
+        library.register(tracks)
         tracks.forEach { sitePosts[it.uri] = siteKey to post }
         play(tracks, 0)
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
     }
 
-    val onlineHost: String get() = OnlineClient.preferred ?: OnlineClient.defaults.first()
+    val onlineHost: String get() = onlineClient.preferred ?: onlineClient.defaults.first()
 
     fun switchOnline(value: Boolean) {
         online = value
@@ -540,11 +547,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             },
             fetch = { page ->
                 when (source) {
-                    "favorites" -> OnlineClient.playlistWorks(favoriteList(), page)
-                    "marks" -> OnlineClient.reviews(page, progress)
-                    "playlist" -> OnlineClient.playlistWorks(list?.id ?: return@OnlineMediator OnlinePage(emptyList(), 0), page)
-                    else -> OnlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
-                }.also { store.onlineHost = OnlineClient.preferred }
+                    "favorites" -> onlineClient.playlistWorks(favoriteList(), page)
+                    "marks" -> onlineClient.reviews(page, progress)
+                    "playlist" -> onlineClient.playlistWorks(list?.id ?: return@OnlineMediator OnlinePage(emptyList(), 0), page)
+                    else -> onlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
+                }.also { store.onlineHost = onlineClient.preferred }
             },
         )
         return androidx.paging.Pager(
@@ -584,7 +591,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             PROGRESS.forEach { (key, _) ->
                 launch {
-                    runCatching { withContext(Dispatchers.IO) { OnlineClient.reviews(1, key).total } }
+                    runCatching { withContext(Dispatchers.IO) { onlineClient.reviews(1, key).total } }
                         .onSuccess { progressCounts[key] = it }
                 }
             }
@@ -598,13 +605,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         playlistsError = null
         viewModelScope.launch {
             try {
-                val loaded = withContext(Dispatchers.IO) { OnlineClient.playlists() }
+                val loaded = withContext(Dispatchers.IO) { onlineClient.playlists() }
                 playlists = loaded
                 val shown = loaded.filter { !it.system && it.count > 0 }
                 shown.forEach { list ->
                     if (list.coverWork > 0) playlistCovers[list.id] = list.coverWork
                     else if (list.id !in playlistCovers) launch {
-                        runCatching { withContext(Dispatchers.IO) { OnlineClient.playlistWorks(list.id, 1) } }
+                        runCatching { withContext(Dispatchers.IO) { onlineClient.playlistWorks(list.id, 1) } }
                             .getOrNull()?.works?.firstOrNull()?.let {
                                 playlistCovers[list.id] = it.id
                                 // 目录里的封面慢一步才取到：正好是当前打开的目录，就把卡片封面换成它
@@ -623,7 +630,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 默认收藏夹（站内的“标记”列表）。 */
-    private fun favoriteList(): String = favoriteId ?: OnlineClient.playlists()
+    private fun favoriteList(): String = favoriteId ?: onlineClient.playlists()
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
         ?: throw OnlineException("找不到收藏夹")
 
@@ -660,7 +667,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             browses[key]?.open(post)
             return OnlineTarget(key, postKey = post.key)
         }
-        val code = LibraryRepository.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
+        val code = library.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
         if (!online) switchOnline(true)
         return OnlineTarget("asmr", workId = id)
@@ -693,7 +700,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.onlineInfo) return
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
-                WorkInfoRepository.info(getApplication(), work.code, localeOf(work.code))
+                workInfo.info(getApplication(), work.code, localeOf(work.code))
             }
             if (onlineWork?.id == work.id) onlineInfo = info
         }
@@ -703,9 +710,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
             try {
-                val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
+                val nodes = withContext(Dispatchers.IO) { onlineClient.tracks(work.id) }
                 if (onlineWork?.id != work.id) return@launch
-                onlineGroups = OnlineTracks.groups(work, nodes, OnlineClient.cover(work.id))
+                onlineGroups = OnlineTracks.groups(work, nodes, onlineClient.cover(work.id))
                 onlineImages = OnlineTracks.images(nodes).map { it.url }
             } catch (e: CancellationException) {
                 throw e
@@ -720,7 +727,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
             try {
-                val work = withContext(Dispatchers.IO) { OnlineClient.work(id) }
+                val work = withContext(Dispatchers.IO) { onlineClient.work(id) }
                 if (work != null) openOnlineWork(work) else message = "站内没有这个版本"
             } catch (e: CancellationException) {
                 throw e
@@ -762,13 +769,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val job = lookupJobs.getOrPut(code) {
             viewModelScope.async {
                 val asmr = withContext(Dispatchers.IO) {
-                    kotlinx.coroutines.withTimeoutOrNull(ASMR_TIMEOUT_MS) { runCatching { OnlineClient.work(id) }.getOrNull() }
+                    kotlinx.coroutines.withTimeoutOrNull(ASMR_TIMEOUT_MS) { runCatching { onlineClient.work(id) }.getOrNull() }
                 }
                 if (asmr != null) return@async listOf(SeriesHit(code, "asmr", "asmr.one", work = asmr))
                 // 各站点的错误和超时只当作“这次没查到”，不缓存成“没有”，下次还会再查
                 var unsure = false
                 val found = kotlinx.coroutines.coroutineScope {
-                    Sites.all.map { site ->
+                    sites.all.map { site ->
                         async {
                             val result = kotlinx.coroutines.withTimeoutOrNull(SITE_TIMEOUT_MS) {
                                 runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items }
@@ -843,7 +850,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadMarks(work: OnlineWork) {
         viewModelScope.launch {
             try {
-                val marks = withContext(Dispatchers.IO) { OnlineClient.marks(work.id) }
+                val marks = withContext(Dispatchers.IO) { onlineClient.marks(work.id) }
                 if (onlineWork?.id == work.id) workMarks = marks
             } catch (e: CancellationException) {
                 throw e
@@ -872,7 +879,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setProgress(work: OnlineWork, progress: String?) =
-        mutateMarks(work, { it.copy(progress = progress) }) { OnlineClient.setProgress(work.id, progress) }
+        mutateMarks(work, { it.copy(progress = progress) }) { onlineClient.setProgress(work.id, progress) }
 
     fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
         val has = workMarks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
@@ -880,7 +887,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             work,
             { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
         ) {
-            if (has) OnlineClient.removeFromPlaylist(list.id, work.id) else OnlineClient.addToPlaylist(list.id, work.code)
+            if (has) onlineClient.removeFromPlaylist(list.id, work.id) else onlineClient.addToPlaylist(list.id, work.code)
         }
     }
 
@@ -895,7 +902,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val created = withContext(Dispatchers.IO) {
-                    OnlineClient.createPlaylist(name.trim()).also { if (work != null) OnlineClient.addToPlaylist(it.id, work.code) }
+                    onlineClient.createPlaylist(name.trim()).also { if (work != null) onlineClient.addToPlaylist(it.id, work.code) }
                 }
                 if (work != null) workMarks = workMarks?.let { it.copy(lists = it.lists + (created to true)) }
                 playlists = null
@@ -911,7 +918,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePlaylist(list: OnlinePlaylist) {
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { OnlineClient.deletePlaylist(list.id) }
+                withContext(Dispatchers.IO) { onlineClient.deletePlaylist(list.id) }
                 playlists = playlists?.filter { it.id != list.id }
             } catch (e: CancellationException) {
                 throw e
@@ -928,15 +935,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun playOnline(group: OnlineGroup, index: Int) {
-        LibraryRepository.register(group.tracks)
+        library.register(group.tracks)
         onlineWork?.let { store.onlineResume = Json.write(mapOf("work" to it.toMap(), "group" to group.path)) }
         play(group.tracks, index)
     }
 
     /** 返回错误提示，成功时为 null。 */
     suspend fun login(name: String, password: String): String? = try {
-        val result = withContext(Dispatchers.IO) { OnlineClient.login(name.trim(), password) }
-        OnlineClient.token = result.token
+        val result = withContext(Dispatchers.IO) { onlineClient.login(name.trim(), password) }
+        onlineClient.token = result.token
         store.onlineToken = result.token
         store.onlineUser = result.name
         account = result.name
@@ -953,7 +960,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        OnlineClient.token = null
+        onlineClient.token = null
         store.onlineToken = null
         store.onlineUser = null
         account = null
@@ -967,7 +974,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOnlineHost(address: String) {
         val value = address.trim().trimEnd('/').takeIf { it.startsWith("http") }
-        OnlineClient.preferred = value
+        onlineClient.preferred = value
         store.onlineHost = value
         expireOnline()
     }
@@ -1036,7 +1043,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    val updates = UpdateManager(app, viewModelScope, store) { state.playing }
+    val updates = UpdateManager(container.releaseClient, app, viewModelScope, store) { state.playing }
 
     init {
         runCatching {
@@ -1081,7 +1088,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 先读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
     private suspend fun loadLibrary() {
-        val cached = withContext(Dispatchers.IO) { LibraryRepository.load(getApplication()) }
+        val cached = withContext(Dispatchers.IO) { library.load(getApplication()) }
         snapshot = cached
         rebuild().join()
         loading = false
@@ -1110,8 +1117,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val built = LibraryBuilder.works(source.tracks, source.extras)
         val codes = built.associate { it.key to (store.boundCode(it.key) ?: it.code) }
         val known = codes.values.filterNotNull().distinct()
-        val infos = if (online) WorkInfoRepository.cachedAll(context, known, locale) else emptyMap()
-        val onlineCovers = if (online) WorkInfoRepository.covers(context, known) else emptyMap()
+        val infos = if (online) workInfo.cachedAll(context, known, locale) else emptyMap()
+        val onlineCovers = if (online) workInfo.covers(context, known) else emptyMap()
         val images = source.extras.filter { it.kind == ExtraKind.IMAGE }.groupBy { it.folderPath }
         val byTrack = HashMap<String, WorkItem>()
         val covers = HashMap<String, String>()
@@ -1139,7 +1146,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
-    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: siteCovers[uri] ?: LibraryRepository.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: siteCovers[uri] ?: library.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
     /** 只维护 openWorks 镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
@@ -1165,14 +1172,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 scanAgain = false
                 val target = roots
                 val previous = snapshot
-                val result = withContext(Dispatchers.IO) { Scanner.scan(getApplication(), target, previous) }
+                val result = withContext(Dispatchers.IO) { scanner.scan(getApplication(), target, previous) }
                 if (target != roots) {
                     scanAgain = true
                     continue
                 }
                 if (result != snapshot) {
                     snapshot = result
-                    withContext(Dispatchers.IO) { LibraryRepository.save(getApplication(), result) }
+                    withContext(Dispatchers.IO) { library.save(getApplication(), result) }
                     rebuild().join()
                 }
             } while (scanAgain)
@@ -1190,22 +1197,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val context = getApplication<Application>()
             val codes = works.mapNotNull { it.code }.distinct()
             val pending = withContext(Dispatchers.IO) {
-                codes.filter { WorkInfoRepository.needsFetch(context, it, localeOf(it)) }
+                codes.filter { workInfo.needsFetch(context, it, localeOf(it)) }
             }
             if (pending.isEmpty()) return@launch
             fetching = true
             var failures = 0
             var fetched = 0
             for (code in pending) {
-                when (withContext(Dispatchers.IO) { WorkInfoRepository.fetch(context, code, localeOf(code)) }) {
-                    WorkInfoRepository.Result.OK -> {
+                when (withContext(Dispatchers.IO) { workInfo.fetch(context, code, localeOf(code)) }) {
+                    workInfo.Result.OK -> {
                         failures = 0
                         // 分批刷新界面，避免大量作品时反复重建
                         if (++fetched % 4 == 1) rebuild().join()
                     }
-                    WorkInfoRepository.Result.NOT_FOUND -> failures = 0
+                    workInfo.Result.NOT_FOUND -> failures = 0
                     // 连续失败多半是连不上，下次再试
-                    WorkInfoRepository.Result.FAILED -> if (++failures >= 3) break
+                    workInfo.Result.FAILED -> if (++failures >= 3) break
                 }
                 delay(300)
             }
@@ -1221,15 +1228,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             fetching = true
             val result = withContext(Dispatchers.IO) {
-                WorkInfoRepository.forget(getApplication(), code)
-                WorkInfoRepository.fetch(getApplication(), code, locale)
+                workInfo.forget(getApplication(), code)
+                workInfo.fetch(getApplication(), code, locale)
             }
             rebuild()
             fetching = false
             message = when (result) {
-                WorkInfoRepository.Result.OK -> null
-                WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
-                WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
+                workInfo.Result.OK -> null
+                workInfo.Result.NOT_FOUND -> "DLsite 上找不到 $code"
+                workInfo.Result.FAILED -> "无法连接 DLsite"
             }
         }
     }
@@ -1315,7 +1322,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun readText(uri: String): String? =
-        withContext(Dispatchers.IO) { Scanner.readText(getApplication(), uri) }
+        withContext(Dispatchers.IO) { scanner.readText(getApplication(), uri) }
 
     // ---- 播放 ----
 
@@ -1326,7 +1333,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun refresh() {
         val c = controller ?: return
         val uri = c.currentMediaItem?.mediaId
-        val track = uri?.let(LibraryRepository::find)
+        val track = uri?.let(library::find)
         state = PlayerState(
             track = track,
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
@@ -1350,7 +1357,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         header = null
         if (track == null) return
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { Scanner.header(getApplication(), track.uri) }
+            val loaded = withContext(Dispatchers.IO) { scanner.header(getApplication(), track.uri) }
             if (trackKey == track.uri) header = loaded
         }
     }
@@ -1367,7 +1374,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (source == null) return
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                Scanner.readText(getApplication(), source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
+                scanner.readText(getApplication(), source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
             if (key == subtitleKey) cues = loaded
         }
@@ -1433,12 +1440,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         restoreJob = viewModelScope.launch {
             try {
                 val groups = withContext(Dispatchers.IO) {
-                    OnlineTracks.groups(work, OnlineClient.tracks(work.id), OnlineClient.cover(work.id))
+                    OnlineTracks.groups(work, onlineClient.tracks(work.id), onlineClient.cover(work.id))
                 }
                 val group = groups.firstOrNull { it.path == path } ?: return@launch
                 val c = controller ?: return@launch
                 if (c.mediaItemCount > 0) return@launch
-                LibraryRepository.register(group.tracks)
+                library.register(group.tracks)
                 val index = group.tracks.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
                 store.queue = group.tracks.map { it.uri }
                 c.setMediaItems(group.tracks.map(::mediaItem), index, startPosition(group.tracks[index].uri))
@@ -1522,7 +1529,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         saveQueue()
     }
 
-    fun trackByUri(uri: String): Track? = LibraryRepository.find(uri)
+    fun trackByUri(uri: String): Track? = library.find(uri)
 
     fun toggle() {
         val c = controller ?: return
@@ -1616,7 +1623,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                     }
-                    walk(OnlineClient.tracks(id), "")
+                    walk(onlineClient.tracks(id), "")
                     // 与当前曲目同名的排前面
                     val base = Files.base(track.fileName)
                     list.sortedWith(

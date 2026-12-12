@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.runtime.produceState
 import com.nlhaiuy.asplayer.core.AudioHeader
-import com.nlhaiuy.asplayer.data.Scanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.Context
@@ -185,7 +184,7 @@ private fun TagSection(model: PlayerViewModel, track: Track) {
 internal fun TrackInfoSheet(model: PlayerViewModel, track: Track, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val header by produceState<AudioHeader?>(null, track.uri) {
-        value = withContext(Dispatchers.IO) { Scanner.header(context, track.uri) }
+        value = withContext(Dispatchers.IO) { model.scanner.header(context, track.uri) }
     }
     Sheet("歌曲信息", onDismiss) {
         SelectionContainer {

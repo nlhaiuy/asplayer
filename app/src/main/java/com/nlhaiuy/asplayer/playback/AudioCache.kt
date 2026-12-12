@@ -19,7 +19,7 @@ import java.io.File
 
 /** 在线音频的磁盘缓存：听过的、预加载的都存在这里，最多 2 GB，超出后删最久没用的。 */
 @OptIn(UnstableApi::class)
-object AudioCache {
+class AudioCache {
     private const val LIMIT = 2L * 1024 * 1024 * 1024
     private const val PREFETCH_BYTES = 8L * 1024 * 1024
 
@@ -74,7 +74,7 @@ object AudioCache {
     }
 
     /** 把一个地址开头的一段（约 8 MB）下载进缓存。run() 会阻塞，cancel() 可以从别的线程中断。 */
-    class Prefetch(context: Context, uri: String) {
+    inner class Prefetch(context: Context, uri: String) {
         private val writer = CacheWriter(
             cached(context).createDataSource(),
             DataSpec.Builder().setUri(Uri.parse(uri)).setLength(PREFETCH_BYTES).build(),

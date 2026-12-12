@@ -32,18 +32,14 @@ class JapaneseException(message: String) : Exception(message)
  * 就改用后台 WebView 加载，让它的脚本验证自己跑完再取回网页；还不行就抛 [JapaneseChallenge]，
  * 由界面打开可见的 WebView 让人通过验证。
  */
-object JapaneseClient {
+class JapaneseClient(context: Context, private val http: Http) {
+    private val context: Context = context.applicationContext
     private const val CHALLENGE_TITLE = "Just a moment..."
 
-    private lateinit var context: Context
 
     /** 一旦被拦过，之后的网页都直接走 WebView（它带着通过验证后的 cookie）。 */
     @Volatile
     private var viaBrowser = false
-
-    fun init(app: Context) {
-        context = app.applicationContext
-    }
 
     /** WebView 与请求共用的 User-Agent：去掉 “; wv”，Cloudflare 对内嵌浏览器更宽松，且放行 cookie 只认拿到它的那个 UA。 */
     @SuppressLint("SetJavaScriptEnabled")
@@ -84,7 +80,7 @@ object JapaneseClient {
             .header("User-Agent", userAgent())
             .header("Accept", "text/html,application/xhtml+xml")
             .build()
-        return Http.client(10, 20).newCall(request).execute().use { response ->
+        return http.client(10, 20).newCall(request).execute().use { response ->
             when {
                 response.code == 404 -> Plain.NotFound
                 response.code == 403 && response.header("cf-mitigated") == "challenge" -> Plain.Challenged

@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
  * - 之后：本地有未上传的改动且更新时间不早于云端就上传，否则采用云端。
  */
 class FavoriteSync(
+    private val client: OnlineClient,
     private val store: Store,
     private val scope: CoroutineScope,
     private val read: () -> List<Favorite>,
@@ -35,7 +36,7 @@ class FavoriteSync(
 
     /** 登录后、启动时调用；失败时保持原状，下次再试。 */
     suspend fun sync(account: String) = lock.withLock {
-        val shards = withContext(Dispatchers.IO) { OnlineClient.syncShards() }
+        val shards = withContext(Dispatchers.IO) { client.syncShards() }
         val remote = FavoriteCodec.decode(shards.map { it.description })
         val local = read()
         val localRules = readRules()
@@ -72,20 +73,20 @@ class FavoriteSync(
 
     suspend fun flush(account: String) = lock.withLock {
         if (!store.favoritesDirty) return@withLock
-        val ids = withContext(Dispatchers.IO) { OnlineClient.syncShards() }.map { it.id }
+        val ids = withContext(Dispatchers.IO) { client.syncShards() }.map { it.id }
         push(account, read(), readRules(), store.favoritesAt, ids)
     }
 
     private suspend fun push(account: String, list: List<Favorite>, rules: Rules, at: Long, existing: List<String>) {
         val shards = FavoriteCodec.encode(list, rules, at)
         withContext(Dispatchers.IO) {
-            val current = OnlineClient.syncShards().associateBy { it.id }
+            val current = client.syncShards().associateBy { it.id }
             shards.forEachIndexed { i, text ->
                 val id = existing.getOrNull(i)
-                if (id == null) OnlineClient.createPlaylist(FavoriteCodec.shardName(i), text, 0)
-                else if (current[id]?.description != text) OnlineClient.editPlaylist(id, FavoriteCodec.shardName(i), text, 0)
+                if (id == null) client.createPlaylist(FavoriteCodec.shardName(i), text, 0)
+                else if (current[id]?.description != text) client.editPlaylist(id, FavoriteCodec.shardName(i), text, 0)
             }
-            existing.drop(shards.size).forEach { runCatching { OnlineClient.deletePlaylist(it) } }
+            existing.drop(shards.size).forEach { runCatching { client.deletePlaylist(it) } }
         }
         // 上传途中又改了收藏的话，保持“未上传”，让后面排队的那次再传
         finish(account, at, clearDirty = store.favoritesAt == at)

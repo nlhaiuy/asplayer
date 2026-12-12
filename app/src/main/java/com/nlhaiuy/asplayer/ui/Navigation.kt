@@ -41,6 +41,10 @@ data object SettingsKey : NavKey
 @Serializable
 data object PickerKey : NavKey
 
+/** 正在播放全屏页目的地。 */
+@Serializable
+data object NowPlayingKey : NavKey
+
 /**
  * 顶层导航的唯一入口（Navigation 3 教科书做法）：返回栈由界面层持有，
  * 各页面拿到 [Navigator] 后在导航事件发生处直接操作它；
@@ -60,8 +64,11 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
     fun popTop(): NavKey? =
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
 
+    fun openNowPlaying() = push(NowPlayingKey)
+    fun closeNowPlaying() = pop(NowPlayingKey)
+
     fun openWork(key: String) {
-        pop(SettingsKey); pop(PickerKey)
+        pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
         backStack.removeAll { it is WorkKey && it.key == key }
         backStack.add(WorkKey(key))
     }
@@ -75,7 +82,7 @@ class Navigator(private val backStack: NavBackStack<NavKey>) {
 
     /** 进入在线列表：栈上还没有在线目的地时叠一个，已有则不动（详情/搜索层保留）。 */
     fun showOnline() {
-        pop(SettingsKey); pop(PickerKey)
+        pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
         if (backStack.none { it is OnlineKey }) backStack.add(OnlineKey())
     }
 

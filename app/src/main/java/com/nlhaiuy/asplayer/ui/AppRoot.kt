@@ -3,7 +3,6 @@ package com.nlhaiuy.asplayer.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,8 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -85,7 +82,6 @@ private fun Page(content: @Composable () -> Unit) {
 @Composable
 fun AppRoot(model: PlayerViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.flushFavorites() }
-    var expanded by rememberSaveable { mutableStateOf(false) }
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
@@ -104,7 +100,7 @@ fun AppRoot(model: PlayerViewModel) {
             navigator.closePicker()
         }
     }
-    val mini = model.state.track != null && navigator.top != PickerKey
+    val mini = model.state.track != null && navigator.top != PickerKey && navigator.top != NowPlayingKey
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Surface(Modifier.fillMaxSize()) {
@@ -168,6 +164,24 @@ fun AppRoot(model: PlayerViewModel) {
                         entry<PickerKey> {
                             Page { FolderPicker(model, { navigator.closePicker() }) { systemPicker.launch(null) } }
                         }
+                        entry<NowPlayingKey> {
+                            Page {
+                                NowPlaying(
+                                    model,
+                                    onClose = { navigator.closeNowPlaying() },
+                                    onOpenWork = { model.openWork(it); navigator.openWork(it) },
+                                    onOpenOnline = {
+                                        model.state.track?.let { track ->
+                                            model.openOnlineFromTrack(track.uri)?.let { target ->
+                                                navigator.showOnline()
+                                                target.workId?.let { navigator.openOnlineWork(it) }
+                                                target.postKey?.let { navigator.openSiteWork(target.site, it) }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     },
                 )
             }
@@ -178,34 +192,9 @@ fun AppRoot(model: PlayerViewModel) {
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
                         .navigationBarsPadding(),
-                ) { MiniPlayer(model) { expanded = true } }
+                ) { MiniPlayer(model) { navigator.openNowPlaying() } }
             }
 
-            AnimatedVisibility(
-                visible = expanded && model.state.track != null,
-                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-                exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-            ) {
-                BackHandler { expanded = false }
-                NowPlaying(
-                    model,
-                    onClose = { expanded = false },
-                    onOpenWork = {
-                        model.openWork(it); navigator.openWork(it)
-                        expanded = false
-                    },
-                    onOpenOnline = {
-                        model.state.track?.let { track ->
-                            model.openOnlineFromTrack(track.uri)?.let { target ->
-                                navigator.showOnline()
-                                target.workId?.let { navigator.openOnlineWork(it) }
-                                target.postKey?.let { navigator.openSiteWork(target.site, it) }
-                            }
-                        }
-                        expanded = false
-                    },
-                )
-            }
         }
     }
 

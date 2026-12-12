@@ -128,7 +128,6 @@ import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
-import com.nlhaiuy.asplayer.data.OnlineClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -143,7 +142,7 @@ private val TILES = listOf(
 
 private val ORDERS = listOf(
     "release" to "最新",
-    OnlineClient.POPULAR to "热门",
+    "popular" to "热门",
     "dl_count" to "销量",
     "rate_average_2dp" to "评分",
 )
@@ -293,7 +292,7 @@ private fun OnlineScreen(model: PlayerViewModel, navigator: Navigator, onSetting
             }
             ShortcutRow(
                 TILES.map { (source, label, icon) ->
-                    Tile(label, icon, model.tileCovers[source]) {
+                    Tile(label, icon, model.tileCovers[source]?.let(model.onlineClient::cover)) {
                         when {
                             source != "discover" && source != "history" && model.account == null -> account = true
                             else -> { model.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source)) }
@@ -594,7 +593,7 @@ private fun WorkGrid(
             val work = (if (local != null) local[index] else paging!![index]) ?: return@items
             Column(Modifier.animateItem().clickable { model.openOnlineWork(work); navigator.openOnlineWork(work.id) }) {
                 Box {
-                    Cover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
+                    Cover(model.onlineClient.cover(work.id), Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 20.dp)
                     work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                     // 编号（有字幕时后面带图标）在左下，销量和评分叠在右下，下面只留标题和社团
                     Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -696,7 +695,7 @@ private fun OnlineWorkScreen(model: PlayerViewModel, navigator: Navigator, work:
         },
     ) {
         item {
-            DetailCover(OnlineClient.cover(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
+            DetailCover(model.onlineClient.cover(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1042,7 +1041,7 @@ private fun PlaylistList(model: PlayerViewModel, navigator: Navigator) {
                 ) {
                     val coverId = if (list.system) null else model.playlistCovers[list.id]
                     if (coverId != null) {
-                        Cover(OnlineClient.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
+                        Cover(model.onlineClient.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
                     } else Box(
                         Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
                         Alignment.Center,

@@ -21,6 +21,7 @@ paging = "3.5.3"
 room = "2.8.5"
 ksp = "2.3.13"
 color-utilities = "5.0.1"
+profileinstaller = "1.4.1"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -57,6 +58,7 @@ room-paging = { module = "androidx.room:room-paging", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "color-utilities" }
 junit = { module = "junit:junit", version.ref = "junit" }
+profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

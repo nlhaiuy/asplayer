@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
  * 与账号、目录、黑白名单的联系都通过回调，避免和 ViewModel 互相引用。
  */
 class FavoritesController(
+    private val client: com.nlhaiuy.asplayer.data.OnlineClient,
     private val store: Store,
     private val scope: CoroutineScope,
     private val account: () -> String?,
@@ -48,7 +49,7 @@ class FavoritesController(
 
     /** 收藏的云端同步：本地为准，登录、启动和每次改动后对齐。 */
     private val favoriteSync = FavoriteSync(
-        store, scope,
+        client, store, scope,
         read = { favorites.toList() },
         readRules = readRules,
         replace = { list, rules ->
