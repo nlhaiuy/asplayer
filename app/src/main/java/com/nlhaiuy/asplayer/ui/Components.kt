@@ -803,7 +803,6 @@ internal fun androidx.compose.material3.ButtonGroupScope.item(content: @Composab
 internal fun androidx.compose.material3.ButtonGroupScope.iconItem(onClick: () -> Unit, content: @Composable () -> Unit) =
     customItem(
         buttonGroupContent = {
-            val state by online.uiState.collectAsStateWithLifecycle()
             val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             IconButton(onClick, IconButtonDefaults.shapes(), Modifier.animateWidth(source), interactionSource = source) { content() }
         },
