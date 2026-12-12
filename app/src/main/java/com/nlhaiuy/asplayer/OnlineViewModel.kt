@@ -200,8 +200,10 @@ class OnlineViewModel(
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
     private var pendingWorkId: Long? = null
     private var catalogJob: Job? = null
-    private var progressCountsJob: Job? = null
-    private var progressCountsAt = 0L
+    // 进度计数按分类分别记在途与时间：旧实现全有全无缓存，任一分类失败/
+    // 未齐就整批重发 5 次，且当前分类与列表分页的 review 重复请求同一份数据
+    private val progressCountsInFlight = HashSet<String>()
+    private val progressCountsAt = HashMap<String, Long>()
     private var playlistsJob: Job? = null
     private var playlistsAt = 0L
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
@@ -414,7 +416,13 @@ class OnlineViewModel(
             fetch = { page ->
                 when (source) {
                     "favorites" -> onlineRepo.client.playlistWorks(favoriteList(), page)
-                    "marks" -> onlineRepo.client.reviews(page, progress)
+                    "marks" -> onlineRepo.client.reviews(page, progress).also { result ->
+                        // 当前分类总数直接用分页结果，计数不再为它重复发 review
+                        if (page == 1) {
+                            progressCountsAt[progress] = System.currentTimeMillis()
+                            update { it.copy(progressCounts = it.progressCounts + (progress to result.total)) }
+                        }
+                    }
                     "playlist" -> onlineRepo.client.playlistWorks(list?.id ?: return@pager OnlinePage(emptyList(), 0), page)
                     else -> onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
                 }.also { accountRepo.rememberHost() }
@@ -452,18 +460,25 @@ class OnlineViewModel(
 
     private fun loadProgressCounts(force: Boolean = false) {
         if (state.account == null) return
-        // 在途合并 + 5 分钟缓存：切换进度分类/反复进页不再每类各发一次 review
-        if (progressCountsJob?.isActive == true) {
-            if (!force) return
-            progressCountsJob?.cancel()
-        } else if (!force && state.progressCounts.size >= PROGRESS.size &&
-            System.currentTimeMillis() - progressCountsAt < 300_000
-        ) return
-        progressCountsJob = viewModelScope.launch {
-            PROGRESS.forEach { (key, _) ->
-                launch {
+        val now = System.currentTimeMillis()
+        PROGRESS.forEach { (key, _) ->
+            // 当前分类总数由列表分页回填（见 buildPager），进页时不重复请求；
+            // 改标记后的 force 刷新不在列表页，仍需全部分类
+            if (!force && key == state.onlineProgress) return@forEach
+            if (key in progressCountsInFlight) return@forEach
+            if (!force && key in state.progressCounts &&
+                now - (progressCountsAt[key] ?: 0L) < 300_000
+            ) return@forEach
+            progressCountsInFlight += key
+            viewModelScope.launch {
+                try {
                     runCatching { withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total } }
-                        .onSuccess { total -> progressCountsAt = System.currentTimeMillis(); update { it.copy(progressCounts = it.progressCounts + (key to total)) } }
+                        .onSuccess { total ->
+                            progressCountsAt[key] = System.currentTimeMillis()
+                            update { it.copy(progressCounts = it.progressCounts + (key to total)) }
+                        }
+                } finally {
+                    progressCountsInFlight -= key
                 }
             }
         }
