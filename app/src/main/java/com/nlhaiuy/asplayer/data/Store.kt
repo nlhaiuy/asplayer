@@ -3,6 +3,7 @@ package com.nlhaiuy.asplayer.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.SharedPreferencesMigration
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -16,7 +17,11 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.nlhaiuy.asplayer.core.Json
@@ -76,78 +81,29 @@ private val Context.playedDataStore: DataStore<Preferences> by preferencesDataSt
 )
 
 /**
- * Preferences DataStore 的同步读写外壳：启动时把数据读进内存缓存，之后同步读缓存、
- * 异步落盘。旧版 SharedPreferences 数据由 SharedPreferencesMigration 自动搬过来。
- * 接口形状与 SharedPreferences 对齐，调用方不用改。
+ * Preferences DataStore 的状态持有者：数据以 [StateFlow] 暴露（官方推荐的读法），
+ * 写走 DataStore.edit 异步落盘。旧版 SharedPreferences 数据由 SharedPreferencesMigration 自动搬过来。
+ * 同步 getter 读 StateFlow 当前值，供启动期与非协程调用方使用。
  */
 private class Prefs(private val store: DataStore<Preferences>) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val cache = HashMap<String, Any>()
+    val state: StateFlow<Preferences> = store.data.stateIn(
+        scope, SharingStarted.Eagerly, runBlocking { store.data.first() },
+    )
 
-    init {
-        val initial = runBlocking { store.data.first() }
-        synchronized(cache) {
-            for ((key, value) in initial.asMap()) cache[key.name] = value
-        }
-        scope.launch {
-            store.data.collect { prefs ->
-                synchronized(cache) {
-                    cache.clear()
-                    for ((key, value) in prefs.asMap()) cache[key.name] = value
-                }
-            }
-        }
-    }
-
-    val all: Map<String, Any> get() = synchronized(cache) { HashMap(cache) }
-    fun contains(key: String): Boolean = synchronized(cache) { key in cache }
-    fun getString(key: String, default: String?): String? =
-        synchronized(cache) { cache[key] as? String } ?: default
-    fun getInt(key: String, default: Int): Int =
-        synchronized(cache) { (cache[key] as? Number)?.toInt() } ?: default
-    fun getLong(key: String, default: Long): Long =
-        synchronized(cache) { (cache[key] as? Number)?.toLong() } ?: default
-    fun getFloat(key: String, default: Float): Float =
-        synchronized(cache) { (cache[key] as? Number)?.toFloat() } ?: default
-    fun getBoolean(key: String, default: Boolean): Boolean =
-        synchronized(cache) { cache[key] as? Boolean } ?: default
+    val all: Map<String, Any> get() = state.value.asMap().mapKeys { it.key.name }
+    fun contains(key: String): Boolean = state.value.asMap().keys.any { it.name == key }
+    fun getString(key: String, default: String?): String? = state.value[stringPreferencesKey(key)] ?: default
+    fun getInt(key: String, default: Int): Int = state.value[intPreferencesKey(key)] ?: default
+    fun getLong(key: String, default: Long): Long = state.value[longPreferencesKey(key)] ?: default
+    fun getFloat(key: String, default: Float): Float = state.value[floatPreferencesKey(key)] ?: default
+    fun getBoolean(key: String, default: Boolean): Boolean = state.value[booleanPreferencesKey(key)] ?: default
     fun getStringSet(key: String, default: Set<String>?): Set<String>? =
-        synchronized(cache) { (cache[key] as? Set<*>)?.filterIsInstance<String>()?.toSet() } ?: default
+        state.value[stringSetPreferencesKey(key)] ?: default
 
-    inner class Editor {
-        private val changes = LinkedHashMap<String, Any?>()
-        fun putString(key: String, value: String?) = apply { changes[key] = value }
-        fun putInt(key: String, value: Int) = apply { changes[key] = value }
-        fun putLong(key: String, value: Long) = apply { changes[key] = value }
-        fun putFloat(key: String, value: Float) = apply { changes[key] = value }
-        fun putBoolean(key: String, value: Boolean) = apply { changes[key] = value }
-        fun putStringSet(key: String, value: Set<String>?) = apply { changes[key] = value }
-        fun remove(key: String) = apply { changes[key] = null }
-        fun apply() {
-            synchronized(cache) {
-                for ((key, value) in changes) if (value == null) cache.remove(key) else cache[key] = value
-            }
-            val snapshot = HashMap(changes)
-            scope.launch {
-                store.edit { prefs ->
-                    for ((key, value) in snapshot) {
-                        when (value) {
-                            null -> prefs.remove(stringPreferencesKey(key))
-                            is String -> prefs[stringPreferencesKey(key)] = value
-                            is Int -> prefs[intPreferencesKey(key)] = value
-                            is Long -> prefs[longPreferencesKey(key)] = value
-                            is Float -> prefs[floatPreferencesKey(key)] = value
-                            is Boolean -> prefs[booleanPreferencesKey(key)] = value
-                            is Set<*> -> prefs[stringSetPreferencesKey(key)] =
-                                value.filterIsInstance<String>().toSet()
-                        }
-                    }
-                }
-            }
-        }
+    fun edit(transform: (MutablePreferences) -> Unit) {
+        scope.launch { store.edit(transform) }
     }
-
-    fun edit(): Editor = Editor()
 }
 
 class Store(context: Context) {
@@ -157,7 +113,13 @@ class Store(context: Context) {
     private val finished = Prefs(app.finishedDataStore)
     private val played = Prefs(app.playedDataStore)
 
-    private fun edit() = prefs.edit()
+    private fun edit(transform: (MutablePreferences) -> Unit) = prefs.edit(transform)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 设置的 StateFlow：界面层 collectAsStateWithLifecycle 订阅。 */
+    val settingsFlow: StateFlow<Settings> =
+        prefs.state.map { settings }.stateIn(scope, SharingStarted.Eagerly, settings)
 
     var settings: Settings
         get() {
@@ -185,21 +147,21 @@ class Store(context: Context) {
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
             )
         }
-        set(v) = edit()
-            .putInt("theme", v.theme.ordinal)
-            .putBoolean("hiRes", v.hiRes)
-            .putBoolean("resume", v.resume)
-            .putInt("rewind", v.rewindSeconds)
-            .putBoolean("screenOn", v.keepScreenOn)
-            .putInt("lyricSize", v.lyricSize)
-            .putBoolean("autoScan", v.autoScan)
-            .putBoolean("onlineCovers", v.onlineInfo)
-            .putString("infoLocale", v.infoLocale)
-            .putBoolean("pauseOnSpeaker", v.pauseOnSpeaker)
-            .putString("blockWords", v.blockWords)
-            .putString("allowWords", v.allowWords)
-            .putBoolean("preloadNext", v.preloadNext)
-            .apply()
+        set(v) = edit {
+            it[intPreferencesKey("theme")] = v.theme.ordinal
+            it[booleanPreferencesKey("hiRes")] = v.hiRes
+            it[booleanPreferencesKey("resume")] = v.resume
+            it[intPreferencesKey("rewind")] = v.rewindSeconds
+            it[booleanPreferencesKey("screenOn")] = v.keepScreenOn
+            it[intPreferencesKey("lyricSize")] = v.lyricSize
+            it[booleanPreferencesKey("autoScan")] = v.autoScan
+            it[booleanPreferencesKey("onlineCovers")] = v.onlineInfo
+            it[stringPreferencesKey("infoLocale")] = v.infoLocale
+            it[booleanPreferencesKey("pauseOnSpeaker")] = v.pauseOnSpeaker
+            it[stringPreferencesKey("blockWords")] = v.blockWords
+            it[stringPreferencesKey("allowWords")] = v.allowWords
+            it[booleanPreferencesKey("preloadNext")] = v.preloadNext
+        }
 
     /** 在线页快捷卡片的封面：来源 → 作品编号。 */
     fun tileCovers(): Map<String, Long> = prefs.all.mapNotNull { (key, value) ->
@@ -207,14 +169,14 @@ class Store(context: Context) {
     }.toMap()
 
     fun saveTileCover(source: String, id: Long?) =
-        (if (id == null) edit().remove("tileCover:$source") else edit().putLong("tileCover:$source", id)).apply()
+        edit { if (id == null) it.remove(longPreferencesKey("tileCover:$source")) else it[longPreferencesKey("tileCover:$source")] = id }
 
     /** 各作品单独选择的资料语言，没选过的用 [Settings.infoLocale]。 */
     fun locales(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
         if (key.startsWith("locale:") && value is String) key.removePrefix("locale:") to value else null
     }.toMap()
 
-    fun saveLocale(code: String, locale: String) = edit().putString("locale:$code", locale).apply()
+    fun saveLocale(code: String, locale: String) = edit { it[stringPreferencesKey("locale:$code")] = locale; }
 
     var dsp: DspSettings
         get() = DspSettings(
@@ -223,16 +185,16 @@ class Store(context: Context) {
             balance = prefs.getFloat("balance", 0f),
             boostDb = prefs.getFloat("boost", 0f),
         )
-        set(v) = edit().putBoolean("swap", v.swap).putBoolean("mono", v.mono)
-            .putFloat("balance", v.balance).putFloat("boost", v.boostDb).apply()
+        set(v) = edit { it[booleanPreferencesKey("swap")] = v.swap; it[booleanPreferencesKey("mono")] = v.mono;
+             it[floatPreferencesKey("balance")] = v.balance; it[floatPreferencesKey("boost")] = v.boostDb; }
 
     var speed: Float
         get() = prefs.getFloat("speed", 1f)
-        set(value) = edit().putFloat("speed", value).apply()
+        set(value) = edit { it[floatPreferencesKey("speed")] = value; }
 
     var roots: Set<String>
         get() = prefs.getStringSet("roots", emptySet()).orEmpty().toSet()
-        set(value) = edit().putStringSet("roots", value).apply()
+        set(value) = edit { it[stringSetPreferencesKey("roots")] = value; }
 
     var floating: FloatingConfig
         get() = FloatingConfig(
@@ -242,26 +204,26 @@ class Store(context: Context) {
             color = prefs.getInt("floatColor", 0),
             y = prefs.getInt("floatY", -1),
         )
-        set(v) = edit()
-            .putBoolean("floatOn", v.enabled)
-            .putBoolean("floatLocked", v.locked)
-            .putInt("floatSize", v.textSize)
-            .putInt("floatColor", v.color)
-            .putInt("floatY", v.y)
-            .apply()
+        set(v) = edit {
+            it[booleanPreferencesKey("floatOn")] = v.enabled
+            it[booleanPreferencesKey("floatLocked")] = v.locked
+            it[intPreferencesKey("floatSize")] = v.textSize
+            it[intPreferencesKey("floatColor")] = v.color
+            it[intPreferencesKey("floatY")] = v.y
+        }
 
     fun position(uri: String): Long = positions.getLong(uri, 0L)
-    fun savePosition(uri: String, ms: Long) = positions.edit().putLong(uri, ms).apply()
+    fun savePosition(uri: String, ms: Long) = positions.edit { it[longPreferencesKey(uri)] = ms; }
 
     fun isFinished(uri: String): Boolean = finished.getBoolean(uri, false)
-    fun markFinished(uri: String) = finished.edit().putBoolean(uri, true).apply()
+    fun markFinished(uri: String) = finished.edit { it[booleanPreferencesKey(uri)] = true; }
     fun finishedSet(): Set<String> = finished.all.keys.toSet()
 
-    fun markPlayed(workKey: String) = played.edit().putLong(workKey, System.currentTimeMillis()).apply()
+    fun markPlayed(workKey: String) = played.edit { it[longPreferencesKey(workKey)] = System.currentTimeMillis(); }
     fun playedTimes(): Map<String, Long> = played.all.mapValues { (it.value as? Long) ?: 0L }
 
     fun lyricOffset(uri: String): Long = prefs.getLong("offset:$uri", 0L)
-    fun saveLyricOffset(uri: String, ms: Long) = edit().putLong("offset:$uri", ms).apply()
+    fun saveLyricOffset(uri: String, ms: Long) = edit { it[longPreferencesKey("offset:$uri")] = ms; }
 
     /** 手动选择的字幕：地址与文件名（文件名决定解析格式）。 */
     fun manualSubtitle(uri: String): Pair<String, String>? {
@@ -270,7 +232,7 @@ class Store(context: Context) {
     }
 
     fun saveManualSubtitle(uri: String, subtitle: String, name: String) =
-        edit().putString("sub:$uri", subtitle).putString("subName:$uri", name).apply()
+        edit { it[stringPreferencesKey("sub:$uri")] = subtitle; it[stringPreferencesKey("subName:$uri")] = name; }
 
     /** 同一批文件换了地址时，把进度、已听、字幕设置和队列带过去。 */
     fun migrate(moved: Map<String, String>) {
@@ -288,10 +250,10 @@ class Store(context: Context) {
     /** 文件夹选择器上次停留的位置。 */
     var pickerDir: String?
         get() = prefs.getString("pickerDir", null)
-        set(value) = edit().putString("pickerDir", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("pickerDir")) else it[stringPreferencesKey("pickerDir")] = value; }
 
     private fun putOrRemove(prefix: String, key: String, value: String?) =
-        edit().apply { if (value == null) remove("$prefix$key") else putString("$prefix$key", value) }.apply()
+        edit { if (value == null) it.remove(stringPreferencesKey("$prefix$key")) else it[stringPreferencesKey("$prefix$key")] = value }
 
     fun customCover(workKey: String): String? = prefs.getString("cover:$workKey", null)
     fun saveCustomCover(workKey: String, uri: String?) = putOrRemove("cover:", workKey, uri)
@@ -304,83 +266,83 @@ class Store(context: Context) {
         get() = runCatching {
             Json.parse(prefs.getString("queue", "[]") ?: "[]").list().filterIsInstance<String>()
         }.getOrDefault(emptyList())
-        set(value) = edit().putString("queue", Json.write(value)).apply()
+        set(value) = edit { it[stringPreferencesKey("queue")] = Json.write(value); }
 
     /** 看过的在线作品（站内接口结构的 JSON 数组），最近的在前。 */
     var onlineHistory: String
         get() = prefs.getString("onlineHistory", "[]") ?: "[]"
-        set(value) = edit().putString("onlineHistory", value).apply()
+        set(value) = edit { it[stringPreferencesKey("onlineHistory")] = value; }
 
     /** 上次在线播放的作品与所在目录，用来在重启后接着听。 */
     var onlineResume: String?
         get() = prefs.getString("onlineResume", null)
-        set(value) = edit().putString("onlineResume", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineResume")) else it[stringPreferencesKey("onlineResume")] = value; }
 
     /** 收藏的作品系列（DLsite 系列编号 → 系列名，JSON 对象）；只存在本机，不参与云端同步。 */
     var seriesFavorites: String
         get() = prefs.getString("seriesFavorites", "{}") ?: "{}"
-        set(value) = edit().putString("seriesFavorites", value).apply()
+        set(value) = edit { it[stringPreferencesKey("seriesFavorites")] = value; }
 
     /** 收藏的标签、声优、社团（JSON 数组）。 */
     var favorites: String
         get() = prefs.getString("favorites", "[]") ?: "[]"
-        set(value) = edit().putString("favorites", value).apply()
+        set(value) = edit { it[stringPreferencesKey("favorites")] = value; }
 
     /** 网页站点（jp、a18）的收藏与历史作品（JSON 数组）；[shelf] 为 favorites 或 history。 */
     fun siteShelf(site: String, shelf: String): String = prefs.getString("site:$site:$shelf", "[]") ?: "[]"
-    fun saveSiteShelf(site: String, shelf: String, json: String) = edit().putString("site:$site:$shelf", json).apply()
+    fun saveSiteShelf(site: String, shelf: String, json: String) = edit { it[stringPreferencesKey("site:$site:$shelf")] = json; }
 
     /** 收藏的本地作品（作品 key，JSON 数组）。 */
     var localFavorites: String
         get() = prefs.getString("localFavorites", "[]") ?: "[]"
-        set(value) = edit().putString("localFavorites", value).apply()
+        set(value) = edit { it[stringPreferencesKey("localFavorites")] = value; }
 
     /** 在线页当前的站点：asmr、jp（japaneseasmr）或 a18（asmr18.fans）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
-        set(value) = edit().putString("onlineSite", value).apply()
+        set(value) = edit { it[stringPreferencesKey("onlineSite")] = value; }
 
     /** 收藏最后一次改动的时间（秒）、是否还没推到云端、云端数据属于哪个账号。 */
     var favoritesAt: Long
         get() = prefs.getLong("favoritesAt", 0L)
-        set(value) = edit().putLong("favoritesAt", value).apply()
+        set(value) = edit { it[longPreferencesKey("favoritesAt")] = value; }
     var favoritesDirty: Boolean
         get() = prefs.getBoolean("favoritesDirty", false)
-        set(value) = edit().putBoolean("favoritesDirty", value).apply()
+        set(value) = edit { it[booleanPreferencesKey("favoritesDirty")] = value; }
     var favoritesOwner: String?
         get() = prefs.getString("favoritesOwner", null)
-        set(value) = edit().putString("favoritesOwner", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("favoritesOwner")) else it[stringPreferencesKey("favoritesOwner")] = value; }
 
     var lastTrack: String?
         get() = prefs.getString("last", null)
-        set(value) = edit().putString("last", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("last")) else it[stringPreferencesKey("last")] = value; }
 
     var autoUpdate: Boolean
         get() = prefs.getBoolean("autoUpdate", true)
-        set(value) = edit().putBoolean("autoUpdate", value).apply()
+        set(value) = edit { it[booleanPreferencesKey("autoUpdate")] = value; }
 
     /** 是否停留在在线（asmr.one）模式。 */
     var onlineMode: Boolean
         get() = prefs.getBoolean("online", false)
-        set(value) = edit().putBoolean("online", value).apply()
+        set(value) = edit { it[booleanPreferencesKey("online")] = value; }
 
     var onlineToken: String?
         get() = prefs.getString("onlineToken", null)
-        set(value) = edit().putString("onlineToken", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineToken")) else it[stringPreferencesKey("onlineToken")] = value; }
 
     var onlineUser: String?
         get() = prefs.getString("onlineUser", null)
-        set(value) = edit().putString("onlineUser", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineUser")) else it[stringPreferencesKey("onlineUser")] = value; }
 
     var onlineHost: String?
         get() = prefs.getString("onlineHost", null)
-        set(value) = edit().putString("onlineHost", value).apply()
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineHost")) else it[stringPreferencesKey("onlineHost")] = value; }
 
     var permissionsGranted: Boolean
         get() = prefs.getBoolean("granted", false)
-        set(value) = edit().putBoolean("granted", value).apply()
+        set(value) = edit { it[booleanPreferencesKey("granted")] = value; }
 
     var lastUpdateCheck: Long
         get() = prefs.getLong("updateCheck", 0L)
-        set(value) = edit().putLong("updateCheck", value).apply()
+        set(value) = edit { it[longPreferencesKey("updateCheck")] = value; }
 }
