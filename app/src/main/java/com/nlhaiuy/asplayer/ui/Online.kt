@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -99,6 +100,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -639,8 +641,29 @@ private fun WorkGrid(
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    // 滚动状态按列表分别保存：切走再切回来，位置还在
-    val grid = online.gridState(key)
+    // 滚动状态按目的地保存（Navigation 3 entry saved state）：rememberSaveable + LazyGridState.Saver，
+    // 叠上作品页/搜索页再弹栈回来，SaveableStateHolder 恢复原位置；key 区分排序/搜索列表。
+    val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
+    // 分页重新收集的瞬间 itemCount 可能为 0：此时若组合空网格，LazyGridState 会把
+    // firstVisibleItemIndex 钳到 0，数据回来就回顶部。记住位置，数据足够时恢复。
+    var savedIndex by rememberSaveable(key) { mutableIntStateOf(grid.firstVisibleItemIndex) }
+    var savedOffset by rememberSaveable(key) { mutableIntStateOf(grid.firstVisibleItemScrollOffset) }
+    LaunchedEffect(grid) {
+        snapshotFlow { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }.collect { (i, o) ->
+            if ((paging?.itemCount ?: 1) > 0 && paging?.loadState?.refresh !is LoadState.Loading) { savedIndex = i; savedOffset = o }
+        }
+    }
+    LaunchedEffect(paging?.itemCount) {
+        val count = paging?.itemCount ?: 0
+        if (count > savedIndex && savedIndex > 0 && grid.firstVisibleItemIndex == 0) {
+            grid.scrollToItem(savedIndex, savedOffset)
+        }
+    }
+    // 数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
+    if (paging != null && paging.itemCount == 0 && paging.loadState.refresh is LoadState.Loading) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator() }
+        return
+    }
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
     LaunchedEffect(active, grid) { if (active) onList(grid) }
     androidx.compose.runtime.DisposableEffect(grid) {
@@ -652,27 +675,6 @@ private fun WorkGrid(
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val showTop by remember { derivedStateOf { collapse.fraction > 0.5f } }
-    // TEMP-DIAG 临时诊断（作品消失追踪）：记录列表每次变化前后已加载作品 id 集合差异，
-    // 消失的 id、条数、加载状态、滚动位置一起写调试日志。找到根因修复后删除本段（搜 TEMP-DIAG）。
-    // 判读：itemCount 变少=缓存数据真被删/替换；itemCount 不变但已加载集合变少=分页窗口失效重载。
-    LaunchedEffect(paging, key) {
-        if (paging == null) return@LaunchedEffect
-        var prevIds: Set<Long> = emptySet()
-        var prevCount = -1
-        snapshotFlow { paging.itemCount to paging.itemSnapshotList.items.map { it.id } }.collect { (count, ids) ->
-            val idSet = ids.toSet()
-            val gone = prevIds - idSet
-            if (prevCount >= 0 && (gone.isNotEmpty() || count < prevCount)) {
-                DebugLog.log("temp-diag", "W") {
-                    "作品消失 key=$key 条数 $prevCount->$count 已加载 ${prevIds.size}->${idSet.size} " +
-                        "消失id=${gone.take(20)} refresh=${paging.loadState.refresh} append=${paging.loadState.append} " +
-                        "滚动=${grid.firstVisibleItemIndex}+${grid.firstVisibleItemScrollOffset}"
-                }
-            }
-            prevIds = idSet
-            prevCount = count
-        }
-    }
     PullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
         onRefresh = { paging?.refresh() },

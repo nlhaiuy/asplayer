@@ -40,10 +40,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -230,14 +232,14 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
                     }
                 }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
+                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                     tracks(library, playback, matched)
                 }
             }
             else -> {
                 val groups = remember(works, view, query) { facets(works, view, query) }
-                LazyColumn(contentPadding = listPadding) {
+                LazyColumn(state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(
@@ -383,7 +385,10 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
 
 @Composable
 private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>) {
+    // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
+    val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(156.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
