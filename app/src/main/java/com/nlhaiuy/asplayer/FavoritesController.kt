@@ -1,13 +1,12 @@
 package com.nlhaiuy.asplayer
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 
 import androidx.compose.runtime.mutableStateListOf
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Rules
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.str
 import com.nlhaiuy.asplayer.data.FavoriteSync
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CoroutineScope
@@ -29,12 +28,8 @@ class FavoritesController(
     private val toast: (String) -> Unit,
 ) {
     val favorites = mutableStateListOf<Favorite>().also { list ->
-        runCatching {
-            Json.parse(store.favorites).list().forEach { item ->
-                val m = item.obj() ?: return@forEach
-                list += Favorite(m.str("kind") ?: return@forEach, m.str("name").orEmpty(), m.str("id").orEmpty())
-            }
-        }
+        runCatching { AppJson.decodeFromString<List<Favorite>>(store.favorites) }
+            .getOrDefault(emptyList()).filter { it.kind.isNotBlank() }.forEach { list += it }
     }
 
     private fun sameFavorite(f: Favorite, kind: String, name: String, id: String) =
@@ -44,7 +39,7 @@ class FavoritesController(
         favorites.any { sameFavorite(it, kind, name, id) }
 
     private fun saveFavorites() {
-        store.favorites = Json.write(favorites.map { mapOf("kind" to it.kind, "name" to it.name, "id" to it.id) })
+        store.favorites = AppJson.encodeToString(favorites.toList())
     }
 
     /** 收藏的云端同步：本地为准，登录、启动和每次改动后对齐。 */

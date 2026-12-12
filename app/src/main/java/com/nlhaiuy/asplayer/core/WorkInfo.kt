@@ -1,60 +1,55 @@
 package com.nlhaiuy.asplayer.core
 
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+/** 其他语言版本在缓存里存成 "名称\t编号" 字符串（旧格式），保持兼容。 */
+object EditionsSerializer : KSerializer<List<Pair<String, String>>> {
+    private val delegate = ListSerializer(String.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+    override fun serialize(encoder: Encoder, value: List<Pair<String, String>>) =
+        delegate.serialize(encoder, value.map { "${it.first}\t${it.second}" })
+    override fun deserialize(decoder: Decoder): List<Pair<String, String>> =
+        delegate.deserialize(decoder).mapNotNull {
+            it.split('\t').takeIf { parts -> parts.size == 2 }?.let { parts -> parts[0] to parts[1] }
+        }
+}
+
 /** DLsite 作品资料。 */
+@Serializable
 data class WorkInfo(
-    val code: String,
-    val title: String,
+    val code: String = "",
+    val title: String = "",
     val circle: String? = null,
     val voices: List<String> = emptyList(),
     val scenario: List<String> = emptyList(),
     val illust: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
-    val releaseDate: String? = null,
-    val ageRating: String? = null,
+    @SerialName("date") val releaseDate: String? = null,
+    @SerialName("age") val ageRating: String? = null,
     val series: String? = null,
     /** DLsite 的系列编号（SRI…）和系列里的作品数，用来列出同系列的其他作品。 */
     val seriesId: String? = null,
     val seriesCount: Int? = null,
     val intro: String? = null,
-    val coverUrl: String? = null,
+    @SerialName("cover") val coverUrl: String? = null,
     /** 其他语言版本：名称与作品编号。 */
+    @Serializable(with = EditionsSerializer::class)
     val editions: List<Pair<String, String>> = emptyList(),
 ) {
-    fun toMap(): Map<String, Any?> = mapOf(
-        "code" to code, "title" to title, "circle" to circle, "voices" to voices,
-        "scenario" to scenario, "illust" to illust, "tags" to tags, "date" to releaseDate,
-        "age" to ageRating, "series" to series, "seriesId" to seriesId, "seriesCount" to seriesCount, "intro" to intro, "cover" to coverUrl,
-        "editions" to editions.map { "${it.first}\t${it.second}" },
-    )
-
     companion object {
-        fun fromMap(m: Map<*, *>): WorkInfo? {
-            val code = m.str("code") ?: return null
-            return WorkInfo(
-                code = code,
-                title = m.str("title") ?: code,
-                circle = m.str("circle"),
-                voices = m.strings("voices"),
-                scenario = m.strings("scenario"),
-                illust = m.strings("illust"),
-                tags = m.strings("tags"),
-                releaseDate = m.str("date"),
-                ageRating = m.str("age"),
-                series = m.str("series"),
-                seriesId = m.str("seriesId"),
-                seriesCount = m.long("seriesCount").toInt().takeIf { it > 0 },
-                intro = m.str("intro"),
-                coverUrl = m.str("cover"),
-                editions = m.strings("editions").mapNotNull {
-                    it.split('\t').takeIf { p -> p.size == 2 }?.let { p -> p[0] to p[1] }
-                },
-            )
-        }
-
         private fun absolute(url: String?) = url?.let { if (it.startsWith("//")) "https:$it" else it }
 
         private fun names(value: Any?): List<String> = value.list().mapNotNull { it.obj()?.str("name") }.distinct()
 
+        // DLsite 接口结构不固定（creaters 可能是数组也可能是对象、genres 有两套字段），
+        // 这里保留 Json 动态解析；缓存读写已是 @Serializable 类型化。
         /** 解析 /api/=/product.json（返回数组）。作品不存在时返回 null。 */
         fun fromProductJson(code: String, text: String): WorkInfo? =
             Json.parse(text).list().firstOrNull().obj()?.let { fromItem(code, it) }

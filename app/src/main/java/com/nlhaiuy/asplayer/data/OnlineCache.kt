@@ -17,12 +17,13 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.OnlineWorkDto
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.OnlineWork
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.toMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -165,7 +166,8 @@ abstract class OnlineDb : RoomDatabase() {
     }
 }
 
-fun WorkRow.decode(): OnlineWork? = runCatching { Json.parse(json).obj()?.let(OnlineWork::fromMap) }.getOrNull()
+fun WorkRow.decode(): OnlineWork? =
+    runCatching { AppJson.decodeFromString<OnlineWorkDto>(json) }.getOrNull()?.toWork()
 
 /**
  * 网络到数据库的搬运：第一页（刷新）替换旧内容，后续页追加；有缓存时不自动刷新。
@@ -222,7 +224,7 @@ class OnlineMediator(
             db.withTransaction {
                 if (first) dao.clearWorks(key)
                 val base = if (first) 0 else dao.lastPos(key) + 1
-                dao.insertWorks(kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, Json.write(w.toMap())) })
+                dao.insertWorks(kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, AppJson.encodeToString(OnlineWorkDto.fromWork(w))) })
                 dao.putKey(PageKeyRow(key, page, fetched, total, System.currentTimeMillis(), end))
             }
             if (first) onFirstPage(kept)

@@ -1,4 +1,6 @@
 package com.nlhaiuy.asplayer.data
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -24,12 +26,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import com.nlhaiuy.asplayer.core.Json
+import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.SearchSyntax
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.long
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.str
 
 /** 悬浮歌词设置；y 为 -1 表示使用默认位置。 */
 data class FloatingConfig(
@@ -264,9 +262,9 @@ class Store(context: Context) {
 
     var queue: List<String>
         get() = runCatching {
-            Json.parse(prefs.getString("queue", "[]") ?: "[]").list().filterIsInstance<String>()
+            AppJson.decodeFromString<List<String>>(prefs.getString("queue", "[]") ?: "[]")
         }.getOrDefault(emptyList())
-        set(value) = edit { it[stringPreferencesKey("queue")] = Json.write(value); }
+        set(value) = edit { it[stringPreferencesKey("queue")] = AppJson.encodeToString(value); }
 
     /** 看过的在线作品（站内接口结构的 JSON 数组），最近的在前。 */
     var onlineHistory: String

@@ -1,12 +1,12 @@
 package com.nlhaiuy.asplayer.update
+import kotlinx.serialization.decodeFromString
 
 import android.content.Context
 import com.nlhaiuy.asplayer.BuildConfig
+import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Files
-import com.nlhaiuy.asplayer.core.Json
-import com.nlhaiuy.asplayer.core.list
-import com.nlhaiuy.asplayer.core.obj
-import com.nlhaiuy.asplayer.core.str
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import com.nlhaiuy.asplayer.data.Http
 import okhttp3.Request
 import okhttp3.Response
@@ -14,6 +14,18 @@ import java.io.File
 import java.io.IOException
 
 data class Release(val versionCode: Int, val name: String, val url: String)
+
+@Serializable
+private data class GithubReleaseDto(
+    @SerialName("tag_name") val tagName: String = "",
+    val assets: List<AssetDto> = emptyList(),
+) {
+    @Serializable
+    data class AssetDto(
+        val name: String = "",
+        @SerialName("browser_download_url") val downloadUrl: String = "",
+    )
+}
 
 /** 阻塞式网络操作，须在后台线程调用。 */
 class ReleaseClient(private val http: Http) {
@@ -38,11 +50,12 @@ class ReleaseClient(private val http: Http) {
             val code = response.code
             if (code == 404) return null
             if (code != 200) throw IOException(if (code == 403 || code == 429) "请求过于频繁（$code）" else "HTTP $code")
-            val json = Json.parse(response.body?.string().orEmpty()).obj() ?: return null
-            for (item in json["assets"].list()) {
-                val asset = item.obj() ?: continue
-                val apk = Files.apkVersionCode(asset.str("name").orEmpty()) ?: continue
-                return Release(apk, json.str("tag_name").orEmpty(), asset.str("browser_download_url").orEmpty())
+            val release = runCatching {
+                AppJson.decodeFromString<GithubReleaseDto>(response.body?.string().orEmpty())
+            }.getOrNull() ?: return null
+            for (asset in release.assets) {
+                val apk = Files.apkVersionCode(asset.name) ?: continue
+                return Release(apk, release.tagName, asset.downloadUrl)
             }
             return null
         }
