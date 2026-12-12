@@ -80,7 +80,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun SiteHost(model: PlayerViewModel, browse: SiteBrowse, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    BackHandler(enabled = browse.post != null) { browse.close() }
+    BackHandler(enabled = browse.post != null) { model.backFromSiteWork(browse) }
     BackHandler(enabled = browse.post == null && (browse.query != SiteQuery.Home || browse.shelf != "home")) { browse.show(SiteQuery.Home) }
     val post = browse.post
     if (post != null) SiteWork(model, browse, post) { verifying = true } else SiteList(model, browse, onSettings) { verifying = true }
@@ -287,7 +287,7 @@ private fun SiteWork(model: PlayerViewModel, browse: SiteBrowse, post: SitePost,
 
     Page(
         post.code ?: browse.site.name,
-        onBack = browse::close,
+        onBack = { model.backFromSiteWork(browse) },
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {

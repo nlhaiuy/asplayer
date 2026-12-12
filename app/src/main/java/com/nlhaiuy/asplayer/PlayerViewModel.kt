@@ -433,7 +433,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
 
-    fun selectSource(source: String) {
+    fun selectSource(source: String, keepSeriesReturn: Boolean = false) {
+        // 手动切站点是离开当前浏览上下文，系列跳转的返回栈作废；系列跳转本身切站点时保留
+        if (!keepSeriesReturn) {
+            seriesReturns.clear()
+            seriesOrigin = null
+        }
         if (source == "local") {
             switchOnline(false)
             return
@@ -654,6 +659,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
     fun onlineShow(source: String, progress: String = onlineProgress, playlist: OnlinePlaylist? = null) {
         onlineBackStack.clear()
+        seriesReturns.clear()
+        seriesOrigin = null
         onlineSearchOpen = false
         onlineSource = source
         onlineProgress = progress
@@ -771,23 +778,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineWorkError = null
         workMarks = null
         onlineInfo = null
-        workJob?.cancel()
         if (account != null) loadMarks(work)
-        if (settings.onlineInfo) viewModelScope.launch {
+        loadOnlineInfo(work)
+        loadOnlineTracks(work)
+    }
+
+    /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
+    private fun loadOnlineInfo(work: OnlineWork) {
+        if (!settings.onlineInfo) return
+        viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
                 WorkInfoRepository.info(getApplication(), work.code, localeOf(work.code))
             }
             if (onlineWork?.id == work.id) onlineInfo = info
         }
+    }
+
+    private fun loadOnlineTracks(work: OnlineWork) {
+        workJob?.cancel()
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { OnlineClient.tracks(work.id) }
+                if (onlineWork?.id != work.id) return@launch
                 onlineGroups = OnlineTracks.groups(work, nodes, OnlineClient.cover(work.id))
                 onlineImages = OnlineTracks.images(nodes).map { it.url }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onlineWorkError = e.message ?: "加载失败"
+                if (onlineWork?.id == work.id) onlineWorkError = e.message ?: "加载失败"
             }
         }
     }
@@ -811,6 +829,40 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     class SeriesHit(val code: String, val siteKey: String, val siteName: String, val work: OnlineWork? = null, val post: SitePost? = null)
 
     var seriesHits by mutableStateOf<List<SeriesHit>?>(null)
+
+    /**
+     * 系列跳转前的位置：从哪个库的哪部作品跳出去的，返回时原样恢复，
+     * 不停留在跳转后的站点。连续跳几部就逐层入栈、逐层返回。
+     */
+    private class SeriesReturn(
+        /** 跳转前所在的库：local 或 asmr。 */
+        val source: String,
+        /** 跳转前记住的在线站点，回到本地时恢复，免得下次进在线页落在跳转后的站点。 */
+        val site: String,
+        val localWorks: List<String>,
+        val work: OnlineWork?,
+        val groups: List<OnlineGroup>?,
+        val images: List<String>,
+        val info: WorkInfo?,
+        val marks: OnlineMarks?,
+        val workError: String?,
+        val scroll: Pair<Int, Int>,
+    ) {
+        /** 跳到的站点与作品，真正跳转时才填；返回时核对当前打开的正是它，才恢复。 */
+        var destination: String = ""
+        var destinationWorkId: Long? = null
+        var destinationPostKey: String? = null
+    }
+
+    private val seriesReturns = mutableStateListOf<SeriesReturn>()
+
+    /** 点系列作品那一刻的位置：查找和弹窗选站点期间先放这里，真正跳转时入栈。 */
+    private var seriesOrigin: SeriesReturn? = null
+
+    private fun seriesSnapshot() = SeriesReturn(
+        currentSource, site, openWorks.toList(),
+        onlineWork, onlineGroups, onlineImages, onlineInfo, workMarks, onlineWorkError, onlineWorkScroll,
+    )
 
     /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（asmr.one 有就只记它；都没有是空列表）。封面上的标记读这个。 */
     val seriesLookup = mutableStateMapOf<String, List<SeriesHit>>()
@@ -888,6 +940,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
      */
     fun openSeriesWork(code: String) {
+        // 先记下现在这部作品：查找要花时间，期间页面可能已经变了，返回仍要回到点的时候这部
+        seriesOrigin = seriesSnapshot()
         workJob?.cancel()
         workJob = viewModelScope.launch {
             val cached = seriesLookup[code]
@@ -895,7 +949,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val hits = lookupSeries(code)
             message = null
             when (hits.size) {
-                0 -> message = "没有站点收录 $code，可以在 DLsite 打开"
+                0 -> {
+                    seriesOrigin = null
+                    message = "没有站点收录 $code，可以在 DLsite 打开"
+                }
                 1 -> openSeriesHit(hits.first())
                 else -> seriesHits = hits
             }
@@ -903,15 +960,73 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSeriesHit(hit: SeriesHit) {
+        if (hit.work == null && hit.post == null) return
         seriesHits = null
         message = null
+        val back = seriesOrigin ?: seriesSnapshot()
+        seriesOrigin = null
+        back.destination = hit.siteKey
+        back.destinationWorkId = hit.work?.id
+        back.destinationPostKey = hit.post?.key
+        seriesReturns += back
+        if (seriesReturns.size > 20) seriesReturns.removeAt(0)
         if (hit.work != null) {
-            if (!online || site != "asmr") selectSource("asmr")
+            if (!online || site != "asmr") selectSource("asmr", keepSeriesReturn = true)
             openOnlineWork(hit.work)
         } else if (hit.post != null) {
-            selectSource(hit.siteKey)
+            selectSource(hit.siteKey, keepSeriesReturn = true)
             browses[hit.siteKey]?.open(hit.post)
         }
+    }
+
+    /** 从 asmr.one 作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
+    fun backFromOnlineWork() {
+        val back = seriesReturns.lastOrNull()
+        if (back != null && back.destination == "asmr" && onlineWork?.id == back.destinationWorkId) {
+            seriesReturns.removeAt(seriesReturns.lastIndex)
+            restoreSeriesReturn(back)
+        } else {
+            closeOnlineWork()
+        }
+    }
+
+    /** 从网页站点作品页返回：这部是点系列跳过来的，就回到跳转前的站点与作品页。 */
+    fun backFromSiteWork(browse: SiteBrowse) {
+        val back = seriesReturns.lastOrNull()
+        if (back != null && back.destination == browse.site.key && browse.post?.key == back.destinationPostKey) {
+            seriesReturns.removeAt(seriesReturns.lastIndex)
+            restoreSeriesReturn(back)
+        } else {
+            browse.close()
+        }
+    }
+
+    private fun restoreSeriesReturn(back: SeriesReturn) {
+        browses[back.destination]?.close()
+        if (back.source == "local") {
+            closeOnlineWork()
+            site = back.site
+            store.onlineSite = back.site
+            switchOnline(false)
+            openWorks.clear()
+            openWorks.addAll(back.localWorks)
+            return
+        }
+        selectSource(back.source, keepSeriesReturn = true)
+        val work = back.work ?: return
+        if (back.source != "asmr") return
+        workJob?.cancel()
+        onlineWork = work
+        onlineGroups = back.groups
+        onlineImages = back.images
+        onlineInfo = back.info
+        workMarks = back.marks
+        onlineWorkError = back.workError
+        onlineWorkScroll = back.scroll
+        // 跳走时还没加载完的部分，回来接着加载
+        if (back.groups == null && back.workError == null) loadOnlineTracks(work)
+        if (back.info == null) loadOnlineInfo(work)
+        if (account != null && back.marks == null) loadMarks(work)
     }
 
     private fun loadMarks(work: OnlineWork) {
