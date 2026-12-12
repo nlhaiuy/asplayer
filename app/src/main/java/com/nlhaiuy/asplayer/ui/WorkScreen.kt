@@ -471,6 +471,21 @@ internal fun SeriesSection(
             dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesHits() }) { Text("取消") } },
         )
     }
+    state.seriesNotFound?.let { code ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { online.dismissSeriesNotFound() },
+            text = { Text("没有站点收录 $code，可以在 DLsite 打开") },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    online.dismissSeriesNotFound()
+                    runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(code)) }
+                }) { Text("在 DLsite 打开") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton({ online.dismissSeriesNotFound() }) { Text("取消") }
+            },
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按收藏或在 DLsite 打开系列页面
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -480,7 +495,7 @@ internal fun SeriesSection(
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 屏幕上看得到的几部，后台提前查好“哪个站点有”，点的时候就是现成的
+            // 屏幕上看得到的几部，后台提前查好“哪个站点有”，点的时候就是现成的（封面不显示标记）
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(works) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
@@ -493,15 +508,6 @@ internal fun SeriesSection(
                         Box {
                             Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
                             if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
-                            // 查到了就标出在哪个站点；asmr.one 有的不标，都没有的标“无”
-                            else state.seriesLookup[work.code]?.let { hits ->
-                                val label = when {
-                                    hits.isEmpty() -> "无"
-                                    hits.any { it.siteKey == "asmr" } -> null
-                                    else -> hits.joinToString("·") { it.siteName }
-                                }
-                                if (label != null) CoverTag(label, Modifier.align(Alignment.BottomStart).padding(6.dp))
-                            }
                         }
                         Text(
                             work.title,

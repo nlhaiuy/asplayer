@@ -98,6 +98,8 @@ data class OnlineUiState(
     val seriesLoading: Set<String> = emptySet(),
     /** 系列里的一部在多个站点都找到了：弹窗让人选去哪个。 */
     val seriesHits: List<SeriesHit>? = null,
+    /** 系列里的一部在其他站点没找到：弹窗提示，可跳转 DLsite 作品页。 */
+    val seriesNotFound: String? = null,
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
     val pagerEpoch: Int = 0,
     val message: String? = null,
@@ -588,14 +590,14 @@ class OnlineViewModel(
 
     // ---- 系列跨站跳转 ----
 
-    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
-    fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
-
     /**
      * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
      * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
      * 跳转是自然入栈：[onHit] 由界面层把详情目的地叠到当前页面上，返回逐层弹回。
      */
+    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
+    fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
+
     fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
@@ -603,7 +605,7 @@ class OnlineViewModel(
             val hits = onlineRepo.lookupSeries(code)
             setMessage(null)
             when (hits.size) {
-                0 -> setMessage("没有站点收录 $code，可以在 DLsite 打开")
+                0 -> update { it.copy(seriesNotFound = code) }
                 1 -> openSeriesHit(hits.first(), onHit)
                 else -> update { it.copy(seriesHits = hits) }
             }
@@ -624,6 +626,8 @@ class OnlineViewModel(
     }
 
     fun dismissSeriesHits() = update { it.copy(seriesHits = null) }
+
+    fun dismissSeriesNotFound() = update { it.copy(seriesNotFound = null) }
 
     /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
     fun openOnlineFromTrack(uri: String): OnlineTarget? {

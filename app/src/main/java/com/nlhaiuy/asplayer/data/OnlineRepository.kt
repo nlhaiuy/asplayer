@@ -203,6 +203,7 @@ class OnlineRepository(
     /** 结果为 null 表示这次没查准（站点出错或超时），不缓存。 */
     private val lookupJobs = mutableMapOf<String, Deferred<List<SeriesHit>?>>()
 
+
     /** 提前查的并发上限：系列一栏只在后台查看得到的几部，不一口气全发出去。 */
     private val lookupGate = Semaphore(3)
 
@@ -260,7 +261,8 @@ class OnlineRepository(
         }
     }
 
-    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
+
+    /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的（封面不显示查询标记）。 */
     fun prefetchSeries(codes: List<String>) {
         codes.forEach { code ->
             if (code in _seriesLookup.value || code in lookupJobs) return@forEach
