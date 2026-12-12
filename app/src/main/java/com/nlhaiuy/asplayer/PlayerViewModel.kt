@@ -1205,14 +1205,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             var fetched = 0
             for (code in pending) {
                 when (withContext(Dispatchers.IO) { workInfo.fetch(context, code, localeOf(code)) }) {
-                    workInfo.Result.OK -> {
+                    WorkInfoRepository.Result.OK -> {
                         failures = 0
                         // 分批刷新界面，避免大量作品时反复重建
                         if (++fetched % 4 == 1) rebuild().join()
                     }
-                    workInfo.Result.NOT_FOUND -> failures = 0
+                    WorkInfoRepository.Result.NOT_FOUND -> failures = 0
                     // 连续失败多半是连不上，下次再试
-                    workInfo.Result.FAILED -> if (++failures >= 3) break
+                    WorkInfoRepository.Result.FAILED -> if (++failures >= 3) break
                 }
                 delay(300)
             }
@@ -1234,9 +1234,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             rebuild()
             fetching = false
             message = when (result) {
-                workInfo.Result.OK -> null
-                workInfo.Result.NOT_FOUND -> "DLsite 上找不到 $code"
-                workInfo.Result.FAILED -> "无法连接 DLsite"
+                WorkInfoRepository.Result.OK -> null
+                WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
+                WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
             }
         }
     }
