@@ -45,6 +45,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    lint {
+        // Lint 随 assembleRelease 的 lintVitalRelease 在 CI 运行；依赖一并检查
+        checkDependencies = true
+        abortOnError = true
+        warningsAsErrors = false
+        htmlReport = true
+    }
     buildFeatures {
         compose = true
         aidl = true
