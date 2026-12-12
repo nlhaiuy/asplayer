@@ -379,31 +379,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost
             detail.streams.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
-                stickyHeader(key = "chapters") {
-                    DirectoryGroupHeader("章节", detail.chapters.size, false) {}
-                }
-                items(detail.chapters.size) { index ->
-                    val chapter = detail.chapters[index]
-                    Column {
-                        if (index > 0) {
-                            androidx.compose.material3.HorizontalDivider(
-                                Modifier.padding(start = 56.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        }
-                        DirectoryTrackRow(
-                            title = chapter.title,
-                            format = null,
-                            sizeBytes = 0,
-                            durationText = TextRules.time(chapter.startSeconds * 1000L),
-                            playing = false,
-                            finished = false,
-                            hasSubtitle = false,
-                            isVideo = false,
-                            last = index == detail.chapters.lastIndex,
-                        ) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) }
-                    }
-                }
+                item { Text("章节 · ${detail.chapters.size}", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+                items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
             }
         }
     }

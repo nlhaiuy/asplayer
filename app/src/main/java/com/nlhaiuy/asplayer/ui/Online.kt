@@ -13,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -890,34 +891,66 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             groups.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
             else -> groups.forEach { group ->
                 val closed = collapsed[group.path] != false
-                stickyHeader(key = "h:${group.path}") {
-                    DirectoryGroupHeader(
-                        group.path.ifEmpty { if (group.video) "视频" else "音频" }.replace("/", " / "),
-                        group.tracks.size, closed,
-                    ) { collapsed[group.path] = !closed }
+                item(key = "h:${group.path}") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                            .clickable { collapsed[group.path] = !closed }
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            (group.path.ifEmpty { if (group.video) "视频" else "音频" }.replace("/", " / ") + " · ${group.tracks.size}"),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(if (closed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess, null)
+                    }
                 }
                 if (!closed) {
                     items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
-                        Column {
-                            if (index > 0) {
-                                androidx.compose.material3.HorizontalDivider(
-                                    Modifier.padding(start = 56.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant,
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .background(if (playing) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                .clickable { online.playOnline(group, index) }
+                                .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                when {
+                                    playing -> Icons.Rounded.GraphicEq
+                                    group.video -> Icons.Rounded.PlayArrow
+                                    else -> Icons.Rounded.MusicNote
+                                },
+                                null,
+                                tint = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(
+                                    track.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                val line = listOfNotNull(
+                                    track.fileName.substringAfterLast('.', "").uppercase().takeIf { it.isNotEmpty() },
+                                    track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
+                                    "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
+                                ).joinToString(" · ")
+                                if (line.isNotEmpty()) {
+                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                            DirectoryTrackRow(
-                                title = track.title,
-                                format = track.fileName.substringAfterLast('.', "").uppercase(),
-                                sizeBytes = track.size,
-                                durationText = track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-                                playing = playing,
-                                finished = track.uri in state.finishedTracks,
-                                hasSubtitle = track.subtitleUri != null,
-                                isVideo = group.video,
-                                last = index == group.tracks.lastIndex,
-                            ) { online.playOnline(group, index) }
+                            if (!playing && track.uri in state.finishedTracks) {
+                                Icon(Icons.Rounded.CheckCircle, "已听", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                            if (track.subtitleUri != null) {
+                                Icon(Icons.Rounded.Subtitles, "有字幕", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+                            }
                         }
                     }
                 }
