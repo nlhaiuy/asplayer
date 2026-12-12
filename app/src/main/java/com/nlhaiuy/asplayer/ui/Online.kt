@@ -117,6 +117,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -692,7 +693,7 @@ private fun WorkGrid(
     // 头部收起时，右下角出现一个不显眼的回到顶部按钮（在播放栏上方）
     androidx.compose.animation.AnimatedVisibility(
         showTop,
-        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = LocalBottomInset.current - 4.dp),
+        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = (LocalBottomInset.current - 4.dp).coerceAtLeast(0.dp)),
         enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
         exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
     ) {
