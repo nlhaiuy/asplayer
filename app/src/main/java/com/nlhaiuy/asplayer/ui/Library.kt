@@ -209,9 +209,11 @@ fun LibraryScreen(model: PlayerViewModel, navigator: Navigator, onSettings: () -
                 val shown = remember(works, query, sort, model.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, model.playedAt)
                 }
-                val recent = remember(works, model.playedAt) {
-                    works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10)
+                // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移
+                val recentKeys = rememberSaveable {
+                    works.filter { it.key in model.playedAt }.sortedByDescending { model.playedAt[it.key] }.take(10).map { it.key }
                 }
+                val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 WorkGrid(model, navigator, shown, if (query.isBlank()) recent else emptyList())
             }
             view == LibraryView.TRACKS -> {

@@ -531,7 +531,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val mediator = com.nlhaiuy.asplayer.data.OnlineMediator(
             db = cache,
             key = key,
-            ttlMs = 5 * 60_000L,
             keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->

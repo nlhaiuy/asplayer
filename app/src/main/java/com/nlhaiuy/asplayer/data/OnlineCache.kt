@@ -93,22 +93,22 @@ abstract class OnlineDb : RoomDatabase() {
 fun WorkRow.decode(): OnlineWork? = runCatching { Json.parse(json).obj()?.let(OnlineWork::fromMap) }.getOrNull()
 
 /**
- * 网络到数据库的搬运：第一页（刷新）替换旧内容，后续页追加；缓存没过期时启动不刷新。
+ * 网络到数据库的搬运：第一页（刷新）替换旧内容，后续页追加；有缓存时不自动刷新。
  * [keep] 过滤掉要屏蔽的作品，但翻页进度按取回的原始条数算。
  */
 @OptIn(ExperimentalPagingApi::class)
 class OnlineMediator(
     private val db: OnlineDb,
     private val key: String,
-    private val ttlMs: Long,
     private val keep: (OnlineWork) -> Boolean,
     private val onFirstPage: (List<OnlineWork>) -> Unit,
     private val fetch: suspend (page: Int) -> OnlinePage,
 ) : RemoteMediator<Int, WorkRow>() {
 
     override suspend fun initialize(): InitializeAction {
-        val row = db.dao().pageKey(key)
-        return if (row != null && System.currentTimeMillis() - row.updatedAt < ttlMs) {
+        // 有缓存就不自动刷新：点进作品再返回时整表替换会让作品换列。
+        // 刷新只由下拉刷新、黑白名单变更、换站点触发（那些路径会删掉 page_key）。
+        return if (db.dao().pageKey(key) != null) {
             InitializeAction.SKIP_INITIAL_REFRESH
         } else {
             InitializeAction.LAUNCH_INITIAL_REFRESH
