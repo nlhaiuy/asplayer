@@ -1,10 +1,31 @@
 UA='Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36'
-for base in https://api.asmr-200.com/api https://api.asmr.one/api; do
-  code=$(curl -sS -L -A "$UA" -o tracks.json -w "%{http_code}" "$base/tracks/1704024" || echo 000)
-  echo "tracks $base $code"
-  [ "$code" = 200 ] && break
+found=0
+for id in 1704024 1632063 1445914 1500000 1400000 1300000 1200000 1100000 1000000; do
+  code=$(curl -sS -L -A "$UA" -o tracks.json -w "%{http_code}" "https://api.asmr-200.com/api/tracks/$id" || echo 000)
+  echo "tracks $id $code"
+  [ "$code" = 200 ] || continue
+  python3 -c "
+import json, collections
+data = json.load(open('tracks.json'))
+c = collections.Counter()
+def count(nodes):
+    for n in nodes:
+        c[n.get('type')] += 1
+        if n.get('type') == 'folder':
+            count(n.get('children', []))
+count(data)
+print('types', dict(c))
+"
+  if python3 -c "
+import json, sys
+data = json.load(open('tracks.json'))
+def has(nodes):
+    return any(n.get('type') == 'image' or (n.get('type') == 'folder' and has(n.get('children', []))) for n in nodes)
+sys.exit(0 if has(data) else 1)
+"; then found=1; break; fi
 done
-python3 - <<'PY'
+[ $found = 1 ] || exit 0
+python3 -c "
 import json
 data = json.load(open('tracks.json'))
 imgs = []
@@ -16,20 +37,18 @@ def walk(nodes):
             imgs.append(n)
 walk(data)
 print('images', len(imgs))
-if imgs:
-    print('keys', sorted(imgs[0].keys()))
-    for i, n in enumerate(imgs[:4]):
-        print(i, {k: (v if k in ('size', 'type', 'width', 'height') else '<%s>' % type(v).__name__) for k, v in n.items()})
-    json.dump({k: v for k, v in imgs[0].items() if k.endswith('Url')}, open('urls.json', 'w'))
-PY
-[ -f urls.json ] || exit 0
-python3 - <<'PY'
+print('keys', sorted(imgs[0].keys()))
+for i, n in enumerate(imgs[:3]):
+    print(i, {k: (v if k in ('size', 'type', 'width', 'height') else '<%s>' % type(v).__name__) for k, v in n.items()})
+json.dump({k: v for k, v in imgs[0].items() if k.endswith('Url')}, open('urls.json', 'w'))
+"
+python3 -c "
 import json
 from urllib.parse import urlsplit, parse_qsl
 for k, v in json.load(open('urls.json')).items():
     u = urlsplit(v)
     print(k, u.scheme, u.netloc, u.path.rsplit('/', 1)[0] + '/<id>', [q for q, _ in parse_qsl(u.query)])
-PY
+"
 probe() {
   curl -sS -L -A "$UA" -o /dev/null -w "$1 %{http_code} %{content_type} %{size_download}B %{time_total}s\n" "$2"
 }
