@@ -16,10 +16,10 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 类型化 JSON（@Serializable 模型用）：忽略未知字段，旧存档/接口多给字段不报错。
@@ -34,7 +34,7 @@ val AppJson = KotlinxJson {
 /** 站内编号有时是数字、有时是字符串，统一读成字符串；空串/缺失为 null。 */
 object FlexibleStringSerializer : KSerializer<String?> {
     override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING)
+        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING).nullable
 
     override fun deserialize(decoder: Decoder): String? {
         val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeString()
