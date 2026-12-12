@@ -36,7 +36,9 @@ import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.SiteBrowse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -186,6 +188,17 @@ class OnlineViewModel(
     private val onlineImagesCache = HashMap<Long, List<String>>()
     private var favoriteId: String? = null
     private var workJob: Job? = null
+
+    // 在途请求合并：阻塞式 HTTP 不响应协程取消，重复调用若各发一次就会在日志里
+    // 同一秒出现两次 work/{id}、播放列表状态。同一作品只保留一份在途请求，
+    // 后来的调用等同一份结果；离开页面不取消，结果进缓存，返回直接命中不重发。
+    private val workInFlight = HashMap<Long, Deferred<OnlineWork?>>()
+    private val marksInFlight = HashSet<Long>()
+    private val marksCache = HashMap<Long, OnlineMarks>()
+    private val infoInFlight = HashSet<Long>()
+    private val tracksInFlight = HashSet<Long>()
+    /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
+    private var pendingWorkId: Long? = null
     private var catalogJob: Job? = null
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
 
@@ -518,7 +531,7 @@ class OnlineViewModel(
                 onlineGroups = onlineGroupsCache[work.id],
                 onlineImages = onlineImagesCache[work.id].orEmpty(),
                 onlineWorkError = null,
-                workMarks = null,
+                workMarks = marksCache[work.id],
                 onlineInfo = onlineInfoCache[work.id],
             )
         }
@@ -529,19 +542,23 @@ class OnlineViewModel(
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
-        if (!state.settings.onlineInfo || work.id in onlineInfoCache) return
+        if (!state.settings.onlineInfo || work.id in onlineInfoCache || !infoInFlight.add(work.id)) return
         viewModelScope.launch {
-            val info = withContext(Dispatchers.IO) {
-                onlineRepo.workInfo(work.code, library.localeOf(work.code, state.settings.infoLocale))
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    onlineRepo.workInfo(work.code, library.localeOf(work.code, state.settings.infoLocale))
+                }
+                // 失败（null）不进缓存，下次进页可重试；成功才缓存复用
+                if (info != null) onlineInfoCache[work.id] = info
+                if (state.onlineWork?.id == work.id) update { it.copy(onlineInfo = info) }
+            } finally {
+                infoInFlight.remove(work.id)
             }
-            onlineInfoCache[work.id] = info
-            if (state.onlineWork?.id == work.id) update { it.copy(onlineInfo = info) }
         }
     }
 
     private fun loadOnlineTracks(work: OnlineWork) {
-        if (work.id in onlineGroupsCache) return
-        workJob?.cancel()
+        if (work.id in onlineGroupsCache || !tracksInFlight.add(work.id)) return
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { onlineRepo.client.tracks(work.id) }
@@ -557,27 +574,47 @@ class OnlineViewModel(
                 if (state.onlineWork?.id == work.id) {
                     update { it.copy(onlineWorkError = e.message ?: "加载失败") }
                 }
+            } finally {
+                tracksInFlight.remove(work.id)
             }
         }
     }
 
-    /** 通过其他语言版本的站内编号打开。 */
+    /** 通过其他语言版本的站内编号打开。同一 id 的在途请求只发一次，后来的调用等同一份。 */
     fun openOnlineById(id: Long) {
-        workJob?.cancel()
-        workJob = viewModelScope.launch {
+        pendingWorkId = id
+        val deferred = workInFlight.getOrPut(id) {
+            viewModelScope.async(Dispatchers.IO) {
+                try {
+                    onlineRepo.client.work(id)
+                } finally {
+                    // 完成即移出在途表；结果进作品缓存，离开再回来直接命中不重发
+                    withContext(Dispatchers.Main) { workInFlight.remove(id) }
+                }
+            }
+        }
+        viewModelScope.launch {
             try {
-                val work = withContext(Dispatchers.IO) { onlineRepo.client.work(id) }
-                if (work != null) openOnlineWork(work) else setMessage("站内没有这个版本")
+                val work = deferred.await()
+                if (work != null) {
+                    onlineWorkCache[work.id] = work
+                    // 已离开作品页就只留缓存，不把页面重新打开
+                    if (pendingWorkId == id) openOnlineWork(work)
+                } else if (pendingWorkId == id) {
+                    setMessage("站内没有这个版本")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message)
+                if (pendingWorkId == id) setMessage(e.message)
             }
         }
     }
 
     fun closeOnlineWork() {
-        workJob?.cancel()
+        // 不取消在途请求：阻塞式 HTTP 取消不掉，硬取消只会让返回时再发一次；
+        // 结果回来进缓存复用。只清等待标记，避免离开后又被打开。
+        pendingWorkId = null
         update { it.copy(onlineWork = null, onlineGroups = null) }
     }
 
@@ -668,13 +705,17 @@ class OnlineViewModel(
     // ---- 账号操作（标记、进度、播放列表） ----
 
     private fun loadMarks(work: OnlineWork) {
+        if (work.id in marksCache || !marksInFlight.add(work.id)) return
         viewModelScope.launch {
             try {
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
+                marksCache[work.id] = marks
                 if (state.onlineWork?.id == work.id) update { it.copy(workMarks = marks) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+            } finally {
+                marksInFlight.remove(work.id)
             }
         }
     }
@@ -688,6 +729,7 @@ class OnlineViewModel(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { request() }
+                marksCache[work.id]?.let { marksCache[work.id] = change(it) }
                 update { it.copy(workMarks = it.workMarks?.let(change)) }
                 // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
                 listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
@@ -772,7 +814,8 @@ class OnlineViewModel(
     fun logout() {
         accountRepo.logout()
         favoriteId = null
-        update { it.copy(playlists = null, workMarks = null, progressCounts = emptyMap()) }
+        marksCache.clear()
+                update { it.copy(playlists = null, workMarks = null, progressCounts = emptyMap()) }
         forgetAccountLists()
         if (state.onlineSource != "discover") onlineShow("discover")
     }

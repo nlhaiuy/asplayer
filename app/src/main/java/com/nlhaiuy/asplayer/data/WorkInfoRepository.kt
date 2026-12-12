@@ -122,14 +122,19 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         infoDir(context).listFiles()?.filter { it.name.startsWith("$code.") }?.forEach { it.delete() }
     }
 
-    /** 只取资料，不下载封面；在线作品页用它补充剧本、插画。 */
+    /** 只取资料，不下载封面；在线作品页用它补充剧本、插画。联网失败降级用任意语言的旧缓存。 */
     fun info(context: Context, code: String, locale: String): WorkInfo? = try {
         cached(context, code, locale) ?: get("https://www.dlsite.com/maniax/api/=/product.json?workno=$code&locale=$locale")
             ?.let { WorkInfo.fromProductJson(code, String(it)) }
             ?.also { saveInfo(code, locale, it) }
+            ?: staleCached(context, code)
     } catch (e: Exception) {
-        null
+        staleCached(context, code)
     }
+
+    /** 任意语言的旧资料缓存：DLsite 连不上时降级用它，不让系列/资料整栏消失。 */
+    private fun staleCached(context: Context, code: String): WorkInfo? =
+        listOf("ja_JP", "zh_CN", "zh_TW", "en_US").firstNotNullOfOrNull { cached(context, code, it) }
 
     private val SERIES_TTL_MS = 24 * 60 * 60 * 1000L
 
@@ -153,7 +158,11 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         }
         text?.let(WorkInfo::listFromProductJson).orEmpty()
     } catch (e: Exception) {
-        emptyList()
+        // 联网失败降级用过期的系列缓存，不让系列栏整栏消失
+        runCatching {
+            runBlocking { db.workInfoDao().series(titleId, locale) }?.json
+                ?.let(WorkInfo::listFromProductJson).orEmpty()
+        }.getOrDefault(emptyList())
     }
 
     fun fetch(context: Context, code: String, locale: String): Result = try {
@@ -193,19 +202,32 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         return temp.renameTo(coverFile(context, code))
     }
 
-    /** 404 返回 null，其他错误抛异常（下次再试）。 */
+    /**
+     * 404 返回 null，其他错误抛异常（下次再试）。
+     * SSL 握手被关（SSLHandshakeException: connection closed）等瞬时网络错误重试一次：
+     * DLsite/代理偶发断连，重试多半就通，不让资料整栏因一次抖动消失。
+     */
     private fun get(url: String): ByteArray? {
-        val request = Request.Builder().url(url)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
-            .header("Cookie", "adultchecked=1")
-            .build()
-        return http.client(10, 15).newCall(request).execute().use { response ->
-            when (response.code) {
-                200 -> response.body?.bytes()
-                404 -> null
-                else -> throw java.io.IOException("HTTP ${response.code}")
+        var failure: java.io.IOException? = null
+        repeat(2) { attempt ->
+            try {
+                val request = Request.Builder().url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+                    .header("Cookie", "adultchecked=1")
+                    .build()
+                return http.client(10, 15).newCall(request).execute().use { response ->
+                    when (response.code) {
+                        200 -> response.body?.bytes()
+                        404 -> null
+                        else -> throw java.io.IOException("HTTP ${response.code}")
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                failure = e
+                if (attempt == 0) Thread.sleep(400)
             }
         }
+        throw failure ?: java.io.IOException("请求失败")
     }
 
 }
