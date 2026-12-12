@@ -61,9 +61,9 @@ internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
 @Composable
 internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val pager = rememberPagerState(start) { urls.size }
+        val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page -> ZoomableImage(urls[page]) }
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page -> ZoomableImage(urls[page.coerceIn(0, urls.lastIndex)]) }
             Text(
                 "${pager.currentPage + 1} / ${urls.size}",
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),

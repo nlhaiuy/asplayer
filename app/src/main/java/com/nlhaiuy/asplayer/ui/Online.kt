@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.tabIndicatorInterpolation
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
@@ -392,11 +393,16 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                                     if (positions.isEmpty()) {
                                         layout(constraints.maxWidth, constraints.maxHeight) {}
                                     } else {
-                                        val pageFloat = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                            .coerceIn(0f, positions.lastIndex.toFloat())
-                                        val from = pageFloat.toInt()
-                                        val to = (from + 1).coerceAtMost(positions.lastIndex)
-                                        val fraction = pageFloat - from
+                                        // 索引以实际布局出的 positions 数为准并 clamp：
+                                        // 滑到末尾或标签数切换瞬间 currentPage+offset 会越界（v2.0.266 崩溃）
+                                        val interp = tabIndicatorInterpolation(
+                                            pagerState.currentPage,
+                                            pagerState.currentPageOffsetFraction,
+                                            positions.size,
+                                        )
+                                        val from = interp.from
+                                        val to = interp.to
+                                        val fraction = interp.fraction
                                         val leftPx = androidx.compose.ui.util.lerp(
                                             positions[from].left.roundToPx(), positions[to].left.roundToPx(), fraction,
                                         )
@@ -479,9 +485,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
                 beyondViewportPageCount = 1,
-                key = { page -> pagerTabs[page].first },
+                key = { page -> pagerTabs[page.coerceIn(0, pagerTabs.lastIndex)].first },
             ) { page ->
-                val tabKey = pagerTabs[page].first
+                val tabKey = pagerTabs[page.coerceIn(0, pagerTabs.lastIndex)].first
                 val pageKey = if (discover) online.onlineKeyForOrder(tabKey) else "marks|$tabKey"
                 val pagePaging = remember(pageKey, state.pagerEpoch) {
                     if (discover) online.onlinePagerForOrder(tabKey) else online.onlinePagerForProgress(tabKey)

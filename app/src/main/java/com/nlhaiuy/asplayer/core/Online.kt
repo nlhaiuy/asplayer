@@ -82,6 +82,26 @@ val PROGRESS = listOf(
     "postponed" to "搁置",
 )
 
+/** 页签指示器插值结果：从 [from] 号标签向 [to] 号标签移动 [fraction]。 */
+data class TabIndicatorInterpolation(val from: Int, val to: Int, val fraction: Float)
+
+/**
+ * 按 Pager 当前页与偏移算指示器插值，索引一律 clamp 到 0..tabCount-1。
+ * 滑到末尾（currentPage=末页、偏移为正）或标签数刚切换（发现 4 个/进度 5 个）
+ * 而 Pager 页码还停在旧值时，currentPage+offset 会超出标签数，
+ * 不 clamp 直接拿去索引 positions 就 ArrayIndexOutOfBounds（v2.0.266 崩溃）。
+ */
+fun tabIndicatorInterpolation(currentPage: Int, offsetFraction: Float, tabCount: Int): TabIndicatorInterpolation {
+    if (tabCount <= 0) return TabIndicatorInterpolation(0, 0, 0f)
+    val last = tabCount - 1
+    val safeOffset = if (offsetFraction.isNaN()) 0f else offsetFraction
+    val pageFloat = (currentPage + safeOffset).coerceIn(0f, last.toFloat())
+    val from = pageFloat.toInt().coerceIn(0, last)
+    val to = (from + 1).coerceAtMost(last)
+    val fraction = if (from >= last) 0f else (pageFloat - from).coerceIn(0f, 1f)
+    return TabIndicatorInterpolation(from, to, fraction)
+}
+
 /** 作品的文件树：目录或文件。 */
 sealed interface OnlineNode {
     val title: String
