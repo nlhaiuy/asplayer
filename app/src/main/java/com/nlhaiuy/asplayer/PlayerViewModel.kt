@@ -163,18 +163,38 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val workInfo = container.workInfo
     private val library = container.library
     private val sites = container.sites
-    private var controller: MediaController? = null
-    private val controllerFuture = MediaController.Builder(
-        app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
-    ).buildAsync()
+    private val settingsController = SettingsController(
+        store,
+        onInfoSettingsChanged = {
+            fetchJob?.cancel()
+            fetching = false
+            viewModelScope.launch {
+                rebuild().join()
+                fetchInfo()
+            }
+        },
+        onAutoScanEnabled = { if (roots.isNotEmpty()) rescan() },
+    )
+    private val playback = PlaybackController(
+        app, viewModelScope, store, library, scanner, onlineClient,
+        mediaItem = ::mediaItem,
+        resumeEnabled = { settings.resume },
+        onMessage = { message = it },
+        onTrackChangedExtra = {
+            finished = store.finishedSet()
+            playedAt = store.playedTimes()
+        },
+        onControllerReady = { restoreQueue() },
+        persistRead = ::persistRead,
+    )
+    private val controller: MediaController? get() = playback.controller
 
     private var snapshot = Snapshot()
     private var catalog by mutableStateOf(Catalog())
     val works: List<WorkItem> get() = catalog.works
     val tracks: List<Track> get() = snapshot.tracks.takeIf { catalog.works.isNotEmpty() }.orEmpty()
 
-    var settings by mutableStateOf(store.settings)
-        private set
+    val settings: Settings get() = settingsController.settings
     var loading by mutableStateOf(true)
         private set
     var scanning by mutableStateOf(false)
@@ -359,13 +379,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 网页站点的曲目地址 → 所属站点与作品，播放页的“作品页”按钮用。 */
     private val sitePosts = mutableMapOf<String, Pair<String, SitePost>>()
 
-    /** 播放器本身，视频画面直接挂在它上面。 */
-    var player by mutableStateOf<Player?>(null)
-        private set
-
-    /** 当前播放的内容有没有视频轨：有就在播放页显示画面，不看扩展名。 */
-    var hasVideo by mutableStateOf(false)
-        private set
+    val player: Player? get() = playback.player
+    val hasVideo: Boolean get() = playback.hasVideo
 
     /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
     var switchEnter = false
@@ -1007,24 +1022,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var playedAt by mutableStateOf(store.playedTimes())
         private set
-    var state by mutableStateOf(PlayerState())
-        private set
-    var queue by mutableStateOf(emptyList<String>())
-        private set
-    var cues by mutableStateOf(emptyList<Cue>())
-        private set
-    var lyricOffset by mutableStateOf(0L)
-        private set
-    var header by mutableStateOf<AudioHeader?>(null)
-        private set
+    val state: PlayerState get() = playback.state
+    val queue: List<String> get() = playback.queue
+    val cues: List<Cue> get() = playback.cues
+    val lyricOffset: Long get() = playback.lyricOffset
+    val header: AudioHeader? get() = playback.header
     var message by mutableStateOf<String?>(null)
 
     /** 作品页的返回栈。 */
     val openWorks = mutableStateListOf<String>()
     var query by mutableStateOf("")
 
-    private var trackKey: String? = null
-    private var subtitleKey: String? = null
     private var catalogJob: Job? = null
     private var fetchJob: Job? = null
     private var scanJob: Job? = null
@@ -1052,37 +1060,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         PlaybackBus.floating.value = store.floating
         PlaybackBus.dsp.value = store.dsp
         PlaybackBus.hiRes.value = settings.hiRes
-        controllerFuture.addListener({
-            val c = runCatching { controllerFuture.get() }.getOrNull() ?: return@addListener
-            controller = c
-            player = c
-            hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
-            c.addListener(object : Player.Listener {
-                override fun onTracksChanged(tracks: Tracks) {
-                    hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
-                }
-            })
-            c.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    message = if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) {
-                        "没有访问这个文件的权限，请到设置里重新授权"
-                    } else {
-                        "无法播放：${error.errorCodeName}"
-                    }
-                }
-
-                override fun onTimelineChanged(timeline: Timeline, reason: Int) = readQueue(c)
-            })
-            readQueue(c)
-            restoreQueue()
-        }, ContextCompat.getMainExecutor(app))
-
-        viewModelScope.launch {
-            while (isActive) {
-                refresh()
-                delay(200)
-            }
-        }
         viewModelScope.launch { loadLibrary() }
     }
 
@@ -1106,7 +1083,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val online = settings.onlineInfo
         val job = viewModelScope.launch {
             catalog = withContext(Dispatchers.IO) { buildCatalog(source, { chosen[it] ?: default }, online) }
-            trackKey = null
         }
         catalogJob = job
         return job
@@ -1326,59 +1302,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 播放 ----
 
-    private fun readQueue(c: MediaController) {
-        queue = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
-    }
-
-    private fun refresh() {
-        val c = controller ?: return
-        val uri = c.currentMediaItem?.mediaId
-        val track = uri?.let(library::find)
-        state = PlayerState(
-            track = track,
-            playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
-            positionMs = c.currentPosition.coerceAtLeast(0),
-            durationMs = c.duration.coerceAtLeast(0),
-            repeatMode = c.repeatMode,
-            shuffle = c.shuffleModeEnabled,
-            speed = c.playbackParameters.speed,
-            queueIndex = c.currentMediaItemIndex,
-        )
-        if (track?.uri != trackKey) {
-            trackKey = track?.uri
-            onTrackChanged(track)
-        }
-        loadSubtitle(track)
-    }
-
-    private fun onTrackChanged(track: Track?) {
-        finished = store.finishedSet()
-        playedAt = store.playedTimes()
-        header = null
-        if (track == null) return
-        viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { scanner.header(getApplication(), track.uri) }
-            if (trackKey == track.uri) header = loaded
-        }
-    }
-
-    private fun loadSubtitle(track: Track?) {
-        val source = track?.let { t ->
-            store.manualSubtitle(t.uri) ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
-        }
-        val key = "${track?.uri}|${source?.first}"
-        if (key == subtitleKey) return
-        subtitleKey = key
-        cues = emptyList()
-        lyricOffset = track?.let { store.lyricOffset(it.uri) } ?: 0L
-        if (source == null) return
-        viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                scanner.readText(getApplication(), source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
-            }
-            if (key == subtitleKey) cues = loaded
-        }
-    }
+    // 播放状态与传输控制在 PlaybackController，这里只留与本地库/在线恢复相关的部分。
 
     private fun mediaItem(track: Track): MediaItem {
         val item = workOf(track.uri)
@@ -1396,7 +1320,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             .build()
     }
 
-    private fun startPosition(uri: String) = if (settings.resume) store.position(uri) else 0L
+    private fun startPosition(uri: String) = playback.startPosition(uri)
 
     private fun relocateQueue() {
         val moved = movedUris
@@ -1458,31 +1382,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun play(list: List<Track>, index: Int) {
-        val c = controller ?: return
-        val track = list.getOrNull(index) ?: return
-        if (c.currentMediaItem?.mediaId == track.uri && queue == list.map { it.uri } &&
-            c.playbackState != Player.STATE_IDLE
-        ) {
-            c.play()
-            return
-        }
-        c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
-        store.queue = list.map { it.uri }
-        store.lastTrack = track.uri
-        c.setMediaItems(list.map(::mediaItem), index, startPosition(track.uri))
-        c.prepare()
-        c.play()
-    }
+    fun play(list: List<Track>, index: Int) = playback.play(list, index)
 
-    /** 从上次听到的曲目接着听。 */
-    /** 随机播放整组曲目。 */
-    fun shufflePlay(list: List<Track>) {
-        val c = controller ?: return
-        if (list.isEmpty()) return
-        c.shuffleModeEnabled = true
-        play(list, list.indices.random())
-    }
+    fun shufflePlay(list: List<Track>) = playback.shufflePlay(list)
 
     fun resumeWork(item: WorkItem) {
         val list = item.work.tracks
@@ -1494,207 +1396,57 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         play(folder, folder.indexOf(list[index]))
     }
 
-    private fun saveQueue() {
-        val c = controller ?: return
-        readQueue(c)
-        store.queue = queue
-    }
+    fun playNext(track: Track) = playback.playNext(track)
 
-    fun playNext(track: Track) {
-        val c = controller ?: return
-        if (c.mediaItemCount == 0) return play(listOf(track), 0)
-        c.addMediaItem(c.currentMediaItemIndex + 1, mediaItem(track))
-        saveQueue()
-    }
+    fun addToQueue(track: Track) = playback.addToQueue(track)
 
-    fun addToQueue(track: Track) {
-        val c = controller ?: return
-        if (c.mediaItemCount == 0) return play(listOf(track), 0)
-        c.addMediaItem(mediaItem(track))
-        saveQueue()
-    }
+    fun playQueueItem(index: Int) = playback.playQueueItem(index)
 
-    fun playQueueItem(index: Int) {
-        val c = controller ?: return
-        if (index !in 0 until c.mediaItemCount) return
-        c.seekTo(index, startPosition(c.getMediaItemAt(index).mediaId))
-        if (c.playbackState == Player.STATE_IDLE) c.prepare()
-        c.play()
-    }
-
-    fun removeQueueItem(index: Int) {
-        val c = controller ?: return
-        if (index !in 0 until c.mediaItemCount) return
-        c.removeMediaItem(index)
-        saveQueue()
-    }
+    fun removeQueueItem(index: Int) = playback.removeQueueItem(index)
 
     fun trackByUri(uri: String): Track? = library.find(uri)
 
-    fun toggle() {
-        val c = controller ?: return
-        if (state.playing) {
-            c.pause()
-        } else {
-            if (c.playbackState == Player.STATE_IDLE) c.prepare()
-            if (c.playbackState == Player.STATE_ENDED) c.seekTo(0)
-            c.play()
-        }
-    }
+    fun toggle() = playback.toggle()
 
-    fun seekTo(ms: Long) {
-        controller?.seekTo(ms.coerceAtLeast(0))
-    }
+    fun seekTo(ms: Long) = playback.seekTo(ms)
 
-    fun skip(seconds: Int) {
-        val c = controller ?: return
-        val end = if (c.duration > 0) c.duration else Long.MAX_VALUE
-        c.seekTo((c.currentPosition + seconds * 1000L).coerceIn(0, end))
-    }
+    fun skip(seconds: Int) = playback.skip(seconds)
 
-    fun next() {
-        controller?.seekToNextMediaItem()
-    }
+    fun next() = playback.next()
 
-    fun previous() {
-        controller?.seekToPrevious()
-    }
+    fun previous() = playback.previous()
 
-    fun cycleRepeat() {
-        val c = controller ?: return
-        c.repeatMode = when (c.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
-    }
+    fun cycleRepeat() = playback.cycleRepeat()
 
-    fun toggleShuffle() {
-        val c = controller ?: return
-        c.shuffleModeEnabled = !c.shuffleModeEnabled
-    }
+    fun toggleShuffle() = playback.toggleShuffle()
 
-    fun setSpeed(speed: Float) {
-        store.speed = speed
-        controller?.setPlaybackSpeed(speed)
-    }
+    fun setSpeed(speed: Float) = playback.setSpeed(speed)
 
-    fun setSleepMinutes(minutes: Int) {
-        val duration = minutes * 60_000L
-        PlaybackBus.sleep.value = SleepMode.After(SystemClock.elapsedRealtime() + duration, duration)
-    }
+    fun setSleepMinutes(minutes: Int) = playback.setSleepMinutes(minutes)
 
-    fun setSleep(mode: SleepMode) {
-        PlaybackBus.sleep.value = mode
-    }
+    fun setSleep(mode: SleepMode) = playback.setSleep(mode)
 
-    /** 依次设置 A 点、B 点、清除。 */
-    fun cycleAbLoop() {
-        val loop = PlaybackBus.abLoop.value
-        val now = state.positionMs
-        val start = loop.startMs
-        PlaybackBus.abLoop.value = when {
-            start == null -> AbLoop(startMs = now)
-            loop.endMs == null && now > start + 500 -> AbLoop(start, now)
-            else -> AbLoop()
-        }
-    }
+    fun cycleAbLoop() = playback.cycleAbLoop()
 
-    // ---- 字幕 ----
+    // ---- 字幕（状态在 PlaybackController） ----
 
-    /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
-    var onlineSubtitles by mutableStateOf<List<Pair<String, String>>?>(null)
-        private set
+    val onlineSubtitles: List<Pair<String, String>>? get() = playback.onlineSubtitles
 
-    fun loadOnlineSubtitles() {
-        val track = state.track ?: return
-        onlineSubtitles = null
-        viewModelScope.launch {
-            val found = try {
-                withContext(Dispatchers.IO) {
-                    val id = WorkCode.find(track.folderPath)?.takeIf { it.startsWith("RJ", true) }
-                        ?.filter { it.isDigit() }?.toLongOrNull() ?: return@withContext emptyList()
-                    val list = ArrayList<Pair<String, String>>()
-                    fun walk(nodes: List<OnlineNode>, path: String) {
-                        for (node in nodes) when (node) {
-                            is OnlineNode.Folder -> walk(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
-                            is OnlineNode.File -> if (Files.isSubtitle(node.title)) {
-                                list += (if (path.isEmpty()) node.title else "$path/${node.title}") to node.url
-                            }
-                        }
-                    }
-                    walk(onlineClient.tracks(id), "")
-                    // 与当前曲目同名的排前面
-                    val base = Files.base(track.fileName)
-                    list.sortedWith(
-                        compareByDescending<Pair<String, String>> { Files.base(it.first.substringAfterLast('/')) == base }
-                            .thenComparator { a, b -> TextRules.naturalOrder.compare(a.first, b.first) },
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-            onlineSubtitles = found
-        }
-    }
+    fun loadOnlineSubtitles() = playback.loadOnlineSubtitles()
 
-    /** 使用在线字幕。 */
-    fun useOnlineSubtitle(name: String, url: String) {
-        val track = state.track ?: return
-        store.saveManualSubtitle(track.uri, url, name.substringAfterLast('/'))
-        subtitleKey = null
-        loadSubtitle(track)
-    }
+    fun useOnlineSubtitle(name: String, url: String) = playback.useOnlineSubtitle(name, url)
 
-    fun loadManualSubtitle(uri: Uri) {
-        val track = state.track ?: return
-        persistRead(uri)
-        val name = runCatching {
-            getApplication<Application>().contentResolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: "subtitle.vtt"
-        store.saveManualSubtitle(track.uri, uri.toString(), name)
-        subtitleKey = null
-    }
+    fun loadManualSubtitle(uri: Uri) = playback.loadManualSubtitle(uri)
 
-    /** 正值表示字幕提前显示。 */
-    fun adjustLyricOffset(deltaMs: Long) {
-        val track = state.track ?: return
-        lyricOffset += deltaMs
-        store.saveLyricOffset(track.uri, lyricOffset)
-    }
+    fun adjustLyricOffset(deltaMs: Long) = playback.adjustLyricOffset(deltaMs)
 
     // ---- 设置 ----
 
-    fun updateSettings(change: (Settings) -> Settings) {
-        val old = settings
-        val new = change(old)
-        settings = new
-        store.settings = new
-        PlaybackBus.hiRes.value = new.hiRes
-        if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
-            fetchJob?.cancel()
-            fetching = false
-            viewModelScope.launch {
-                rebuild().join()
-                fetchInfo()
-            }
-        }
-        if (new.autoScan && !old.autoScan && roots.isNotEmpty()) rescan()
-    }
+    fun updateSettings(change: (Settings) -> Settings) = settingsController.updateSettings(change)
 
-    fun updateDsp(change: (DspSettings) -> DspSettings) {
-        val new = change(PlaybackBus.dsp.value)
-        PlaybackBus.dsp.value = new
-        store.dsp = new
-    }
+    fun updateDsp(change: (DspSettings) -> DspSettings) = settingsController.updateDsp(change)
 
-    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) {
-        PlaybackBus.updateFloating(store, change)
-    }
+    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) = settingsController.updateFloating(change)
 
     fun onForeground() {
         foreground = true
@@ -1713,7 +1465,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
         updates.release()
-        MediaController.releaseFuture(controllerFuture)
+        playback.release()
     }
 }
 
