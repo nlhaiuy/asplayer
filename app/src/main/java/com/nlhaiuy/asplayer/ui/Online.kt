@@ -148,7 +148,6 @@ private val ORDERS = listOf(
     "rate_average_2dp" to "评分",
 )
 
-@Composable
 /** 在线列表目的地：asmr.one 列表或网页站点列表，按目的地参数对齐状态。 */
 @Composable
 internal fun OnlineHost(model: PlayerViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
