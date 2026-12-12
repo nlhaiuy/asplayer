@@ -47,6 +47,41 @@ object FlexibleStringSerializer : KSerializer<String?> {
     }
 }
 
+/** 接口数字字段有时是小数（duration 123.45）或字符串，统一读成 Long；无法识别为 0。 */
+object FlexibleLongSerializer : KSerializer<Long> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("FlexibleLong", PrimitiveKind.LONG)
+    override fun deserialize(decoder: Decoder): Long {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeLong()
+        val primitive = element as? JsonPrimitive ?: return 0L
+        return primitive.longOrNull ?: primitive.doubleOrNull?.toLong()
+            ?: primitive.content.toDoubleOrNull()?.toLong() ?: 0L
+    }
+    override fun serialize(encoder: Encoder, value: Long) = encoder.encodeLong(value)
+}
+
+/** 接口小数有时是字符串，统一读成 Double；无法识别为 0。 */
+object FlexibleDoubleSerializer : KSerializer<Double> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("FlexibleDouble", PrimitiveKind.DOUBLE)
+    override fun deserialize(decoder: Decoder): Double {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeDouble()
+        val primitive = element as? JsonPrimitive ?: return 0.0
+        return primitive.doubleOrNull ?: primitive.content.toDoubleOrNull() ?: 0.0
+    }
+    override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
+}
+
+/** 接口布尔有时是 0/1 或字符串，统一读成 Boolean。 */
+object FlexibleBooleanSerializer : KSerializer<Boolean> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("FlexibleBoolean", PrimitiveKind.BOOLEAN)
+    override fun deserialize(decoder: Decoder): Boolean {
+        val element = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeBoolean()
+        val primitive = element as? JsonPrimitive ?: return false
+        return primitive.booleanOrNull ?: (primitive.doubleOrNull?.let { it != 0.0 }
+            ?: primitive.content.lowercase().let { it == "true" || it == "1" })
+    }
+    override fun serialize(encoder: Encoder, value: Boolean) = encoder.encodeBoolean(value)
+}
+
 /**
  * JSON 读写（kotlinx.serialization）：对象为 Map，数组为 List，数字为 Long 或 Double。
  * 格式错误抛 IllegalArgumentException。

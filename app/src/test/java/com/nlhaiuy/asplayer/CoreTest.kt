@@ -9,6 +9,7 @@ import com.nlhaiuy.asplayer.core.AppJson
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.LibraryBuilder
+import com.nlhaiuy.asplayer.core.OnlineNode
 import com.nlhaiuy.asplayer.core.PcmDsp
 import com.nlhaiuy.asplayer.core.SampleType
 import com.nlhaiuy.asplayer.core.Subtitles
@@ -171,5 +172,28 @@ class CoreTest {
         assertEquals(listOf("2.mp3", "10.mp3", "2.wav"), work.tracks.map { it.fileName })
         assertEquals(1, work.images.size)
         assertEquals(tracks[0], AppJson.decodeFromString<Track>(AppJson.encodeToString(tracks[0])))
+    }
+
+    @Test
+    fun parsesOnlineTracksWithFlexibleNumbers() {
+        // 接口 duration 可能是小数、size 可能是字符串；单个坏节点不拖垮整表
+        val text = """
+            [
+              {"title":"01.mp3","type":"audio","mediaStreamUrl":"https://example.com/01.mp3","size":"1234567","duration":3723.45},
+              {"title":"坏节点","type":"audio","mediaStreamUrl":123,"size":{},"duration":"abc"},
+              {"title":"子目录","type":"folder","children":[
+                {"title":"02.flac","type":"audio","mediaStreamUrl":"https://example.com/02.flac","size":9876543.0,"duration":"61.5"}
+              ]}
+            ]
+        """.trimIndent()
+        val nodes = OnlineNode.parse(text)
+        assertEquals(3, nodes.size)
+        val first = nodes[0] as OnlineNode.File
+        assertEquals(1234567L, first.size)
+        assertEquals(3723L, first.durationSec)
+        val folder = nodes[2] as OnlineNode.Folder
+        val child = folder.children.single() as OnlineNode.File
+        assertEquals(9876543L, child.size)
+        assertEquals(61L, child.durationSec)
     }
 }

@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.core
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.JsonElement
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -99,27 +100,36 @@ sealed interface OnlineNode {
     companion object {
         @Serializable
         private data class NodeDto(
-            val title: String? = null,
-            val type: String? = null,
-            val children: List<NodeDto>? = null,
-            val mediaStreamUrl: String? = null,
-            val size: Long = 0,
-            val duration: Long = 0,
+            @Serializable(with = FlexibleStringSerializer::class) val title: String? = null,
+            @Serializable(with = FlexibleStringSerializer::class) val type: String? = null,
+            // 逐元素解码：一个节点字段异常不拖垮整棵文件树
+            val children: List<JsonElement>? = null,
+            @Serializable(with = FlexibleStringSerializer::class) val mediaStreamUrl: String? = null,
+            @Serializable(with = FlexibleLongSerializer::class) val size: Long = 0,
+            @Serializable(with = FlexibleLongSerializer::class) val duration: Long = 0,
         ) {
             fun toNode(): OnlineNode? {
                 val name = title?.takeIf { it.isNotBlank() } ?: return null
                 return if (type == "folder") {
-                    Folder(name, children.orEmpty().mapNotNull { it.toNode() })
+                    Folder(name, children.orEmpty().mapNotNull { element ->
+                        runCatching { AppJson.decodeFromJsonElement(serializer(), element) }
+                            .getOrNull()?.toNode()
+                    })
                 } else {
                     File(name, type ?: "other", mediaStreamUrl ?: return null, size, duration)
                 }
             }
         }
 
-        /** tracks 接口返回的文件树 JSON。 */
-        fun parse(text: String): List<OnlineNode> =
-            runCatching { AppJson.decodeFromString<List<NodeDto>>(text) }
-                .getOrDefault(emptyList()).mapNotNull { it.toNode() }
+        /** tracks 接口返回的文件树 JSON。逐元素解码，单个节点异常不影响其他音频。 */
+        fun parse(text: String): List<OnlineNode> {
+            val elements = runCatching { AppJson.decodeFromString<List<JsonElement>>(text) }
+                .getOrDefault(emptyList())
+            return elements.mapNotNull { element ->
+                runCatching { AppJson.decodeFromJsonElement(NodeDto.serializer(), element) }
+                    .getOrNull()?.toNode()
+            }
+        }
     }
 
 }
@@ -213,7 +223,7 @@ object OnlineTracks {
 /** 站内接口/本地存档（历史、队列恢复、Room 列表缓存）共用的作品结构，字段名与接口一致。 */
 @Serializable
 data class OnlineWorkDto(
-    val id: Long = 0,
+    @Serializable(with = FlexibleLongSerializer::class) val id: Long = 0,
     val title: String? = null,
     @SerialName("source_id") val sourceId: String? = null,
     val circle: NameIdDto? = null,
@@ -222,11 +232,11 @@ data class OnlineWorkDto(
     val vas: List<NameIdDto> = emptyList(),
     val tags: List<TagDto> = emptyList(),
     val release: String? = null,
-    @SerialName("dl_count") val downloads: Long = 0,
-    @SerialName("rate_average_2dp") val rating: Double = 0.0,
-    @SerialName("rate_count") val ratingCount: Long = 0,
-    @SerialName("has_subtitle") val hasSubtitle: Boolean = false,
-    val duration: Long = 0,
+    @SerialName("dl_count") @Serializable(with = FlexibleLongSerializer::class) val downloads: Long = 0,
+    @SerialName("rate_average_2dp") @Serializable(with = FlexibleDoubleSerializer::class) val rating: Double = 0.0,
+    @SerialName("rate_count") @Serializable(with = FlexibleLongSerializer::class) val ratingCount: Long = 0,
+    @SerialName("has_subtitle") @Serializable(with = FlexibleBooleanSerializer::class) val hasSubtitle: Boolean = false,
+    @Serializable(with = FlexibleLongSerializer::class) val duration: Long = 0,
     @SerialName("other_language_editions_in_db") val editions: List<EditionDto> = emptyList(),
     val progress: String? = null,
     @SerialName("age_category_string") val ageCategory: String? = null,
@@ -242,12 +252,12 @@ data class OnlineWorkDto(
     data class TagDto(
         val name: String? = null,
         @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
-        val upvote: Long = 0,
-        val downvote: Long = 0,
+        @Serializable(with = FlexibleLongSerializer::class) val upvote: Long = 0,
+        @Serializable(with = FlexibleLongSerializer::class) val downvote: Long = 0,
     )
 
     @Serializable
-    data class EditionDto(val id: Long = 0, val lang: String? = null)
+    data class EditionDto(@Serializable(with = FlexibleLongSerializer::class) val id: Long = 0, val lang: String? = null)
 
     fun toWork(): OnlineWork? {
         if (id <= 0) return null

@@ -4,6 +4,8 @@ import android.net.Uri
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.FavoriteCodec
+import com.nlhaiuy.asplayer.core.FlexibleBooleanSerializer
+import com.nlhaiuy.asplayer.core.FlexibleLongSerializer
 import com.nlhaiuy.asplayer.core.FlexibleStringSerializer
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlineNode
@@ -101,7 +103,7 @@ class OnlineClient(private val http: Http) {
         val pagination: PaginationDto? = null,
     ) {
         @Serializable
-        data class PaginationDto(val totalCount: Long = 0)
+        data class PaginationDto(@Serializable(with = FlexibleLongSerializer::class) val totalCount: Long = 0)
     }
 
     private fun page(text: String): OnlinePage {
@@ -124,11 +126,11 @@ class OnlineClient(private val http: Http) {
     private data class PlaylistDto(
         @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
         val name: String? = null,
-        @SerialName("works_count") val worksCount: Long = 0,
-        @SerialName("latestWorkID") val latestWorkId: Long = 0,
+        @SerialName("works_count") @Serializable(with = FlexibleLongSerializer::class) val worksCount: Long = 0,
+        @SerialName("latestWorkID") @Serializable(with = FlexibleLongSerializer::class) val latestWorkId: Long = 0,
         val mainCoverUrl: String? = null,
         val description: String? = null,
-        val exist: Boolean = false,
+        @Serializable(with = FlexibleBooleanSerializer::class) val exist: Boolean = false,
     ) {
         fun toPlaylist(): OnlinePlaylist? = OnlinePlaylist(
             id ?: return null,
@@ -268,7 +270,7 @@ class OnlineClient(private val http: Http) {
     @Serializable
     private data class CatalogDto(
         val name: String? = null,
-        val count: Long = 0,
+        @Serializable(with = FlexibleLongSerializer::class) val count: Long = 0,
         @Serializable(with = FlexibleStringSerializer::class) val id: String? = null,
     )
 
