@@ -601,6 +601,7 @@ private fun WorkGrid(
                     work.title,
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.titleSmall,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
