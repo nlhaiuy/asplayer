@@ -1,5 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavBackStack
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.navigation3.runtime.NavKey
@@ -29,6 +32,10 @@ data class OnlineKey(
     val search: Boolean = false,
 ) : NavKey
 
+/** 网页站点列表目的地（japaneseasmr / asmr18.fans 各自底栈的根）。 */
+@Serializable
+data class SiteKey(val site: String) : NavKey
+
 /** asmr.one 作品详情目的地。 */
 @Serializable
 data class OnlineWorkKey(val id: Long) : NavKey
@@ -54,126 +61,129 @@ data object NowPlayingKey : NavKey
  * 顶层导航的唯一入口（Navigation 3 教科书做法）：返回栈由界面层持有，
  * 各页面拿到 [Navigator] 后在导航事件发生处直接操作它；
  * ViewModel 只准备/加载数据，不持有导航状态或回调。
- * 音声库常驻栈底，保住列表滚动位置；栈里多于一层时 NavDisplay 接管系统返回。
+ * 本地/asmr.one/各站点各自独立底栈（多返回栈），切换顶层保留各栈状态。
  */
-class Navigator(private val backStack: NavBackStack<NavKey>) {
+class Navigator(
+    private val stacks: Map<String, NavBackStack<NavKey>>,
+    initialTop: String,
+) {
+    /** 当前顶层（local / asmr / jp / a18）。多底栈：每顶层独立返回栈，切换只换显示的栈，
+     *  各栈与页面保存状态都保留，切回不重载（Navigation 3 官方多返回栈模式）。 */
+    var topLevel by mutableStateOf(initialTop)
+        private set
+
+    private val backStack: NavBackStack<NavKey> get() = stacks.getValue(topLevel)
+    private fun stackOf(top: String) = stacks.getValue(top)
+
     val top: NavKey? get() = backStack.lastOrNull()
 
-    /** 栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
+    /** 当前栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
     val stack: List<NavKey> get() = backStack.toList()
+
+    /** 当前栈是否只剩根目的地（栈底系统返回回本地顶层，本地栈底则退出）。 */
+    val atRoot: Boolean get() = backStack.size <= 1
 
     private fun describe(key: NavKey?): String = when (key) {
         null -> "无"
         is OnlineKey -> "Online(source=${key.source},search=${key.search})"
         is OnlineWorkKey -> "OnlineWork(id=${key.id})"
+        is SiteKey -> "Site(site=${key.site})"
         is SiteWorkKey -> "SiteWork(site=${key.site})"
         else -> key.javaClass.simpleName
     }
 
     private fun logNav(action: String) =
-        DebugLog.log("nav") { "$action 栈=${backStack.map { describe(it) }}" }
+        DebugLog.log("nav") { "$action 顶层=$topLevel 栈=${backStack.map { describe(it) }}" }
 
-    private fun pop(key: NavKey) {
-        backStack.removeAll { it == key }
-        logNav("pop ${describe(key)}")
+    private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
+    private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
+
+    /** 切换顶层：只换显示的底栈，其他栈原样保留。 */
+    fun showTop(top: String) {
+        if (top in stacks) topLevel = top
+        logNav("showTop $top")
     }
 
-    private fun push(key: NavKey) {
-        if (backStack.lastOrNull() != key) backStack.add(key)
-        logNav("push ${describe(key)}")
-    }
+    fun showLocal() = showTop("local")
 
-    /** 弹掉栈顶，返回被弹掉的目的地（栈底不弹）。 */
+    /** 兼容旧调用：切到 asmr.one 顶层。站点切换请用 showTop(site)。 */
+    fun showOnline() = showTop("asmr")
+
+    /** 弹掉当前栈顶，返回被弹掉的目的地（栈底不弹）。 */
     fun popTop(): NavKey? {
         val popped = if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
         logNav("返回 popTop=${describe(popped)}")
         return popped
     }
 
-    fun openNowPlaying() = push(NowPlayingKey)
-    fun closeNowPlaying() = pop(NowPlayingKey)
+    fun openNowPlaying() { backStack.pushKey(NowPlayingKey); logNav("openNowPlaying") }
+    fun closeNowPlaying() { stacks.values.forEach { it.popKey(NowPlayingKey) }; logNav("closeNowPlaying") }
 
     fun openWork(key: String) {
-        pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
-        backStack.removeAll { it is WorkKey && it.key == key }
-        backStack.add(WorkKey(key))
-        logNav("openWork")
+        val local = stackOf("local")
+        local.popKey(SettingsKey); local.popKey(PickerKey); local.popKey(NowPlayingKey)
+        local.removeAll { it is WorkKey && it.key == key }
+        local.add(WorkKey(key))
+        showTop("local")
     }
 
     fun closeWork() {
-        val index = backStack.indexOfLast { it is WorkKey }
-        if (index >= 0) backStack.removeAt(index)
+        val local = stackOf("local")
+        val index = local.indexOfLast { it is WorkKey }
+        if (index >= 0) local.removeAt(index)
         logNav("closeWork")
     }
 
-    fun openLibrarySearch(query: String) = push(LibrarySearchKey(query))
+    fun openLibrarySearch(query: String) { stackOf("local").pushKey(LibrarySearchKey(query)); showTop("local") }
 
-    /** 进入在线列表：栈上还没有在线目的地时叠一个，已有则不动（详情/搜索层保留）。 */
-    fun showOnline() {
-        pop(SettingsKey); pop(PickerKey); pop(NowPlayingKey)
-        if (backStack.none { it is OnlineKey }) backStack.add(OnlineKey())
-        logNav("showOnline")
-    }
-
-    /** 回到本地：揭掉全部在线层（列表、搜索、详情）与设置/选择层。 */
-    fun showLocal() {
-        backStack.removeAll {
-            it is OnlineKey || it is OnlineWorkKey || it is SiteWorkKey || it == SettingsKey || it == PickerKey
-        }
-        logNav("showLocal")
-    }
-
-    /** 切换在线来源分区：清掉搜索/详情层，列表目的地换成新来源。 */
+    /** 切换 asmr.one 来源分区：清掉搜索/详情层，列表目的地换成新来源（只动 asmr 栈）。 */
     fun replaceOnline(key: OnlineKey) {
-        backStack.removeAll { it is OnlineWorkKey || it is SiteWorkKey || it == SettingsKey || it == PickerKey }
-        val index = backStack.indexOfLast { it is OnlineKey }
+        val asmr = stackOf("asmr")
+        asmr.removeAll { it is OnlineWorkKey || it == SettingsKey || it == PickerKey }
+        val index = asmr.indexOfLast { it is OnlineKey }
         if (index >= 0) {
-            // 搜索目的地叠在列表上时一并清掉，只留换好的列表层
-            while (backStack.size > index + 1) backStack.removeAt(backStack.lastIndex)
-            backStack[index] = key
-            // 若下面还有更早的在线列表层（系列跳转叠的），保留不动
+            while (asmr.size > index + 1) asmr.removeAt(asmr.lastIndex)
+            asmr[index] = key
         } else {
-            backStack.add(key)
+            asmr.add(key)
         }
-        logNav("replaceOnline ${describe(key)}")
+        showTop("asmr")
     }
 
-    fun pushOnlineSearch(query: String) = push(OnlineKey(query = query, search = true))
+    fun pushOnlineSearch(query: String) {
+        stackOf("asmr").pushKey(OnlineKey(query = query, search = true))
+        showTop("asmr")
+    }
 
     fun openOnlineWork(id: Long) {
-        pop(SettingsKey); pop(PickerKey)
-        backStack.add(OnlineWorkKey(id))
-        logNav("openOnlineWork id=$id")
+        val asmr = stackOf("asmr")
+        asmr.popKey(SettingsKey); asmr.popKey(PickerKey)
+        asmr.add(OnlineWorkKey(id))
+        showTop("asmr")
     }
 
     fun openSiteWork(site: String, postKey: String) {
-        pop(SettingsKey); pop(PickerKey)
-        backStack.add(SiteWorkKey(site, postKey))
-        logNav("openSiteWork site=$site")
+        val stack = stackOf(site)
+        stack.popKey(SettingsKey); stack.popKey(PickerKey)
+        stack.add(SiteWorkKey(site, postKey))
+        showTop(site)
     }
 
-    /**
-     * 把作品栈设为 [keys]。与当前作品栈相同时不动作品页条目，只揭掉在线/设置/选择层，
-     * 下层作品页的滚动等保存状态不会被重置。
-     */
+    /** 把本地作品栈设为 [keys]（只动本地栈）。 */
     fun setWorks(keys: List<String>) {
-        val current = backStack.filterIsInstance<WorkKey>().map { it.key }
-        if (current == keys) {
-            showLocal()
-            return
+        val local = stackOf("local")
+        val current = local.filterIsInstance<WorkKey>().map { it.key }
+        if (current != keys) {
+            local.removeAll { it is WorkKey || it == SettingsKey || it == PickerKey }
+            local.addAll(keys.map(::WorkKey))
         }
-        backStack.removeAll {
-            it is WorkKey || it is OnlineKey || it is OnlineWorkKey || it is SiteWorkKey ||
-                it == SettingsKey || it == PickerKey
-        }
-        backStack.addAll(keys.map(::WorkKey))
-        logNav("setWorks count=${keys.size}")
+        showTop("local")
     }
 
-    fun openSettings() = push(SettingsKey)
-    fun closeSettings() = pop(SettingsKey)
-    fun openPicker() = push(PickerKey)
-    fun closePicker() = pop(PickerKey)
+    fun openSettings() { backStack.pushKey(SettingsKey); logNav("openSettings") }
+    fun closeSettings() { stacks.values.forEach { it.popKey(SettingsKey) }; logNav("closeSettings") }
+    fun openPicker() { backStack.pushKey(PickerKey); logNav("openPicker") }
+    fun closePicker() { stacks.values.forEach { it.popKey(PickerKey) }; logNav("closePicker") }
 }
 
 /**
@@ -187,6 +197,7 @@ val NavSavedStateConfiguration = SavedStateConfiguration {
             subclass(LibraryKey::class, LibraryKey.serializer())
             subclass(LibrarySearchKey::class, LibrarySearchKey.serializer())
             subclass(OnlineKey::class, OnlineKey.serializer())
+            subclass(SiteKey::class, SiteKey.serializer())
             subclass(OnlineWorkKey::class, OnlineWorkKey.serializer())
             subclass(SiteWorkKey::class, SiteWorkKey.serializer())
             subclass(WorkKey::class, WorkKey.serializer())

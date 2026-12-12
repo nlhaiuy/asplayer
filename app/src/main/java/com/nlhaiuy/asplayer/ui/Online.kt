@@ -162,12 +162,6 @@ private val ORDERS = listOf(
 /** 在线列表目的地：asmr.one 列表或网页站点列表，按目的地参数对齐状态。 */
 @Composable
 internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
-    val state by online.uiState.collectAsStateWithLifecycle()
-    online.browse(state.site)?.let { browse ->
-        // 按站点分别建立界面：切站点时账号按钮等状态重新开始，入场动画每次都播放
-        androidx.compose.runtime.key(browse.site.key) { SiteHost(online, browse, navigator, onSettings) }
-        return
-    }
     LaunchedEffect(key) { online.applyOnlineList(key.source, key.query, key.progress, key.search) }
     OnlineScreen(online, navigator, onSettings)
 }

@@ -94,14 +94,29 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
     // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上。
-    val backStack = rememberNavBackStack(
-        NavSavedStateConfiguration,
-        *buildList<NavKey> {
-            add(LibraryKey)
-            if (onlineState.online) add(OnlineKey())
-        }.toTypedArray(),
-    )
-    val navigator = remember(backStack) { Navigator(backStack) }
+    // 多底栈（Navigation 3 官方模式）：本地、asmr.one、各站点各自独立返回栈，
+    // 切换顶层只换显示的栈，各栈与页面保存状态保留，切回不重载。
+    val localStack = rememberNavBackStack<NavKey>(NavSavedStateConfiguration, LibraryKey)
+    val asmrStack = rememberNavBackStack<NavKey>(NavSavedStateConfiguration, OnlineKey())
+    val jpStack = rememberNavBackStack<NavKey>(NavSavedStateConfiguration, SiteKey("jp"))
+    val a18Stack = rememberNavBackStack<NavKey>(NavSavedStateConfiguration, SiteKey("a18"))
+    val navigator = remember(localStack, asmrStack, jpStack, a18Stack) {
+        Navigator(
+            mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack),
+            initialTop = if (onlineState.online) onlineState.site else "local",
+        )
+    }
+    val backStack = when (navigator.topLevel) {
+        "asmr" -> asmrStack
+        "jp" -> jpStack
+        "a18" -> a18Stack
+        else -> localStack
+    }
+    // 栈底系统返回：非本地顶层先回本地，本地栈底不拦截、按系统默认退出
+    BackHandler(enabled = navigator.atRoot && navigator.topLevel != "local") {
+        online.selectSource("local")
+        navigator.showLocal()
+    }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
     CrashLogPrompt(onView = { navigator.openSettings() })
@@ -137,7 +152,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
                                 online.browse(popped.site)?.close()
                             }
-                            is OnlineKey -> if (navigator.stack.none { it is OnlineKey }) online.switchOnline(false)
                             is LibrarySearchKey -> library.setQuery(
                                 (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
                             )
@@ -171,6 +185,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                         }
                         entry<OnlineKey> { key -> Page { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                        entry<SiteKey> { key -> Page { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
                         entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(online, playback, navigator, key.id) } }
                         entry<SiteWorkKey> { key -> Page { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                         entry<WorkKey> { key ->
@@ -194,7 +209,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                     onOpenOnline = {
                                         playbackState.playerState.track?.let { track ->
                                             online.openOnlineFromTrack(track.uri)?.let { target ->
-                                                navigator.showOnline()
+                                                navigator.showTop(target.site)
                                                 target.workId?.let { navigator.openOnlineWork(it) }
                                                 target.postKey?.let { navigator.openSiteWork(target.site, it) }
                                             }

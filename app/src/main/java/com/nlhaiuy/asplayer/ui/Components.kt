@@ -314,7 +314,7 @@ internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one"
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
     online.selectSource(source)
-    if (source == "local") navigator.showLocal() else navigator.showOnline()
+    navigator.showTop(source)
 }
 
 /** 系列跳转自然入栈：在线列表层（如不在栈）+ 详情目的地叠到当前页面上，返回逐层弹回。 */
@@ -324,7 +324,7 @@ internal fun openSeriesHit(
     hit: com.nlhaiuy.asplayer.data.SeriesHit,
 ) {
     online.openSeriesHit(hit) {
-        navigator.showOnline()
+        navigator.showTop(hit.siteKey)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
@@ -332,7 +332,7 @@ internal fun openSeriesHit(
 
 internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, code: String) {
     online.openSeriesWork(code) { hit ->
-        navigator.showOnline()
+        navigator.showTop(hit.siteKey)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
@@ -901,7 +901,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                         if (!fired && dragged >= triggerPx) {
                             fired = true
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            online.switchToNextWebsite(); navigator.showOnline()
+                            navigator.showTop(online.switchToNextWebsite())
                         }
                     }
                 },
