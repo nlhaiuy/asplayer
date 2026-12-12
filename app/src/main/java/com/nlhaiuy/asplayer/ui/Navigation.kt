@@ -72,6 +72,13 @@ class Navigator(
     var topLevel by mutableStateOf(initialTop)
         private set
 
+    /** 顶层访问历史（最近访问在末尾、去重）：栈底系统返回回上一顶层，
+     *  没有上一顶层时不拦截、按系统默认退出；绝不无条件跳音声库。 */
+    private var topHistory by mutableStateOf(listOf(initialTop))
+
+    /** 上一顶层（栈底返回的目标），没有则 null。 */
+    val previousTop: String? get() = topHistory.dropLast(1).lastOrNull()
+
     private val backStack: NavBackStack<NavKey> get() = stacks.getValue(topLevel)
     private fun stackOf(top: String) = stacks.getValue(top)
 
@@ -80,7 +87,7 @@ class Navigator(
     /** 当前栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
     val stack: List<NavKey> get() = backStack.toList()
 
-    /** 当前栈是否只剩根目的地（栈底系统返回回本地顶层，本地栈底则退出）。 */
+    /** 当前栈是否只剩根目的地（栈底系统返回回上一顶层，没有上一顶层则退出）。 */
     val atRoot: Boolean get() = backStack.size <= 1
 
     private fun describe(key: NavKey?): String = when (key) {
@@ -98,10 +105,22 @@ class Navigator(
     private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
 
-    /** 切换顶层：只换显示的底栈，其他栈原样保留。 */
+    /** 切换顶层：只换显示的底栈，其他栈原样保留；记入顶层访问历史。 */
     fun showTop(top: String) {
-        if (top in stacks) topLevel = top
+        if (top in stacks && top != topLevel) {
+            topHistory = topHistory.filter { it != top } + top
+            topLevel = top
+        }
         logNav("showTop $top")
+    }
+
+    /** 栈底系统返回：回上一顶层（其底栈与页面状态原样保留），返回目标顶层；没有则返回 null 由系统退出。 */
+    fun backToPreviousTop(): String? {
+        val previous = previousTop ?: return null
+        topHistory = topHistory.dropLast(1)
+        topLevel = previous
+        logNav("backToPreviousTop $previous")
+        return previous
     }
 
     fun showLocal() = showTop("local")
