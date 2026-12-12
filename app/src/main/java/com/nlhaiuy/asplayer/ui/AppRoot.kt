@@ -227,6 +227,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             text = { Text(message) },
         )
     }
+    }
 }
 
 @Composable
@@ -292,7 +293,6 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
             }
             }
         }
-    }
     }
 }
 
