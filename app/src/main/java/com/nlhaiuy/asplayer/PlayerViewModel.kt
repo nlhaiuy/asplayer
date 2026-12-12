@@ -76,6 +76,7 @@ import com.nlhaiuy.asplayer.core.Work
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.data.FloatingConfig
+import com.nlhaiuy.asplayer.data.LibraryCatalog
 import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Scanner
 import com.nlhaiuy.asplayer.data.Storage
@@ -132,12 +133,6 @@ data class WorkItem(
     }
 }
 
-private data class Catalog(
-    val works: List<WorkItem> = emptyList(),
-    val workByTrack: Map<String, WorkItem> = emptyMap(),
-    val trackCovers: Map<String, String> = emptyMap(),
-)
-
 data class PlayerState(
     val track: Track? = null,
     val playing: Boolean = false,
@@ -152,10 +147,6 @@ data class PlayerState(
 /** 从正在播放的曲目回到所属作品页的目标，界面层据此入栈。 */
 data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
 
-/** 上次在线播放的存档：作品与所在目录。 */
-@Serializable
-private data class OnlineResumeDto(val work: OnlineWorkDto, val group: String = "")
-
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val container = (app as AsplayerApp).container
@@ -164,41 +155,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val japaneseClient = container.japaneseClient
     val audioCache = container.audioCache
     val scanner = container.scanner
-    private val workInfo = container.workInfo
     private val library = container.library
-    private val sites = container.sites
-    private val settingsController = SettingsController(
-        store,
-        onInfoSettingsChanged = {
-            fetchJob?.cancel()
-            fetching = false
-            viewModelScope.launch {
-                rebuild().join()
-                fetchInfo()
-            }
-        },
-        onAutoScanEnabled = { if (roots.isNotEmpty()) rescan() },
-    )
-    private val playback = PlaybackController(
-        app, viewModelScope, store, library, scanner, onlineClient,
-        mediaItem = ::mediaItem,
-        resumeEnabled = { settings.resume },
-        onMessage = { message = it },
-        onTrackChangedExtra = {
-            finished = store.finishedSet()
-            playedAt = store.playedTimes()
-        },
-        onControllerReady = { restoreQueue() },
-        persistRead = ::persistRead,
-    )
-    private val controller: MediaController? get() = playback.controller
+    private val onlineRepo = container.online
+    private val accountRepo = container.account
+    private val favoritesRepo = container.favorites
+    private val settingsRepo = container.settings
+    private val playbackRepo = container.playback
 
-    private var snapshot = Snapshot()
-    private var catalog by mutableStateOf(Catalog())
+    private var catalog by mutableStateOf(LibraryCatalog())
     val works: List<WorkItem> get() = catalog.works
-    val tracks: List<Track> get() = snapshot.tracks.takeIf { catalog.works.isNotEmpty() }.orEmpty()
+    val tracks: List<Track> get() = library.snapshot.value.tracks.takeIf { catalog.works.isNotEmpty() }.orEmpty()
 
-    val settings: Settings get() = settingsController.settings
+    var settings by mutableStateOf(settingsRepo.current)
+        private set
     var loading by mutableStateOf(true)
         private set
     var scanning by mutableStateOf(false)
@@ -206,10 +175,82 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var fetching by mutableStateOf(false)
         private set
     /** 各作品单独选择的资料语言。 */
-    var locales by mutableStateOf(store.locales())
+    var locales by mutableStateOf(library.locales.value)
         private set
 
-    fun localeOf(code: String) = locales[code] ?: settings.infoLocale
+    fun localeOf(code: String) = library.localeOf(code, settings.infoLocale)
+
+    // Repository 状态的 Compose 镜像（界面读这些，写入一律经 Repository）
+    var roots by mutableStateOf(library.roots.value)
+        private set
+    var finished by mutableStateOf(library.finished.value)
+        private set
+    var playedAt by mutableStateOf(library.playedAt.value)
+        private set
+    var localFavorites by mutableStateOf(library.localFavorites.value)
+        private set
+    var account by mutableStateOf(accountRepo.current)
+        private set
+    var favorites by mutableStateOf(favoritesRepo.favorites.value)
+        private set
+    var seriesFavorites by mutableStateOf(favoritesRepo.seriesFavorites.value)
+        private set
+    var tileCovers by mutableStateOf(onlineRepo.tileCovers.value)
+        private set
+    private var playbackUi by mutableStateOf(PlaybackUiState())
+    private var messageState by mutableStateOf<String?>(null)
+    var message: String?
+        get() = messageState
+        set(value) { playbackRepo.setMessage(value) }
+    private var fetchJob: Job? = null
+    /** 系列里每一部的“哪里能看”（Repository 状态的镜像）。 */
+    val seriesLookup = mutableStateMapOf<String, List<SeriesHit>>()
+
+    init {
+        // Repository 是单一数据源，这里把它们的 StateFlow 镜像成 Compose 状态供界面读。
+        viewModelScope.launch { library.catalog.collect { catalog = it } }
+        viewModelScope.launch { library.loading.collect { loading = it } }
+        viewModelScope.launch { library.locales.collect { locales = it } }
+        viewModelScope.launch { library.roots.collect { roots = it } }
+        viewModelScope.launch { library.finished.collect { finished = it } }
+        viewModelScope.launch { library.playedAt.collect { playedAt = it } }
+        viewModelScope.launch { library.localFavorites.collect { localFavorites = it } }
+        viewModelScope.launch { accountRepo.account.collect { account = it } }
+        viewModelScope.launch { favoritesRepo.favorites.collect { favorites = it } }
+        viewModelScope.launch { favoritesRepo.seriesFavorites.collect { seriesFavorites = it } }
+        viewModelScope.launch { onlineRepo.tileCovers.collect { tileCovers = it } }
+        viewModelScope.launch {
+            onlineRepo.seriesLookup.collect { map ->
+                seriesLookup.clear()
+                map.forEach { (code, hits) -> seriesLookup[code] = hits.map { SeriesHit(it.code, it.siteKey, it.siteName, it.work, it.post) } }
+            }
+        }
+        viewModelScope.launch { playbackRepo.uiState.collect { playbackUi = it } }
+        viewModelScope.launch { playbackRepo.message.collect { messageState = it } }
+        viewModelScope.launch {
+            favoritesRepo.cloudRulesChanged.collect { filtersChanged ->
+                if (filtersChanged) applyRulesChange()
+            }
+        }
+        viewModelScope.launch {
+            var previous: Settings? = null
+            settingsRepo.settings.collect { new ->
+                val old = previous
+                previous = new
+                settings = new
+                if (old == null) return@collect
+                if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
+                    fetchJob?.cancel()
+                    fetching = false
+                    launch {
+                        rebuild().join()
+                        fetchInfo()
+                    }
+                }
+                if (new.autoScan && !old.autoScan && roots.isNotEmpty()) rescan()
+            }
+        }
+    }
 
     // ---- 在线（asmr.one） ----
 
@@ -247,23 +288,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var onlineProgress by mutableStateOf("marked")
         private set
-    private val favoritesController = FavoritesController(
-        onlineClient, store, viewModelScope,
-        account = { account },
-        catalog = { onlineCatalog },
-        readRules = { Rules(settings.blockWords, settings.allowWords, seriesFavorites.toMap()) },
-        applyRules = ::applyRules,
-        loadCatalog = ::loadCatalog,
-        toast = { text ->
-            android.widget.Toast.makeText(getApplication(), text, android.widget.Toast.LENGTH_SHORT).show()
-        },
-    )
-    val favorites get() = favoritesController.favorites
-    fun isFavorite(kind: String, name: String, id: String = "") = favoritesController.isFavorite(kind, name, id)
-    fun toggleFavorite(kind: String, name: String, id: String = "") = favoritesController.toggleFavorite(kind, name, id)
-    fun flushFavorites() = favoritesController.flushFavorites()
-    private fun syncFavorites() = favoritesController.syncFavorites()
-    private fun resolveFavorites() = favoritesController.resolveFavorites()
+    fun isFavorite(kind: String, name: String, id: String = "") = favoritesRepo.isFavorite(kind, name, id)
+    fun toggleFavorite(kind: String, name: String, id: String = "") = favoritesRepo.toggleFavorite(kind, name, id)
+    fun flushFavorites() = favoritesRepo.flushFavorites()
+    private fun syncFavorites() = favoritesRepo.syncFavorites { loadCatalog() }
+    private fun resolveFavorites() = favoritesRepo.resolveFavorites(onlineCatalog)
 
     /** 站内标签、声优、社团目录，登录后才取得到。 */
     var onlineCatalog by mutableStateOf<List<CatalogItem>?>(null)
@@ -281,14 +310,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun onlineFields(work: OnlineWork) =
         Fields(work.title, work.code, work.circle, work.voices, work.tags)
 
-    /** 站点列表里的作品是否被全局黑白名单挡掉：列表里只有标题、编号、社团、声优，没有标签。 */
-    private fun isHidden(post: SitePost): Boolean {
-        val block = SearchSyntax.parse(settings.blockWords)
-        if (block.isEmpty()) return false
-        val fields = Fields(post.title, post.code, post.circle, listOfNotNull(post.cv), emptyList())
-        return SearchSyntax.blocked(block, SearchSyntax.parse(settings.allowWords), fields)
-    }
-
     /** 屏蔽一个标签、声优或社团：写进全局黑名单，并立刻从当前列表里去掉。 */
     fun blockWord(kind: String, name: String) {
         updateSettings { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
@@ -303,36 +324,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         applyRulesChange()
     }
 
-    /** 云端来的黑白名单和系列收藏。 */
-    private fun applyRules(rules: Rules) {
-        val filtersChanged = rules.block != settings.blockWords || rules.allow != settings.allowWords
-        updateSettings { it.copy(blockWords = rules.block, allowWords = rules.allow) }
-        seriesFavorites.clear()
-        seriesFavorites.putAll(rules.series)
-        store.seriesFavorites = AppJson.encodeToString(rules.series)
-        if (filtersChanged) applyRulesChange()
-    }
-
-    private fun rulesChanged() = favoritesController.rulesChanged()
+    private fun rulesChanged() = favoritesRepo.rulesChanged()
 
     private fun applyRulesChange() {
-        browses.values.forEach { it.refilter() }
+        onlineRepo.refilterBrowses()
         onlineReload()
     }
 
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts = mutableStateMapOf<String, Int>()
-    /**
-     * 在线页快捷卡片的封面：来源 → 作品编号。状态在这里，由各来源加载数据时更新并存盘，
-     * 界面只读、不再自己写入；下次启动直接用存下来的，不用先进一遍对应页面。
-     */
-    val tileCovers = mutableStateMapOf<String, Long>().also { it.putAll(store.tileCovers()) }
+    private fun noteTileCover(source: String, id: Long?) = onlineRepo.noteTileCover(source, id)
 
-    private fun noteTileCover(source: String, id: Long?) {
-        if (tileCovers[source] == id) return
-        if (id == null) tileCovers.remove(source) else tileCovers[source] = id
-        store.saveTileCover(source, id)
-    }
     var onlinePlaylist by mutableStateOf<OnlinePlaylist?>(null)
         private set
     var playlists by mutableStateOf<List<OnlinePlaylist>?>(null)
@@ -345,7 +347,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun loadSeries(titleId: String, code: String) {
         if (titleId in seriesWorks) return
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { workInfo.series(getApplication(), titleId, localeOf(code)) }
+            val list = withContext(Dispatchers.IO) { onlineRepo.seriesWorks(titleId, localeOf(code)) }
             if (list.isNotEmpty()) seriesWorks[titleId] = list
         }
     }
@@ -356,35 +358,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     var workMarks by mutableStateOf<OnlineMarks?>(null)
         private set
     private var favoriteId: String? = null
-    var account by mutableStateOf(store.onlineUser)
-        private set
     private var workJob: Job? = null
 
     init {
-        noteTileCover("history", historyWorks().firstOrNull()?.id)
-        onlineClient.token = store.onlineToken
-        onlineClient.preferred = store.onlineHost
-                syncFavorites()
+        noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id)
+        syncFavorites()
     }
 
     /** 在线页的站点：asmr（asmr.one）或 [Sites] 里的 jp、a18。 */
     var site by mutableStateOf(store.onlineSite)
         private set
-    private val browses = sites.all.associate { it.key to SiteBrowse(it, viewModelScope, store, container.onlineDb, hide = ::isHidden) }
-
     /** 网页抓取站点的浏览状态；asmr.one 没有。 */
-    fun browse(key: String): SiteBrowse? = browses[key]
+    fun browse(key: String): SiteBrowse? = onlineRepo.browse(key)
     init {
-        browses[site]?.show()
+        onlineRepo.browse(site)?.show()
     }
 
-    /** 网页站点的曲目地址 → 封面，通知栏和播放页用。 */
-    private val siteCovers = mutableMapOf<String, String>()
-    /** 网页站点的曲目地址 → 所属站点与作品，播放页的“作品页”按钮用。 */
-    private val sitePosts = mutableMapOf<String, Pair<String, SitePost>>()
-
-    val player: Player? get() = playback.player
-    val hasVideo: Boolean get() = playback.hasVideo
+    val player: Player? get() = playbackUi.player
+    val hasVideo: Boolean get() = playbackUi.hasVideo
 
     /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
     var switchEnter = false
@@ -410,7 +401,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         site = source
         store.onlineSite = source
         switchOnline(true)
-        val browse = browses[source]
+        val browse = onlineRepo.browse(source)
         if (browse != null) {
             if (browse.items.isEmpty() && !browse.loading) browse.show()
         }
@@ -418,31 +409,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
     fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0) {
-        val folder = detail.code ?: post.key
-        val tracks = detail.streams.mapIndexed { i, stream ->
-            detail.cover?.let { siteCovers[stream.url] = it }
-            val suffix = stream.label.ifEmpty { "${i + 1}" }
-            Track(
-                uri = stream.url,
-                fileName = stream.url.substringAfterLast('/'),
-                folderPath = folder,
-                title = if (detail.streams.size == 1) detail.title else "${detail.title} $suffix",
-                artist = detail.artist,
-                album = detail.title,
-                trackNo = i + 1,
-            )
-        }
-        if (tracks.isEmpty()) {
+        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds)) {
             message = "这部作品没有可播放的音频"
-            return
         }
-        library.register(tracks)
-        tracks.forEach { sitePosts[it.uri] = siteKey to post }
-        play(tracks, 0)
-        if (startSeconds > 0) seekTo(startSeconds * 1000L)
     }
 
-    val onlineHost: String get() = onlineClient.preferred ?: onlineClient.defaults.first()
+    val onlineHost: String get() = accountRepo.host
 
     fun switchOnline(value: Boolean) {
         online = value
@@ -503,7 +475,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
     private fun expireOnline(prefix: String? = null) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { if (prefix == null) cache.dao().expireAll() else cache.dao().expire(prefix) }
+            onlineRepo.expire(prefix)
             if (prefix == null) pagers.clear() else pagers.keys.removeAll { it.startsWith(prefix) }
             pagerEpoch++
         }
@@ -512,15 +484,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 账号相关的列表（标记、进度、目录）连内容一起清掉：换账号或退出登录时不能留给下一个人看。 */
     private fun forgetAccountLists() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                listOf("fav", "marks|", "pl|").forEach { cache.dao().expire(it); cache.dao().clearPrefix(it) }
-            }
+            onlineRepo.clearAccountLists()
             pagers.keys.removeAll { it == "fav" || it.startsWith("marks|") || it.startsWith("pl|") }
             pagerEpoch++
         }
     }
 
-    private val cache get() = (getApplication<Application>() as AsplayerApp).container.onlineDb
     private val pagers = HashMap<String, kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>>>()
 
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
@@ -543,9 +512,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 当前列表某个键对应的分页数据：Paging 从 Room 读，缓存过期时由 [OnlineMediator] 向站内取。 */
     fun onlinePager(key: String): kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>> = pagers.getOrPut(key) { buildPager(key) }
 
-    fun onlineTotalFlow(key: String): kotlinx.coroutines.flow.Flow<Int?> = cache.dao().total(key)
+    fun onlineTotalFlow(key: String): kotlinx.coroutines.flow.Flow<Int?> = onlineRepo.totalFlow(key)
 
-    @OptIn(androidx.paging.ExperimentalPagingApi::class)
     private fun buildPager(key: String): kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<OnlineWork>> {
         val source = onlineSource
         val (query, order, subtitle) = Triple(onlineQuery, onlineOrder, onlineSubtitleOnly)
@@ -554,8 +522,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏
         val blocked = if (source == "discover") SearchSyntax.parse(settings.blockWords) else emptyList()
         val allowed = SearchSyntax.parse(settings.allowWords)
-        val mediator = com.nlhaiuy.asplayer.data.OnlineMediator(
-            db = cache,
+        return onlineRepo.pager(
             key = key,
             keep = { work -> blocked.isEmpty() || !SearchSyntax.blocked(blocked, allowed, onlineFields(work)) },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
@@ -568,18 +535,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 when (source) {
                     "favorites" -> onlineClient.playlistWorks(favoriteList(), page)
                     "marks" -> onlineClient.reviews(page, progress)
-                    "playlist" -> onlineClient.playlistWorks(list?.id ?: return@OnlineMediator OnlinePage(emptyList(), 0), page)
+                    "playlist" -> onlineClient.playlistWorks(list?.id ?: return@pager OnlinePage(emptyList(), 0), page)
                     else -> onlineClient.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
-                }.also { store.onlineHost = onlineClient.preferred }
+                }.also { accountRepo.rememberHost() }
             },
-        )
-        return androidx.paging.Pager(
-            androidx.paging.PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = false, initialLoadSize = 40),
-            remoteMediator = mediator,
-            pagingSourceFactory = { cache.dao().pagingSource(key) },
-        ).flow
-            .map { data -> data.filter { row -> row.decode() != null }.map { row -> row.decode()!! } }
-            .cachedIn(viewModelScope)
+        ).cachedIn(viewModelScope)
     }
 
     /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
@@ -653,21 +613,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
         ?: throw OnlineException("找不到收藏夹")
 
-    private fun historyWorks(): List<OnlineWork> =
-        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory) }
-            .getOrDefault(emptyList()).mapNotNull { it.toWork() }
-
     private fun recordHistory(work: OnlineWork) {
-        val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
-        store.onlineHistory = AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) })
-        noteTileCover("history", list.firstOrNull()?.id)
+        onlineRepo.recordHistory(work)
         if (onlineSource == "history") showHistory()
     }
 
     private fun showHistory() {
         onlineLoading = false
         onlineError = null
-        val list = historyWorks()
+        val list = onlineRepo.historyWorks()
         onlineWorks.clear()
         onlineWorks += list
         onlineTotal = list.size
@@ -675,21 +629,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearOnlineHistory() {
-        store.onlineHistory = "[]"
+        onlineRepo.clearHistory()
         showHistory()
     }
 
     /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
     fun openOnlineFromTrack(uri: String): OnlineTarget? {
-        sitePosts[uri]?.let { (key, post) ->
-            selectSource(key)
-            browses[key]?.open(post)
-            return OnlineTarget(key, postKey = post.key)
+        val target = playbackRepo.onlineTargetOf(uri) ?: return null
+        if (target.postKey != null) {
+            selectSource(target.site)
+            library.sitePost(uri)?.let { (key, post) -> onlineRepo.browse(key)?.open(post) }
+        } else if (!online) {
+            switchOnline(true)
         }
-        val code = library.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
-        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
-        if (!online) switchOnline(true)
-        return OnlineTarget("asmr", workId = id)
+        return OnlineTarget(target.site, target.workId, target.postKey)
     }
 
     /** 详情目的地进入时确保数据对得上：已是这部就不动，有缓存用缓存，没有才按 id 请求。 */
@@ -719,7 +672,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.onlineInfo) return
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
-                workInfo.info(getApplication(), work.code, localeOf(work.code))
+                onlineRepo.workInfo(work.code, localeOf(work.code))
             }
             if (onlineWork?.id == work.id) onlineInfo = info
         }
@@ -761,76 +714,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     var seriesHits by mutableStateOf<List<SeriesHit>?>(null)
 
-    /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（asmr.one 有就只记它；都没有是空列表）。封面上的标记读这个。 */
-    val seriesLookup = mutableStateMapOf<String, List<SeriesHit>>()
-    private val lookupAt = mutableMapOf<String, Long>()
-    /** 结果为 null 表示这次没查准（站点出错或超时），不缓存。 */
-    private val lookupJobs = mutableMapOf<String, Deferred<List<SeriesHit>?>>()
-
-    /** 提前查的并发上限：系列一栏只在后台查看得到的几部，不一口气全发出去。 */
-    private val lookupGate = kotlinx.coroutines.sync.Semaphore(3)
-
-    private companion object {
-        const val FOUND_TTL_MS = 24 * 60 * 60 * 1000L
-        const val MISSING_TTL_MS = 60 * 60 * 1000L
-        const val SITE_TIMEOUT_MS = 4_000L
-        const val ASMR_TIMEOUT_MS = 6_000L
-    }
-
-    /** 查一部作品在哪些站点有：先 asmr.one，有就不再往下；没有才并发查各网页站点，每个站点有超时。结果缓存。 */
-    private suspend fun lookupSeries(code: String): List<SeriesHit> {
-        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return emptyList()
-        val now = System.currentTimeMillis()
-        seriesLookup[code]?.let { cached ->
-            val ttl = if (cached.isEmpty()) MISSING_TTL_MS else FOUND_TTL_MS
-            if (now - (lookupAt[code] ?: 0L) < ttl) return cached
-        }
-        val job = lookupJobs.getOrPut(code) {
-            viewModelScope.async {
-                val asmr = withContext(Dispatchers.IO) {
-                    kotlinx.coroutines.withTimeoutOrNull(ASMR_TIMEOUT_MS) { runCatching { onlineClient.work(id) }.getOrNull() }
-                }
-                if (asmr != null) return@async listOf(SeriesHit(code, "asmr", "asmr.one", work = asmr))
-                // 各站点的错误和超时只当作“这次没查到”，不缓存成“没有”，下次还会再查
-                var unsure = false
-                val found = kotlinx.coroutines.coroutineScope {
-                    sites.all.map { site ->
-                        async {
-                            val result = kotlinx.coroutines.withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                                runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items }
-                            }
-                            if (result == null || result.isFailure) unsure = true
-                            result?.getOrNull()?.firstOrNull { it.code.equals(code, true) }
-                                ?.let { SeriesHit(code, site.key, site.name, post = it) }
-                        }
-                    }.awaitAll().filterNotNull()
-                }
-                if (found.isEmpty() && unsure) null else found
-            }
-        }
-        return try {
-            val result = job.await()
-            if (result != null) {
-                seriesLookup[code] = result
-                lookupAt[code] = System.currentTimeMillis()
-            }
-            result.orEmpty()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emptyList()
-        } finally {
-            if (job.isCompleted) lookupJobs.remove(code)
-        }
-    }
+    private suspend fun lookupSeries(code: String): List<SeriesHit> =
+        onlineRepo.lookupSeries(code).map { SeriesHit(it.code, it.siteKey, it.siteName, it.work, it.post) }
 
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
-    fun prefetchSeries(codes: List<String>) {
-        codes.forEach { code ->
-            if (code in seriesLookup || code in lookupJobs) return@forEach
-            viewModelScope.launch { lookupGate.withPermit { runCatching { lookupSeries(code) } } }
-        }
-    }
+    fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
 
     /**
      * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
@@ -861,7 +749,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             openOnlineWork(hit.work)
         } else if (hit.post != null) {
             selectSource(hit.siteKey)
-            browses[hit.siteKey]?.open(hit.post)
+            onlineRepo.browse(hit.siteKey)?.open(hit.post)
         }
         onHit(hit)
     }
@@ -953,38 +841,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         onlineGroups = null
     }
 
-    fun playOnline(group: OnlineGroup, index: Int) {
-        library.register(group.tracks)
-        onlineWork?.let {
-            store.onlineResume = AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(it), group.path))
-        }
-        play(group.tracks, index)
-    }
+    fun playOnline(group: OnlineGroup, index: Int) = playbackRepo.playOnline(onlineWork, group, index)
 
     /** 返回错误提示，成功时为 null。 */
-    suspend fun login(name: String, password: String): String? = try {
-        val result = withContext(Dispatchers.IO) { onlineClient.login(name.trim(), password) }
-        onlineClient.token = result.token
-        store.onlineToken = result.token
-        store.onlineUser = result.name
-        account = result.name
+    suspend fun login(name: String, password: String): String? {
+        val error = accountRepo.login(name, password)
+        if (error != null) return error
         favoriteId = null
         playlists = null
         forgetAccountLists()
         onlineWork?.let(::loadMarks)
         syncFavorites()
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        e.message ?: "登录失败"
+        return null
     }
 
     fun logout() {
-        onlineClient.token = null
-        store.onlineToken = null
-        store.onlineUser = null
-        account = null
+        accountRepo.logout()
         favoriteId = null
         playlists = null
         workMarks = null
@@ -994,54 +866,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOnlineHost(address: String) {
-        val value = address.trim().trimEnd('/').takeIf { it.startsWith("http") }
-        onlineClient.preferred = value
-        store.onlineHost = value
+        accountRepo.setHost(address)
         expireOnline()
     }
 
-    var roots by mutableStateOf(store.roots)
-        private set
-    var finished by mutableStateOf(store.finishedSet())
-        private set
-    /** 收藏的本地作品 key。 */
-    var localFavorites by mutableStateOf(
-        runCatching { AppJson.decodeFromString<List<String>>(store.localFavorites).toSet() }.getOrDefault(emptySet())
-    )
-        private set
+    fun toggleSeriesFavorite(id: String, name: String) = favoritesRepo.toggleSeriesFavorite(id, name)
 
-    /** 收藏的作品系列：系列编号 → 系列名。 */
-    val seriesFavorites = mutableStateMapOf<String, String>().also { map ->
-        runCatching { AppJson.decodeFromString<Map<String, String>>(store.seriesFavorites) }
-            .getOrDefault(emptyMap()).forEach { (k, v) -> map[k] = v }
-    }
+    fun toggleLocalFavorite(key: String) = library.toggleLocalFavorite(key)
 
-    fun toggleSeriesFavorite(id: String, name: String) {
-        if (id in seriesFavorites) seriesFavorites.remove(id) else seriesFavorites[id] = name
-        store.seriesFavorites = AppJson.encodeToString(seriesFavorites.toMap())
-        rulesChanged()
-    }
-
-    fun toggleLocalFavorite(key: String) {
-        localFavorites = if (key in localFavorites) localFavorites - key else localFavorites + key
-        store.localFavorites = AppJson.encodeToString(localFavorites.toList())
-    }
-
-    var playedAt by mutableStateOf(store.playedTimes())
-        private set
-    val state: PlayerState get() = playback.state
-    val queue: List<String> get() = playback.queue
-    val cues: List<Cue> get() = playback.cues
-    val lyricOffset: Long get() = playback.lyricOffset
-    val header: AudioHeader? get() = playback.header
-    var message by mutableStateOf<String?>(null)
+    val state: PlayerState get() = playbackUi.playerState
+    val queue: List<String> get() = playbackUi.queue
+    val cues: List<Cue> get() = playbackUi.cues
+    val lyricOffset: Long get() = playbackUi.lyricOffset
+    val header: AudioHeader? get() = playbackUi.header
 
     /** 作品页的返回栈。 */
     val openWorks = mutableStateListOf<String>()
     var query by mutableStateOf("")
 
     private var catalogJob: Job? = null
-    private var fetchJob: Job? = null
     private var scanJob: Job? = null
     private var scanAgain = false
     private var lastScan = 0L
@@ -1058,25 +901,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    val updates = UpdateManager(container.releaseClient, app, viewModelScope, store) { state.playing }
+    val updates get() = playbackRepo.updates
 
     init {
         runCatching {
             app.contentResolver.registerContentObserver(MediaStore.Files.getContentUri("external"), true, mediaObserver)
         }
-        PlaybackBus.floating.value = store.floating
-        PlaybackBus.dsp.value = store.dsp
-        PlaybackBus.hiRes.value = settings.hiRes
+        settingsRepo.restorePlaybackBus()
         viewModelScope.launch { loadLibrary() }
     }
 
     /** 先读缓存让界面尽快可用，目录扫描等首屏完成后再做。 */
     private suspend fun loadLibrary() {
-        val cached = withContext(Dispatchers.IO) { library.load(getApplication()) }
-        snapshot = cached
+        val cached = withContext(Dispatchers.IO) { library.load() }
         rebuild().join()
-        loading = false
-        restoreQueue()
+        library.setLoading(false)
+        playbackRepo.restoreQueue()
         if (cached.tracks.isNotEmpty()) delay(2_000)
         if (roots.isNotEmpty() && (settings.autoScan || cached.tracks.isEmpty())) rescan() else fetchInfo()
     }
@@ -1084,52 +924,19 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** 把本地文件、手动设置和联网资料合成界面数据。 */
     private fun rebuild(): Job {
         catalogJob?.cancel()
-        val source = snapshot
+        val source = library.snapshot.value
         val default = settings.infoLocale
         val chosen = locales
         val online = settings.onlineInfo
         val job = viewModelScope.launch {
-            catalog = withContext(Dispatchers.IO) { buildCatalog(source, { chosen[it] ?: default }, online) }
+            catalog = withContext(Dispatchers.IO) { library.buildCatalog(source, { chosen[it] ?: default }, online) }
         }
         catalogJob = job
         return job
     }
 
-    private fun buildCatalog(source: Snapshot, locale: (String) -> String, online: Boolean): Catalog {
-        val context = getApplication<Application>()
-        val built = LibraryBuilder.works(source.tracks, source.extras)
-        val codes = built.associate { it.key to (store.boundCode(it.key) ?: it.code) }
-        val known = codes.values.filterNotNull().distinct()
-        val infos = if (online) workInfo.cachedAll(context, known, locale) else emptyMap()
-        val onlineCovers = if (online) workInfo.covers(context, known) else emptyMap()
-        val images = source.extras.filter { it.kind == ExtraKind.IMAGE }.groupBy { it.folderPath }
-        val byTrack = HashMap<String, WorkItem>()
-        val covers = HashMap<String, String>()
-        val items = built.map { work ->
-            val code = codes[work.key]
-            val local: List<Extra> = work.images.ifEmpty {
-                // 音频在子目录、图片在上级目录的常见结构
-                images[work.tracks.first().folderPath.substringBeforeLast('/', "")].orEmpty()
-            }
-            val custom = store.customCover(work.key)
-            val chosen = custom
-                ?: local.firstOrNull { Files.isNamedCover(it.name) }?.uri
-                ?: code?.let(onlineCovers::get)
-            val cover = chosen
-                ?: Files.pickCover(local.map { it.name })?.let { name -> local.first { it.name == name }.uri }
-                ?: work.tracks.firstNotNullOfOrNull { it.embeddedCover }
-            val item = WorkItem(work, code, code?.let(infos::get), cover, custom != null)
-            work.tracks.forEach { track ->
-                byTrack[track.uri] = item
-                (chosen ?: track.embeddedCover ?: cover)?.let { covers[track.uri] = it }
-            }
-            item
-        }
-        return Catalog(items, byTrack, covers)
-    }
-
     fun workOf(uri: String): WorkItem? = catalog.workByTrack[uri]
-    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: siteCovers[uri] ?: library.find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
+    fun coverOf(uri: String): String? = catalog.trackCovers[uri] ?: library.coverOf(uri)
     fun work(key: String): WorkItem? = works.firstOrNull { it.key == key }
 
     /** 只维护 openWorks 镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
@@ -1154,22 +961,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             do {
                 scanAgain = false
                 val target = roots
-                val previous = snapshot
-                val result = withContext(Dispatchers.IO) { scanner.scan(getApplication(), target, previous) }
+                val previous = library.snapshot.value
+                val result = withContext(Dispatchers.IO) { library.scan(target, previous) }
                 if (target != roots) {
                     scanAgain = true
                     continue
                 }
-                if (result != snapshot) {
-                    snapshot = result
-                    withContext(Dispatchers.IO) { library.save(getApplication(), result) }
+                if (result != library.snapshot.value) {
+                    withContext(Dispatchers.IO) { library.save(result) }
                     rebuild().join()
                 }
             } while (scanAgain)
             lastScan = SystemClock.elapsedRealtime()
             scanning = false
-            relocateQueue()
-            restoreQueue()
+            playbackRepo.relocatePending()
+            playbackRepo.restoreQueue()
             fetchInfo()
         }
     }
@@ -1177,17 +983,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private fun fetchInfo() {
         if (!settings.onlineInfo || fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
-            val context = getApplication<Application>()
             val codes = works.mapNotNull { it.code }.distinct()
             val pending = withContext(Dispatchers.IO) {
-                codes.filter { workInfo.needsFetch(context, it, localeOf(it)) }
+                codes.filter { library.needsFetch(it, localeOf(it)) }
             }
             if (pending.isEmpty()) return@launch
             fetching = true
             var failures = 0
             var fetched = 0
             for (code in pending) {
-                when (withContext(Dispatchers.IO) { workInfo.fetch(context, code, localeOf(code)) }) {
+                when (withContext(Dispatchers.IO) { library.fetchInfo(code, localeOf(code)) }) {
                     WorkInfoRepository.Result.OK -> {
                         failures = 0
                         // 分批刷新界面，避免大量作品时反复重建
@@ -1211,8 +1016,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             fetching = true
             val result = withContext(Dispatchers.IO) {
-                workInfo.forget(getApplication(), code)
-                workInfo.fetch(getApplication(), code, locale)
+                library.forgetInfo(code)
+                library.fetchInfo(code, locale)
             }
             rebuild()
             fetching = false
@@ -1228,8 +1033,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setLocale(item: WorkItem, locale: String) {
         val code = item.code ?: return
         if (localeOf(code) == locale) return
-        store.saveLocale(code, locale)
-        locales = store.locales()
+        library.saveLocale(code, locale)
         viewModelScope.launch {
             rebuild().join()
             fetchInfo()
@@ -1243,7 +1047,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             message = "请输入 RJ / VJ / BJ 编号"
             return
         }
-        store.saveBoundCode(item.key, code)
+        library.saveBoundCode(item.key, code)
         viewModelScope.launch {
             rebuild().join()
             work(item.key)?.let { if (code != null) refreshInfo(it) }
@@ -1252,7 +1056,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCover(item: WorkItem, uri: Uri?) {
         uri?.let(::persistRead)
-        store.saveCustomCover(item.key, uri?.toString())
+        library.saveCustomCover(item.key, uri?.toString())
         rebuild()
     }
 
@@ -1265,32 +1069,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addRoot(uri: Uri) {
         persistRead(uri)
-        roots = roots + uri.toString()
-        store.roots = roots
+        library.setRoots(roots + uri.toString())
         rescan()
     }
 
-    /** 刚换过地址的曲目，扫描完成后用来更新正在播放的队列。 */
-    private var movedUris = emptyMap<String, String>()
-
     var pickerDir: String?
-        get() = store.pickerDir
-        set(value) { store.pickerDir = value }
+        get() = library.pickerDir
+        set(value) { library.pickerDir = value }
 
     /** 应用内选择器添加的目录。同一位置原先经系统选择器添加的记录会被它替换。 */
     fun addFolder(dir: File) {
         val path = dir.absolutePath
         fun inside(other: String) = other == path || other.startsWith("$path/")
         val replaced = roots.filter { root -> Storage.pathOf(root)?.let(::inside) == true }.toSet()
-        val moved = snapshot.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
+        val moved = library.snapshot.value.tracks.filter { !it.uri.startsWith("file:") }.mapNotNull { track ->
             val file = Storage.pathOf(track.uri)?.takeIf(::inside) ?: return@mapNotNull null
             track.uri to Uri.fromFile(File(file)).toString()
         }.toMap()
-        store.migrate(moved)
-        movedUris = moved
-        finished = store.finishedSet()
-        roots = roots - replaced + path
-        store.roots = roots
+        library.migrate(moved)
+        library.setRoots(roots - replaced + path)
         rescan()
     }
 
@@ -1299,182 +1096,87 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             getApplication<Application>().contentResolver
                 .releasePersistableUriPermission(Uri.parse(root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        roots = roots - root
-        store.roots = roots
+        library.setRoots(roots - root)
         rescan()
     }
 
     suspend fun readText(uri: String): String? =
-        withContext(Dispatchers.IO) { scanner.readText(getApplication(), uri) }
+        withContext(Dispatchers.IO) { library.readText(uri) }
 
-    // ---- 播放 ----
+    // ---- 播放（状态与控制在 PlaybackRepository，这里只转发事件） ----
 
-    // 播放状态与传输控制在 PlaybackController，这里只留与本地库/在线恢复相关的部分。
+    fun play(list: List<Track>, index: Int) = playbackRepo.play(list, index)
 
-    private fun mediaItem(track: Track): MediaItem {
-        val item = workOf(track.uri)
-        return MediaItem.Builder()
-            .setMediaId(track.uri)
-            .setUri(track.uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(item?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() } ?: item?.circle ?: track.artist)
-                    .setAlbumTitle(item?.title ?: track.album)
-                    .setArtworkUri(coverOf(track.uri)?.let(Uri::parse))
-                    .build()
-            )
-            .build()
-    }
+    fun shufflePlay(list: List<Track>) = playbackRepo.shufflePlay(list)
 
-    private fun startPosition(uri: String) = playback.startPosition(uri)
+    fun resumeWork(item: WorkItem) = playbackRepo.resumeWork(item)
 
-    private fun relocateQueue() {
-        val moved = movedUris
-        movedUris = emptyMap()
-        val c = controller ?: return
-        if (moved.isEmpty() || c.mediaItemCount == 0) return
-        val ids = List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }
-        if (ids.none { it in moved }) return
-        val current = c.currentMediaItem?.mediaId?.let { moved[it] ?: it }
-        val position = c.currentPosition
-        val list = ids.mapNotNull { snapshot.byUri[moved[it] ?: it] }
-        if (list.isEmpty()) return
-        c.setMediaItems(list.map(::mediaItem), list.indexOfFirst { it.uri == current }.coerceAtLeast(0), position)
-        c.prepare()
-    }
+    fun playNext(track: Track) = playbackRepo.playNext(track)
 
-    private fun restoreQueue() {
-        val c = controller ?: return
-        if (c.mediaItemCount > 0 || loading) return
-        val list = store.queue.mapNotNull { snapshot.byUri[it] }
-        if (list.isEmpty()) {
-            restoreOnline()
-            return
-        }
-        // 权限被收回时先不恢复队列，否则一启动就报错
-        if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(getApplication())) return
-        val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
-        c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
-        c.setPlaybackSpeed(store.speed)
-        c.prepare()
-    }
+    fun addToQueue(track: Track) = playbackRepo.addToQueue(track)
 
-    private var restoreJob: Job? = null
+    fun playQueueItem(index: Int) = playbackRepo.playQueueItem(index)
 
-    /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
-    private fun restoreOnline() {
-        if (restoreJob?.isActive == true || store.queue.none { it.startsWith("http") }) return
-        val saved = store.onlineResume?.let {
-            runCatching { AppJson.decodeFromString<OnlineResumeDto>(it) }.getOrNull()
-        } ?: return
-        val work = saved.work.toWork() ?: return
-        val path = saved.group
-        restoreJob = viewModelScope.launch {
-            try {
-                val groups = withContext(Dispatchers.IO) {
-                    OnlineTracks.groups(work, onlineClient.tracks(work.id), onlineClient.cover(work.id))
-                }
-                val group = groups.firstOrNull { it.path == path } ?: return@launch
-                val c = controller ?: return@launch
-                if (c.mediaItemCount > 0) return@launch
-                library.register(group.tracks)
-                val index = group.tracks.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
-                store.queue = group.tracks.map { it.uri }
-                c.setMediaItems(group.tracks.map(::mediaItem), index, startPosition(group.tracks[index].uri))
-                c.setPlaybackSpeed(store.speed)
-                c.prepare()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    fun play(list: List<Track>, index: Int) = playback.play(list, index)
-
-    fun shufflePlay(list: List<Track>) = playback.shufflePlay(list)
-
-    fun resumeWork(item: WorkItem) {
-        val list = item.work.tracks
-        val index = list.indexOfFirst { store.position(it.uri) > 0 }
-            .takeIf { it >= 0 }
-            ?: list.indexOfFirst { it.uri !in store.finishedSet() }.coerceAtLeast(0)
-        // 只排当前版本目录，避免 mp3 / wav 两版接连播放
-        val folder = list.filter { it.folderPath == list[index].folderPath }
-        play(folder, folder.indexOf(list[index]))
-    }
-
-    fun playNext(track: Track) = playback.playNext(track)
-
-    fun addToQueue(track: Track) = playback.addToQueue(track)
-
-    fun playQueueItem(index: Int) = playback.playQueueItem(index)
-
-    fun removeQueueItem(index: Int) = playback.removeQueueItem(index)
+    fun removeQueueItem(index: Int) = playbackRepo.removeQueueItem(index)
 
     fun trackByUri(uri: String): Track? = library.find(uri)
 
-    fun toggle() = playback.toggle()
+    fun toggle() = playbackRepo.toggle()
 
-    fun seekTo(ms: Long) = playback.seekTo(ms)
+    fun seekTo(ms: Long) = playbackRepo.seekTo(ms)
 
-    fun skip(seconds: Int) = playback.skip(seconds)
+    fun skip(seconds: Int) = playbackRepo.skip(seconds)
 
-    fun next() = playback.next()
+    fun next() = playbackRepo.next()
 
-    fun previous() = playback.previous()
+    fun previous() = playbackRepo.previous()
 
-    fun cycleRepeat() = playback.cycleRepeat()
+    fun cycleRepeat() = playbackRepo.cycleRepeat()
 
-    fun toggleShuffle() = playback.toggleShuffle()
+    fun toggleShuffle() = playbackRepo.toggleShuffle()
 
-    fun setSpeed(speed: Float) = playback.setSpeed(speed)
+    fun setSpeed(speed: Float) = playbackRepo.setSpeed(speed)
 
-    fun setSleepMinutes(minutes: Int) = playback.setSleepMinutes(minutes)
+    fun setSleepMinutes(minutes: Int) = playbackRepo.setSleepMinutes(minutes)
 
-    fun setSleep(mode: SleepMode) = playback.setSleep(mode)
+    fun setSleep(mode: SleepMode) = playbackRepo.setSleep(mode)
 
-    fun cycleAbLoop() = playback.cycleAbLoop()
+    fun cycleAbLoop() = playbackRepo.cycleAbLoop()
 
     // ---- 字幕（状态在 PlaybackController） ----
 
-    val onlineSubtitles: List<Pair<String, String>>? get() = playback.onlineSubtitles
+    val onlineSubtitles: List<Pair<String, String>>? get() = playbackUi.onlineSubtitles
 
-    fun loadOnlineSubtitles() = playback.loadOnlineSubtitles()
+    fun loadOnlineSubtitles() = playbackRepo.loadOnlineSubtitles()
 
-    fun useOnlineSubtitle(name: String, url: String) = playback.useOnlineSubtitle(name, url)
+    fun useOnlineSubtitle(name: String, url: String) = playbackRepo.useOnlineSubtitle(name, url)
 
-    fun loadManualSubtitle(uri: Uri) = playback.loadManualSubtitle(uri)
+    fun loadManualSubtitle(uri: Uri) = playbackRepo.loadManualSubtitle(uri)
 
-    fun adjustLyricOffset(deltaMs: Long) = playback.adjustLyricOffset(deltaMs)
+    fun adjustLyricOffset(deltaMs: Long) = playbackRepo.adjustLyricOffset(deltaMs)
 
     // ---- 设置 ----
 
-    fun updateSettings(change: (Settings) -> Settings) = settingsController.updateSettings(change)
+    fun updateSettings(change: (Settings) -> Settings) = settingsRepo.update(change)
 
-    fun updateDsp(change: (DspSettings) -> DspSettings) = settingsController.updateDsp(change)
+    fun updateDsp(change: (DspSettings) -> DspSettings) = settingsRepo.updateDsp(change)
 
-    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) = settingsController.updateFloating(change)
+    fun updateFloating(change: (FloatingConfig) -> FloatingConfig) = settingsRepo.updateFloating(change)
 
     fun onForeground() {
         foreground = true
-        finished = store.finishedSet()
-        playedAt = store.playedTimes()
-        updates.onForeground()
+        playbackRepo.onForeground()
         // 首次扫描由启动流程负责
         if (settings.autoScan && lastScan > 0 && SystemClock.elapsedRealtime() - lastScan > 30_000) rescan()
     }
 
     fun onBackground() {
         foreground = false
-        updates.onBackground()
+        playbackRepo.onBackground()
     }
 
     override fun onCleared() {
         getApplication<Application>().contentResolver.unregisterContentObserver(mediaObserver)
-        updates.release()
-        playback.release()
     }
 }
 

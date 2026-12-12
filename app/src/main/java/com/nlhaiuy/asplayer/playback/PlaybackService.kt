@@ -102,7 +102,7 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
-        scope.launch(Dispatchers.IO) { container.library.load(this@PlaybackService) }
+        scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         scope.launch { monitor() }
         scope.launch { watchEnd() }
