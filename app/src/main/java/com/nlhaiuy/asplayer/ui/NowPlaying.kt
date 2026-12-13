@@ -137,7 +137,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             }
 
             if (lyrics) {
-                Nav3Back(enabled = lyrics) { lyrics = false }
+                Nav3Back(name = "歌词关闭", enabled = lyrics) { lyrics = false }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(playback, library) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {

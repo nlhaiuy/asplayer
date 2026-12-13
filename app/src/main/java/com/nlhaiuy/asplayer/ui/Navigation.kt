@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
 import kotlinx.serialization.Serializable
@@ -27,16 +29,27 @@ import kotlinx.serialization.modules.subclass
  */
 @Composable
 internal fun Nav3Back(
+    name: String = "未命名",
     enabled: Boolean = true,
     onBack: () -> Unit,
 ) {
+    // TEMP-DIAG（定位预测性返回不跟手，定位后删除）：记录每个页内 handler 的
+    // 注册/未注册/注销时机。判读：详情页手势进行中若出现下层页面 handler
+    // “注册”，就是手势中途注册截断了 NavDisplay 的 progress。
+    DisposableEffect(name, enabled) {
+        UiRecorder.record("TEMP-DIAG") { "handler $name ${if (enabled) "注册" else "未注册(enabled=false)"}" }
+        onDispose { UiRecorder.record("TEMP-DIAG") { "handler $name 注销(enabled=$enabled)" } }
+    }
     if (!enabled) return
     val state = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = state,
         isBackEnabled = enabled,
-        onBackCancelled = {},
-        onBackCompleted = onBack,
+        onBackCancelled = { UiRecorder.record("TEMP-DIAG") { "handler $name onBackCancelled" } },
+        onBackCompleted = {
+            UiRecorder.record("TEMP-DIAG") { "handler $name onBackCompleted" }
+            onBack()
+        },
     )
 }
 

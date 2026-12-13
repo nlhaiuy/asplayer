@@ -142,7 +142,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
     val atVolumeRoot = path == volume.dir.path
     val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
-    Nav3Back(enabled = !atVolumeRoot, onBack = up)
+    Nav3Back(name = "文件夹上级", enabled = !atVolumeRoot, onBack = up)
 
     // 已经添加的目录（含经系统选择器添加的），用来标记和防止重复扫描
     val added = remember(libraryState.roots) { libraryState.roots.mapNotNull { root -> Storage.pathOf(root)?.let { it to root } }.toMap() }

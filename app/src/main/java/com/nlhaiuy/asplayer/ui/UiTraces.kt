@@ -36,7 +36,7 @@ import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import com.nlhaiuy.asplayer.diagnostics.UiWatch
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -104,18 +104,33 @@ internal fun Modifier.traceTransition(page: String): Modifier {
         }
     }
     LaunchedEffect(page, transition) {
+        launch {
+            snapshotFlow { transition.currentState to transition.targetState }.collect { (from, to) ->
+                UiRecorder.record("转场") { "$page $from→$to" }
+            }
+        }
+        // TEMP-DIAG（定位预测性返回不跟手，定位后删除）：转场运行或返回手势
+        // 进行中逐帧记 seek 实际效果（左边缘/缩放宽度%）。判读：progress 在动
+        // 而这里宽度恒 100%，就是 NavDisplay 没把进度 seek 到页面上。
         var last = ""
-        snapshotFlow { transition.currentState to transition.targetState }.collectLatest { (from, to) ->
-            UiRecorder.record("转场") { "$page $from→$to" }
-            do {
-                withFrameNanos { }
-                val (left, width) = bounds() ?: break
-                val line = "$page 左=${left.roundToInt()} 宽=$width%"
-                if (line != last) {
-                    last = line
-                    UiRecorder.record("转场帧") { line }
+        while (true) {
+            val active = transition.isRunning ||
+                transition.currentState != transition.targetState || UiWatch.backGesture
+            if (!active) {
+                last = ""
+                delay(100)
+                continue
+            }
+            withFrameNanos { }
+            val (left, width) = bounds() ?: continue
+            val line = "$page 左=${left.roundToInt()} 宽=$width%"
+            if (line != last) {
+                last = line
+                UiRecorder.record("转场帧") { line }
+                UiRecorder.record("TEMP-DIAG") {
+                    "seek $line 状态=${transition.currentState}→${transition.targetState} 运行中=${transition.isRunning} 手势中=${UiWatch.backGesture}"
                 }
-            } while (from != to || transition.isRunning)
+            }
         }
     }
     return onPlaced { coordinates[0] = it }

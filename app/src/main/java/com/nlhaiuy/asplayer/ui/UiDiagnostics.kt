@@ -78,7 +78,7 @@ internal fun BoxScope.UiDiagnostics(navigator: Navigator) {
     }
 
     TraceBackStack(navigator)
-    TraceBackGesture()
+    TraceBackGesture(navigator)
     TraceFocus()
     TraceJank()
     DetectAnomalies { description -> scope.launch { mark(context, "自动：$description", auto = true) } }
@@ -163,22 +163,78 @@ private fun TraceBackStack(navigator: Navigator) {
     }
 }
 
-/** 系统返回手势的进度（预测性返回），按 5% 记一次；进行中暂停异常检测。 */
+/**
+ * 系统返回手势的进度（预测性返回），按 5% 记一次；进行中暂停异常检测。
+ *
+ * TEMP-DIAG（定位预测性返回不跟手，定位后删除）：另记原始 progress/touchX/
+ * touchY/边/方向的每一次下发、100ms 轮询采样与手势汇总，并记 SceneState
+ * 代理（backStack 重载不暴露内部 SceneState，栈顶/次顶即其 current/previous
+ * 场景的输入）。判读：
+ * - touchX 在动而 progress 恒 0 / 下发次数=1：系统或 dispatcher 没把进度
+ *   给到应用（handler 抢占或 OEM 手势问题），与转场无关；
+ * - progress 在动而 TEMP-DIAG seek 宽度恒 100%：NavDisplay 没把进度
+ *   seek 到转场（SceneState/spec 层）；
+ * - progress 动、宽度也缩：其实跟手，问题在别处。
+ */
 @Composable
-private fun TraceBackGesture() {
+private fun TraceBackGesture(navigator: Navigator) {
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return
     DisposableEffect(dispatcher) { onDispose { UiWatch.backGesture = false } }
     LaunchedEffect(dispatcher) {
+        // TEMP-DIAG 轮询采样：手势进行中每 100ms 记一次当前值，
+        // 下发停了也能看出 progress 卡在哪。
+        launch {
+            while (true) {
+                delay(100)
+                val state = dispatcher.transitionState.value
+                if (state is NavigationEventTransitionState.InProgress) {
+                    val e = state.latestEvent
+                    UiRecorder.record("TEMP-DIAG") {
+                        "轮询 progress=${e.progress} touchX=${e.touchX.roundToInt()} 边=${e.swipeEdge} 方向=${state.direction}"
+                    }
+                }
+            }
+        }
         var last = ""
+        var emissions = 0
+        var maxProgress = 0f
+        var startedAt = 0L
         dispatcher.transitionState.collect { state ->
             UiWatch.backGesture = state is NavigationEventTransitionState.InProgress
-            val line = when (state) {
-                is NavigationEventTransitionState.InProgress ->
-                    "进度=${(state.latestEvent.progress * 20).roundToInt() * 5}% 边=${state.latestEvent.swipeEdge}"
-                else -> if (last.isEmpty()) "" else "结束（完成还是取消看页面栈有没有变化）"
+            when (state) {
+                is NavigationEventTransitionState.InProgress -> {
+                    val e = state.latestEvent
+                    if (emissions == 0) {
+                        startedAt = SystemClock.uptimeMillis()
+                        val stack = navigator.stack
+                        UiRecorder.record("TEMP-DIAG") {
+                            "手势开始 SceneState代理 顶层=${navigator.topLevel} 栈深=${stack.size} " +
+                                "current=${describeKey(stack.lastOrNull())} previous=${describeKey(stack.getOrNull(stack.lastIndex - 1))}"
+                        }
+                    }
+                    emissions++
+                    if (e.progress > maxProgress) maxProgress = e.progress
+                    UiRecorder.record("TEMP-DIAG") {
+                        "下发#$emissions progress=${e.progress} touchX=${e.touchX.roundToInt()} " +
+                            "touchY=${e.touchY.roundToInt()} 边=${e.swipeEdge} 方向=${state.direction} frameTime=${e.frameTimeMillis}"
+                    }
+                    val line = "进度=${(e.progress * 20).roundToInt() * 5}% 边=${e.swipeEdge}"
+                    if (line != last) UiRecorder.record("返回手势") { line }
+                    last = line
+                }
+                else -> {
+                    if (last.isNotEmpty()) {
+                        UiRecorder.record("返回手势") { "结束（完成还是取消看页面栈有没有变化）" }
+                        UiRecorder.record("TEMP-DIAG") {
+                            "手势结束 汇总 时长=${SystemClock.uptimeMillis() - startedAt}ms 下发次数=$emissions " +
+                                "最大progress=$maxProgress 栈=${navigator.stack.map(::describeKey)}"
+                        }
+                    }
+                    last = ""
+                    emissions = 0
+                    maxProgress = 0f
+                }
             }
-            if (line.isNotEmpty() && line != last) UiRecorder.record("返回手势") { line }
-            last = if (state is NavigationEventTransitionState.InProgress) line else ""
         }
     }
 }
