@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -315,6 +316,16 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 /**
+ * 胶囊指示器在整行内的左偏移：以胶囊中心对齐页签中心，钳制在整行范围内。
+ * v2.0.292 诊断日志：tabIndicatorLayout 的 constraints.maxWidth 是单个页签宽
+ * （发现 187px、进度 205px）而非整行宽，旧代码拿它钳制 x，
+ * 中心在第 3 个页签时 x 也被钳到 29，胶囊永远停在最左不动。
+ * 必须按整行宽（最后一个页签的 left + width）钳制。
+ */
+internal fun tabIndicatorCapsuleX(centerPx: Int, widthPx: Int, rowWidthPx: Int): Int =
+    (centerPx - widthPx / 2).coerceIn(0, (rowWidthPx - widthPx).coerceAtLeast(0))
+
+/**
  * 页签行，完全按官方做法重置：[androidx.compose.material3.PrimaryTabRow] 与
  * HorizontalPager 共用同一个 [androidx.compose.foundation.pager.PagerState]，
  * 点页签 animateScrollToPage、滑页面同步选中，选中状态以 PagerState 为唯一来源。
@@ -346,6 +357,9 @@ internal fun SonaTabs(
         indicator = {
             Box(
                 Modifier
+                    // indicator 插槽叠在页签上层（官方为底部线条不遮字），
+                    // 横向胶囊必须降到页签文字下层，否则选中页签文字被胶囊盖住
+                    .zIndex(-1f)
                     .tabIndicatorLayout { measurable, constraints, tabPositions ->
                         val pageFloor = kotlin.math.floor(indicatorPage).toInt()
                         val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
@@ -358,19 +372,23 @@ internal fun SonaTabs(
                         fun lerp(a: androidx.compose.ui.unit.Dp, b: androidx.compose.ui.unit.Dp) =
                             a + (b - a) * interp.fraction
                         val center = lerp(from.left + from.width / 2, to.left + to.width / 2)
+                        // 整行宽 = 最后一个页签的右边缘；constraints.maxWidth 只是单个页签宽，
+                        // 拿它做布局宽/钳制会把胶囊永远钳在最左（v2.0.292 日志 x 恒为 29/18）
+                        val rowWidthPx = tabPositions.lastOrNull()
+                            ?.let { (it.left + it.width).roundToPx() }
+                            ?: constraints.maxWidth
                         // 胶囊宽度 = 文字宽 + 左右各 16dp 内边距，与原页签一致；高 32dp 横向胶囊
                         val capsuleWidth = lerp(from.contentWidth, to.contentWidth) + 32.dp
-                        val widthPx = capsuleWidth.roundToPx().coerceAtMost(constraints.maxWidth)
+                        val widthPx = capsuleWidth.roundToPx().coerceAtMost(rowWidthPx)
                         val heightPx = 32.dp.roundToPx().coerceAtMost(constraints.maxHeight)
                         val placeable = measurable.measure(
                             Constraints.fixed(widthPx, heightPx),
                         )
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            val x = (center.roundToPx() - widthPx / 2)
-                                .coerceIn(0, (constraints.maxWidth - widthPx).coerceAtLeast(0))
+                        layout(rowWidthPx, constraints.maxHeight) {
+                            val x = tabIndicatorCapsuleX(center.roundToPx(), widthPx, rowWidthPx)
                             placeable.place(x, (constraints.maxHeight - heightPx) / 2)
                             if (tracing) {
-                                val line = "页签[${labels.first()}] x=$x 宽=$widthPx 行宽=${constraints.maxWidth} " +
+                                val line = "页签[${labels.first()}] x=$x 宽=$widthPx 行宽=$rowWidthPx " +
                                     "页位置=${"%.2f".format(indicatorPage)} 页签${interp.from}→${interp.to}"
                                 if (line != lastTrace[0]) {
                                     lastTrace[0] = line

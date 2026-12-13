@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.tabIndicatorInterpolation
+import com.nlhaiuy.asplayer.ui.tabIndicatorCapsuleX
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,19 @@ class TabIndicatorTest {
         assertEquals(2, r.from)
         assertEquals(3, r.to)
         assertEquals(0.5f, r.fraction, 0.001f)
+    }
+
+    @Test
+    fun capsuleXUsesFullRowWidthNotSingleTabWidth() {
+        // v2.0.292 日志实测：发现页单页签宽 187px、胶囊宽 158px、整行 748px。
+        // 旧代码按 constraints.maxWidth=187 钳制，中心在第 3 个页签（467px）时 x 也只有 29，
+        // 胶囊永远停在最左。按整行钳制后 x 应随中心移动。
+        assertEquals(14, tabIndicatorCapsuleX(centerPx = 93, widthPx = 158, rowWidthPx = 748))
+        assertEquals(388, tabIndicatorCapsuleX(centerPx = 467, widthPx = 158, rowWidthPx = 748))
+        assertEquals(575, tabIndicatorCapsuleX(centerPx = 654, widthPx = 158, rowWidthPx = 748))
+        // 中心超出整行时钳制在行内
+        assertEquals(590, tabIndicatorCapsuleX(centerPx = 900, widthPx = 158, rowWidthPx = 748))
+        assertEquals(0, tabIndicatorCapsuleX(centerPx = 0, widthPx = 158, rowWidthPx = 748))
     }
 
     @Test
