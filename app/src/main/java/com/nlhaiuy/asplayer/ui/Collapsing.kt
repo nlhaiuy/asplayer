@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -452,7 +453,7 @@ internal fun CollapsingListPage(
 ) {
     Column(
         Modifier.fillMaxSize()
-            .androidx.compose.ui.input.nestedscroll.nestedScroll(collapse.connection),
+            .nestedScroll(collapse.connection),
     ) {
         header()
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)) { content() }
