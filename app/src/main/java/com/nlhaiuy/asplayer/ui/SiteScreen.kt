@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -48,7 +47,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -136,48 +134,38 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun scrollTop() { collapse.open(); scope.launch { browse.grid.animateScrollToItem(0) } }
-    // 站点页签官方 PrimaryTabRow + HorizontalPager 联动，与发现/进度/音声库同一套；
-    // 数据只有一份，滑动停稳到哪页才加载哪页（settledPage），相邻页滑动中为空白
+    val scrollTop = rememberScrollTop(collapse) { browse.grid }
+    // 站点页签官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套；
+    // 数据只有一份，滑动停稳到哪页才加载哪页（settled），相邻页滑动中为空白
     val siteTabsAll = browse.site.tabs
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = siteTabsAll.indexOf(browse.tab).coerceAtLeast(0),
-        pageCount = { siteTabsAll.size },
-    )
+    val pagerState = rememberSyncedPagerState(
+        initialPage = siteTabsAll.indexOf(browse.tab),
+        pageCount = siteTabsAll.size,
+        selectedIndex = siteTabsAll.indexOf(browse.tab),
+        enabled = browse.shelf == "home" && browse.query !is SiteQuery.Term,
+        settled = true,
+    ) { siteTabsAll.getOrNull(it)?.let { target -> browse.show(tab = target) } }
     TracePager("站点页签", pagerState)
-    LaunchedEffect(pagerState.settledPage) {
-        val target = siteTabsAll.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
-        if (browse.shelf == "home" && browse.query !is SiteQuery.Term && target != browse.tab) {
-            browse.show(tab = target)
-        }
-    }
-    LaunchedEffect(browse.tab) {
-        val target = siteTabsAll.indexOf(browse.tab)
-        if (target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(target)
-        }
-    }
     if (account) AccountSheet(online) { account = false }
-    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
+    CollapsingListPage(collapse, { browse.grid }, header = {
         Header(
             browse.site.name,
             sources = online,
             navigator = navigator,
             actions = {
-                if (browse.loading && browse.items.isNotEmpty()) LoadingIndicator(Modifier.size(32.dp))
-                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    iconItem({
+                HeaderActions(
+                    busy = browse.loading && browse.items.isNotEmpty(),
+                    searching = searching,
+                    onSearch = {
                         if (searching && browse.query is SiteQuery.Search) browse.show(query = SiteQuery.Home)
                         searching = !searching
                         text = ""
                         typed = false
-                    }) {
-                        if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
-                    }
-                    iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(online, navigator) { account = true }
-                }
+                    },
+                    onSettings = onSettings,
+                    online = online,
+                    navigator = navigator,
+                ) { account = true }
             },
         ) {
             if (searching) SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
@@ -186,21 +174,15 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             }
             ShortcutRow(
                 listOf(
-                    Tile("发现", Icons.Outlined.Explore, MaterialShapes.Clover4Leaf) { browse.show(SiteQuery.Home) },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Square) { browse.showShelf("favorites") },
-                    Tile("历史", Icons.Outlined.History, MaterialShapes.Cookie6Sided) { browse.showShelf("history") },
+                    Tile("发现", Icons.Outlined.Explore, ShortcutShapes.discover) { browse.show(SiteQuery.Home) },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) { browse.showShelf("favorites") },
+                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) { browse.showShelf("history") },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
             val q = browse.query
             if (browse.shelf == "home" && q !is SiteQuery.Term) {
-                Box(Modifier.height(52.dp), contentAlignment = Alignment.CenterStart) {
-                    SonaTabs(
-                        siteTabsAll.map { it.label },
-                        pagerState,
-                        Modifier.padding(horizontal = 12.dp),
-                    ) { scrollTop() }
-                }
+                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
             } else LazyRow(
                 Modifier.height(52.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp),
@@ -221,8 +203,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 }
             }
         }
-        // 与在线页统一：内容区常驻折叠拖拽，空列表时上滑也能收起快捷卡片
-        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { browse.grid }) {
+    }, content = {
         // 站点页签内容官方 HorizontalPager：收藏/历史/词条态不分页，搜索态不滑切
         if (browse.shelf == "home" && browse.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             androidx.compose.foundation.pager.HorizontalPager(
@@ -237,8 +218,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
         } else {
             SiteGrid(browse, navigator, onVerify)
         }
-        }
-    }
+    })
 }
 
 @Composable
@@ -266,14 +246,7 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
             p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp),
-        state = state,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    WorkLazyGrid(state = state) {
         items(browse.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
@@ -291,10 +264,7 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
                     browse.challenge != null -> ChallengeHint(onVerify)
-                    browse.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(browse.error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        TextButton(browse::more, ButtonDefaults.shapes()) { Text("重试") }
-                    }
+                    browse.error != null -> ErrorRetry(browse.error.orEmpty(), browse::more)
                     browse.loading -> LoadingIndicator(Modifier.size(40.dp))
                     browse.items.isEmpty() -> Text(
                         when (browse.shelf) {

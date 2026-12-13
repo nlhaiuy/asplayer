@@ -62,8 +62,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -90,7 +88,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -149,61 +146,45 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridRef by remember { mutableStateOf<LazyGridState?>(null) }
     val listStates = remember { mutableMapOf<LibraryView, LazyListState>() }
-    // 音声库视图官方 PrimaryTabRow + HorizontalPager 联动：每视图一页
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = view.ordinal, pageCount = { LibraryView.entries.size },
-    )
+    val currentList = { if (view == LibraryView.WORKS) gridRef else listStates[view] }
+    // 音声库视图官方 PrimaryTabRow + HorizontalPager 联动：每视图一页（同步接线共用）
+    val pagerState = rememberSyncedPagerState(
+        initialPage = view.ordinal,
+        pageCount = LibraryView.entries.size,
+        selectedIndex = view.ordinal,
+    ) { view = LibraryView.entries[it] }
     TracePager("音声库视图", pagerState)
-    LaunchedEffect(pagerState.currentPage) {
-        val target = LibraryView.entries[pagerState.currentPage]
-        if (target != view) view = target
-    }
-    LaunchedEffect(view) {
-        if (view.ordinal != pagerState.currentPage && !pagerState.isScrollInProgress) pagerState.animateScrollToPage(view.ordinal)
-    }
-    fun scrollTop() {
-        collapse.open()
-        scope.launch {
-            if (view == LibraryView.WORKS) gridRef?.animateScrollToItem(0)
-            else listStates[view]?.animateScrollToItem(0)
-        }
-    }
+    val scrollTop = rememberScrollTop(collapse, currentList)
+    val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
+    CollapsingListPage(collapse, currentList, header = {
         Header(
             "音声库",
             sources = online,
             navigator = navigator,
             actions = {
-                if (state.scanning || state.fetching) LoadingIndicator(Modifier.size(32.dp))
-                // 搜索、设置、账号：和 asmr.one 一样的一组图标按钮，按下一个，相邻的让位
-                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    iconItem({ if (searchOpen) closeSearch() else searching = true }) {
-                        if (searchOpen) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
-                    }
-                    iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(online, navigator) { account = true }
-                }
+                HeaderActions(
+                    busy = state.scanning || state.fetching,
+                    searching = searchOpen,
+                    onSearch = { if (searchOpen) closeSearch() else searching = true },
+                    onSettings = onSettings,
+                    online = online,
+                    navigator = navigator,
+                ) { account = true }
             },
         ) {
             if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { library.setQuery(it) }
             ShortcutRow(
                 listOf(
-                    Tile("全部", Icons.Outlined.Explore, MaterialShapes.Clover4Leaf) { shelf = "all" },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, MaterialShapes.Square) { shelf = "favorites" },
-                    Tile("历史", Icons.Outlined.History, MaterialShapes.Cookie6Sided) { shelf = "history" },
+                    Tile("全部", Icons.Outlined.Explore, ShortcutShapes.discover) { shelf = "all" },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) { shelf = "favorites" },
+                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) { shelf = "history" },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
-            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                SonaTabs(
-                    LibraryView.entries.map { it.label },
-                    pagerState,
-                    Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                ) { scrollTop() }
+            SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
@@ -220,14 +201,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 }
             }
         }
-
-        val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
-        // 与在线页统一：内容区常驻折叠拖拽 + HorizontalPager，空状态只是页内覆盖提示。
-        // 以前没作品时不组合 Pager、内容区也不可拖，页签滑不动、快捷卡片也收不起来。
-        Box(
-            Modifier.weight(1f).fillMaxWidth()
-                .collapsingHeaderDrag(collapse) { if (view == LibraryView.WORKS) gridRef else listStates[view] },
-        ) {
+    }, content = {
+            // 空状态只是页内覆盖提示，Pager 常驻：没作品也能滑页签、收快捷卡片
             androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
             ) { page ->
@@ -247,21 +222,15 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                     if (works.isNotEmpty()) {
                         WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
                     } else if (!state.loading) {
-                        Column(
-                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            when (shelf) {
-                                "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
-                                "history" -> Hint("还没有播放过的作品")
-                                else -> {
-                                    Hint(
-                                        if (state.scanning) "正在扫描…"
-                                        else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
-                                    )
-                                    Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
-                                }
-                            }
+                        when (shelf) {
+                            "favorites" -> EmptyOverlay("还没有收藏，在作品页点爱心就会出现在这里")
+                            "history" -> EmptyOverlay("还没有播放过的作品")
+                            else -> EmptyOverlay(
+                                if (state.scanning) "正在扫描…"
+                                else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。",
+                                actionLabel = "选择文件夹",
+                                onAction = onAddFolder,
+                            )
                         }
                     }
                 }
@@ -293,33 +262,10 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 }
             }
             }
-        }
-    }
+    })
     }
 }
 
-@Composable
-internal fun PillTab(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
-    onClick: () -> Unit,
-) {
-    // 官方 FilterChip；去掉 48dp 最小触控高度，几排选项不会被撑高
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
-    ) {
-        androidx.compose.material3.FilterChip(
-            selected = selected,
-            onClick = onClick,
-            label = { Text(label, maxLines = 1) },
-            modifier = modifier,
-            shape = androidx.compose.material3.FilterChipDefaults.shape,
-            interactionSource = interactionSource,
-        )
-    }
-}
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -431,13 +377,7 @@ private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, nav
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     LaunchedEffect(gridState) { onGrid(gridState) }
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Adaptive(156.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    WorkLazyGrid(state = gridState) {
         if (recent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                 Column {

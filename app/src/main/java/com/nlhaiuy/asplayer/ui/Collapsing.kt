@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -423,6 +425,103 @@ internal fun SonaTabs(
                     selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+/** 快捷卡片图标底形单一来源：全应用四个形状按语义复用，各界面不再各写映射。 */
+internal object ShortcutShapes {
+    val discover = androidx.compose.material3.MaterialShapes.Clover4Leaf
+    val progress = androidx.compose.material3.MaterialShapes.Square
+    val list = androidx.compose.material3.MaterialShapes.Sunny
+    val history = androidx.compose.material3.MaterialShapes.Cookie6Sided
+}
+
+/**
+ * 折叠列表页脚手架（音声库/在线/站点共用一套）：纵向 nestedScroll 收起快捷卡片，
+ * 内容区常驻折叠拖拽——空状态、列表不够长时上滑也能收起、下拉也能展开，
+ * 不因某个界面没组合可滚动内容而失效。状态（折叠、当前列表）由调用方提升传入。
+ */
+@Composable
+internal fun CollapsingListPage(
+    collapse: CollapsingHeaderState,
+    list: () -> androidx.compose.foundation.gestures.ScrollableState?,
+    header: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize()
+            .androidx.compose.ui.input.nestedscroll.nestedScroll(collapse.connection),
+    ) {
+        header()
+        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)) { content() }
+    }
+}
+
+/** 页签行统一规格：高 52dp、页签左 12dp 右 8dp，右侧可放固定操作（排序/筛选等）。 */
+@Composable
+internal fun SonaTabsRow(
+    labels: List<String>,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    onReselect: () -> Unit,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        SonaTabs(labels, pagerState, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), onReselect)
+        trailing()
+    }
+}
+
+/** 外部选中变化时 Pager 应滑到的页（纯函数，可测）：禁用/越界/已在该页/手势中都不动。 */
+internal fun pagerSyncTarget(selected: Int, current: Int, pageCount: Int, scrolling: Boolean, enabled: Boolean): Int? =
+    if (enabled && !scrolling && selected in 0 until pageCount && selected != current) selected else null
+
+/**
+ * 页签 Pager 与外部选中状态双向同步（四处页签共用）：滑到哪页回调哪页，
+ * 外部改选中时滑过去且不打断手势。[settled] 为真时等停稳才回调（站点数据只有一份）。
+ */
+@Composable
+internal fun rememberSyncedPagerState(
+    initialPage: Int,
+    pageCount: Int,
+    selectedIndex: Int,
+    enabled: Boolean = true,
+    settled: Boolean = false,
+    onPageSelected: (Int) -> Unit,
+): androidx.compose.foundation.pager.PagerState {
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+        pageCount = { pageCount },
+    )
+    val page = if (settled) pagerState.settledPage else pagerState.currentPage
+    // 只在页真的变化时回调：启用切换/外部改选中不算滑动，避免旧页覆盖外部状态
+    var previousPage by remember { mutableIntStateOf(page) }
+    LaunchedEffect(page, enabled, selectedIndex) {
+        if (enabled && page != previousPage && page != selectedIndex) onPageSelected(page)
+        previousPage = page
+    }
+    LaunchedEffect(selectedIndex, enabled) {
+        pagerSyncTarget(selectedIndex, pagerState.currentPage, pageCount, pagerState.isScrollInProgress, enabled)
+            ?.let { pagerState.animateScrollToPage(it) }
+    }
+    return pagerState
+}
+
+/** 点当前页签回顶部（共用）：展开快捷卡片 + 当前列表滚回顶。 */
+@Composable
+internal fun rememberScrollTop(
+    collapse: CollapsingHeaderState,
+    list: () -> androidx.compose.foundation.gestures.ScrollableState?,
+): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return {
+        collapse.open()
+        scope.launch {
+            when (val state = list()) {
+                is androidx.compose.foundation.lazy.grid.LazyGridState -> state.animateScrollToItem(0)
+                is androidx.compose.foundation.lazy.LazyListState -> state.animateScrollToItem(0)
+                else -> Unit
             }
         }
     }

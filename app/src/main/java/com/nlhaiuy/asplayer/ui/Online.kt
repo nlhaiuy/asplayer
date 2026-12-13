@@ -44,7 +44,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +73,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -268,48 +266,25 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
 
     val collapse = rememberCollapsingHeaderState()
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
-    // 发现页排序用官方 HorizontalPager 左右滑动：每种排序一页，标签与 Pager 双向联动
-    val pagerState = rememberPagerState(
-        initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0),
-        pageCount = { ORDERS.size },
-    )
-    // 进度分类同样官方 PrimaryTabRow + HorizontalPager 联动：每类一页
-    val marksPagerState = rememberPagerState(
-        initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress }.coerceAtLeast(0),
-        pageCount = { PROGRESS.size },
-    )
+    // 发现排序/进度分类官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套
+    val pagerState = rememberSyncedPagerState(
+        initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder },
+        pageCount = ORDERS.size,
+        selectedIndex = ORDERS.indexOfFirst { it.first == state.onlineOrder },
+        enabled = discover,
+    ) { online.onlineFilter(order = ORDERS[it].first) }
+    val marksPagerState = rememberSyncedPagerState(
+        initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
+        pageCount = PROGRESS.size,
+        selectedIndex = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
+        enabled = state.onlineSource == "marks",
+    ) {
+        val progress = PROGRESS[it].first
+        online.onlineShow("marks", progress); navigator.replaceOnline(OnlineKey(source = "marks", progress = progress))
+    }
     TracePager("发现排序", pagerState)
     TracePager("进度分类", marksPagerState)
-    val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
-    // 点当前页签回到顶部（替代回到顶部按钮）；点其他页签正常切换
-    fun scrollTop() {
-        collapse.open()
-        pagerScope.launch { (listRef as? androidx.compose.foundation.lazy.grid.LazyGridState)?.animateScrollToItem(0) }
-    }
-    // 滑动停在哪页，哪页的排序就是当前排序（列表键、封面、刷新都以它为准）
-    LaunchedEffect(pagerState.currentPage) {
-        val order = ORDERS[pagerState.currentPage].first
-        if (discover && order != state.onlineOrder) online.onlineFilter(order = order)
-    }
-    // 外部改了排序（比如恢复状态）时滑过去；滑动进行中不打断手势
-    LaunchedEffect(state.onlineOrder) {
-        val target = ORDERS.indexOfFirst { it.first == state.onlineOrder }
-        if (discover && target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(target)
-        }
-    }
-    LaunchedEffect(marksPagerState.currentPage) {
-        val progress = PROGRESS[marksPagerState.currentPage].first
-        if (state.onlineSource == "marks" && progress != state.onlineProgress) {
-            online.onlineShow("marks", progress); navigator.replaceOnline(OnlineKey(source = "marks", progress = progress))
-        }
-    }
-    LaunchedEffect(state.onlineProgress) {
-        val target = PROGRESS.indexOfFirst { it.first == state.onlineProgress }
-        if (state.onlineSource == "marks" && target >= 0 && target != marksPagerState.currentPage && !marksPagerState.isScrollInProgress) {
-            marksPagerState.animateScrollToPage(target)
-        }
-    }
+    val scrollTop = rememberScrollTop(collapse) { listRef }
     // 只在来源真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
     var lastSource by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.onlineSource) {
@@ -323,21 +298,20 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         else navigator.popTop()
     }
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
+    CollapsingListPage(collapse, { listRef }, header = {
         Header(
             "asmr.one",
             sources = online,
             navigator = navigator,
             actions = {
-                if (busy && count > 0) LoadingIndicator(Modifier.size(32.dp))
-                // 线条镂空的图标按钮组：搜索、设置、账号；按下一个，相邻的让位
-                androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
-                    iconItem({ toggleSearch() }) {
-                        if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
-                    }
-                    iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                    accountItem(online, navigator) { account = true }
-                }
+                HeaderActions(
+                    busy = busy && count > 0,
+                    searching = searching,
+                    onSearch = { toggleSearch() },
+                    onSettings = onSettings,
+                    online = online,
+                    navigator = navigator,
+                ) { account = true }
             },
         ) {
             if (searching && discover) {
@@ -353,10 +327,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 TILES.map { (source, label, icon) ->
                     // 图标底形全应用互不重复：发现 Clover4Leaf、进度 Square、列表 Diamond、历史 Cookie6Sided
                     val tileShape = when (source) {
-                        "discover" -> MaterialShapes.Clover4Leaf
-                        "marks" -> MaterialShapes.Square
-                        "lists" -> MaterialShapes.Sunny
-                        else -> MaterialShapes.Cookie6Sided
+                        "discover" -> ShortcutShapes.discover
+                        "marks" -> ShortcutShapes.progress
+                        "lists" -> ShortcutShapes.list
+                        else -> ShortcutShapes.history
                     }
                     Tile(label, icon, tileShape) {
                         when {
@@ -367,34 +341,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 },
                 Modifier.collapsingHeader(collapse),
             )
-            if (state.onlineSource != "lists") Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                when (state.onlineSource) {
-                    "discover" -> SonaTabs(
-                        ORDERS.map { it.second },
-                        pagerState,
-                        Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                    ) { scrollTop() }
-                    "marks" -> SonaTabs(
-                        PROGRESS.map { (key, label) -> state.progressCounts[key]?.let { "$label $it" } ?: label },
-                        marksPagerState,
-                        Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                    ) { scrollTop() }
-                    else -> LazyRow(
-                        Modifier.weight(1f),
-                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        when (state.onlineSource) {
-                            "playlist" -> {
-                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
-                                item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
-                            }
-                            "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
-                            else -> Unit
-                        }
-                    }
-                }
-                if (discover) {
+            if (state.onlineSource != "lists") when (state.onlineSource) {
+                    "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
                     val on = state.onlineSubtitleOnly
                     val toggle = { online.onlineFilter(subtitleOnly = !on) }
@@ -410,12 +358,31 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                             )
                         }
                     }
-                }
-            }
+                    }
+                    "marks" -> SonaTabsRow(
+                        PROGRESS.map { (key, label) -> state.progressCounts[key]?.let { "$label $it" } ?: label },
+                        marksPagerState,
+                        onReselect = scrollTop,
+                    )
+                    else -> Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LazyRow(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        when (state.onlineSource) {
+                            "playlist" -> {
+                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
+                                item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
+                            }
+                            "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                            else -> Unit
+                        }
+                    }
+                    }
+                    }
         }
-
-        // 内容区也能拖：没有作品、列表不够长时，下拉一样能把收起的快捷卡片拉出来
-        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { listRef }) {
+    }, content = {
         if (discover) {
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
@@ -428,15 +395,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
                     val pageRefresh = pagePaging.loadState.refresh
                     when {
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error -> Column(
-                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Hint(pageRefresh.error.message ?: "加载失败")
-                            Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
-                        }
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
+                            ErrorRetry(pageRefresh.error.message ?: "加载失败", { pagePaging.retry() }, Modifier.align(Alignment.Center))
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
-                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("没有找到作品") }
+                        pagePaging.itemCount == 0 -> EmptyOverlay("没有找到作品")
                         else -> Unit
                     }
                 }
@@ -451,28 +413,18 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == marksPagerState.currentPage) { listRef = it }
                     val pageRefresh = pagePaging.loadState.refresh
                     when {
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error -> Column(
-                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Hint(pageRefresh.error.message ?: "加载失败")
-                            Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
-                        }
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
+                            ErrorRetry(pageRefresh.error.message ?: "加载失败", { pagePaging.retry() }, Modifier.align(Alignment.Center))
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
-                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("这个状态下还没有作品") }
+                        pagePaging.itemCount == 0 -> EmptyOverlay("这个状态下还没有作品")
                         else -> Unit
                     }
                 }
             }
         } else when {
             state.onlineSource == "lists" -> PlaylistList(online, navigator)
-            count == 0 && refresh is LoadState.Error -> Column(
-                Modifier.fillMaxWidth().padding(top = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Hint(refresh.error.message ?: "加载失败")
-                Button({ paging?.retry() }, ButtonDefaults.shapes()) { Text("重试") }
-            }
+            count == 0 && refresh is LoadState.Error ->
+                ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.fillMaxWidth().padding(top = 24.dp))
             count == 0 && busy -> Unit
             count == 0 -> Hint(
                 when (state.onlineSource) {
@@ -485,8 +437,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
             )
             else -> WorkGrid(online, navigator, key, paging, collapse) { listRef = it }
         }
-        }
-    }
+    })
     }
     if (account) AccountSheet(online) { account = false }
     if (filterSheet) FilterSheet(online) { filterSheet = false }
@@ -727,8 +678,7 @@ private fun WorkGrid(
         onRefresh = { paging?.refresh() },
         modifier = Modifier.fillMaxSize(),
     ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp),
+    WorkLazyGrid(
         state = grid,
         // 下拉先展开快捷行，完全展开后再下拉才触发刷新（见 CollapsingHeaderState.expandFirstConnection）
         modifier = Modifier.nestedScroll(
@@ -738,9 +688,6 @@ private fun WorkGrid(
                 }
             },
         ),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
         items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
@@ -768,10 +715,8 @@ private fun WorkGrid(
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 val load = paging?.loadState
                 when {
-                    load?.append is LoadState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text((load.append as LoadState.Error).error.message ?: "加载失败", color = MaterialTheme.colorScheme.error)
-                        TextButton({ paging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
-                    }
+                    load?.append is LoadState.Error ->
+                        ErrorRetry((load.append as LoadState.Error).error.message ?: "加载失败", { paging.retry() })
                     load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
                     paging == null || load?.append?.endOfPaginationReached == true -> Text(
                         "共 ${if (paging == null) state.onlineWorks.size else total ?: paging.itemCount} 部",

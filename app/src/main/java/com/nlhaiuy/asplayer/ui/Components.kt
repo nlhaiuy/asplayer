@@ -1,5 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -949,3 +954,71 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
         },
         menuContent = {},
     )
+
+/** 列表页头部右侧操作（音声库/在线/站点共用）：忙碌指示 + 搜索/设置/账号按钮组。 */
+@Composable
+internal fun HeaderActions(
+    busy: Boolean,
+    searching: Boolean,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    navigator: Navigator,
+    onAccount: () -> Unit,
+) {
+    if (busy) LoadingIndicator(Modifier.size(32.dp))
+    androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
+        iconItem(onSearch) {
+            if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
+        }
+        iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+        accountItem(online, navigator, onAccount)
+    }
+}
+
+/** 作品网格统一规格（音声库/在线/站点共用）：列宽、边距、间距单一来源。 */
+@Composable
+internal fun WorkLazyGrid(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    modifier: Modifier = Modifier,
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
+) {
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
+        state = state,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
+    )
+}
+
+/** 空状态覆盖提示（页内居中，可带一个操作按钮）；空状态不卸载 Pager/列表。 */
+@Composable
+internal fun BoxScope.EmptyOverlay(
+    text: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Column(
+        Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Hint(text)
+        if (actionLabel != null && onAction != null) {
+            androidx.compose.material3.Button(onAction, androidx.compose.material3.ButtonDefaults.shapes()) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+/** 加载失败 + 重试（覆盖层与网格页脚共用一套）。 */
+@Composable
+internal fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Hint(message)
+        androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text("重试") }
+    }
+}

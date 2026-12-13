@@ -176,7 +176,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(volumes) { PillTab(it.name, it == volume) { path = it.dir.path } }
+                    items(volumes) { SonaTab(it.name, it == volume) { path = it.dir.path } }
                 }
             }
             Breadcrumbs(volume, path) { path = it }
