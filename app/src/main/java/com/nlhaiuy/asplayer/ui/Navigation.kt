@@ -154,14 +154,31 @@ class Navigator(
         // 已在同一目的地不重复换键，避免无谓的导航转场与页面重组
         if (topLevel == "asmr" && asmr.lastOrNull() == key) return
         asmr.removeAll { it is OnlineWorkKey || it == SettingsKey || it == PickerKey }
-        val index = asmr.indexOfLast { it is OnlineKey }
-        if (index >= 0) {
-            while (asmr.size > index + 1) asmr.removeAt(asmr.lastIndex)
-            asmr[index] = key
-        } else {
-            asmr.add(key)
-        }
+        // 分区切换回栈底单层：子层级（lists->playlist）与搜索层一并清掉，
+        // 只换栈顶会留下 lists 在下面，返回又回到全部列表
+        val index = asmr.indexOfFirst { it is OnlineKey }
+        asmr.removeAll { it is OnlineKey }
+        asmr.add(if (index >= 0) index else asmr.size, key)
         showTop("asmr")
+    }
+
+    /** 进入子层级在线列表（如全部列表 lists -> 某个播放列表 playlist）：叠在当前列表上，
+     *  返回弹栈回上一层；不能用 replaceOnline 换掉 lists，否则栈底返回直接回音声库。 */
+    fun pushOnline(key: OnlineKey) {
+        stackOf("asmr").pushKey(key)
+        showTop("asmr")
+        logNav("pushOnline ${describeKey(key)}")
+    }
+
+    /** 从子层级在线列表回上一层（如 playlist -> lists）：栈里有上一层就弹栈；
+     *  旧版本恢复出的单层栈没有上一层，退回换键到目标层。 */
+    fun popOnlineTo(key: OnlineKey) {
+        val asmr = stackOf("asmr")
+        if (asmr.size > 1 && asmr[asmr.lastIndex - 1] == key) {
+            popTop()
+        } else {
+            replaceOnline(key)
+        }
     }
 
     fun pushOnlineSearch(query: String) {

@@ -62,6 +62,31 @@ class NavigationTest {
     }
 
     @Test
+    fun playlistReturnsToAllListsNotHome() {
+        val nav = navigator()
+        nav.replaceOnline(OnlineKey(source = "lists"))
+        // 进入某个播放列表是子层级入栈，不是换掉全部列表
+        nav.pushOnline(OnlineKey(source = "playlist"))
+        assertEquals(2, nav.stack.size)
+        assertEquals(OnlineKey(source = "playlist"), nav.popTop())
+        assertEquals(OnlineKey(source = "lists"), nav.top)
+        assertTrue(nav.atRoot)
+        // 全部列表栈底返回才回音声库
+        assertEquals("local", nav.backToHome())
+    }
+
+    @Test
+    fun partitionSwitchFromPlaylistClearsSubLevel() {
+        val nav = navigator()
+        nav.replaceOnline(OnlineKey(source = "lists"))
+        nav.pushOnline(OnlineKey(source = "playlist"))
+        // 在播放列表里点快捷卡片切分区：回单层栈底，不留 lists 在下面
+        nav.replaceOnline(OnlineKey(source = "discover"))
+        assertEquals(listOf(OnlineKey(source = "discover")), nav.stack)
+        assertTrue(nav.atRoot)
+    }
+
+    @Test
     fun backAtRootReturnsHomeNotPreviousSite() {
         val nav = navigator()
         // 访问顺序 local -> jp -> asmr：asmr 栈底返回必须回首页，

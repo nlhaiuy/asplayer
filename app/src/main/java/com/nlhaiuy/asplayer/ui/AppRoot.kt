@@ -161,6 +161,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
                                     online.browse(popped.site)?.close()
                                 }
+                                // 子层级列表弹栈（如 playlist -> lists）：状态对齐新栈顶列表，
+                                // 不能靠下层 LaunchedEffect 是否重跑
+                                is OnlineKey -> (navigator.top as? OnlineKey)?.let {
+                                    online.applyOnlineList(it.source, it.query, it.progress, it.search)
+                                }
                                 is LibrarySearchKey -> library.setQuery(
                                     (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
                                 )

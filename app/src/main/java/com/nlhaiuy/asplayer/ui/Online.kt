@@ -373,7 +373,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
                     ) {
                         when (state.onlineSource) {
                             "playlist" -> {
-                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
+                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.popOnlineTo(OnlineKey(source = "lists")) } }
                                 item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
                             }
                             "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
@@ -1124,7 +1124,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             items(lists, key = { it.id }) { list ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .clickable { online.onlineShow("playlist", playlist = list); navigator.replaceOnline(OnlineKey(source = "playlist")) }
+                        .clickable { online.onlineShow("playlist", playlist = list); navigator.pushOnline(OnlineKey(source = "playlist")) }
                         .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
