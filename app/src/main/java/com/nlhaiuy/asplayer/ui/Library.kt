@@ -140,8 +140,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
         library.setQuery("")
         searching = false
     }
-    Nav3Back(name = "音声库关搜索", enabled = searchOpen) { closeSearch() }
-    Nav3Back(name = "音声库回全部", enabled = !searchOpen && shelf != "all") { shelf = "all" }
+    Nav3Back(enabled = searchOpen) { closeSearch() }
+    Nav3Back(enabled = !searchOpen && shelf != "all") { shelf = "all" }
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()

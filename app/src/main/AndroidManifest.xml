@@ -31,8 +31,13 @@
         android:theme="@style/Theme.ASPlayer"
         android:enableOnBackInvokedCallback="true">
 
+        <!-- 预测性返回：application 与 activity 两级都显式开启。
+             TEMP-DIAG 实证（v2.0.315，魅族 20 Pro / Android 16）手势下发
+             只有 started、progress 恒 0、松手才提交，断点在系统下发层；
+             activity 级再显式声明一次，避免 OEM 只读 activity 属性。 -->
         <activity
             android:name=".MainActivity"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

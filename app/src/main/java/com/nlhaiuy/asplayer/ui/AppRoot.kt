@@ -75,7 +75,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
-import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
@@ -130,7 +129,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 栈底系统返回：官方多底栈规则回首页本地，不回上一个站点
     // （asmr 栈底返回曾跳 jp/a18）；已在本地不拦截、按系统默认退出。
     // 栈内返回由 NavDisplay 弹本栈。
-    Nav3Back(name = "栈底回首页", enabled = navigator.atRoot && navigator.rootBackTarget != null) {
+    Nav3Back(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
         navigator.backToHome()?.let { online.selectSource(it) }
     }
 
@@ -177,8 +176,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         // 前进上层淡入盖住下层（下层垫底不淡出，避免双向交叉重影）；
                         // 返回上层淡出缩小、下层静止垫底。
                         transitionSpec = {
-                            // TEMP-DIAG：记 NavDisplay 实际选了哪个 spec，定位后删除
-                            UiRecorder.record("TEMP-DIAG") { "spec调用 transition(前进)" }
                             ContentTransform(
                                 fadeIn(tween(TRANSITION_MS)) + scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
                                 ExitTransition.KeepUntilTransitionsFinished,
@@ -186,15 +183,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             )
                         },
                         popTransitionSpec = {
-                            UiRecorder.record("TEMP-DIAG") { "spec调用 pop(按钮返回)" }
                             ContentTransform(
                                 EnterTransition.None,
                                 fadeOut(tween(TRANSITION_MS)) + scaleOut(tween(TRANSITION_MS), targetScale = 0.96f),
                                 targetContentZIndex = -1f,
                             )
                         },
-                        predictivePopTransitionSpec = { edge ->
-                            UiRecorder.record("TEMP-DIAG") { "spec调用 predictivePop 边=$edge" }
+                        predictivePopTransitionSpec = {
                             ContentTransform(
                                 EnterTransition.None,
                                 fadeOut(tween(TRANSITION_MS, easing = LinearEasing)) +
