@@ -99,10 +99,10 @@ class Navigator(
 
     /** 切换顶层：只换显示的底栈，其他栈原样保留；记入顶层访问历史。 */
     fun showTop(top: String) {
-        if (top in stacks && top != topLevel) {
-            topHistory = topHistory.filter { it != top } + top
-            topLevel = top
-        }
+        // 已在该顶层不重复触发（不打日志、不动状态）
+        if (top !in stacks || top == topLevel) return
+        topHistory = topHistory.filter { it != top } + top
+        topLevel = top
         logNav("showTop $top")
     }
 
@@ -151,6 +151,8 @@ class Navigator(
     /** 切换 asmr.one 来源分区：清掉搜索/详情层，列表目的地换成新来源（只动 asmr 栈）。 */
     fun replaceOnline(key: OnlineKey) {
         val asmr = stackOf("asmr")
+        // 已在同一目的地不重复换键，避免无谓的导航转场与页面重组
+        if (topLevel == "asmr" && asmr.lastOrNull() == key) return
         asmr.removeAll { it is OnlineWorkKey || it == SettingsKey || it == PickerKey }
         val index = asmr.indexOfLast { it is OnlineKey }
         if (index >= 0) {

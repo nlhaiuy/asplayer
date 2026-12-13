@@ -9,6 +9,7 @@ import com.nlhaiuy.asplayer.ui.OnlineWorkKey
 import com.nlhaiuy.asplayer.ui.SiteKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,6 +45,19 @@ class NavigationTest {
         assertTrue(nav.atRoot)
         // 栈底不弹根
         assertNull(nav.popTop())
+        assertEquals(1, nav.stack.size)
+    }
+
+    @Test
+    fun sameTopAndSameOnlineKeyDoNotRetrigger() {
+        val nav = navigator()
+        val marks = OnlineKey(source = "marks", progress = "marked")
+        nav.replaceOnline(marks)
+        assertEquals("asmr", nav.topLevel)
+        // 同一目的地重复 replaceOnline / showTop 不换键、不动栈（否则每次分类切换都转场重组）
+        nav.replaceOnline(OnlineKey(source = "marks", progress = "marked"))
+        nav.showTop("asmr")
+        assertSame(marks, nav.top)
         assertEquals(1, nav.stack.size)
     }
 

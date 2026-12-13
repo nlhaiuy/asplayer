@@ -279,8 +279,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         selectedIndex = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
         enabled = state.onlineSource == "marks",
     ) {
-        val progress = PROGRESS[it].first
-        online.onlineShow("marks", progress); navigator.replaceOnline(OnlineKey(source = "marks", progress = progress))
+        // 分类是页内 Pager 状态，不是导航目的地：只切状态，不换目的地键，
+        // 否则每次切换都触发导航转场、页面移除重组（日志 showTop 同一目的地反复 + 掉帧）
+        online.onlineShow("marks", PROGRESS[it].first)
     }
     TracePager("发现排序", pagerState)
     TracePager("进度分类", marksPagerState)
