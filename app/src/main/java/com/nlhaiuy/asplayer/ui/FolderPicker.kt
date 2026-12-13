@@ -142,7 +142,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
     val atVolumeRoot = path == volume.dir.path
     val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
-    PredictiveBack(onBack = up)
+    PredictiveBack(enabled = !atVolumeRoot, onBack = up)
 
     // 已经添加的目录（含经系统选择器添加的），用来标记和防止重复扫描
     val added = remember(libraryState.roots) { libraryState.roots.mapNotNull { root -> Storage.pathOf(root)?.let { it to root } }.toMap() }
@@ -356,7 +356,6 @@ private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, on
             updates.grantPermissions()
         }
     }
-    PredictiveBack(onBack = onClose)
     val name = if (Build.VERSION.SDK_INT >= 30) "所有文件访问权限" else "读取存储权限"
     Column(Modifier.fillMaxSize()) {
         Header("添加文件夹", onClose)

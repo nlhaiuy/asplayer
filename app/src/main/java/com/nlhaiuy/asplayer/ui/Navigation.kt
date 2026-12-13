@@ -17,25 +17,39 @@ import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 
 /**
- * 页内返回（搜索/分类/目录上级/歌词/栈底回首页）的官方预测性返回：
- * PredictiveBackHandler 收集手势进度，确认完成才执行动作，取消不执行；
- * 普通 BackHandler 会截断手势、无法预览和取消。页面级返回不走这里，
- * 由 NavDisplay 内置 NavigationBackHandler 处理。
+ * 全部返回路径统一 Jetpack Compose 预测性返回：
+ * 页内返回（搜索/分类/目录上级/歌词/栈底回首页）用 PredictiveBackHandler，
+ * enabled 仅在确需拦截时为 true，不无条件拦截（否则系统禁用预览）；
+ * progress 实时驱动回调，确认完成才执行动作，取消（CancellationException）
+ * 回弹到 0 并留在当前页。页面级返回由 NavDisplay 的 onBack 弹栈，
+ * 其内置回调同属 Compose 机制；Manifest 已开 enableOnBackInvokedCallback。
  */
 @Composable
-internal fun PredictiveBack(enabled: Boolean = true, onBack: () -> Unit) {
+internal fun PredictiveBack(
+    enabled: Boolean = true,
+    onProgress: (Float) -> Unit = {},
+    onBack: () -> Unit,
+) {
     PredictiveBackHandler(enabled = enabled) { progress ->
-        runPredictiveBack(progress, onBack)
+        runPredictiveBack(progress, onProgress, onBack)
     }
 }
 
-/** 手势确认完成才执行返回动作；取消（CancellationException）留在当前页。 */
-internal suspend fun runPredictiveBack(progress: Flow<*>, onBack: () -> Unit) {
+/** 手势进度实时回调；确认完成才执行返回动作；取消回弹进度到 0、不执行。 */
+internal suspend fun runPredictiveBack(
+    progress: Flow<*>,
+    onProgress: (Float) -> Unit = {},
+    onBack: () -> Unit,
+) {
     try {
-        progress.collect { }
+        progress.collect { event ->
+            (event as? androidx.activity.BackEventCompat)?.progress?.let(onProgress)
+            (event as? Float)?.let(onProgress)
+        }
+        onProgress(1f)
         onBack()
     } catch (_: CancellationException) {
-        // 手势取消：不执行返回动作
+        onProgress(0f)
     }
 }
 

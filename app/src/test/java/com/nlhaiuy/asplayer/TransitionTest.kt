@@ -25,4 +25,11 @@ class TransitionTest {
         runPredictiveBack(flow<Float> { emit(0.3f); throw CancellationException() }) { actions++ }
         assertEquals(0, actions)
     }
+
+    @Test
+    fun predictiveBackProgressDrivesAndReboundsOnCancel() = runBlocking {
+        val seen = mutableListOf<Float>()
+        runPredictiveBack(flow<Float> { emit(0.3f); emit(0.6f); throw CancellationException() }, seen::add) {}
+        assertEquals(listOf(0.3f, 0.6f, 0f), seen)
+    }
 }

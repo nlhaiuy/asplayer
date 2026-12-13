@@ -142,7 +142,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             }
 
             if (lyrics) {
-                PredictiveBack { lyrics = false }
+                PredictiveBack(enabled = lyrics) { lyrics = false }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(playback, library) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
