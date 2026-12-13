@@ -235,7 +235,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
             else -> androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                state = pagerState, modifier = Modifier.fillMaxSize(),
             ) { page ->
                 val pageView = LibraryView.entries[page]
                 when (pageView) {
