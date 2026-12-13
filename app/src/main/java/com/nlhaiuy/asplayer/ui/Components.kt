@@ -314,17 +314,18 @@ internal fun WorkCard(
             if (coverKey != null) origins[coverKey] = pageId
             onClick()
         },
-        modifier = modifier.sharedContainer(coverKey, detail = false),
+        modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
-        Box {
-            SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+        SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+            // 标签随封面一起飞，落位时不会突然冒出来
+            Box(Modifier.fillMaxSize()) {
                 Cover(cover, Modifier.fillMaxSize(), corner = 0.dp)
+                coverOverlay()
             }
-            coverOverlay()
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(

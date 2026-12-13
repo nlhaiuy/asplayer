@@ -84,15 +84,11 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
-    val coverKey = when (key) {
-        is WorkKey -> localCoverKey(key.key)
-        is OnlineWorkKey -> onlineCoverKey(key.id)
-        is SiteWorkKey -> siteCoverKey(key.site, key.postKey)
-        else -> null
-    }
+    val detail = key is WorkKey || key is OnlineWorkKey || key is SiteWorkKey
     CompositionLocalProvider(LocalPageId provides key.toString()) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        Box(Modifier.fillMaxSize().sharedContainer(coverKey, detail = true).background(MaterialTheme.colorScheme.surface)) { content() }
+        val edge = if (detail) Modifier.sheetEdge() else Modifier
+        Box(Modifier.fillMaxSize().then(edge).background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 
@@ -161,11 +157,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
                     fun detailMetadata() = NavDisplay.transitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else containerTransform()
+                        else detailEnterTransform()
                     } + NavDisplay.popTransitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else containerTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { containerTransform() }
+                        else detailPopTransform()
+                    } + NavDisplay.predictivePopTransitionSpec { detailPopTransform(LinearEasing) }
 
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(

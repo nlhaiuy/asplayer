@@ -1,18 +1,15 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
@@ -21,15 +18,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
 /*
- * 列表卡片到详情页的容器展开（Material 3 container transform），封面作为其中的共享元素。
- * 卡片矩形连同圆角放大成整屏，详情页按原尺寸排版、随矩形逐渐露出，不缩放；返回时收回卡片。
+ * 列表卡片与详情页之间的共享封面。详情页整页不透明地从下方滑上来（见 Transitions.kt），
+ * 同时封面从卡片飞到页面顶部；返回时页面滑下去，封面飞回卡片。
  * 飞行中的内容画在 SharedTransitionLayout 的覆盖层里，父容器的 clip 管不到，
  * 圆角和列表可视区裁切在这里单独处理。迷你播放条在覆盖层之上。
  */
@@ -70,9 +70,9 @@ internal val LocalInstantTransition = compositionLocalOf { false }
 private val LIST_CORNER = 12.dp
 private val DETAIL_COVER_CORNER = 20.dp
 
-/** 详情内容在矩形刚展开时淡入、快收回卡片时淡出；下面的卡片始终不透明。 */
-private const val CONTAINER_FADE_IN_MS = 100
-private const val CONTAINER_FADE_OUT_MS = 150
+private val SHEET_CORNER = 28.dp
+private val SHEET_SHADOW = 24.dp
+private const val SHEET_SHADOW_ALPHA = 0.2f
 
 internal fun localCoverKey(workKey: String) = "cover_local_$workKey"
 internal fun onlineCoverKey(id: Long) = "cover_asmr_$id"
@@ -138,48 +138,30 @@ private fun flightKey(key: String, detail: Boolean): String {
     return "$origin|$key"
 }
 
-/** 整张卡片与整个详情页之间的容器展开。[detail] 区分两端。 */
+/**
+ * 详情页滑动途中的上边缘：大圆角、描边和向上的投影，让两张同色的页面分得开。
+ * 页面静止时不加任何装饰。
+ */
 @Composable
-internal fun Modifier.sharedContainer(key: String?, detail: Boolean): Modifier {
-    val shared = LocalSharedScope.current
-    if (shared == null || key == null || !LocalSharedCoverEnabled.current) return this
-    val scope = LocalNavAnimatedContentScope.current
-    val instant = LocalInstantTransition.current
-    val easing = LocalFlightEasing.current
-    val progress = flightProgress()
-    val listTop = rememberListTop(detail)
-    val fullKey = "container|" + flightKey(key, detail)
-    val clip = remember(detail, progress) {
-        FlightClip(
-            listness = { if (detail) 1f - progress.value else progress.value },
-            listTop = listTop,
-            detailTop = 0.dp, detailBottom = 0.dp, cardTop = LIST_CORNER, cardBottom = LIST_CORNER,
-        )
-    }
-    return with(shared) {
-        val state = rememberSharedContentState(fullKey)
-        val enter = if (detail && !instant) fadeIn(tween(CONTAINER_FADE_IN_MS, easing = LinearEasing)) else EnterTransition.None
-        // 没有可收回的卡片时（从系列、播放页等进来）直接淡出
-        val exit = if (!detail || instant) ExitTransition.None
-        else fadeOut(
-            tween(
-                CONTAINER_FADE_OUT_MS,
-                delayMillis = if (state.isMatchFound) TRANSITION_MS - CONTAINER_FADE_OUT_MS else 0,
-                easing = LinearEasing,
+internal fun Modifier.sheetEdge(): Modifier {
+    val transition = LocalNavAnimatedContentScope.current.transition
+    if (LocalInstantTransition.current || transition.currentState == transition.targetState) return this
+    val shape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER)
+    return drawBehind {
+        val height = SHEET_SHADOW.toPx()
+        val bottom = SHEET_CORNER.toPx()
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                height / (height + bottom) to Color.Black.copy(alpha = SHEET_SHADOW_ALPHA),
+                1f to Color.Transparent,
+                startY = -height,
+                endY = bottom,
             ),
+            topLeft = Offset(0f, -height),
+            size = Size(size.width, height + bottom),
         )
-        this@sharedContainer.sharedBounds(
-            sharedContentState = state,
-            animatedVisibilityScope = scope,
-            enter = enter,
-            exit = exit,
-            boundsTransform = { _, _ -> tween(TRANSITION_MS, easing = easing()) },
-            // 内容按原尺寸排版、只被矩形裁切，不缩放也不重排
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopCenter),
-            zIndexInOverlay = if (detail) 1f else 0f,
-            clipInOverlayDuringTransition = clip,
-        )
-    }
+    }.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clip(shape)
 }
 
 /**

@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 
 /*
  * 缩放加 fade through：400ms，缩放用 Material 3 的 Emphasized 缓动。
@@ -64,10 +66,18 @@ internal fun predictiveBackTransform(): ContentTransform =
     zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
 
 /**
- * 进出详情页：页面本身不做动画，由容器展开承担（见 SharedCover.kt）。
- * 旧页保持不透明地留到矩形到位为止。
+ * 进入详情页：整页不透明地从下方滑上来，封面同时飞到顶部（见 SharedCover.kt）。
+ * 旧页原地不动、保持不透明，直到被完全盖住。
  */
-internal fun containerTransform() = ContentTransform(
-    EnterTransition.None,
+internal fun detailEnterTransform() = ContentTransform(
+    slideInVertically(tween(TRANSITION_MS, easing = EmphasizedEasing)) { it },
     fadeOut(tween(TRANSITION_MS), targetAlpha = 1f),
+)
+
+/**
+ * 离开详情页：整页滑下去露出原地的旧页。手势返回传 [LinearEasing]，页面位置才跟手。
+ */
+internal fun detailPopTransform(easing: Easing = EmphasizedEasing) = ContentTransform(
+    EnterTransition.None,
+    slideOutVertically(tween(TRANSITION_MS, easing = easing)) { it },
 )
