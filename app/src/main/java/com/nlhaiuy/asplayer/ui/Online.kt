@@ -278,6 +278,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress }.coerceAtLeast(0),
         pageCount = { PROGRESS.size },
     )
+    TracePager("发现排序", pagerState)
+    TracePager("进度分类", marksPagerState)
     val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
     // 点当前页签回到顶部（替代回到顶部按钮）；点其他页签正常切换
     fun scrollTop() {

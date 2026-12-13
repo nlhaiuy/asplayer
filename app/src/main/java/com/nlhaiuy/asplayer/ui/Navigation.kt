@@ -91,17 +91,8 @@ class Navigator(
     /** 当前栈是否只剩根目的地（栈底系统返回回上一顶层，没有上一顶层则退出）。 */
     val atRoot: Boolean get() = backStack.size <= 1
 
-    private fun describe(key: NavKey?): String = when (key) {
-        null -> "无"
-        is OnlineKey -> "Online(source=${key.source},search=${key.search})"
-        is OnlineWorkKey -> "OnlineWork(id=${key.id})"
-        is SiteKey -> "Site(site=${key.site})"
-        is SiteWorkKey -> "SiteWork(site=${key.site})"
-        else -> key.javaClass.simpleName
-    }
-
     private fun logNav(action: String) =
-        DebugLog.log("nav") { "$action 顶层=$topLevel 栈=${backStack.map { describe(it) }}" }
+        DebugLog.log("nav") { "$action 顶层=$topLevel 栈=${backStack.map { describeKey(it) }}" }
 
     private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
@@ -133,7 +124,7 @@ class Navigator(
     /** 弹掉当前栈顶，返回被弹掉的目的地（栈底不弹）。 */
     fun popTop(): NavKey? {
         val popped = if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
-        logNav("返回 popTop=${describe(popped)}")
+        logNav("返回 popTop=${describeKey(popped)}")
         return popped
     }
 
@@ -205,6 +196,16 @@ class Navigator(
     fun closeSettings() { stacks.values.forEach { it.popKey(SettingsKey) }; logNav("closeSettings") }
     fun openPicker() { backStack.pushKey(PickerKey); logNav("openPicker") }
     fun closePicker() { stacks.values.forEach { it.popKey(PickerKey) }; logNav("closePicker") }
+}
+
+/** 日志里的目的地简称；搜索词等内容不写进日志。 */
+internal fun describeKey(key: NavKey?): String = when (key) {
+    null -> "无"
+    is OnlineKey -> "Online(source=${key.source},search=${key.search})"
+    is OnlineWorkKey -> "OnlineWork(id=${key.id})"
+    is SiteKey -> "Site(site=${key.site})"
+    is SiteWorkKey -> "SiteWork(site=${key.site})"
+    else -> key.javaClass.simpleName
 }
 
 /**

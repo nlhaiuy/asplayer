@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ class SettingsRepository(private val store: Store) {
 
     init {
         DebugLog.enabled = _settings.value.debugLog
+        UiRecorder.enabled = _settings.value.debugLog
     }
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
@@ -28,6 +30,7 @@ class SettingsRepository(private val store: Store) {
         _settings.value = new
         store.settings = new
         DebugLog.enabled = new.debugLog
+        UiRecorder.enabled = new.debugLog
         PlaybackBus.hiRes.value = new.hiRes
     }
 

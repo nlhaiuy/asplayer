@@ -156,6 +156,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(
         initialPage = view.ordinal, pageCount = { LibraryView.entries.size },
     )
+    TracePager("音声库视图", pagerState)
     LaunchedEffect(pagerState.currentPage) {
         val target = LibraryView.entries[pagerState.currentPage]
         if (target != view) view = target

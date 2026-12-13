@@ -108,5 +108,7 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.profileinstaller)
+    implementation(libs.metrics.performance)
+    implementation(libs.navigationevent.compose)
     testImplementation(libs.junit)
 }

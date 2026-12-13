@@ -92,9 +92,9 @@ internal const val PREDICTIVE_EXIT_SCALE = 0.9f
 internal const val PREDICTIVE_ENTER_SCALE = 0.95f
 
 @Composable
-private fun Page(content: @Composable () -> Unit) {
+private fun Page(key: NavKey, content: @Composable () -> Unit) {
     // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+    Box(Modifier.fillMaxSize().traceTransition(describeKey(key)).background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @Composable
@@ -145,105 +145,109 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
-    Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
-                NavDisplay(
-                    backStack = backStack,
-                    onBack = {
-                        // 页面级返回一律弹栈，再同步清理 ViewModel 里对应的详情状态
-                        val popped = navigator.popTop()
-                        when (popped) {
-                            is WorkKey -> library.closeWork()
-                            is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) online.closeOnlineWork()
-                            is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
-                                online.browse(popped.site)?.close()
-                            }
-                            is LibrarySearchKey -> library.setQuery(
-                                (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
-                            )
-                            else -> Unit
-                        }
-                    },
-                    // 前进与按钮返回：上层淡入、下层保持不透明垫底到淡入完成。
-                    // 双向同时淡入淡出会在中途两层都半透明、亮度凹陷，就是点击闪一下；
-                    // 帧探针已证帧间隔正常无卡顿，闪烁来自交叉淡化本身。
-                    transitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
-                    popTransitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
-                    // 预测性返回恢复缩放预览，但与手势进度对齐：NavDisplay 用手势进度
-                    // seek 这条转场，线性 tween 使 seek 分数 = 手势进度，缩放严格跟手——
-                    // 轻滑只缩一点露出下层预览，松手取消原路弹回、确认按剩余比例走完，
-                    // 长滑进度大直接完成；上下层同一时长同一 easing，不会一层先到位停留。
-                    // 下层 zIndex 压低，保证缩小的上层盖在预览页之上。
-                    predictivePopTransitionSpec = {
-                        ContentTransform(
-                            targetContentEnter = fadeIn(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
-                                scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
-                            initialContentExit = fadeOut(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
-                                scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
-                            targetContentZIndex = -1f,
-                        )
-                    },
-                    entryDecorators = listOf(
-                        rememberSaveableStateHolderNavEntryDecorator(),
-                        rememberViewModelStoreNavEntryDecorator(),
-                    ),
-                    entryProvider = entryProvider {
-                        // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
-                        entry<LibraryKey> {
-                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
-                        }
-                        entry<LibrarySearchKey> { key ->
-                            LaunchedEffect(key) { library.setQuery(key.query) }
-                            Page { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
-                        }
-                        entry<OnlineKey> { key -> Page { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
-                        entry<SiteKey> { key -> Page { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                        entry<OnlineWorkKey> { key -> Page { OnlineWorkHost(online, playback, navigator, key.id) } }
-                        entry<SiteWorkKey> { key -> Page { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                        entry<WorkKey> { key ->
-                            Page {
-                                library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
-                                    ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
-                            }
-                        }
-                        entry<SettingsKey> {
-                            Page { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
-                        }
-                        entry<PickerKey> {
-                            Page { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
-                        }
-                        entry<NowPlayingKey> {
-                            Page {
-                                NowPlaying(playback,
-                                    library,
-                                    onClose = { navigator.closeNowPlaying() },
-                                    onOpenWork = { library.openWork(it); navigator.openWork(it) },
-                                    onOpenOnline = {
-                                        playbackState.playerState.track?.let { track ->
-                                            online.openOnlineFromTrack(track.uri)?.let { target ->
-                                                navigator.showTop(target.site)
-                                                target.workId?.let { navigator.openOnlineWork(it) }
-                                                target.postKey?.let { navigator.openSiteWork(target.site, it) }
-                                            }
-                                        }
-                                    },
+    val tracing = libraryState.settings.debugLog
+    CompositionLocalProvider(LocalUiTracing provides tracing) {
+        Surface(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().recordTouches(tracing)) {
+                CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
+                    NavDisplay(
+                        backStack = backStack,
+                        onBack = {
+                            // 页面级返回一律弹栈，再同步清理 ViewModel 里对应的详情状态
+                            val popped = navigator.popTop()
+                            when (popped) {
+                                is WorkKey -> library.closeWork()
+                                is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) online.closeOnlineWork()
+                                is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
+                                    online.browse(popped.site)?.close()
+                                }
+                                is LibrarySearchKey -> library.setQuery(
+                                    (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
                                 )
+                                else -> Unit
                             }
-                        }
-                    },
-                )
-            }
+                        },
+                        // 前进与按钮返回：上层淡入、下层保持不透明垫底到淡入完成。
+                        // 双向同时淡入淡出会在中途两层都半透明、亮度凹陷，就是点击闪一下；
+                        // 帧探针已证帧间隔正常无卡顿，闪烁来自交叉淡化本身。
+                        transitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
+                        popTransitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
+                        // 预测性返回恢复缩放预览，但与手势进度对齐：NavDisplay 用手势进度
+                        // seek 这条转场，线性 tween 使 seek 分数 = 手势进度，缩放严格跟手——
+                        // 轻滑只缩一点露出下层预览，松手取消原路弹回、确认按剩余比例走完，
+                        // 长滑进度大直接完成；上下层同一时长同一 easing，不会一层先到位停留。
+                        // 下层 zIndex 压低，保证缩小的上层盖在预览页之上。
+                        predictivePopTransitionSpec = {
+                            ContentTransform(
+                                targetContentEnter = fadeIn(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
+                                    scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
+                                initialContentExit = fadeOut(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
+                                    scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
+                                targetContentZIndex = -1f,
+                            )
+                        },
+                        entryDecorators = listOf(
+                            rememberSaveableStateHolderNavEntryDecorator(),
+                            rememberViewModelStoreNavEntryDecorator(),
+                        ),
+                        entryProvider = entryProvider {
+                            // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
+                            entry<LibraryKey> { key ->
+                                Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            }
+                            entry<LibrarySearchKey> { key ->
+                                LaunchedEffect(key) { library.setQuery(key.query) }
+                                Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                            }
+                            entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                            entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
+                            entry<OnlineWorkKey> { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey> { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey> { key ->
+                                Page(key) {
+                                    library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
+                                        ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
+                                }
+                            }
+                            entry<SettingsKey> { key ->
+                                Page(key) { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
+                            }
+                            entry<PickerKey> { key ->
+                                Page(key) { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }
+                            }
+                            entry<NowPlayingKey> { key ->
+                                Page(key) {
+                                    NowPlaying(playback,
+                                        library,
+                                        onClose = { navigator.closeNowPlaying() },
+                                        onOpenWork = { library.openWork(it); navigator.openWork(it) },
+                                        onOpenOnline = {
+                                            playbackState.playerState.track?.let { track ->
+                                                online.openOnlineFromTrack(track.uri)?.let { target ->
+                                                    navigator.showTop(target.site)
+                                                    target.workId?.let { navigator.openOnlineWork(it) }
+                                                    target.postKey?.let { navigator.openSiteWork(target.site, it) }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
 
-            if (mini) {
-                val surface = MaterialTheme.colorScheme.surface
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
-                        .navigationBarsPadding(),
-                ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
-            }
+                if (mini) {
+                    val surface = MaterialTheme.colorScheme.surface
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
+                            .navigationBarsPadding(),
+                    ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
+                }
 
+                if (tracing) UiDiagnostics(navigator)
+            }
         }
     }
 

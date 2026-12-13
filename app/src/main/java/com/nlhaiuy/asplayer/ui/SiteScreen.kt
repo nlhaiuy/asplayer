@@ -145,6 +145,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
         initialPage = siteTabsAll.indexOf(browse.tab).coerceAtLeast(0),
         pageCount = { siteTabsAll.size },
     )
+    TracePager("站点页签", pagerState)
     LaunchedEffect(pagerState.settledPage) {
         val target = siteTabsAll.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
         if (browse.shelf == "home" && browse.query !is SiteQuery.Term && target != browse.tab) {

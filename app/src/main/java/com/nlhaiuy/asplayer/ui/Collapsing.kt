@@ -2,6 +2,7 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -335,6 +336,8 @@ internal fun SonaTabs(
     // 只在 tabIndicatorLayout 测量 lambda 里读 PagerState 不会触发重新布局，
     // 指示器会完全不动。组合阶段读则每帧重组页签行，指示器随之移动。
     val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    val tracing = LocalUiTracing.current
+    val lastTrace = remember { arrayOf("") }
     androidx.compose.material3.PrimaryTabRow(
         selectedTabIndex = selected,
         modifier = modifier,
@@ -366,6 +369,14 @@ internal fun SonaTabs(
                             val x = (center.roundToPx() - widthPx / 2)
                                 .coerceIn(0, (constraints.maxWidth - widthPx).coerceAtLeast(0))
                             placeable.place(x, (constraints.maxHeight - heightPx) / 2)
+                            if (tracing) {
+                                val line = "页签[${labels.first()}] x=$x 宽=$widthPx 行宽=${constraints.maxWidth} " +
+                                    "页位置=${"%.2f".format(indicatorPage)} 页签${interp.from}→${interp.to}"
+                                if (line != lastTrace[0]) {
+                                    lastTrace[0] = line
+                                    UiRecorder.record("指示器") { line }
+                                }
+                            }
                         }
                     }
                     .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),

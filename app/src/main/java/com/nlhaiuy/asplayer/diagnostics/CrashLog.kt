@@ -1,10 +1,7 @@
 package com.nlhaiuy.asplayer.diagnostics
 
-import android.content.ContentValues
 import android.content.Context
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import com.nlhaiuy.asplayer.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
@@ -38,33 +35,6 @@ object CrashLog {
         }
     }
 
-    /** “下载/asplayer”只保留最近 [MAX] 份崩溃文件，其余删除。 */
-    private fun pruneDownloads(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            context.getExternalFilesDir(null)?.listFiles { f ->
-                f.name.startsWith("crash-") && f.name.endsWith(".txt")
-            }?.sortedByDescending { it.name }?.drop(MAX)?.forEach { it.delete() }
-            return
-        }
-        val resolver = context.contentResolver
-        val uris = mutableListOf<android.net.Uri>()
-        resolver.query(
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Downloads._ID),
-            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
-            arrayOf("${Environment.DIRECTORY_DOWNLOADS}/asplayer%", "crash-%.txt"),
-            "${MediaStore.Downloads.DATE_ADDED} DESC",
-        )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-            while (cursor.moveToNext()) {
-                uris += android.content.ContentUris.withAppendedId(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(idColumn),
-                )
-            }
-        }
-        uris.drop(MAX).forEach { runCatching { resolver.delete(it, null, null) } }
-    }
-
     private fun report(thread: Thread, error: Throwable): String = buildString {
         appendLine("时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}")
         appendLine("asplayer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
@@ -84,23 +54,12 @@ object CrashLog {
             File(dir, UNSEEN).writeText(name)
             logs(context).drop(MAX).forEach { it.delete() }
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            runCatching {
-                context.getExternalFilesDir(null)?.let { File(it, name).writeText(text) }
-                pruneDownloads(context)
-            }
-            return
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/asplayer")
-        }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
-        resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+        runCatching { DownloadFiles.write(context, name, text) }
         runCatching { pruneDownloads(context) }
     }
+
+    /** “下载/asplayer”只保留最近 [MAX] 份崩溃文件。 */
+    private fun pruneDownloads(context: Context) = DownloadFiles.prune(context, "crash-", MAX)
 
     private fun dir(context: Context): File = File(context.filesDir, "crash")
 
