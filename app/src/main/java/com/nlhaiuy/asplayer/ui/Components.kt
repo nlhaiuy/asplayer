@@ -298,7 +298,7 @@ internal fun WorkCard(
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
