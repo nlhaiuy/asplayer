@@ -168,7 +168,7 @@ internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, na
 internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, id: Long) {
     val state by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(id) { online.ensureOnlineWork(id) }
-    val work = state.onlineWork?.takeIf { it.id == id }
+    val work = state.onlineDetails[id]?.work
     if (work != null) OnlineWorkScreen(online, playback, navigator, work)
     else Box(Modifier.fillMaxSize())
 }
@@ -738,7 +738,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     val collapsed = remember(work.id) { mutableStateMapOf<String, Boolean>() }
-    val groups = state.onlineGroups
+    val detail = state.onlineDetails[work.id]
+    val groups = detail?.groups
     val current = playbackState.playerState.track?.uri
 
     // 返回时回到离开时的滚动位置
@@ -750,7 +751,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     Page(
         work.code,
-        onBack = { navigator.popTop(); online.closeOnlineWork() },
+        onBack = { navigator.popTop() },
         listState = listState,
         actions = {
             Box {
@@ -801,7 +802,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Button(
-                    { groups?.firstOrNull()?.let { online.playOnline(it, 0) } }, ButtonDefaults.shapes(),
+                    { groups?.firstOrNull()?.let { online.playOnline(work, it, 0) } }, ButtonDefaults.shapes(),
                     Modifier.fillMaxWidth().height(44.dp),
                     enabled = !groups.isNullOrEmpty()) {
                     Icon(Icons.Rounded.PlayArrow, null)
@@ -809,7 +810,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 }
                 AccountActions(online, work)
                 // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
-                val series = state.onlineInfo?.series
+                val series = detail?.info?.series
                 if (work.circle != null || work.voices.isNotEmpty() || series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -817,7 +818,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             work.voices.forEach { v ->
                                 Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { navigator.pushOnlineSearch(online.onlineSearchQuery("\$va:$v\$")) }
                             }
-                            state.onlineInfo?.let { i ->
+                            detail?.info?.let { i ->
                                 i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
                                     Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(online.onlineSearchQuery(s)) }
                                 }
@@ -825,7 +826,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         }
                     }
                 }
-                state.onlineInfo?.let { i ->
+                detail?.info?.let { i ->
                     SeriesSection(online, i, navigator, onSearch = { navigator.pushOnlineSearch(online.onlineSearchQuery(it)) }) { other -> openSeries(online, navigator, other) }
                 }
                 if (work.editions.isNotEmpty()) {
@@ -843,8 +844,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     }
                 }
                 // 插画：作者名在上，作品文件里的插画缩略图在下；站内没有作者数据，点作者改去 DLsite 按创作者搜索
-                val illustrators = state.onlineInfo?.illust.orEmpty()
-                val images = state.onlineImages
+                val illustrators = detail?.info?.illust.orEmpty()
+                val images = detail?.images.orEmpty()
                 if (illustrators.isNotEmpty() || images.isNotEmpty()) {
                     var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
                     IllustSection(
@@ -859,9 +860,9 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             }
         }
         when {
-            state.onlineWorkError != null -> item {
+            detail?.error != null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hint(state.onlineWorkError.orEmpty())
+                    Hint(detail.error.orEmpty())
                     Button({ online.openOnlineWork(work) }, ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
@@ -895,7 +896,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                                 .background(if (playing) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { online.playOnline(group, index) }
+                                .clickable { online.playOnline(work, group, index) }
                                 .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1027,7 +1028,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
     var account by remember { mutableStateOf(false) }
     var lists by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val marks = state.workMarks
+    val marks = state.onlineDetails[work.id]?.marks
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.account == null) {
             ActionPill(Icons.Rounded.AccountCircle, "登录后可标记、记录进度", false) { account = true }
@@ -1077,7 +1078,7 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
     val state by online.uiState.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     Sheet("加入播放列表", onDismiss) {
-        state.workMarks?.lists.orEmpty().forEach { (list, exist) ->
+        state.onlineDetails[work.id]?.marks?.lists.orEmpty().forEach { (list, exist) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { online.toggleList(work, list) }
                     .heightIn(min = 52.dp).padding(horizontal = 4.dp),

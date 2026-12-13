@@ -95,13 +95,13 @@ internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: S
     val browse = online.browse(site) ?: return
     var verifying by remember { mutableStateOf(false) }
     LaunchedEffect(site, postKey) {
-        if (browse.post?.key != postKey) {
+        if (postKey !in browse.details) {
             val post = (browse.items + browse.favorites + browse.history).firstOrNull { it.key == postKey }
             if (post != null) browse.open(post)
         }
     }
-    val post = browse.post?.takeIf { it.key == postKey }
-    if (post != null) SiteWork(online, browse, post, navigator) { verifying = true }
+    val detailState = browse.details[postKey]
+    if (detailState != null) SiteWork(online, browse, detailState, navigator) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
@@ -329,15 +329,16 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost, navigator: Navigator, onVerify: () -> Unit) {
-    val detail = browse.detail
+private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
+    val post = detailState.post
+    val detail = detailState.detail
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     val pageUrl = detail?.pageUrl ?: post.url
 
     Page(
         post.code ?: browse.site.name,
-        onBack = { navigator.popTop(); browse.close() },
+        onBack = { navigator.popTop() },
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
@@ -405,10 +406,10 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, post: SitePost
         }
         when {
             browse.challenge != null -> item { ChallengeHint(onVerify) }
-            browse.detailError != null -> item {
+            detailState.error != null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hint(browse.detailError.orEmpty())
-                    Button(browse::reloadDetail, shapes = ButtonDefaults.shapes()) { Text("重试") }
+                    Hint(detailState.error.orEmpty())
+                    Button({ browse.reloadDetail(post.key) }, shapes = ButtonDefaults.shapes()) { Text("重试") }
                 }
             }
             detail == null -> Unit

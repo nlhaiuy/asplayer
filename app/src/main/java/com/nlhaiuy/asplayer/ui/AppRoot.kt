@@ -137,14 +137,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     NavDisplay(
                         backStack = backStack,
                         onBack = {
-                            // 页面级返回一律弹栈，再同步清理 ViewModel 里对应的详情状态
+                            // 页面级返回一律弹栈。详情数据不在这里清：退场动画还没播完，
+                            // 立刻清会让正在缩小的页面变空白。清理延后到 onPop（页面离开组合后）。
                             val popped = navigator.popTop()
                             when (popped) {
-                                is WorkKey -> library.closeWork()
-                                is OnlineWorkKey -> if (navigator.stack.none { it is OnlineWorkKey }) online.closeOnlineWork()
-                                is SiteWorkKey -> if (navigator.stack.none { it is SiteWorkKey && it.site == popped.site }) {
-                                    online.browse(popped.site)?.close()
-                                }
                                 // 子层级列表弹栈（如 playlist -> lists）：状态对齐新栈顶列表，
                                 // 不能靠下层 LaunchedEffect 是否重跑
                                 is OnlineKey -> (navigator.top as? OnlineKey)?.let {
@@ -163,6 +159,25 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),
+                            // 详情数据清理延后到目的地真正移除后（官方 onPop：
+                            // 弹栈且页面已离开组合才回调），退场动画期间内容保持完整
+                            remember {
+                                NavEntryDecorator<NavKey>(onPop = { contentKey ->
+                                    when (val ck = contentKey as? String) {
+                                        null -> Unit
+                                        else -> when {
+                                            ck.startsWith("onlineWork:") ->
+                                                ck.removePrefix("onlineWork:").toLongOrNull()?.let { online.closeOnlineWork(it) }
+                                            ck.startsWith("siteWork:") -> {
+                                                val rest = ck.removePrefix("siteWork:")
+                                                val site = rest.substringBefore(":")
+                                                online.browse(site)?.close(rest.substringAfter(":"))
+                                            }
+                                            ck.startsWith("work:") -> library.closeWork(ck.removePrefix("work:"))
+                                        }
+                                    }
+                                }) { entry -> entry.Content() }
+                            },
                         ),
                         entryProvider = entryProvider {
                             // 目的地不透明背景：官方默认转场的前提，避免上下层透出重叠
@@ -175,9 +190,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                             entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
                             entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                            entry<OnlineWorkKey> { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey> { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                            entry<WorkKey> { key ->
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                         ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }

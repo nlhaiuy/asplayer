@@ -198,7 +198,8 @@ class LibraryViewModel(
 
     fun openWork(key: String) = update { it.copy(openWorks = it.openWorks - key + key) }
 
-    fun closeWork() = update { it.copy(openWorks = it.openWorks.dropLast(1)) }
+    /** 本地详情目的地移除后（onPop）才清打开记录，退场动画期间不提前动状态。 */
+    fun closeWork(key: String) = update { it.copy(openWorks = it.openWorks - key) }
 
     fun toggleLocalFavorite(key: String) = library.toggleLocalFavorite(key)
 

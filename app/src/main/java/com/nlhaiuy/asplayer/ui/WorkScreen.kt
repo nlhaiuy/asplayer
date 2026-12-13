@@ -101,7 +101,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
 
     Page(
         entry.code ?: "作品",
-        onBack = { library.closeWork(); navigator.closeWork() },
+        onBack = { navigator.closeWork() },
         actions = {
             val fav = entry.key in libraryState.localFavorites
             IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
@@ -281,7 +281,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }
-    image?.let { start -> ImageViewer(entry.work.images, start) { image = null } }
+    image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
     document?.let { extra -> DocumentViewer(library, extra) { document = null } }
 }
 
@@ -373,31 +373,6 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
             names.forEach { name -> Pill(name, kindContainer("illust"), icon = kindIcon("illust")) { onName(name) } }
         }
         content()
-    }
-}
-
-/** 全屏看图。 */
-@Composable
-private fun ImageViewer(images: List<Extra>, start: Int, onClose: () -> Unit) {
-    var index by remember { mutableStateOf(start) }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    images.getOrNull(index)?.let {
-                        RemoteImage(it.uri, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    }
-                }
-                FlowRow(
-                    Modifier.fillMaxWidth().height(64.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    TextButton({ index = (index - 1 + images.size) % images.size }, ButtonDefaults.shapes()) { Text("上一张") }
-                    TextButton(onClose, ButtonDefaults.shapes()) { Text("关闭 ${index + 1}/${images.size}") }
-                    TextButton({ index = (index + 1) % images.size }, ButtonDefaults.shapes()) { Text("下一张") }
-                }
-            }
-        }
     }
 }
 

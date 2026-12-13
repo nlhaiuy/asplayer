@@ -78,14 +78,9 @@ data class OnlineUiState(
     val onlineTotal: Int = 0,
     val onlineLoading: Boolean = false,
     val onlineError: String? = null,
-    val onlineWork: OnlineWork? = null,
-    /** 作品文件里的插图，随文件树一起加载。 */
-    val onlineImages: List<String> = emptyList(),
-    val onlineGroups: List<OnlineGroup>? = null,
-    val onlineWorkError: String? = null,
-    /** 当前在线作品的 DLsite 资料，用来补剧本、插画等站内没有的信息。 */
-    val onlineInfo: WorkInfo? = null,
-    val workMarks: OnlineMarks? = null,
+    /** 详情页数据按作品 id 持有：每个目的地读自己那份，系列跳转/退场动画中
+     *  旧页面不被新作品覆盖、也不被提前清理成空白。 */
+    val onlineDetails: Map<Long, OnlineWorkDetail> = emptyMap(),
     /** 站内标签、声优、社团目录，登录后才取得到。 */
     val onlineCatalog: List<CatalogItem>? = null,
     val playlists: List<OnlinePlaylist>? = null,
@@ -129,6 +124,16 @@ data class OnlineUiState(
 }
 
 /** 从正在播放的曲目回到所属作品页的目标，界面层据此入栈。 */
+/** 一部在线作品的详情页数据（文件树、插图、DLsite 资料、标记），按作品 id 存放在 UiState。 */
+data class OnlineWorkDetail(
+    val work: OnlineWork,
+    val groups: List<OnlineGroup>? = null,
+    val images: List<String> = emptyList(),
+    val info: WorkInfo? = null,
+    val marks: OnlineMarks? = null,
+    val error: String? = null,
+)
+
 data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
 
 /**
@@ -455,7 +460,6 @@ class OnlineViewModel(
             (p.coverWork.takeIf { it > 0 } ?: state.playlistCovers[p.id])
                 ?.let { onlineRepo.noteTileCover("lists", it) }
         }
-        closeOnlineWork()
         when (source) {
             "history" -> showHistory()
             "lists" -> {
@@ -556,7 +560,7 @@ class OnlineViewModel(
 
     /** 详情目的地进入时确保数据对得上：已是这部就不动，有缓存用缓存，没有才按 id 请求。 */
     fun ensureOnlineWork(id: Long) {
-        if (state.onlineWork?.id == id) return
+        if (id in state.onlineDetails) return
         val cached = onlineWorkCache[id]
         if (cached != null) openOnlineWork(cached, record = false) else openOnlineById(id)
     }
@@ -568,15 +572,16 @@ class OnlineViewModel(
             if (state.onlineSource == "history") showHistory()
         }
         onlineWorkScroll = 0 to 0
-        update {
-            it.copy(
-                onlineWork = work,
-                onlineGroups = onlineGroupsCache[work.id],
-                onlineImages = onlineImagesCache[work.id].orEmpty(),
-                onlineWorkError = null,
-                workMarks = marksCache[work.id],
-                onlineInfo = onlineInfoCache[work.id],
-            )
+        update { s ->
+            val old = s.onlineDetails[work.id]
+            s.copy(onlineDetails = s.onlineDetails + (work.id to OnlineWorkDetail(
+                work = work,
+                groups = old?.groups ?: onlineGroupsCache[work.id],
+                images = old?.images?.takeIf { it.isNotEmpty() } ?: onlineImagesCache[work.id].orEmpty(),
+                info = old?.info ?: onlineInfoCache[work.id],
+                marks = old?.marks ?: marksCache[work.id],
+                error = null,
+            )))
         }
         if (state.account != null) loadMarks(work)
         loadOnlineInfo(work)
@@ -593,7 +598,7 @@ class OnlineViewModel(
                 }
                 // 失败（null）不进缓存，下次进页可重试；成功才缓存复用
                 if (info != null) onlineInfoCache[work.id] = info
-                if (state.onlineWork?.id == work.id) update { it.copy(onlineInfo = info) }
+                updateDetail(work.id) { it.copy(info = info) }
             } finally {
                 infoInFlight.remove(work.id)
             }
@@ -609,14 +614,11 @@ class OnlineViewModel(
                 val images = OnlineTracks.images(nodes).map { node -> node.url }
                 onlineGroupsCache[work.id] = groups
                 onlineImagesCache[work.id] = images
-                if (state.onlineWork?.id != work.id) return@launch
-                update { it.copy(onlineGroups = groups, onlineImages = images) }
+                updateDetail(work.id) { it.copy(groups = groups, images = images, error = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (state.onlineWork?.id == work.id) {
-                    update { it.copy(onlineWorkError = e.message ?: "加载失败") }
-                }
+                updateDetail(work.id) { it.copy(error = e.message ?: "加载失败") }
             } finally {
                 tracksInFlight.remove(work.id)
             }
@@ -654,11 +656,18 @@ class OnlineViewModel(
         }
     }
 
-    fun closeOnlineWork() {
-        // 不取消在途请求：阻塞式 HTTP 取消不掉，硬取消只会让返回时再发一次；
-        // 结果回来进缓存复用。只清等待标记，避免离开后又被打开。
-        pendingWorkId = null
-        update { it.copy(onlineWork = null, onlineGroups = null) }
+    /** 更新某部作品的详情数据；目的地已移除（条目不在）时不复活，结果只进缓存。 */
+    private fun updateDetail(id: Long, transform: (OnlineWorkDetail) -> OnlineWorkDetail) =
+        update { s -> s.onlineDetails[id]?.let { s.copy(onlineDetails = s.onlineDetails + (id to transform(it))) } ?: s }
+
+    /**
+     * 详情目的地真正移除后（Navigation 3 onPop）才清理该 id 的详情数据：
+     * 退场动画期间页面仍读自己那份数据，不会变空白。
+     * 不取消在途请求：阻塞式 HTTP 取消不掉，结果回来进缓存复用。
+     */
+    fun closeOnlineWork(id: Long) {
+        if (pendingWorkId == id) pendingWorkId = null
+        update { it.copy(onlineDetails = it.onlineDetails - id) }
     }
 
     /** DLsite 系列作品列表，详情页的“系列”一栏用。 */
@@ -735,8 +744,8 @@ class OnlineViewModel(
 
     // ---- 播放 ----
 
-    fun playOnline(group: OnlineGroup, index: Int) =
-        playbackRepo.playOnline(state.onlineWork, group, index)
+    fun playOnline(work: OnlineWork, group: OnlineGroup, index: Int) =
+        playbackRepo.playOnline(work, group, index)
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
     fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0) {
@@ -753,7 +762,7 @@ class OnlineViewModel(
             try {
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
                 marksCache[work.id] = marks
-                if (state.onlineWork?.id == work.id) update { it.copy(workMarks = marks) }
+                updateDetail(work.id) { it.copy(marks = marks) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -773,7 +782,7 @@ class OnlineViewModel(
             try {
                 withContext(Dispatchers.IO) { request() }
                 marksCache[work.id]?.let { marksCache[work.id] = change(it) }
-                update { it.copy(workMarks = it.workMarks?.let(change)) }
+                updateDetail(work.id) { d -> d.copy(marks = d.marks?.let(change)) }
                 // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
                 listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
                 update { it.copy(playlists = null) }
@@ -792,7 +801,7 @@ class OnlineViewModel(
         }
 
     fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
-        val has = state.workMarks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
+        val has = state.onlineDetails[work.id]?.marks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
         mutateMarks(
             work,
             { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
@@ -804,7 +813,7 @@ class OnlineViewModel(
 
     /** 切换系统列表：收藏为 __SYS_PLAYLIST_MARKED，喜欢为 __SYS_PLAYLIST_LIKED。 */
     fun toggleSystemList(work: OnlineWork, name: String) {
-        val list = state.workMarks?.lists?.firstOrNull { it.first.name == name }?.first ?: return
+        val list = state.onlineDetails[work.id]?.marks?.lists?.firstOrNull { it.first.name == name }?.first ?: return
         toggleList(work, list)
     }
 
@@ -817,7 +826,7 @@ class OnlineViewModel(
                         .also { if (work != null) onlineRepo.client.addToPlaylist(it.id, work.code) }
                 }
                 if (work != null) {
-                    update { it.copy(workMarks = it.workMarks?.let { marks -> marks.copy(lists = marks.lists + (created to true)) }) }
+                    updateDetail(work.id) { d -> d.copy(marks = d.marks?.let { marks -> marks.copy(lists = marks.lists + (created to true)) }) }
                 }
                 update { it.copy(playlists = null) }
                 loadPlaylists()
@@ -850,7 +859,7 @@ class OnlineViewModel(
         playlistsAt = 0L
         update { it.copy(playlists = null) }
         forgetAccountLists()
-        state.onlineWork?.let(::loadMarks)
+        state.onlineDetails.values.forEach { loadMarks(it.work) }
         syncFavorites()
         return null
     }
@@ -859,7 +868,8 @@ class OnlineViewModel(
         accountRepo.logout()
         favoriteId = null
         marksCache.clear()
-                update { it.copy(playlists = null, workMarks = null, progressCounts = emptyMap()) }
+                update { s -> s.copy(playlists = null, progressCounts = emptyMap(),
+                    onlineDetails = s.onlineDetails.mapValues { (_, d) -> d.copy(marks = null) }) }
         forgetAccountLists()
         if (state.onlineSource != "discover") onlineShow("discover")
     }

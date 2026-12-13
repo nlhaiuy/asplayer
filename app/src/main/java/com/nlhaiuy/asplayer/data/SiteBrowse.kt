@@ -5,6 +5,7 @@ import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nlhaiuy.asplayer.core.AppJson
@@ -145,14 +146,13 @@ class SiteBrowse(
         private set
     private var job: Job? = null
 
-    /** 当前打开的作品：先用列表里的信息撑起页面，详情加载好再补全。 */
+    /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */
     var post by mutableStateOf<SitePost?>(null)
         private set
-    var detail by mutableStateOf<SiteDetail?>(null)
-        private set
-    var detailError by mutableStateOf<String?>(null)
-        private set
-    private var detailJob: Job? = null
+
+    /** 详情页数据按 postKey 持有：系列/同站跳转时旧页面不被覆盖，退场动画中不提前清理。 */
+    val details = mutableStateMapOf<String, SiteWorkDetail>()
+    private val detailJobs = HashMap<String, Job>()
 
     /** 详情预取缓存：列表可见区及接下来几个提前取好，点进作品页直接显示，不再等加载。 */
     private val detailCache = LinkedHashMap<String, SiteDetail>()
@@ -186,7 +186,7 @@ class SiteBrowse(
     fun prefetch(posts: List<SitePost>) {
         val wanted = posts.map { it.key }.toSet()
         prefetchJobs.entries.removeAll { (key, job) ->
-            if (key !in wanted && key != post?.key) { job.cancel(); true } else false
+            if (key !in wanted && key !in details) { job.cancel(); true } else false
         }
         for (p in posts) {
             if (p.key in detailCache || p.key in detailInFlight || prefetchJobs[p.key]?.isActive == true) continue
@@ -262,45 +262,54 @@ class SiteBrowse(
         if (history.size > 100) history.removeRange(100, history.size)
         saveShelf("history", history)
         post = p
+        // 预取缓存命中直接显示；没命中先用列表数据渲染，详情回来再补全
+        val old = details[p.key]
+        details[p.key] = SiteWorkDetail(p, old?.detail ?: detailCache[p.key])
         loadDetail(p)
     }
 
-    fun reloadDetail() {
-        post?.let { loadDetail(it) }
+    fun reloadDetail(postKey: String) {
+        details[postKey]?.post?.let { loadDetail(it) }
     }
 
     private fun loadDetail(p: SitePost) {
-        detailJob?.cancel()
-        // 预取缓存命中直接显示；没命中先用列表数据渲染，详情回来再补全
-        detail = detailCache[p.key]
-        detailError = null
         challenge = null
-        if (detail != null) return
-        detailJob = scope.launch {
+        if (details[p.key]?.detail != null) return
+        detailJobs[p.key]?.cancel()
+        detailJobs[p.key] = scope.launch {
             try {
                 val d = fetchDetail(p)
-                if (post?.key != p.key) return@launch
-                if (d == null) detailError = "网站上没有这部作品" else detail = d
+                // 目的地已移除时不复活条目，结果已进 detailCache
+                details[p.key]?.let {
+                    details[p.key] = if (d == null) it.copy(error = "网站上没有这部作品") else it.copy(detail = d, error = null)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JapaneseChallenge) {
                 challenge = e.url
             } catch (e: Exception) {
-                detailError = e.message ?: "加载失败"
+                details[p.key]?.let { details[p.key] = it.copy(error = e.message ?: "加载失败") }
             }
         }
     }
 
-    fun close() {
-        detailJob?.cancel()
-        post = null
-        detail = null
-        detailError = null
+    /** 详情目的地真正移除后（Navigation 3 onPop）才清理该 postKey 的数据。 */
+    fun close(postKey: String) {
+        detailJobs.remove(postKey)?.cancel()
+        details.remove(postKey)
+        if (post?.key == postKey) post = null
     }
 
     /** 验证通过后：重新加载当前页或作品。 */
     fun retryAfterChallenge() {
         challenge = null
-        if (post != null) reloadDetail() else more()
+        post?.let { reloadDetail(it.key) } ?: more()
     }
 }
+
+/** 一部站点作品的详情页数据，按 postKey 存放在 [SiteBrowse.details]。 */
+data class SiteWorkDetail(
+    val post: SitePost,
+    val detail: SiteDetail? = null,
+    val error: String? = null,
+)
