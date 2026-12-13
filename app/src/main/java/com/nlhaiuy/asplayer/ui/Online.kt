@@ -848,7 +848,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     }
 
     // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
-    fun search(token: String) {
+    val ifResumed = rememberIfResumed()
+    fun search(token: String) = ifResumed {
         val base = navigator.onlineSearchBase(state.onlineSource, state.onlineQuery, online::searchQueryOf)
         navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))
     }
@@ -923,10 +924,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     }
                 })
                 detail?.info?.let { i ->
-                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> openSeries(online, navigator, other) }
+                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other) } }
                 }
                 DetailChipsSection("其他语言", work.editions.map { (label, id) ->
-                    DetailChip(label) { navigator.openOnlineWork(id) }
+                    DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } }
                 })
                 DetailChipsSection("标签", work.tags.map { tag ->
                     DetailChip(

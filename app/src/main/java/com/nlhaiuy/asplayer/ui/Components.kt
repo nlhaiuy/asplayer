@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material.icons.outlined.Search
@@ -304,11 +306,14 @@ internal fun WorkCard(
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val origins = LocalCardOrigins.current
+    val ifResumed = rememberIfResumed()
     val pageId = LocalPageId.current
     Card(
         onClick = {
-            if (coverKey != null) origins[coverKey] = pageId
-            onClick()
+            ifResumed {
+                if (coverKey != null) origins[coverKey] = pageId
+                onClick()
+            }
         },
         modifier = modifier.sharedContainer(coverKey, detail = false),
         shape = RoundedCornerShape(12.dp),
@@ -366,6 +371,18 @@ internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one"
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
     online.selectSource(source)
     navigator.showTop(source)
+}
+
+/**
+ * Jetsnack 的跳转检查：页面处于 RESUMED 时才执行跳转。
+ * Navigation 3 在转场期间把两端页面都限制在 STARTED，正在退场的页面点不出新页面。
+ */
+@Composable
+internal fun rememberIfResumed(): (() -> Unit) -> Unit {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return remember(lifecycle) {
+        { action: () -> Unit -> if (lifecycle.currentState == Lifecycle.State.RESUMED) action() }
+    }
 }
 
 /** 系列跳转自然入栈：在线列表层（如不在栈）+ 详情目的地叠到当前页面上，返回逐层弹回。 */

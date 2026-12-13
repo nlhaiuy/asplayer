@@ -364,7 +364,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     // 点标签/社团/声优/系列/插画：叠搜索下钻目的地，返回弹回本详情页
-    fun search(query: SiteQuery) {
+    val ifResumed = rememberIfResumed()
+    fun search(query: SiteQuery) = ifResumed {
         when (query) {
             is SiteQuery.Search -> navigator.pushSiteSearch(browse.site.key, text = query.text)
             is SiteQuery.Term -> navigator.pushSiteSearch(browse.site.key, termPath = query.path, termLabel = query.label)

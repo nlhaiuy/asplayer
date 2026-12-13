@@ -98,7 +98,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) { navigator.openLibrarySearch(text) }
+    val ifResumed = rememberIfResumed()
+    fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
     Page(
         entry.code ?: "作品",
@@ -189,7 +190,9 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
                         val owned = libraryState.works.firstOrNull { it.code == other }
-                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
+                        ifResumed {
+                            if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
+                        }
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->

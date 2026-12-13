@@ -63,8 +63,11 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
 internal fun predictiveBackTransform(): ContentTransform =
     zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
 
-/** 详情页容器展开的位置与大小：Jetsnack 的空间弹簧，略带回弹。 */
-internal fun <T> boundsSpring() = spring<T>(dampingRatio = 0.8f, stiffness = 380f)
+/**
+ * 详情页容器展开的位置与大小：Jetsnack 的空间弹簧，略带回弹。
+ * [threshold] 传 1 像素：默认要算到差 0.01 像素才结束，退场页面会在看不见之后仍停留很久。
+ */
+internal fun <T> boundsSpring(threshold: T) = spring(dampingRatio = 0.8f, stiffness = 380f, visibilityThreshold = threshold)
 
 /** 详情页容器展开里的淡变：Jetsnack 的非空间弹簧，不回弹、比位移快。 */
 internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)

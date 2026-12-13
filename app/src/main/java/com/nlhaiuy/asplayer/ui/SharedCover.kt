@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -70,7 +71,7 @@ private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKe
 @Composable
 private fun boundsTransform(): BoundsTransform {
     val instant = LocalInstantTransition.current
-    return BoundsTransform { _, _ -> if (instant) snap<Rect>() else boundsSpring() }
+    return BoundsTransform { _, _ -> if (instant) snap<Rect>() else boundsSpring(Rect.VisibilityThreshold) }
 }
 
 /** 随进出过渡的圆角：[resting] 是本页完全显示时的值。 */
@@ -190,8 +191,8 @@ internal fun Modifier.slidesAwayForDetail(): Modifier {
     }
     return with(scope) {
         overlaid.animateEnterExit(
-            enter = if (flight) slideInVertically(boundsSpring<IntOffset>()) { -it * 2 } else EnterTransition.None,
-            exit = if (flight) slideOutVertically(boundsSpring<IntOffset>()) { -it * 2 } else ExitTransition.None,
+            enter = if (flight) slideInVertically(boundsSpring(IntOffset.VisibilityThreshold)) { -it * 2 } else EnterTransition.None,
+            exit = if (flight) slideOutVertically(boundsSpring(IntOffset.VisibilityThreshold)) { -it * 2 } else ExitTransition.None,
         )
     }
 }
