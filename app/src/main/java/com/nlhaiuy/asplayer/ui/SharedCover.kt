@@ -50,6 +50,10 @@ internal val LocalInstantTransition = compositionLocalOf { false }
 /** 本次切换是否进出详情页。列表端的淡变和顶栏滑动只在这种切换里生效。 */
 internal val LocalDetailFlight = compositionLocalOf { false }
 
+internal fun localCoverKey(workKey: String) = "cover_local_$workKey"
+internal fun onlineCoverKey(id: Long) = "cover_asmr_$id"
+internal fun siteCoverKey(site: String, postKey: String) = "cover_${site}_$postKey"
+
 private val CARD_CORNER = 12.dp
 private val DETAIL_COVER_CORNER = 20.dp
 
