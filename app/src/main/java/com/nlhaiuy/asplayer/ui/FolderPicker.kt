@@ -181,8 +181,10 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         AnimatedContent(
             targetState = listing,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            // 与页面下钻统一的时长/缓动/缩放（见 unifiedContentTransform）
-            transitionSpec = { unifiedContentTransform() },
+            // 与页面下钻统一的转场；目标是当前目录的上级时按返回方向播放
+            transitionSpec = {
+                unifiedContentTransform(back = initialState?.first?.startsWith("${targetState?.first}/") == true)
+            },
             contentKey = { it?.first },
             label = "folder",
         ) { shown ->

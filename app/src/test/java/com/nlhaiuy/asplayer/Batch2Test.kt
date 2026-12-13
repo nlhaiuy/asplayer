@@ -10,9 +10,11 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
 import com.nlhaiuy.asplayer.data.Site
 import com.nlhaiuy.asplayer.data.SiteListState
-import com.nlhaiuy.asplayer.ui.FORWARD_SCALE
-import com.nlhaiuy.asplayer.ui.POP_SCALE
-import com.nlhaiuy.asplayer.ui.PREDICTIVE_TARGET_SCALE
+import com.nlhaiuy.asplayer.ui.FORWARD_ENTER_SCALE
+import com.nlhaiuy.asplayer.ui.FORWARD_EXIT_SCALE
+import com.nlhaiuy.asplayer.ui.POP_ENTER_SCALE
+import com.nlhaiuy.asplayer.ui.POP_EXIT_SCALE
+import com.nlhaiuy.asplayer.ui.PREDICTIVE_EXIT_SCALE
 import com.nlhaiuy.asplayer.ui.TRANSITION_EASING
 import com.nlhaiuy.asplayer.ui.TRANSITION_MS
 import com.nlhaiuy.asplayer.ui.TabTokens
@@ -150,9 +152,11 @@ class Batch2Test {
         assertEquals(52.dp, TabTokens.rowHeight)
         assertEquals(16.dp, TabTokens.horizontalPadding)
         assertEquals(300, TRANSITION_MS)
-        assertEquals(0.96f, FORWARD_SCALE, 0.001f)
-        assertEquals(0.96f, POP_SCALE, 0.001f)
-        assertEquals(0.92f, PREDICTIVE_TARGET_SCALE, 0.001f)
+        assertEquals(0.8f, FORWARD_ENTER_SCALE, 0.001f)
+        assertEquals(1.1f, FORWARD_EXIT_SCALE, 0.001f)
+        assertEquals(1.1f, POP_ENTER_SCALE, 0.001f)
+        assertEquals(0.8f, POP_EXIT_SCALE, 0.001f)
+        assertEquals(0.9f, PREDICTIVE_EXIT_SCALE, 0.001f)
         assertEquals(FastOutSlowInEasing, TRANSITION_EASING)
     }
 }

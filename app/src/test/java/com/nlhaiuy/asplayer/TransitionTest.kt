@@ -2,12 +2,12 @@ package com.nlhaiuy.asplayer
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.nlhaiuy.asplayer.ui.FADE_IN_MS
+import com.nlhaiuy.asplayer.ui.FADE_OUT_MS
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
-import com.nlhaiuy.asplayer.ui.PREDICTIVE_TARGET_SCALE
 import com.nlhaiuy.asplayer.ui.TRANSITION_MS
-import com.nlhaiuy.asplayer.ui.predictiveScale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +16,7 @@ import org.junit.Test
 /**
  * 返回手势统一 Navigation 3 内置机制：页面返回 NavDisplay 弹栈、
  * 页内回退 NavigationBackHandler 完成才执行；同级四分区切换无转场，
- * 下钻进出保留 300ms 缩放（前进/按钮 0.96、预测性 0.92、无淡入淡出）。
+ * 下钻进出为 300ms 缩放，淡出与淡入前后错开。
  */
 class TransitionTest {
     @Test
@@ -37,12 +37,10 @@ class TransitionTest {
     }
 
     @Test
-    fun predictiveScaleFollowsGestureLinearly() {
-        // 轻划只缩一点、松手取消逆向弹回同一路径，长划到目标缩放
-        assertEquals(1f, predictiveScale(0f), 0.001f)
-        assertEquals(0.992f, predictiveScale(0.1f), 0.001f)
-        assertEquals(PREDICTIVE_TARGET_SCALE, predictiveScale(1f), 0.001f)
-        assertEquals(PREDICTIVE_TARGET_SCALE, predictiveScale(2f), 0.001f)
+    fun fadeThroughDoesNotOverlap() {
+        // 旧页面淡完新页面才淡入，两段合起来正好是整个转场时长
         assertEquals(300, TRANSITION_MS)
+        assertEquals(105, FADE_OUT_MS)
+        assertEquals(TRANSITION_MS, FADE_OUT_MS + FADE_IN_MS)
     }
 }
