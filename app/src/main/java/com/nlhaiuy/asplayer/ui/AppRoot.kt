@@ -1,11 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
-import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -84,11 +79,17 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
-    val detail = key is WorkKey || key is OnlineWorkKey || key is SiteWorkKey
+    val coverKey = when (key) {
+        is WorkKey -> localCoverKey(key.key)
+        is OnlineWorkKey -> onlineCoverKey(key.id)
+        is SiteWorkKey -> siteCoverKey(key.site, key.postKey)
+        else -> null
+    }
+    val detail = coverKey != null
     CompositionLocalProvider(LocalPageId provides key.toString()) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        val edge = if (detail) Modifier.sheetEdge() else Modifier
-        Box(Modifier.fillMaxSize().then(edge).background(MaterialTheme.colorScheme.surface)) { content() }
+        val container = if (detail) Modifier.sharedContainer(coverKey, detail = true) else Modifier
+        Box(container.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 
@@ -128,14 +129,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         if (instantTransition) navigator.clearInstantTransition()
     }
 
-    val tappedListTop = remember { mutableFloatStateOf(0f) }
     val cardOrigins = remember { mutableMapOf<String, String>() }
-    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
-    val flightEasing: () -> Easing = remember(dispatcher) {
-        {
-            if (dispatcher?.transitionState?.value is NavigationEventTransitionState.InProgress) LinearEasing
-            else EmphasizedEasing
-        }
+    // 从详情页离开或进入详情页的这一次切换
+    val detailOnTop = navigator.top.let { it is WorkKey || it is OnlineWorkKey || it is SiteWorkKey }
+    val wasDetailOnTop = remember { booleanArrayOf(false) }
+    val detailFlight = remember(navigator.top) {
+        (detailOnTop || wasDetailOnTop[0]).also { wasDetailOnTop[0] = detailOnTop }
     }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
@@ -157,18 +156,17 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
                     fun detailMetadata() = NavDisplay.transitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailEnterTransform()
+                        else detailTransform()
                     } + NavDisplay.popTransitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailPopTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { detailPopTransform(LinearEasing) }
+                        else detailTransform()
+                    } + NavDisplay.predictivePopTransitionSpec { detailTransform() }
 
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalSharedScope provides this,
-                        LocalTappedListTop provides tappedListTop,
                         LocalCardOrigins provides cardOrigins,
-                        LocalFlightEasing provides flightEasing,
+                        LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                     ) {
                     NavDisplay(

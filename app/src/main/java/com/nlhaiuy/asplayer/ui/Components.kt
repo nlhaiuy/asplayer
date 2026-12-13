@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material.icons.outlined.Search
@@ -304,24 +303,21 @@ internal fun WorkCard(
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val listTop = LocalListTop.current
-    val tappedTop = LocalTappedListTop.current
     val origins = LocalCardOrigins.current
     val pageId = LocalPageId.current
     Card(
         onClick = {
-            tappedTop.floatValue = listTop()
             if (coverKey != null) origins[coverKey] = pageId
             onClick()
         },
-        modifier = modifier,
+        modifier = modifier.sharedContainer(coverKey, detail = false),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
         SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
-            // 标签随封面一起飞，落位时不会突然冒出来
+            // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
                 Cover(cover, Modifier.fillMaxSize(), corner = 0.dp)
                 coverOverlay()
@@ -330,6 +326,7 @@ internal fun WorkCard(
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 title,
+                Modifier.sharedTitle(coverKey, detail = false),
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = 2,
@@ -1078,19 +1075,15 @@ private fun WorkGrid(
     modifier: Modifier = Modifier,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    val top = remember { mutableFloatStateOf(0f) }
-    val listTop = remember { { top.floatValue } }
-    androidx.compose.runtime.CompositionLocalProvider(LocalListTop provides listTop) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
-        modifier = modifier.fillMaxSize().onGloballyPositioned { top.floatValue = it.positionInRoot().y },
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
-    }
 }
 
 /** 空状态覆盖提示（页内居中，可带一个操作按钮）；空状态不卸载 Pager/列表。 */

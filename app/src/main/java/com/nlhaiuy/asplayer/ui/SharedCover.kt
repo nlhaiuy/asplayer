@@ -1,47 +1,36 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
 /*
- * 列表卡片与详情页之间的共享封面。详情页整页不透明地从下方滑上来（见 Transitions.kt），
- * 同时封面从卡片飞到页面顶部；返回时页面滑下去，封面飞回卡片。
- * 飞行中的内容画在 SharedTransitionLayout 的覆盖层里，父容器的 clip 管不到，
- * 圆角和列表可视区裁切在这里单独处理。迷你播放条在覆盖层之上。
+ * 列表卡片到详情页的容器展开，结构与参数照 Google 官方示例 Jetsnack（android/compose-samples）：
+ * 整张卡片与整个详情页是同一个 sharedBounds，封面和标题是里面的共享元素，内容交叉淡变，
+ * 位置与大小用空间弹簧，圆角随进度过渡；列表顶栏画在覆盖层里向上滑出。
+ * 迷你播放条在覆盖层之上，两页共用，保持不动。
  */
 
 internal val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
@@ -55,157 +44,150 @@ internal val LocalPageId = compositionLocalOf { "" }
 /** 作品 → 点开它的卡片所在目的地。 */
 internal val LocalCardOrigins = staticCompositionLocalOf<MutableMap<String, String>> { mutableMapOf() }
 
-/** 当前列表可视区的顶部（根坐标）。 */
-internal val LocalListTop = compositionLocalOf<() -> Float> { { 0f } }
-
-/** 最近一次点开的卡片所在列表的可视区顶部，详情端起飞时按它裁切。 */
-internal val LocalTappedListTop = staticCompositionLocalOf<MutableFloatState> { mutableFloatStateOf(0f) }
-
-/** 飞行缓动：平时 Emphasized，手势返回中改为线性才跟手。 */
-internal val LocalFlightEasing = staticCompositionLocalOf<() -> Easing> { { EmphasizedEasing } }
-
 /** 本次切换是否无转场（同级分区切换）。 */
 internal val LocalInstantTransition = compositionLocalOf { false }
 
-private val LIST_CORNER = 12.dp
+/** 本次切换是否进出详情页。列表端的淡变和顶栏滑动只在这种切换里生效。 */
+internal val LocalDetailFlight = compositionLocalOf { false }
+
+private val CARD_CORNER = 12.dp
 private val DETAIL_COVER_CORNER = 20.dp
 
-private val SHEET_CORNER = 28.dp
-private val SHEET_SHADOW = 24.dp
-private const val SHEET_SHADOW_ALPHA = 0.2f
+private enum class SharedPart { Bounds, Image, Title }
 
-internal fun localCoverKey(workKey: String) = "cover_local_$workKey"
-internal fun onlineCoverKey(id: Long) = "cover_asmr_$id"
-internal fun siteCoverKey(site: String, postKey: String) = "cover_${site}_$postKey"
+private data class SharedKey(val work: String, val origin: String, val part: SharedPart)
 
-/** 四个角与顶部裁切：[listness] 1 = 列表卡片的样子，0 = 详情页的样子。 */
-private class FlightClip(
-    private val listness: () -> Float,
-    private val listTop: State<() -> Float>,
-    private val detailTop: Dp,
-    private val detailBottom: Dp,
-    private val cardTop: Dp,
-    private val cardBottom: Dp,
-) : SharedTransitionScope.OverlayClip {
-    private val path = Path()
+@Composable
+private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKey {
+    val origin = if (detail) LocalCardOrigins.current[work].orEmpty() else LocalPageId.current
+    return SharedKey(work, origin, part)
+}
 
-    override fun getClipPath(
-        sharedContentState: SharedTransitionScope.SharedContentState,
-        bounds: Rect,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Path {
-        val fraction = listness()
-        // 被列表头部遮住一部分的卡片：起落时裁在可视区内，飞向详情页途中逐渐放开
-        val limit = listTop.value() * fraction
-        val clipped = bounds.top < limit
-        val top = with(density) { if (clipped) 0f else lerp(detailTop, cardTop, fraction).toPx() }
-        val bottom = with(density) { lerp(detailBottom, cardBottom, fraction).toPx() }
-        val rect = if (clipped) Rect(bounds.left, limit.coerceAtMost(bounds.bottom), bounds.right, bounds.bottom) else bounds
-        path.reset()
-        path.addRoundRect(
-            RoundRect(
-                rect,
-                topLeft = CornerRadius(top), topRight = CornerRadius(top),
-                bottomRight = CornerRadius(bottom), bottomLeft = CornerRadius(bottom),
-            ),
+@Composable
+private fun boundsTransform(): BoundsTransform {
+    val instant = LocalInstantTransition.current
+    return BoundsTransform { _, _ -> if (instant) snap<Rect>() else boundsSpring() }
+}
+
+/** 随进出过渡的圆角：[resting] 是本页完全显示时的值。 */
+@Composable
+private fun flightCorner(entering: Dp, resting: Dp, leaving: Dp): Dp {
+    val corner by LocalNavAnimatedContentScope.current.transition.animateDp(label = "corner") {
+        when (it) {
+            EnterExitState.PreEnter -> entering
+            EnterExitState.Visible -> resting
+            EnterExitState.PostExit -> leaving
+        }
+    }
+    // 弹簧会过冲，圆角不能为负
+    return corner.coerceAtLeast(0.dp)
+}
+
+/** 淡变是否参与：列表端只在进出详情时淡，其它页面切换由页面自身的转场负责。 */
+@Composable
+private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current && (detail || LocalDetailFlight.current)
+
+/** 整张卡片与整个详情页。[detail] 区分两端。 */
+@Composable
+internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
+    val shared = LocalSharedScope.current
+    if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
+    val scope = LocalNavAnimatedContentScope.current
+    val corner = if (detail) flightCorner(CARD_CORNER, 0.dp, CARD_CORNER) else flightCorner(0.dp, CARD_CORNER, CARD_CORNER)
+    val shape = RoundedCornerShape(corner)
+    val fades = fades(detail)
+    val key = sharedKey(work, detail, SharedPart.Bounds)
+    val transform = boundsTransform()
+    return with(shared) {
+        (if (detail) this@sharedContainer.clip(shape) else this@sharedContainer).sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = scope,
+            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
+            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
+            boundsTransform = transform,
+            clipInOverlayDuringTransition = OverlayClip(shape),
         )
-        return path
     }
 }
 
+/** 标题：两端文字样式和行数不同，按边界缩放并交叉淡变。 */
 @Composable
-private fun flightProgress(): State<Float> {
+internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
+    val shared = LocalSharedScope.current
+    if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
     val scope = LocalNavAnimatedContentScope.current
-    val instant = LocalInstantTransition.current
-    val easing = LocalFlightEasing.current
-    return scope.transition.animateFloat(
-        transitionSpec = { if (instant) snap() else tween(TRANSITION_MS, easing = easing()) },
-        label = "flight",
-    ) { if (it == EnterExitState.Visible) 1f else 0f }
-}
-
-@Composable
-private fun rememberListTop(detail: Boolean): State<() -> Float> {
-    val ownTop = LocalListTop.current
-    val tappedTop = LocalTappedListTop.current
-    return rememberUpdatedState(if (detail) ({ tappedTop.floatValue }) else ownTop)
-}
-
-@Composable
-private fun flightKey(key: String, detail: Boolean): String {
-    val origin = if (detail) LocalCardOrigins.current[key].orEmpty() else LocalPageId.current
-    return "$origin|$key"
-}
-
-/**
- * 详情页滑动途中的上边缘：大圆角、描边和向上的投影，让两张同色的页面分得开。
- * 页面静止时不加任何装饰。
- */
-@Composable
-internal fun Modifier.sheetEdge(): Modifier {
-    val transition = LocalNavAnimatedContentScope.current.transition
-    if (LocalInstantTransition.current || transition.currentState == transition.targetState) return this
-    val shape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SHEET_CORNER)
-    return drawBehind {
-        val height = SHEET_SHADOW.toPx()
-        val bottom = SHEET_CORNER.toPx()
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                height / (height + bottom) to Color.Black.copy(alpha = SHEET_SHADOW_ALPHA),
-                1f to Color.Transparent,
-                startY = -height,
-                endY = bottom,
-            ),
-            topLeft = Offset(0f, -height),
-            size = Size(size.width, height + bottom),
+    val fades = fades(detail)
+    val key = sharedKey(work, detail, SharedPart.Title)
+    val transform = boundsTransform()
+    return with(shared) {
+        this@sharedTitle.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = scope,
+            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
+            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+            boundsTransform = transform,
         )
-    }.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).clip(shape)
+    }
 }
 
 /**
  * 封面容器。列表端上圆角 12dp、下边直角（与卡片一致），详情端四角 20dp，飞行中连续过渡。
- * [key] 为空时只做静态圆角。
+ * [work] 为空时只做静态圆角。
  */
 @Composable
-internal fun SharedCover(key: String?, detail: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val shared = LocalSharedScope.current
-    if (shared == null || key == null || !LocalSharedCoverEnabled.current) {
+    if (shared == null || work == null || !LocalSharedCoverEnabled.current) {
         // 列表端由 Card 自己裁圆角
         Box(if (detail) modifier.clip(RoundedCornerShape(DETAIL_COVER_CORNER)) else modifier, propagateMinConstraints = true) { content() }
         return
     }
     val scope = LocalNavAnimatedContentScope.current
-    val easing = LocalFlightEasing.current
-    val progress = flightProgress()
-    val listTop = rememberListTop(detail)
-    val fullKey = flightKey(key, detail)
-    val listness = remember(detail, progress) { { if (detail) 1f - progress.value else progress.value } }
-    val clip = remember(listness) {
-        FlightClip(
-            listness = listness,
-            listTop = listTop,
-            detailTop = DETAIL_COVER_CORNER, detailBottom = DETAIL_COVER_CORNER, cardTop = LIST_CORNER, cardBottom = 0.dp,
+    val shape: Shape = if (detail) {
+        RoundedCornerShape(
+            topStart = flightCorner(CARD_CORNER, DETAIL_COVER_CORNER, CARD_CORNER),
+            topEnd = flightCorner(CARD_CORNER, DETAIL_COVER_CORNER, CARD_CORNER),
+            bottomEnd = flightCorner(0.dp, DETAIL_COVER_CORNER, 0.dp),
+            bottomStart = flightCorner(0.dp, DETAIL_COVER_CORNER, 0.dp),
         )
+    } else {
+        val top = flightCorner(DETAIL_COVER_CORNER, CARD_CORNER, DETAIL_COVER_CORNER)
+        val bottom = flightCorner(DETAIL_COVER_CORNER, 0.dp, DETAIL_COVER_CORNER)
+        RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
     }
+    val fades = fades(detail)
+    val key = sharedKey(work, detail, SharedPart.Image)
+    val transform = boundsTransform()
     val element = with(shared) {
-        modifier.sharedElement(
-            sharedContentState = rememberSharedContentState(fullKey),
+        modifier.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = scope,
-            boundsTransform = { _, _ -> tween(TRANSITION_MS, easing = easing()) },
-            zIndexInOverlay = 2f,
-            clipInOverlayDuringTransition = clip,
+            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
+            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
+            boundsTransform = transform,
+            clipInOverlayDuringTransition = OverlayClip(shape),
         )
     }
-    Box(
-        element.graphicsLayer {
-            val fraction = listness()
-            val top = lerp(DETAIL_COVER_CORNER, LIST_CORNER, fraction)
-            val bottom = lerp(DETAIL_COVER_CORNER, 0.dp, fraction)
-            shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
-            this.clip = true
-        },
-        propagateMinConstraints = true,
-    ) { content() }
+    Box(element.clip(shape), propagateMinConstraints = true) { content() }
+}
+
+/** 列表顶栏：进出详情时画在展开的容器之上并向上滑出（Jetsnack 的 DestinationBar）。 */
+@Composable
+internal fun Modifier.slidesAwayForDetail(): Modifier {
+    val shared = LocalSharedScope.current ?: return this
+    val scope = LocalNavAnimatedContentScope.current
+    val flight = LocalDetailFlight.current && !LocalInstantTransition.current
+    val overlaid = with(shared) {
+        this@slidesAwayForDetail.renderInSharedTransitionScopeOverlay(
+            zIndexInOverlay = 1f,
+            renderInOverlay = { flight && isTransitionActive },
+        )
+    }
+    return with(scope) {
+        overlaid.animateEnterExit(
+            enter = if (flight) slideInVertically(boundsSpring<IntOffset>()) { -it * 2 } else EnterTransition.None,
+            exit = if (flight) slideOutVertically(boundsSpring<IntOffset>()) { -it * 2 } else ExitTransition.None,
+        )
+    }
 }

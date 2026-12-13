@@ -138,7 +138,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(entry.title) {
+                DetailTitleRow(entry.title, localCoverKey(entry.key)) {
                     entry.code?.let { code ->
                         IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)

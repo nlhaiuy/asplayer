@@ -1,17 +1,15 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 
 /*
  * 缩放加 fade through：400ms，缩放用 Material 3 的 Emphasized 缓动。
@@ -65,19 +63,11 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
 internal fun predictiveBackTransform(): ContentTransform =
     zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
 
-/**
- * 进入详情页：整页不透明地从下方滑上来，封面同时飞到顶部（见 SharedCover.kt）。
- * 旧页原地不动、保持不透明，直到被完全盖住。
- */
-internal fun detailEnterTransform() = ContentTransform(
-    slideInVertically(tween(TRANSITION_MS, easing = EmphasizedEasing)) { it },
-    fadeOut(tween(TRANSITION_MS), targetAlpha = 1f),
-)
+/** 详情页容器展开的位置与大小：Jetsnack 的空间弹簧，略带回弹。 */
+internal fun <T> boundsSpring() = spring<T>(dampingRatio = 0.8f, stiffness = 380f)
 
-/**
- * 离开详情页：整页滑下去露出原地的旧页。手势返回传 [LinearEasing]，页面位置才跟手。
- */
-internal fun detailPopTransform(easing: Easing = EmphasizedEasing) = ContentTransform(
-    EnterTransition.None,
-    slideOutVertically(tween(TRANSITION_MS, easing = easing)) { it },
-)
+/** 详情页容器展开里的淡变：Jetsnack 的非空间弹簧，不回弹、比位移快。 */
+internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
+
+/** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。手势返回同此。 */
+internal fun detailTransform() = ContentTransform(fadeIn(fadeSpring()), fadeOut(fadeSpring()))

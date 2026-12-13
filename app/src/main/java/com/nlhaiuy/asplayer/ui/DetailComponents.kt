@@ -128,9 +128,9 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 
 /** 详情头部标题行：标题 + 可选右侧操作（如在 DLsite 打开）。 */
 @Composable
-internal fun DetailTitleRow(title: String, trailing: @Composable () -> Unit = {}) {
+internal fun DetailTitleRow(title: String, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(title, Modifier.weight(1f).padding(top = 2.dp).copyable(title), style = MaterialTheme.typography.titleMedium)
+        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }

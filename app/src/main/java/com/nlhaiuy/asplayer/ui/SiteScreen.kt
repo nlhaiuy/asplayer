@@ -398,7 +398,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title)
+                DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title, siteCoverKey(browse.site.key, post.key))
                 val date = detail?.date?.ifEmpty { null } ?: post.date
                 if (date.isNotEmpty()) DetailMetaText(date)
                 // 详情没回来之前，先用列表里的社团、声优撑着
