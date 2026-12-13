@@ -40,13 +40,13 @@ internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
         }
     }
     if (full) {
-        Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                IconButton({ full = false }, Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-                    Icon(Icons.Rounded.FullscreenExit, "退出全屏", tint = Color.White)
-                }
-            }
+        // 全屏弹窗共用壳：背景随主题、右上关闭、返回关闭，与插画/文档/验证一致
+        FullscreenDialog(
+            onClose = { full = false },
+            closeIcon = Icons.Rounded.FullscreenExit,
+            closeDescription = "退出全屏",
+        ) {
+            ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
     }
 }

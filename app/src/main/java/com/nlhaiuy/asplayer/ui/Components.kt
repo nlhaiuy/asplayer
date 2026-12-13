@@ -716,17 +716,13 @@ internal fun <T> Choices(
         Text(label, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             options.forEachIndexed { index, option ->
-                ToggleButton(
+                ConnectedToggleButton(
+                    label = text(option),
                     checked = option == selected,
-                    onCheckedChange = { onSelect(option) },
+                    index = index,
+                    lastIndex = options.lastIndex,
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    shapes = when (index) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                ) { Text(text(option), maxLines = 1) }
+                ) { onSelect(option) }
             }
         }
     }
@@ -803,16 +799,38 @@ internal fun ValueSlider(
     )
 }
 
+/**
+ * 底部弹窗共用壳（全应用所有 ModalBottomSheet 都走这里）：形状、底色、
+ * 内边距、标题样式、拖拽/点外/返回关闭行为统一。
+ * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满）。
+ */
 @Composable
-internal fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun Sheet(
+    title: String,
+    onDismiss: () -> Unit,
+    headerActions: @Composable RowScope.() -> Unit = {},
+    scrollable: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     // 不设半展开状态：否则上滑展开后要返回两次才能关掉
     TraceShown("底部面板")
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth()
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
-            Text(title, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                headerActions()
+            }
+            Spacer(Modifier.height(8.dp))
             content()
         }
     }
@@ -857,6 +875,43 @@ internal fun androidx.compose.material3.ButtonGroupScope.iconItem(onClick: () ->
         menuContent = {},
     )
 
+/**
+ * 连接式分段按钮（ConnectedTabs 与设置 Choices 共用）：高度、内边距、字号、
+ * 选中/未选中色走 [TabTokens]，与胶囊页签、FilterChip 页签同一套令牌；
+ * 首尾外侧全圆角、中间小圆角是连接式按钮组的官方形状，涟漪按形状裁剪。
+ */
+@Composable
+internal fun ConnectedToggleButton(
+    label: String,
+    checked: Boolean,
+    index: Int,
+    lastIndex: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        ToggleButton(
+            checked = checked,
+            onCheckedChange = { onClick() },
+            modifier = modifier.height(TabTokens.height),
+            contentPadding = PaddingValues(horizontal = TabTokens.horizontalPadding),
+            shapes = when (index) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            },
+            colors = androidx.compose.material3.ToggleButtonDefaults.toggleButtonColors(
+                containerColor = TabTokens.unselectedContainer,
+                contentColor = TabTokens.unselectedContent,
+                checkedContainerColor = TabTokens.selectedContainer,
+                checkedContentColor = TabTokens.selectedContent,
+            ),
+        ) { Text(label, maxLines = 1, style = TabTokens.labelStyle, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
 /** 连接式按钮组单选：一行等分，用来切换页签或排序（Material 3 里替代分段按钮）。 */
 @Composable
 internal fun <T> ConnectedTabs(
@@ -867,17 +922,13 @@ internal fun <T> ConnectedTabs(
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { index, (key, label) ->
-            ToggleButton(
+            ConnectedToggleButton(
+                label = label,
                 checked = isSelected(key),
-                onCheckedChange = { onSelect(key) },
+                index = index,
+                lastIndex = options.lastIndex,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-            ) { Text(label, maxLines = 1) }
+            ) { onSelect(key) }
         }
     }
 }

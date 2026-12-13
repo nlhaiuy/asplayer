@@ -81,7 +81,22 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 internal const val TRANSITION_MS = 300
+internal const val FORWARD_SCALE = 0.96f
+internal const val POP_SCALE = 0.96f
 internal const val PREDICTIVE_TARGET_SCALE = 0.92f
+
+/** 全应用转场统一缓动（页面下钻、文件夹、播放/暂停图标共用）；预测性返回为手势 seek 用线性，例外。 */
+internal val TRANSITION_EASING = androidx.compose.animation.core.FastOutSlowInEasing
+
+/**
+ * AnimatedContent 统一转场（文件夹切换、播放/暂停图标）：与页面下钻同一
+ * 时长/缓动/缩放数值，无淡入淡出，上层不透明垫底。
+ */
+internal fun unifiedContentTransform(): ContentTransform = ContentTransform(
+    scaleIn(tween(TRANSITION_MS, easing = TRANSITION_EASING), initialScale = FORWARD_SCALE),
+    scaleOut(tween(TRANSITION_MS, easing = TRANSITION_EASING), targetScale = POP_SCALE),
+    targetContentZIndex = 1f,
+)
 
 /** 预测性返回缩放随手势进度线性插值：轻划只缩一点，取消逆向弹回。 */
 internal fun predictiveScale(progress: Float): Float =
@@ -169,7 +184,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 // 同级四分区切换/弹回分区根：无转场
                                 ContentTransform(EnterTransition.None, ExitTransition.None)
                             } else ContentTransform(
-                                scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
+                                scaleIn(tween(TRANSITION_MS, easing = TRANSITION_EASING), initialScale = FORWARD_SCALE),
                                 ExitTransition.KeepUntilTransitionsFinished,
                                 targetContentZIndex = 1f,
                             )
@@ -177,7 +192,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         popTransitionSpec = {
                             ContentTransform(
                                 EnterTransition.None,
-                                scaleOut(tween(TRANSITION_MS), targetScale = 0.96f),
+                                scaleOut(tween(TRANSITION_MS, easing = TRANSITION_EASING), targetScale = POP_SCALE),
                                 targetContentZIndex = -1f,
                             )
                         },

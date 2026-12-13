@@ -306,23 +306,53 @@ private fun ButtonGroupScope.tileItem(
     menuContent = {},
 )
 
+/**
+ * 页签外观令牌单一来源：[SonaTabs]（PrimaryTabRow+Pager+横向胶囊）、
+ * [SonaTab]（FilterChip 单动作）、ConnectedTabs（分段单选）共用同一套
+ * 高度、内边距、圆角、选中/未选中色与字号令牌；语义不同不强行合成一个组件。
+ */
+internal object TabTokens {
+    /** 胶囊/芯片/分段按钮统一高度。 */
+    val height = 32.dp
+    /** 文字左右内边距（胶囊宽 = 文字宽 + 两倍此值，贴合文字）。 */
+    val horizontalPadding = 16.dp
+    /** 页签行统一高度。 */
+    val rowHeight = 52.dp
+    val shape = CircleShape
+
+    val selectedContainer: Color
+        @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+    val selectedContent: Color
+        @Composable get() = MaterialTheme.colorScheme.onSecondaryContainer
+    val unselectedContainer: Color get() = Color.Transparent
+    val unselectedContent: Color
+        @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelStyle: androidx.compose.ui.text.TextStyle
+        @Composable get() = MaterialTheme.typography.labelLarge
+}
+
 /** 页签：Material 3 的 [FilterChip]，去掉描边和未选中的底色，只有选中的是整块药丸，和 Sona 的页签一致。 */
 @Composable
 internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modifier, capsule: Boolean = true, onClick: () -> Unit) {
-    androidx.compose.material3.FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, maxLines = 1) },
-        modifier = modifier,
-        shape = CircleShape,
-        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            containerColor = Color.Transparent,
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = if (capsule) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-        border = null,
-    )
+    // 去掉 48dp 最小触控高度，视觉高度与胶囊页签一致（TabTokens.height）
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        androidx.compose.material3.FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = { Text(label, maxLines = 1, style = TabTokens.labelStyle) },
+            modifier = modifier.height(TabTokens.height),
+            shape = TabTokens.shape,
+            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                containerColor = TabTokens.unselectedContainer,
+                labelColor = TabTokens.unselectedContent,
+                selectedContainerColor = if (capsule) TabTokens.selectedContainer else Color.Transparent,
+                selectedLabelColor = TabTokens.selectedContent,
+            ),
+            border = null,
+        )
+    }
 }
 
 /**
@@ -369,7 +399,7 @@ internal fun SonaTabs(
     // 组合阶段读滑动进度，胶囊随每帧重组跟手移动
     val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val padPx = with(density) { 32.dp.toPx() }
+    val padPx = with(density) { (TabTokens.horizontalPadding * 2).toPx() }
     val probe = remember(labels.size) { TabProbe(labels.size) }
     TraceTabs(labels.first(), pagerState, probe)
     // 实测边界：行原点 + 每个页签文字的中心/宽（相对行左边缘，px）
@@ -399,9 +429,9 @@ internal fun SonaTabs(
                 Modifier
                     .align(Alignment.CenterStart)
                     .offset { androidx.compose.ui.unit.IntOffset(xPx, 0) }
-                    .size(with(density) { widthPx.toDp() }, 32.dp)
+                    .size(with(density) { widthPx.toDp() }, TabTokens.height)
                     .onPlaced { probe.capsule = it }
-                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                    .background(TabTokens.selectedContainer, TabTokens.shape),
             )
         }
         androidx.compose.material3.PrimaryTabRow(
@@ -418,8 +448,8 @@ internal fun SonaTabs(
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .height(32.dp)
-                            .clip(CircleShape)
+                            .height(TabTokens.height)
+                            .clip(TabTokens.shape)
                             .selectable(
                                 selected = index == selected,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -429,15 +459,15 @@ internal fun SonaTabs(
                                 if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
                                 else scope.launch { pagerState.animateScrollToPage(index) }
                             }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = TabTokens.horizontalPadding),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             label,
                             maxLines = 1,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (index == selected) MaterialTheme.colorScheme.onSecondaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = TabTokens.labelStyle,
+                            color = if (index == selected) TabTokens.selectedContent
+                                else TabTokens.unselectedContent,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 probe.texts[index] = coords
                                 val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
@@ -483,7 +513,7 @@ internal fun CollapsingListPage(
     }
 }
 
-/** 页签行统一规格：高 52dp、页签左 12dp 右 8dp，右侧可放固定操作（排序/筛选等）。 */
+/** 页签行统一规格：高 [TabTokens.rowHeight]、页签左 12dp 右 8dp，右侧可放固定操作（排序/筛选等）。 */
 @Composable
 internal fun SonaTabsRow(
     labels: List<String>,
@@ -491,7 +521,7 @@ internal fun SonaTabsRow(
     onReselect: () -> Unit,
     trailing: @Composable () -> Unit = {},
 ) {
-    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(TabTokens.rowHeight), verticalAlignment = Alignment.CenterVertically) {
         SonaTabs(labels, pagerState, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), onReselect)
         trailing()
     }
@@ -502,8 +532,8 @@ internal fun pagerSyncTarget(selected: Int, current: Int, pageCount: Int, scroll
     if (enabled && !scrolling && selected in 0 until pageCount && selected != current) selected else null
 
 /**
- * 页签 Pager 与外部选中状态双向同步（四处页签共用）：滑到哪页回调哪页，
- * 外部改选中时滑过去且不打断手势。[settled] 为真时等停稳才回调（站点数据只有一份）。
+ * 页签 Pager 与外部选中状态双向同步（各处页签共用）：滑到哪页回调哪页，
+ * 外部改选中时滑过去且不打断手势。每页数据独立（真分页），不等停稳。
  */
 @Composable
 internal fun rememberSyncedPagerState(
@@ -511,14 +541,13 @@ internal fun rememberSyncedPagerState(
     pageCount: Int,
     selectedIndex: Int,
     enabled: Boolean = true,
-    settled: Boolean = false,
     onPageSelected: (Int) -> Unit,
 ): androidx.compose.foundation.pager.PagerState {
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(
         initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
         pageCount = { pageCount },
     )
-    val page = if (settled) pagerState.settledPage else pagerState.currentPage
+    val page = pagerState.currentPage
     // 只在页真的变化时回调：启用切换/外部改选中不算滑动，避免旧页覆盖外部状态
     var previousPage by remember { mutableIntStateOf(page) }
     LaunchedEffect(page, enabled, selectedIndex) {

@@ -73,6 +73,7 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTerm
 import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.data.SiteListState
+import com.nlhaiuy.asplayer.data.SiteTabPage
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
@@ -100,7 +101,7 @@ internal fun SiteSearchHost(online: OnlineViewModel, browse: SiteBrowse, key: Si
     SiteList(online, browse, list, searching = true, initialText = key.text, navigator, onSettings) { verifying = true }
     val url = list.challenge
     if (verifying && url != null) {
-        ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; list.challenge = null; list.more() }, onClose = { verifying = false })
+        ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; list.retryChallenge() }, onClose = { verifying = false })
     }
 }
 
@@ -147,16 +148,15 @@ private fun SiteList(
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
     val scrollTop = rememberScrollTop(collapse) { list.grid }
-    // 站点页签官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套；
-    // 数据只有一份，滑动停稳到哪页才加载哪页（settled），相邻页滑动中为空白
+    // 站点页签官方 PrimaryTabRow + HorizontalPager 真分页：每页独立数据/滚动/加载状态，
+    // 相邻页预组合时各自按需加载，滑动中能看到相邻页内容；滑到哪页记哪页为选中。
     val siteTabsAll = browse.site.tabs
     val pagerState = rememberSyncedPagerState(
         initialPage = siteTabsAll.indexOf(list.tab),
         pageCount = siteTabsAll.size,
         selectedIndex = siteTabsAll.indexOf(list.tab),
         enabled = (searching || browse.shelf == "home") && list.query !is SiteQuery.Term,
-        settled = true,
-    ) { siteTabsAll.getOrNull(it)?.let { target -> if (searching) list.show(tab = target) else browse.show(tab = target) } }
+    ) { siteTabsAll.getOrNull(it)?.let { target -> list.selectTab(target) } }
     TracePager("站点页签", pagerState)
     if (account) AccountSheet(online) { account = false }
     CollapsingListPage(collapse, { list.grid }, header = {
@@ -221,42 +221,59 @@ private fun SiteList(
             }
         }
     }, content = {
-        // 站点页签内容官方 HorizontalPager：收藏/历史/词条态不分页，搜索态不滑切
+        // 站点页签内容官方 HorizontalPager 真分页：每页一份 SiteTabPage，
+        // 预组合相邻页（beyondViewportPageCount=1）时该页自己加载，滑动中不空白。
+        // 收藏/历史/词条态不分页，显示本地/单页列表。
+        val emptyText = when {
+            searching -> "没有找到作品"
+            browse.shelf == "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
+            browse.shelf == "history" -> "还没有看过的作品，打开过的作品会记在这里"
+            else -> "没有找到作品"
+        }
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = list.query !is SiteQuery.Search,
-                beyondViewportPageCount = 0,
+                beyondViewportPageCount = 1,
             ) { page ->
-                if (page == siteTabsAll.indexOf(list.tab)) SiteGrid(browse, list, navigator, onVerify)
-                else Box(Modifier.fillMaxSize())
+                val tab = siteTabsAll[page]
+                SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, onVerify)
             }
         } else {
-            SiteGrid(browse, list, navigator, onVerify)
+            SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, onVerify)
         }
     })
 }
 
 @Composable
-private fun SiteGrid(browse: SiteBrowse, list: SiteListState, navigator: Navigator, onVerify: () -> Unit) {
-    val state = list.grid
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.items.size - 6 } }
-    LaunchedEffect(nearEnd, list.items.size) { if (nearEnd && list.items.isNotEmpty()) list.more() }
+private fun SiteGrid(
+    browse: SiteBrowse,
+    list: SiteListState,
+    page: SiteTabPage,
+    tab: com.nlhaiuy.asplayer.core.SiteTab?,
+    emptyText: String,
+    navigator: Navigator,
+    onVerify: () -> Unit,
+) {
+    // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
+    LaunchedEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
+    val state = page.grid
+    val nearEnd by remember(page) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= page.items.size - 6 } }
+    LaunchedEffect(nearEnd, page.items.size) { if (nearEnd && page.items.isNotEmpty() && tab != null) list.more(tab) }
     // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
-    val visibleRange by remember {
+    val visibleRange by remember(page) {
         derivedStateOf {
             val info = state.layoutInfo.visibleItemsInfo
             (info.firstOrNull()?.index ?: 0) to (info.lastOrNull()?.index ?: 0)
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(visibleRange, list.items.size) {
+    LaunchedEffect(visibleRange, page.items.size) {
         delay(300)
         val from = visibleRange.first.coerceAtLeast(0)
-        val to = (visibleRange.second + 6).coerceAtMost(list.items.lastIndex)
+        val to = (visibleRange.second + 6).coerceAtMost(page.items.lastIndex)
         if (from > to) return@LaunchedEffect
-        val posts = list.items.subList(from, to + 1).toList()
+        val posts = page.items.subList(from, to + 1).toList()
         browse.prefetch(posts)
         val loader = coil3.SingletonImageLoader.get(context)
         posts.forEach { p ->
@@ -264,7 +281,7 @@ private fun SiteGrid(browse: SiteBrowse, list: SiteListState, navigator: Navigat
         }
     }
     WorkLazyGrid(state = state) {
-        items(list.items, key = { it.key }, contentType = { "work" }) { post ->
+        items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
                 title = post.title,
@@ -281,15 +298,11 @@ private fun SiteGrid(browse: SiteBrowse, list: SiteListState, navigator: Navigat
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
                     list.challenge != null -> ChallengeHint(onVerify)
-                    list.error != null -> ErrorRetry(list.error.orEmpty(), list::more)
-                    list.loading -> LoadingIndicator(Modifier.size(40.dp))
-                    list.items.isEmpty() -> Text(
-                        when (browse.shelf) {
-                            "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
-                            "history" -> "还没有看过的作品，打开过的作品会记在这里"
-                            else -> "没有找到作品"
-                        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    !list.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.more(tab) })
+                    page.loading -> LoadingIndicator(Modifier.size(40.dp))
+                    page.items.isEmpty() -> Text(
+                        emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    !page.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -311,37 +324,29 @@ private fun ChallengeHint(onVerify: () -> Unit) {
 /** 在可见的 WebView 里打开网站，让人通过验证；通过后自动关闭并重试。 */
 @Composable
 private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> Unit, onClose: () -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.statusBarsPadding()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClose) { Icon(Icons.Outlined.Close, "关闭") }
-                    Text("通过验证后会自动返回", style = MaterialTheme.typography.titleMedium)
-                }
-                AndroidView(
-                    factory = { context ->
-                        var done = false
-                        WebView(context).apply {
-                            @Suppress("SetJavaScriptEnabled")
-                            settings.javaScriptEnabled = true
-                            settings.userAgentString = userAgent
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView, finished: String) {
-                                    val title = view.title.orEmpty()
-                                    if (!done && title.isNotEmpty() && !title.contains("Just a moment")) {
-                                        done = true
-                                        onPassed()
-                                    }
-                                }
+    FullscreenDialog(onClose = onClose, title = "通过验证后会自动返回") {
+        AndroidView(
+            factory = { context ->
+                var done = false
+                WebView(context).apply {
+                    @Suppress("SetJavaScriptEnabled")
+                    settings.javaScriptEnabled = true
+                    settings.userAgentString = userAgent
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, finished: String) {
+                            val title = view.title.orEmpty()
+                            if (!done && title.isNotEmpty() && !title.contains("Just a moment")) {
+                                done = true
+                                onPassed()
                             }
-                            loadUrl(address)
                         }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    onRelease = { it.destroy() },
-                )
-            }
-        }
+                    }
+                    loadUrl(address)
+                }
+            },
+            modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
+            onRelease = { it.destroy() },
+        )
     }
 }
 
@@ -387,35 +392,24 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(detail?.title?.ifEmpty { null } ?: post.title, style = MaterialTheme.typography.titleMedium)
+                DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title)
                 val date = detail?.date?.ifEmpty { null } ?: post.date
-                if (date.isNotEmpty()) {
-                    Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                if (date.isNotEmpty()) DetailMetaText(date)
                 // 详情没回来之前，先用列表里的社团、声优撑着
                 val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
                 val voices = detail?.voices
                     ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
                 val series = detail?.series.orEmpty()
-                if (circles.isNotEmpty() || voices.isNotEmpty() || series.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        circles.forEach { c -> Pill(c.name, kindContainer("circle"), icon = kindIcon("circle")) { search(c.query) } }
-                        voices.forEach { v -> Pill(v.name, kindContainer("va"), icon = kindIcon("va")) { search(v.query) } }
-                        series.forEach { s -> Pill("系列 ${s.name}", kindContainer("series"), icon = kindIcon("series")) { search(s.query) } }
-                    }
-                }
+                DetailChipsSection(null, buildList {
+                    circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
+                    voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
+                    series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
+                })
                 if (detail != null && detail.streams.isNotEmpty()) {
-                    Button({ online.playSite(browse.site.key, post, detail) }, shapes = ButtonDefaults.shapes()) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                        Text("播放", Modifier.padding(start = 6.dp))
-                    }
+                    DetailPlayButton(fillWidth = false) { online.playSite(browse.site.key, post, detail) }
                 }
                 if (detail != null && detail.tags.isNotEmpty()) {
-                    DetailSection("标签") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            detail.tags.forEach { t -> Pill(t.name) { search(t.query) } }
-                        }
-                    }
+                    DetailChipsSection("标签", detail.tags.map { t -> DetailChip(t.name) { search(t.query) } })
                 }
                 val images = detail?.images.orEmpty().filter { it != detail?.cover }
                 val illustrators = detail?.illustrators.orEmpty()
@@ -433,13 +427,10 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         when {
             browse.challenge != null -> item { ChallengeHint(onVerify) }
             detailState.error != null -> item {
-                Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hint(detailState.error.orEmpty())
-                    Button({ browse.reloadDetail(post.key) }, shapes = ButtonDefaults.shapes()) { Text("重试") }
-                }
+                DetailErrorRetry(detailState.error.orEmpty()) { browse.reloadDetail(post.key) }
             }
             detail == null -> Unit
-            detail.streams.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
+            detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 item { Text("章节 · ${detail.chapters.size}", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
@@ -451,16 +442,21 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
 
 @Composable
 private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            TextRules.time(chapter.startSeconds * 1000L),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text(chapter.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+    DirectoryTrackRow(
+        title = chapter.title,
+        subtitle = null,
+        titleStyle = MaterialTheme.typography.bodyMedium,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+        titlePadding = PaddingValues(start = 12.dp),
+        minHeight = 0.dp,
+        leading = {
+            Text(
+                TextRules.time(chapter.startSeconds * 1000L),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        },
+        onClick = onClick,
+    )
 }

@@ -134,6 +134,35 @@ data class OnlineWorkDetail(
 
 data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
 
+/** 一个 asmr.one 搜索下钻目的地的排序/字幕/筛选：与发现根部、其他搜索目的地互不覆盖。 */
+data class OnlineSearchState(
+    val order: String = "release",
+    val subtitleOnly: Boolean = false,
+    val filters: OnlineFilters = OnlineFilters(),
+)
+
+/**
+ * 搜索目的地筛选状态的持有者（纯逻辑，可测）：按目的地 id 各一份，
+ * 首次打开时以调用方给的默认值（发现根部当前值快照）初始化，
+ * 之后改动只写自己那份，返回根部不污染发现排序/筛选。目的地移除后清理。
+ */
+class OnlineSearchStates {
+    private val states = mutableMapOf<Long, OnlineSearchState>()
+
+    fun peek(id: Long): OnlineSearchState? = states[id]
+
+    fun stateOf(id: Long, default: OnlineSearchState): OnlineSearchState =
+        states.getOrPut(id) { default }
+
+    fun update(id: Long, default: OnlineSearchState, transform: (OnlineSearchState) -> OnlineSearchState): OnlineSearchState {
+        val next = transform(stateOf(id, default))
+        states[id] = next
+        return next
+    }
+
+    fun close(id: Long) { states.remove(id) }
+}
+
 /**
  * 在线浏览 ViewModel（官方 UDF）：UiState 经 StateFlow 暴露，
  * 界面事件从这里的函数进入，数据与共享状态都在 Repository 层。
@@ -344,7 +373,19 @@ class OnlineViewModel(
 
     fun noteSearchQuery(id: Long, query: String) { searchQueries[id] = query }
     fun searchQueryOf(id: Long, fallback: String): String = searchQueries[id] ?: fallback
-    fun closeSearch(id: Long) { searchQueries.remove(id) }
+
+    // 搜索下钻目的地各自的排序/字幕/筛选（见 OnlineSearchStates）
+    private val searchStates = OnlineSearchStates()
+
+    fun peekSearchState(id: Long): OnlineSearchState? = searchStates.peek(id)
+
+    fun updateSearchState(id: Long, default: OnlineSearchState, transform: (OnlineSearchState) -> OnlineSearchState) =
+        searchStates.update(id, default, transform)
+
+    fun closeSearch(id: Long) {
+        searchQueries.remove(id)
+        searchStates.close(id)
+    }
 
     /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
     fun onlineReload() {
@@ -377,14 +418,28 @@ class OnlineViewModel(
     fun onlinePager(key: String, source: String, playlistId: String? = null): Flow<PagingData<OnlineWork>> =
         pagers.getOrPut(key) { buildPager(key, sourceOverride = source, playlistIdOverride = playlistId) }
 
-    /** 发现/搜索某个排序的缓存键：搜索词是目的地自己的，排序换成 [order]。 */
-    fun onlineKeyForOrder(order: String, query: String): String =
-        "d|$query|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}"
+    /**
+     * 发现/搜索某个排序的缓存键：搜索词、字幕、筛选都是目的地自己的
+     * （搜索下钻传自己那份，不读发现根部共享状态），排序换成 [order]。
+     */
+    fun onlineKeyForOrder(
+        order: String,
+        query: String,
+        subtitleOnly: Boolean = state.onlineSubtitleOnly,
+        filters: OnlineFilters = state.onlineFilters,
+    ): String = "d|$query|$order|$subtitleOnly|${filters.tokens()}"
 
     /** 发现/搜索某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
-    fun onlinePagerForOrder(order: String, query: String): Flow<PagingData<OnlineWork>> {
-        val key = onlineKeyForOrder(order, query)
-        return pagers.getOrPut(key) { buildPager(key, order, queryOverride = query) }
+    fun onlinePagerForOrder(
+        order: String,
+        query: String,
+        subtitleOnly: Boolean = state.onlineSubtitleOnly,
+        filters: OnlineFilters = state.onlineFilters,
+    ): Flow<PagingData<OnlineWork>> {
+        val key = onlineKeyForOrder(order, query, subtitleOnly, filters)
+        return pagers.getOrPut(key) {
+            buildPager(key, order, queryOverride = query, subtitleOverride = subtitleOnly, filtersOverride = filters)
+        }
     }
 
     /** 进度页某个分类的分页数据：HorizontalPager 每页一份，分类用该页的。 */
@@ -405,6 +460,8 @@ class OnlineViewModel(
         sourceOverride: String? = null,
         queryOverride: String? = null,
         playlistIdOverride: String? = null,
+        subtitleOverride: Boolean? = null,
+        filtersOverride: OnlineFilters? = null,
     ): Flow<PagingData<OnlineWork>> {
         val current = state
         // 指定排序时是发现/搜索 Pager 的某一页：来源按发现页算，排序与搜索词用该目的地的，
@@ -414,8 +471,12 @@ class OnlineViewModel(
             progressOverride != null -> "marks"
             else -> sourceOverride ?: current.onlineSource
         }
-        val (query, order, subtitle) = Triple(queryOverride ?: current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
-        val filters = current.onlineFilters
+        val (query, order, subtitle) = Triple(
+            queryOverride ?: current.onlineQuery,
+            orderOverride ?: current.onlineOrder,
+            subtitleOverride ?: current.onlineSubtitleOnly,
+        )
+        val filters = filtersOverride ?: current.onlineFilters
         val progress = progressOverride ?: current.onlineProgress
         val playlistId = playlistIdOverride ?: current.onlinePlaylist?.id
         return onlineRepo.pager(

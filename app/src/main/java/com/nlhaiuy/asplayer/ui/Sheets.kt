@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
@@ -24,11 +23,9 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -159,17 +156,13 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
         )
         Chips {
             listOf(15, 30, 60, 90).forEach {
-                FilterChip(
-                    current is SleepMode.After && current.durationMs == it * 60_000L,
-                    { playback.setSleepMinutes(it) },
-                    { Text("$it 分钟") },
-                )
+                SonaTab("$it 分钟", current is SleepMode.After && current.durationMs == it * 60_000L) {
+                    playback.setSleepMinutes(it)
+                }
             }
-            FilterChip(
-                current == SleepMode.EndOfTrack,
-                { playback.setSleep(SleepMode.EndOfTrack) },
-                { Text("播完当前") },
-            )
+            SonaTab("播完当前", current == SleepMode.EndOfTrack) {
+                playback.setSleep(SleepMode.EndOfTrack)
+            }
         }
         // 按钮常驻：点完就移除会丢失焦点，返回键要多按一次
         TextButton({ playback.setSleep(SleepMode.Off) }, ButtonDefaults.shapes(), enabled = current != SleepMode.Off) { Text("取消定时") }
@@ -183,10 +176,13 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
     TraceShown("播放列表面板")
     TraceList("播放列表", list)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        val state = playbackState.playerState
-        Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("播放队列 ${queue.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+    // 与其他底部弹窗共用 Sheet 壳（形状/底色/内边距/标题/关闭统一），列表自己滚动
+    Sheet(
+        title = "播放队列 ${queue.size}",
+        onDismiss = onDismiss,
+        scrollable = false,
+        headerActions = {
+            val state = playbackState.playerState
             IconButton(playback::toggleShuffle, IconButtonDefaults.shapes()) {
                 Icon(
                     Icons.Rounded.Shuffle,
@@ -206,13 +202,14 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
                     else MaterialTheme.colorScheme.outline,
                 )
             }
-        }
-        LazyColumn(Modifier.navigationBarsPadding(), state = list) {
+        },
+    ) {
+        LazyColumn(Modifier.weight(1f), state = list) {
             itemsIndexed(queue) { index, uri ->
                 val current = index == playbackState.playerState.queueIndex
                 Row(
                     Modifier.fillMaxWidth().clickable { playback.playQueueItem(index) }
-                        .padding(start = 20.dp, end = 8.dp),
+                        .padding(end = 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -230,4 +227,3 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
         }
     }
 }
-

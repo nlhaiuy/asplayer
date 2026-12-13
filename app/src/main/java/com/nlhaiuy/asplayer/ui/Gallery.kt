@@ -57,24 +57,19 @@ internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
     }
 }
 
-/** 全屏看图：左右翻页，双指缩放，双击放大或还原；返回键或右上角关闭。 */
+/** 全屏看图：左右翻页，双指缩放，双击放大或还原；返回键或右上角关闭。背景随主题。 */
 @Composable
 internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
-        TracePager("图片查看", pager)
-        TraceShown("图片查看")
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page -> ZoomableImage(urls[page.coerceIn(0, urls.lastIndex)]) }
-            Text(
-                "${pager.currentPage + 1} / ${urls.size}",
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp),
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            IconButton(onClose, Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
-                Icon(Icons.Rounded.Close, "关闭", tint = MaterialTheme.colorScheme.onSurface)
-            }
+    val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
+    TracePager("图片查看", pager)
+    TraceShown("图片查看")
+    FullscreenDialog(
+        onClose = onClose,
+        title = "${pager.currentPage + 1} / ${urls.size}",
+        titleStyle = MaterialTheme.typography.labelLarge,
+    ) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page ->
+            ZoomableImage(urls[page.coerceIn(0, urls.lastIndex)])
         }
     }
 }

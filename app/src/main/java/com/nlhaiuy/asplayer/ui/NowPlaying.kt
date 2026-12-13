@@ -342,6 +342,8 @@ private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modif
     ) {
         AnimatedContent(
             playing,
+            // 与页面下钻统一的时长/缓动/缩放（见 unifiedContentTransform）
+            transitionSpec = { unifiedContentTransform() },
             label = "playPause",
         ) {
             Icon(

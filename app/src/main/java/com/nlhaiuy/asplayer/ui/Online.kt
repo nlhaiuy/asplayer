@@ -128,6 +128,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import com.nlhaiuy.asplayer.OnlineSearchState
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -276,6 +277,32 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 搜索词：根部发现小分区用共享词，搜索下钻用目的地自己的词（嵌套互不覆盖）
     var committedQuery by rememberSaveable(mode.searchId) { mutableStateOf(mode.initialQuery) }
     val effectiveQuery = if (searching) committedQuery else state.onlineQuery
+    // 排序/字幕/筛选：搜索下钻用目的地自己那份（首次打开以发现根部当前值快照初始化，
+    // 之后改动只写自己那份并记回 ViewModel，嵌套搜索互不覆盖、返回不污染根部）；
+    // 根部发现小分区用共享状态。
+    var searchOrder by remember(mode.searchId) {
+        mutableStateOf(mode.searchId?.let { online.peekSearchState(it)?.order } ?: state.onlineOrder)
+    }
+    var searchSubtitle by remember(mode.searchId) {
+        mutableStateOf(mode.searchId?.let { online.peekSearchState(it)?.subtitleOnly } ?: state.onlineSubtitleOnly)
+    }
+    var searchFilters by remember(mode.searchId) {
+        mutableStateOf(mode.searchId?.let { online.peekSearchState(it)?.filters } ?: state.onlineFilters)
+    }
+    val effectiveOrder = if (searching) searchOrder else state.onlineOrder
+    val effectiveSubtitle = if (searching) searchSubtitle else state.onlineSubtitleOnly
+    val effectiveFilters = if (searching) searchFilters else state.onlineFilters
+    fun updateSearch(transform: (OnlineSearchState) -> OnlineSearchState) {
+        val id = mode.searchId ?: return
+        val next = online.updateSearchState(
+            id,
+            OnlineSearchState(searchOrder, searchSubtitle, searchFilters),
+            transform,
+        )
+        searchOrder = next.order
+        searchSubtitle = next.subtitleOnly
+        searchFilters = next.filters
+    }
     var text by rememberSaveable(mode.searchId) { mutableStateOf(effectiveQuery) }
     // 已经交给列表的关键字。根部外部改了关键字时输入框跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
@@ -321,11 +348,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
     // 发现排序/进度分类官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套
     val pagerState = rememberSyncedPagerState(
-        initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder },
+        initialPage = ORDERS.indexOfFirst { it.first == effectiveOrder },
         pageCount = ORDERS.size,
-        selectedIndex = ORDERS.indexOfFirst { it.first == state.onlineOrder },
+        selectedIndex = ORDERS.indexOfFirst { it.first == effectiveOrder },
         enabled = source == "discover",
-    ) { online.onlineFilter(order = ORDERS[it].first) }
+    ) {
+        if (searching) updateSearch { s -> s.copy(order = ORDERS[it].first) }
+        else online.onlineFilter(order = ORDERS[it].first)
+    }
     val marksPagerState = rememberSyncedPagerState(
         initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
         pageCount = PROGRESS.size,
@@ -401,11 +431,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             if (source != "lists") when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
-                    val on = state.onlineSubtitleOnly
-                    val toggle = { online.onlineFilter(subtitleOnly = !on) }
+                    val on = effectiveSubtitle
+                    val toggle = {
+                        if (searching) updateSearch { s -> s.copy(subtitleOnly = !on) }
+                        else online.onlineFilter(subtitleOnly = !on)
+                    }
                     if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
                     else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Subtitles, "只看有字幕") }
-                    val n = state.onlineFilters.count
+                    val n = effectiveFilters.count
                     IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
                         BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
                             Icon(
@@ -445,8 +478,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             // 都是纵向手势，与 Pager 的横向滑动不冲突
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val order = ORDERS[page].first
-                val pageKey = online.onlineKeyForOrder(order, effectiveQuery)
-                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order, effectiveQuery) }
+                val pageKey = online.onlineKeyForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
+                val pagePaging = remember(pageKey, state.pagerEpoch) {
+                    online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
+                }
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
                     WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
@@ -497,7 +532,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     })
     }
     if (account) AccountSheet(online) { account = false }
-    if (filterSheet) FilterSheet(online) { filterSheet = false }
+    if (filterSheet) FilterSheet(effectiveFilters, { next ->
+        if (searching) updateSearch { s -> s.copy(filters = next) }
+        else online.onlineFilter(filters = next)
+    }) { filterSheet = false }
     if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }
 }
 
@@ -560,32 +598,32 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
 
 /** 筛选：改一项就立即生效，列表在后面刷新；字幕、评分、销量、时长、分级都用站内搜索语法实现，可与关键字叠加。 */
 @Composable
-private fun FilterSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
-    val state by online.uiState.collectAsStateWithLifecycle()
-    val f = state.onlineFilters
+private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters) -> Unit, onDismiss: () -> Unit) {
+    // 筛选值由调用方按目的地传入：根部是共享状态，搜索下钻是目的地自己那份
+    val f = filters
     Sheet("筛选", onDismiss) {
         FilterGroup(
             "评分",
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
             f.rate,
             custom = CustomInput("评分 0-5", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
-        ) { online.onlineFilter(filters = f.copy(rate = it)) }
+        ) { onFiltersChange(f.copy(rate = it)) }
         FilterGroup(
             "销量",
             OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: "不限") },
             f.sell,
             custom = CustomInput("销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
-        ) { online.onlineFilter(filters = f.copy(sell = it)) }
+        ) { onFiltersChange(f.copy(sell = it)) }
         FilterGroup(
             "时长",
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: "不限") },
             f.durationMin,
             custom = CustomInput("时长（分钟）", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
-        ) { online.onlineFilter(filters = f.copy(durationMin = it)) }
-        FilterGroup("分级", OnlineFilters.AGES, f.age) { online.onlineFilter(filters = f.copy(age = it)) }
+        ) { onFiltersChange(f.copy(durationMin = it)) }
+        FilterGroup("分级", OnlineFilters.AGES, f.age) { onFiltersChange(f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.material3.OutlinedButton(
-                { online.onlineFilter(filters = OnlineFilters()) }, ButtonDefaults.shapes(),
+                { onFiltersChange(OnlineFilters()) }, ButtonDefaults.shapes(),
                 Modifier.weight(1f),
                 enabled = f.count > 0) { Text("重置") }
             Button(onDismiss, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
@@ -837,8 +875,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(work.title, Modifier.weight(1f).padding(top = 2.dp).copyable(work.title), style = MaterialTheme.typography.titleMedium)
+                DetailTitleRow(work.title) {
                     IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
@@ -864,48 +901,37 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     }
                     work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Button(
-                    { groups?.firstOrNull()?.let { online.playOnline(work, it, 0) } }, ButtonDefaults.shapes(),
-                    Modifier.fillMaxWidth().height(44.dp),
-                    enabled = !groups.isNullOrEmpty()) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Text("播放")
+                DetailPlayButton(enabled = !groups.isNullOrEmpty()) {
+                    groups?.firstOrNull()?.let { online.playOnline(work, it, 0) }
                 }
                 AccountActions(online, work)
                 // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
-                val series = detail?.info?.series
-                if (work.circle != null || work.voices.isNotEmpty() || series != null) {
-                    DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = online.pillActions("circle", c, work.circleId.orEmpty())) { search("\$circle:$c\$") } }
-                            work.voices.forEach { v ->
-                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { search("\$va:$v\$") }
-                            }
-                            detail?.info?.let { i ->
-                                i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) }
-                                }
-                            }
+                DetailChipsSection("社团 | 声优", buildList {
+                    work.circle?.let { c ->
+                        add(DetailChip(c, "circle", actions = online.pillActions("circle", c, work.circleId.orEmpty())) { search("\$circle:$c\$") })
+                    }
+                    work.voices.forEach { v ->
+                        add(DetailChip(v, "va", actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { search("\$va:$v\$") })
+                    }
+                    detail?.info?.let { i ->
+                        i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
+                            add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                         }
                     }
-                }
+                })
                 detail?.info?.let { i ->
                     SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> openSeries(online, navigator, other) }
                 }
-                if (work.editions.isNotEmpty()) {
-                    DetailSection("其他语言") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.editions.forEach { (label, id) -> Pill(label) { navigator.openOnlineWork(id) } }
-                        }
-                    }
-                }
-                if (work.tags.isNotEmpty()) {
-                    DetailSection("标签") {
-                        TagFlow(work.tags, work.lowTags, { online.pillActions("tag", work.tagKeys[it] ?: it, work.tagIds[work.tagKeys[it] ?: it].orEmpty()) }) {
-                            search("\$tag:${work.tagKeys[it] ?: it}\$")
-                        }
-                    }
-                }
+                DetailChipsSection("其他语言", work.editions.map { (label, id) ->
+                    DetailChip(label) { navigator.openOnlineWork(id) }
+                })
+                DetailChipsSection("标签", work.tags.map { tag ->
+                    DetailChip(
+                        tag,
+                        dim = tag in work.lowTags,
+                        actions = online.pillActions("tag", work.tagKeys[tag] ?: tag, work.tagIds[work.tagKeys[tag] ?: tag].orEmpty()),
+                    ) { search("\$tag:${work.tagKeys[tag] ?: tag}\$") }
+                })
                 // 插画：作者名在上，作品文件里的插画缩略图在下；站内没有作者数据，点作者改去 DLsite 按创作者搜索
                 val illustrators = detail?.info?.illust.orEmpty()
                 val images = detail?.images.orEmpty()
@@ -924,81 +950,58 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         }
         when {
             detail?.error != null -> item {
-                Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Hint(detail.error.orEmpty())
-                    Button({ online.openOnlineWork(work) }, ButtonDefaults.shapes()) { Text("重试") }
-                }
+                DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
             }
             groups == null -> Unit
-            groups.isEmpty() -> item { Hint("这部作品没有可播放的音频") }
+            groups.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             else -> groups.forEach { group ->
                 val closed = collapsed[group.path] != false
                 item(key = "h:${group.path}") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                            .clickable { collapsed[group.path] = !closed }
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            (group.path.ifEmpty { if (group.video) "视频" else "音频" }.replace("/", " / ") + " · ${group.tracks.size}"),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(if (closed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess, null)
-                    }
+                    DirectoryGroupHeader(
+                        group.path.ifEmpty { if (group.video) "视频" else "音频" }.replace("/", " / ") + " · ${group.tracks.size}",
+                        open = !closed,
+                    ) { collapsed[group.path] = !closed }
                 }
                 if (!closed) {
                     items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
                         val finished = !playing && track.uri in state.finishedTracks
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .background(if (playing) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { online.playOnline(work, group, index) }
-                                .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 已听标记占左侧图标位（打勾替代音符），右侧只留字幕图标，不挤在一起
-                            Icon(
-                                when {
-                                    playing -> Icons.Rounded.GraphicEq
-                                    finished -> Icons.Rounded.CheckCircle
-                                    group.video -> Icons.Rounded.PlayArrow
-                                    else -> Icons.Rounded.MusicNote
-                                },
-                                if (finished) "已听" else null,
-                                tint = if (playing || finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                Text(
-                                    track.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val line = listOfNotNull(
-                                    track.fileName.substringAfterLast('.', "").uppercase().takeIf { it.isNotEmpty() },
-                                    track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-                                    "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
-                                ).joinToString(" · ")
-                                if (line.isNotEmpty()) {
-                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            if (track.subtitleUri != null) {
+                        val line = listOfNotNull(
+                            track.fileName.substringAfterLast('.', "").uppercase().takeIf { it.isNotEmpty() },
+                            track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
+                            "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
+                        ).joinToString(" · ")
+                        DirectoryTrackRow(
+                            title = track.title,
+                            subtitle = line.ifEmpty { null },
+                            titleStyle = MaterialTheme.typography.bodyLarge,
+                            // 已听标题变灰，右侧只留字幕图标
+                            titleColor = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            containerColor = if (playing) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            leading = {
+                                // 已听标记占左侧图标位（打勾替代音符），不与字幕图标挤在一起
                                 Icon(
-                                    Icons.Rounded.Subtitles, "有字幕",
-                                    Modifier.padding(start = 8.dp).size(20.dp),
-                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    when {
+                                        playing -> Icons.Rounded.GraphicEq
+                                        finished -> Icons.Rounded.CheckCircle
+                                        group.video -> Icons.Rounded.PlayArrow
+                                        else -> Icons.Rounded.MusicNote
+                                    },
+                                    if (finished) "已听" else null,
+                                    tint = if (playing || finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
-                        }
+                            },
+                            trailing = {
+                                if (track.subtitleUri != null) {
+                                    Icon(
+                                        Icons.Rounded.Subtitles, "有字幕",
+                                        Modifier.padding(start = 8.dp).size(20.dp),
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                }
+                            },
+                        ) { online.playOnline(work, group, index) }
                     }
                 }
             }
@@ -1078,7 +1081,16 @@ private fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, te
         androidx.compose.material3.FilterChip(
             selected = active,
             onClick = onClick,
-            label = { Text(text) },
+            label = { Text(text, style = TabTokens.labelStyle) },
+            modifier = Modifier.height(TabTokens.height),
+            shape = TabTokens.shape,
+            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                containerColor = TabTokens.unselectedContainer,
+                labelColor = TabTokens.unselectedContent,
+                selectedContainerColor = TabTokens.selectedContainer,
+                selectedLabelColor = TabTokens.selectedContent,
+            ),
+            border = null,
             leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) },
         )
     }

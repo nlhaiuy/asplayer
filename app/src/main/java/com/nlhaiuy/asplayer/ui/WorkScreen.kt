@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -137,8 +138,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(entry.title, Modifier.weight(1f).padding(top = 2.dp).copyable(entry.title), style = MaterialTheme.typography.titleMedium)
+                DetailTitleRow(entry.title) {
                     entry.code?.let { code ->
                         IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
@@ -151,12 +151,9 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     "${entry.work.tracks.size} 个音频",
                     entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                 ).joinToString(" · ")
-                Text(facts, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DetailMetaText(facts)
 
-                Button({ playback.resumeWork(entry) }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(44.dp)) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Text("播放")
-                }
+                DetailPlayButton { playback.resumeWork(entry) }
 
                 if (onlineInfo) {
                     val code = entry.code.orEmpty()
@@ -181,17 +178,13 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         }
                     }
                 }
-                if (entry.circle != null || entry.voices.isNotEmpty() || info?.series != null) {
-                    DetailSection("社团 | 声优") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entry.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = favAction(online, "circle", c)) { search(c) } }
-                            entry.voices.forEach { v -> Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = favAction(online, "va", v)) { search(v) } }
-                            info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                                Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) }
-                            }
-                        }
+                DetailChipsSection("社团 | 声优", buildList {
+                    entry.circle?.let { c -> add(DetailChip(c, "circle", actions = favAction(online, "circle", c)) { search(c) }) }
+                    entry.voices.forEach { v -> add(DetailChip(v, "va", actions = favAction(online, "va", v)) { search(v) }) }
+                    info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
+                        add(DetailChip("系列 $s", "series", actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                     }
-                }
+                })
                 info?.let { i ->
                     SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
                         // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
@@ -200,7 +193,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-                    DetailSection("标签") { TagFlow(tags) { search(it) } }
+                    DetailChipsSection("标签", tags.map { tag -> DetailChip(tag) { search(tag) } })
                 }
                 info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> IllustSection("插画", names, ::search) }
                 info?.intro?.let {
@@ -246,22 +239,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 // 只显示作品目录以下的部分，如 “mp3 / SEなし”
                 val relative = path.substringAfter(entry.work.folderName, path).trim('/')
                 val formats = tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/")
-                androidx.compose.foundation.layout.Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                        .clickable { opened[path] = !open }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else "") + " · ${tracks.size}",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
-                }
+                DirectoryGroupHeader(
+                    relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else "") + " · ${tracks.size}",
+                    open,
+                ) { opened[path] = !open }
             }
             if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
                 TrackItem(library, playback, tracks, index, showCover = false)
@@ -287,108 +268,18 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
 
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-internal fun Pill(
-    text: String,
-    color: androidx.compose.ui.graphics.Color? = null,
-    dim: Boolean = false,
-    /** 文字前面的小图标，见 [kindIcon]。 */
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    /** 长按菜单里除“复制”外的操作。 */
-    actions: List<Pair<String, () -> Unit>> = emptyList(),
-    onClick: () -> Unit,
-) {
-    val container = color ?: kindContainer("tag")
-    val copy = rememberCopier()
-    var menu by remember { mutableStateOf(false) }
-    // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        Box {
-            // 按 Material 3 的 Chip 规格：高 32dp、8dp 圆角、labelLarge 文字
-            Surface(
-                modifier = Modifier.heightIn(min = androidx.compose.material3.AssistChipDefaults.Height),
-                shape = androidx.compose.material3.AssistChipDefaults.shape,
-                color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
-                contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                else MaterialTheme.colorScheme.contentColorFor(container),
-                border = if (dim) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-            ) {
-                Box(
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = { if (actions.isEmpty()) copy(text) else menu = true })
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (icon != null) Icon(icon, null, Modifier.size(16.dp))
-                        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                }
-            }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("复制") }, { menu = false; copy(text) })
-                actions.forEach { (label, action) -> DropdownMenuItem({ Text(label) }, { menu = false; action() }) }
-            }
-        }
-    }
-}
-
 private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
     listOf((if (online.isFavorite(kind, name)) "取消收藏" else "收藏") to { online.toggleFavorite(kind, name) })
-
-/** 详情页的分段：小标题加内容。 */
-@Composable
-internal fun DetailSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        content()
-    }
-}
-
-/** 标签自动换行，全部展开；被踩较多的淡色显示。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun TagFlow(
-    tags: List<String>,
-    dim: Set<String> = emptySet(),
-    actions: (String) -> List<Pair<String, () -> Unit>> = { emptyList() },
-    onClick: (String) -> Unit,
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        tags.forEach { tag -> Pill(tag, dim = tag in dim, actions = actions(tag)) { onClick(tag) } }
-    }
-}
-
-/** “插画”一栏：标题和插画作者排在同一行，下面接 [content]（插画缩略图等）。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun IllustSection(title: String, names: List<String>, onName: (String) -> Unit, content: @Composable () -> Unit = {}) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.padding(end = 2.dp), style = MaterialTheme.typography.titleSmall)
-            names.forEach { name -> Pill(name, kindContainer("illust"), icon = kindIcon("illust")) { onName(name) } }
-        }
-        content()
-    }
-}
 
 @Composable
 private fun DocumentViewer(library: LibraryViewModel, extra: Extra, onClose: () -> Unit) {
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(extra.uri) { lines = library.readText(extra.uri)?.lines() ?: listOf("无法读取此文件") }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(16.dp)) {
-                TextButton(onClose, ButtonDefaults.shapes()) { Text("关闭") }
-                Text(extra.name, style = MaterialTheme.typography.titleMedium)
-                LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
-                    items(lines.orEmpty()) { Text(it) }
-                }
-            }
+    FullscreenDialog(onClose = onClose, title = extra.name) {
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 16.dp),
+        ) {
+            items(lines.orEmpty()) { Text(it) }
         }
     }
 }

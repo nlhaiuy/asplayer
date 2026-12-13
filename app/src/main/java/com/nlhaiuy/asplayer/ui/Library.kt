@@ -457,59 +457,51 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         finished -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
-    Row(
-        Modifier.fillMaxWidth().clickable { playback.play(list, index) }
-            .padding(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showCover) {
-            Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
-        } else {
-            Text(
-                "${index + 1}",
-                Modifier.width(32.dp),
-                style = MaterialTheme.typography.titleSmall,
-                color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-        Column(Modifier.weight(1f).padding(start = if (showCover) 16.dp else 12.dp)) {
-            Text(
-                track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = accent,
-                maxLines = if (showCover) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                details,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box {
-            IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(
-                    { Text("下一首播放") },
-                    { playback.playNext(track); menu = false },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
-                )
-                DropdownMenuItem(
-                    { Text("加入队列") },
-                    { playback.addToQueue(track); menu = false },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                )
-                DropdownMenuItem(
-                    { Text("歌曲信息") },
-                    { info = true; menu = false },
-                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+    // 与在线/站点目录行共用 DirectoryTrackRow；本地保留封面/序号与菜单，样式不变
+    DirectoryTrackRow(
+        title = track.title,
+        subtitle = details.ifEmpty { null },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        titleColor = accent,
+        contentPadding = PaddingValues(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        titlePadding = PaddingValues(start = if (showCover) 16.dp else 12.dp),
+        titleMaxLines = if (showCover) 1 else 2,
+        leading = {
+            if (showCover) {
+                Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
+            } else {
+                Text(
+                    "${index + 1}",
+                    Modifier.width(32.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
-        }
-    }
+        },
+        trailing = {
+            Box {
+                IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(
+                        { Text("下一首播放") },
+                        { playback.playNext(track); menu = false },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+                    )
+                    DropdownMenuItem(
+                        { Text("加入队列") },
+                        { playback.addToQueue(track); menu = false },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+                    )
+                    DropdownMenuItem(
+                        { Text("歌曲信息") },
+                        { info = true; menu = false },
+                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                    )
+                }
+            }
+        },
+    ) { playback.play(list, index) }
     if (info) TrackInfoSheet(library, track) { info = false }
 }
 
