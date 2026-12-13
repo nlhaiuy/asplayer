@@ -161,7 +161,7 @@ private val ORDERS = listOf(
 @Composable
 internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
     LaunchedEffect(key) { online.applyOnlineList(key.source, key.query, key.progress, key.search) }
-    OnlineScreen(online, navigator, onSettings)
+    OnlineScreen(online, navigator, key, onSettings)
 }
 
 /** asmr.one 作品详情目的地：按 id 加载，数据不匹配才请求。 */
@@ -224,7 +224,7 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettings: () -> Unit) {
+private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
     // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
@@ -246,11 +246,11 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
     var filterSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
-    val key = state.onlineKey
+    val listKey = state.onlineKey
     val discover = state.onlineSource == "discover"
     // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = if (discover || state.onlineSource == "marks") null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
+    val paging = if (discover || state.onlineSource == "marks") null else listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
@@ -271,13 +271,13 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder },
         pageCount = ORDERS.size,
         selectedIndex = ORDERS.indexOfFirst { it.first == state.onlineOrder },
-        enabled = discover,
+        enabled = key.source == "discover",
     ) { online.onlineFilter(order = ORDERS[it].first) }
     val marksPagerState = rememberSyncedPagerState(
         initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
         pageCount = PROGRESS.size,
         selectedIndex = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
-        enabled = state.onlineSource == "marks",
+        enabled = key.source == "marks",
     ) {
         // 分类是页内 Pager 状态，不是导航目的地：只切状态，不换目的地键，
         // 否则每次切换都触发导航转场、页面移除重组（日志 showTop 同一目的地反复 + 掉帧）
@@ -336,7 +336,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     Tile(label, icon, tileShape) {
                         when {
                             source != "discover" && source != "history" && state.account == null -> account = true
-                            else -> { online.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source)) }
+                            else -> { online.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source, progress = state.onlineProgress)) }
                         }
                     }
                 },
@@ -436,7 +436,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                     else -> "没有找到作品"
                 },
             )
-            else -> WorkGrid(online, navigator, key, paging, collapse) { listRef = it }
+            else -> WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
         }
     })
     }

@@ -338,11 +338,12 @@ class OnlineViewModel(
 
     /** 在线列表目的地进入时按参数对齐状态（来源、搜索词、进度、搜索框）。 */
     fun applyOnlineList(source: String, query: String, progress: String, search: Boolean) {
-        // 进度分类是页内 Pager 状态、不进目的地键：已在进度页时键里的旧分类不能覆盖当前分类
-        // （从作品页返回时 effect 重跑就会把分类打回进入时的那个）
-        val keepProgress = source == "marks" && state.onlineSource == "marks"
-        if (state.onlineSource != source || (!keepProgress && state.onlineProgress != progress)) {
-            onlineShow(source, if (keepProgress) state.onlineProgress else progress, playlist = if (source == "playlist") state.onlinePlaylist else null)
+        // 进度分类是进度分区的页内 Pager 状态，各分区各自保留：目的地键里的
+        // progress 只是默认值（快捷卡片切换不带分类），任何分区切换都不能拿它
+        // 覆盖当前分类——切到发现/列表时 onlineShow 顺手重置，回到进度就被打回 0，
+        // 还与旧 Pager 状态冲突动画。发现排序同理只存在状态里、不进键，不受影响。
+        if (state.onlineSource != source) {
+            onlineShow(source, state.onlineProgress, playlist = if (source == "playlist") state.onlinePlaylist else null)
         }
         if (state.onlineQuery != query) onlineFilter(query = query)
         setSearchOpen(search)
