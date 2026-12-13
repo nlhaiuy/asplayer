@@ -1,7 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -70,7 +69,8 @@ internal const val DETAIL_FADE_MS = 200
 /** 进入详情页：淡入盖在列表上，列表保持不透明垫底。 */
 internal fun detailEnterTransform() = ContentTransform(
     fadeIn(tween(DETAIL_FADE_MS, easing = LinearEasing)),
-    ExitTransition.KeepUntilTransitionsFinished,
+    // 列表透明度保持 1，停留到封面飞到位
+    fadeOut(tween(TRANSITION_MS), targetAlpha = 1f),
 )
 
 /** 从详情页返回：详情页淡出，下面的列表保持不动。手势返回时 [durationMs] 取整段时长以便跟手。 */
