@@ -401,12 +401,14 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
             else -> "A-B 循环：清除"
         }
         item {
-            ToolbarTooltip(label) {
+            // animateWidth 是父布局数据，必须挂在 ButtonGroup 的直接子项上；
+            // 挂在 TooltipBox 里面的按钮上，按钮组看不到，扩张效果就没了
+            ToolbarTooltip(label, Modifier.animateWidth(sources[2])) {
                 FilledIconToggleButton(
                     loop.startMs != null,
                     { playback.cycleAbLoop() },
                     IconButtonDefaults.toggleableShapes(),
-                    Modifier.animateWidth(sources[2]).semantics { contentDescription = label },
+                    Modifier.semantics { contentDescription = label },
                     interactionSource = sources[2],
                 ) {
                     Text(
@@ -423,11 +425,12 @@ private fun Toolbar(playback: PlaybackViewModel, onPanel: (Panel) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ToolbarTooltip(label: String, content: @Composable () -> Unit) {
+private fun ToolbarTooltip(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
+        modifier = modifier,
     ) { content() }
 }
 
@@ -440,7 +443,8 @@ private fun ToolbarToggle(
     modifier: Modifier,
     onChange: (Boolean) -> Unit,
 ) {
-    ToolbarTooltip(label) {
-        FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes(), modifier, interactionSource = source) { Icon(icon, label) }
+    // modifier（含 animateWidth）挂到 TooltipBox 这个直接子项上，按钮组才能扩张/压缩
+    ToolbarTooltip(label, modifier) {
+        FilledIconToggleButton(checked, onChange, IconButtonDefaults.toggleableShapes(), interactionSource = source) { Icon(icon, label) }
     }
 }
