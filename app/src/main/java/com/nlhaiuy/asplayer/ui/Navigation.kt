@@ -1,56 +1,39 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavBackStack
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 
 /**
- * 全部返回路径统一 Jetpack Compose 预测性返回：
- * 页内返回（搜索/分类/目录上级/歌词/栈底回首页）用 PredictiveBackHandler，
- * enabled 仅在确需拦截时为 true，不无条件拦截（否则系统禁用预览）；
- * progress 实时驱动回调，确认完成才执行动作，取消（CancellationException）
- * 回弹到 0 并留在当前页。页面级返回由 NavDisplay 的 onBack 弹栈，
- * 其内置回调同属 Compose 机制；Manifest 已开 enableOnBackInvokedCallback。
+ * 全部返回手势统一 Navigation 3 内置机制（NavigationEvent）：
+ * 页面级返回由 NavDisplay 内置手势弹栈；页内回退（搜索/分类/目录上级/
+ * 歌词/栈底回首页）用 NavigationBackHandler，enabled 仅确需拦截时为 true，
+ * 手势完成才执行动作、取消留在当前页。不自定义转场与手势进度动画。
  */
 @Composable
-internal fun PredictiveBack(
+internal fun Nav3Back(
     enabled: Boolean = true,
-    onProgress: (Float) -> Unit = {},
     onBack: () -> Unit,
 ) {
-    PredictiveBackHandler(enabled = enabled) { progress ->
-        runPredictiveBack(progress, onProgress, onBack)
-    }
-}
-
-/** 手势进度实时回调；确认完成才执行返回动作；取消回弹进度到 0、不执行。 */
-internal suspend fun runPredictiveBack(
-    progress: Flow<*>,
-    onProgress: (Float) -> Unit = {},
-    onBack: () -> Unit,
-) {
-    try {
-        progress.collect { event ->
-            (event as? androidx.activity.BackEventCompat)?.progress?.let(onProgress)
-            (event as? Float)?.let(onProgress)
-        }
-        onProgress(1f)
-        onBack()
-    } catch (_: CancellationException) {
-        onProgress(0f)
-    }
+    val state = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = state,
+        isBackEnabled = enabled,
+        onBackCancelled = {},
+        onBackCompleted = onBack,
+    )
 }
 
 /** Navigation 3 目的地。没有底栏：音声库是首页，其余页面叠在其上，返回就是逐层弹栈。 */

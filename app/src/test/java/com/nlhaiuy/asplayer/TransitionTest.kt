@@ -1,35 +1,28 @@
 package com.nlhaiuy.asplayer
 
-import com.nlhaiuy.asplayer.ui.runPredictiveBack
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.runBlocking
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import com.nlhaiuy.asplayer.ui.LibraryKey
+import com.nlhaiuy.asplayer.ui.Navigator
+import com.nlhaiuy.asplayer.ui.OnlineKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 预测性返回回归：转场用 Navigation 3 官方默认（不手配缩放参数），
- * 页内返回手势确认完成才执行动作，取消留在当前页。
+ * 返回手势统一 Navigation 3 内置机制：页面返回 NavDisplay 弹栈、
+ * 页内回退 NavigationBackHandler 完成才执行；栈底回首页规则回归。
  */
 class TransitionTest {
     @Test
-    fun predictiveBackRunsActionOnlyOnCompletion() = runBlocking {
-        var actions = 0
-        runPredictiveBack(flow { emit(0.5f); emit(1f) }) { actions++ }
-        assertEquals(1, actions)
-    }
-
-    @Test
-    fun predictiveBackCancelKeepsCurrentPage() = runBlocking {
-        var actions = 0
-        runPredictiveBack(flow<Float> { emit(0.3f); throw CancellationException() }) { actions++ }
-        assertEquals(0, actions)
-    }
-
-    @Test
-    fun predictiveBackProgressDrivesAndReboundsOnCancel() = runBlocking {
-        val seen = mutableListOf<Float>()
-        runPredictiveBack(flow<Float> { emit(0.3f); emit(0.6f); throw CancellationException() }, seen::add) {}
-        assertEquals(listOf(0.3f, 0.6f, 0f), seen)
+    fun rootBackGoesHomeOnlyFromNonLocal() {
+        val stacks = mapOf(
+            "local" to NavBackStack<NavKey>(LibraryKey),
+            "asmr" to NavBackStack<NavKey>(OnlineKey()),
+        )
+        val navigator = Navigator(stacks, "asmr")
+        assertEquals("local", navigator.rootBackTarget)
+        assertEquals("local", navigator.backToHome())
+        assertNull(navigator.rootBackTarget)
     }
 }

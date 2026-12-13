@@ -140,8 +140,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
         library.setQuery("")
         searching = false
     }
-    PredictiveBack(enabled = searchOpen) { closeSearch() }
-    PredictiveBack(enabled = !searchOpen && shelf != "all") { shelf = "all" }
+    Nav3Back(enabled = searchOpen) { closeSearch() }
+    Nav3Back(enabled = !searchOpen && shelf != "all") { shelf = "all" }
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()

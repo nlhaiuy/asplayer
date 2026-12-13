@@ -3,11 +3,6 @@ package com.nlhaiuy.asplayer.ui
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -142,7 +137,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             }
 
             if (lyrics) {
-                PredictiveBack(enabled = lyrics) { lyrics = false }
+                Nav3Back(enabled = lyrics) { lyrics = false }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(playback, library) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
@@ -328,7 +323,6 @@ private fun Transport(playback: PlaybackViewModel) {
 /** 暂停时为淡色圆形，播放时为实色圆形；按下时短暂收成圆角。 */
 @Composable
 private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modifier: Modifier, onToggle: () -> Unit) {
-    val motion = MaterialTheme.motionScheme
     FilledIconToggleButton(
         checked = playing,
         onCheckedChange = { onToggle() },
@@ -348,10 +342,6 @@ private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modif
     ) {
         AnimatedContent(
             playing,
-            transitionSpec = {
-                (scaleIn(motion.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(motion.fastEffectsSpec()))
-                    .togetherWith(scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f) + fadeOut(motion.fastEffectsSpec()))
-            },
             label = "playPause",
         ) {
             Icon(

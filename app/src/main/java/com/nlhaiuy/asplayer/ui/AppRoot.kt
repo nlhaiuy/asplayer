@@ -108,7 +108,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 栈底系统返回：官方多底栈规则回首页本地，不回上一个站点
     // （asmr 栈底返回曾跳 jp/a18）；已在本地不拦截、按系统默认退出。
     // 栈内返回由 NavDisplay 弹本栈。
-    PredictiveBack(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
+    Nav3Back(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
         navigator.backToHome()?.let { online.selectSource(it) }
     }
 

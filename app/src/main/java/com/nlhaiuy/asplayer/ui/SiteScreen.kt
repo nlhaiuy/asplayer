@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    PredictiveBack(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
+    Nav3Back(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
     SiteList(online, browse, navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
