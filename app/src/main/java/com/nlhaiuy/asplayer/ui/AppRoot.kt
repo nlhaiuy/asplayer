@@ -59,15 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -84,39 +75,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
-
-internal const val TRANSITION_MS = 300
-
-/** 淡入淡出错开：旧页面在前 35% 淡完，新页面之后才淡入，两层文字不同时可见。 */
-internal const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
-internal const val FADE_IN_MS = TRANSITION_MS - FADE_OUT_MS
-
-/** 进入下级：新页面从 [FORWARD_ENTER_SCALE] 放大到位，旧页面放大到 [FORWARD_EXIT_SCALE]。 */
-internal const val FORWARD_ENTER_SCALE = 0.8f
-internal const val FORWARD_EXIT_SCALE = 1.1f
-
-/** 返回：新页面从 [POP_ENTER_SCALE] 缩小到位；旧页面按钮返回与手势返回的终点不同。 */
-internal const val POP_ENTER_SCALE = 1.1f
-internal const val POP_EXIT_SCALE = 0.8f
-internal const val PREDICTIVE_EXIT_SCALE = 0.9f
-
-/** 全应用转场统一缓动（页面下钻、文件夹共用）。 */
-internal val TRANSITION_EASING = FastOutSlowInEasing
-
-/** 手势返回的缩放缓动，取自 Android 预测性返回设计规范。 */
-private val PREDICTIVE_EASING = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-
-private fun zoomFadeThrough(enterFrom: Float, exitTo: Float, easing: Easing = TRANSITION_EASING) = ContentTransform(
-    targetContentEnter = scaleIn(tween(TRANSITION_MS, easing = easing), initialScale = enterFrom) +
-        fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = LinearEasing)),
-    initialContentExit = scaleOut(tween(TRANSITION_MS, easing = easing), targetScale = exitTo) +
-        fadeOut(tween(FADE_OUT_MS, easing = LinearEasing)),
-)
-
-/** 下钻与返回的统一转场，页面与文件夹列表共用。 */
-internal fun unifiedContentTransform(back: Boolean): ContentTransform =
-    if (back) zoomFadeThrough(POP_ENTER_SCALE, POP_EXIT_SCALE)
-    else zoomFadeThrough(FORWARD_ENTER_SCALE, FORWARD_EXIT_SCALE)
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
@@ -156,6 +114,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
     // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
     val instantTransition = navigator.instantTransition
+    val motion = MaterialTheme.motionScheme
     LaunchedEffect(navigator.topLevel, navigator.top) {
         if (instantTransition) navigator.clearInstantTransition()
     }
@@ -184,22 +143,19 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             // 立刻清会让正在缩小的页面变空白。清理延后到 onPop（页面离开组合后）。
                             navigator.popTop()
                         },
-                        // 缩放加错开的淡入淡出，时长 300ms（Navigation 3 默认约 700ms，偏慢）。
-                        // 手势返回时 NavDisplay 按手势进度 seek：松手取消沿原路弹回。
+                        // 转场定义见 Transitions.kt
                         transitionSpec = {
                             // 同级四分区切换：无转场
                             if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(back = false)
+                            else unifiedContentTransform(motion, back = false)
                         },
                         popTransitionSpec = {
                             // 弹回分区根会被 NavDisplay 判定为返回（新栈是旧栈前缀），
                             // 走的是这里而不是 transitionSpec，同样要按无转场处理
                             if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(back = true)
+                            else unifiedContentTransform(motion, back = true)
                         },
-                        predictivePopTransitionSpec = {
-                            zoomFadeThrough(POP_ENTER_SCALE, PREDICTIVE_EXIT_SCALE, PREDICTIVE_EASING)
-                        },
+                        predictivePopTransitionSpec = { predictiveBackTransform() },
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),

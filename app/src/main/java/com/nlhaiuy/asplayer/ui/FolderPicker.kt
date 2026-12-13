@@ -178,12 +178,15 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
             Breadcrumbs(volume, path) { path = it }
         }
 
+        val motion = MaterialTheme.motionScheme
         AnimatedContent(
             targetState = listing,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            // 与页面下钻统一的转场；目标是当前目录的上级时按返回方向播放
+            // 与页面下钻统一的转场；层级变浅按返回方向播放，层级深的画在上层
             transitionSpec = {
-                unifiedContentTransform(back = initialState?.first?.startsWith("${targetState?.first}/") == true)
+                val from = initialState?.first?.count { it == '/' } ?: 0
+                val to = targetState?.first?.count { it == '/' } ?: 0
+                unifiedContentTransform(motion, back = to < from).apply { targetContentZIndex = to.toFloat() }
             },
             contentKey = { it?.first },
             label = "folder",

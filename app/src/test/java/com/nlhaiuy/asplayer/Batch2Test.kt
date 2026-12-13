@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.core.SiteDetail
@@ -10,13 +9,6 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTab
 import com.nlhaiuy.asplayer.data.Site
 import com.nlhaiuy.asplayer.data.SiteListState
-import com.nlhaiuy.asplayer.ui.FORWARD_ENTER_SCALE
-import com.nlhaiuy.asplayer.ui.FORWARD_EXIT_SCALE
-import com.nlhaiuy.asplayer.ui.POP_ENTER_SCALE
-import com.nlhaiuy.asplayer.ui.POP_EXIT_SCALE
-import com.nlhaiuy.asplayer.ui.PREDICTIVE_EXIT_SCALE
-import com.nlhaiuy.asplayer.ui.TRANSITION_EASING
-import com.nlhaiuy.asplayer.ui.TRANSITION_MS
 import com.nlhaiuy.asplayer.ui.TabTokens
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第二批界面组件统一回归：站点真分页、搜索筛选独立、页签令牌、转场参数。 */
+/** 第二批界面组件统一回归：站点真分页、搜索筛选独立、页签令牌。 */
 class Batch2Test {
 
     private class FakeSite : Site {
@@ -147,16 +139,9 @@ class Batch2Test {
     }
 
     @Test
-    fun tabTokensAndTransitionParametersAreUnified() {
+    fun tabTokensAreUnified() {
         assertEquals(32.dp, TabTokens.height)
         assertEquals(52.dp, TabTokens.rowHeight)
         assertEquals(16.dp, TabTokens.horizontalPadding)
-        assertEquals(300, TRANSITION_MS)
-        assertEquals(0.8f, FORWARD_ENTER_SCALE, 0.001f)
-        assertEquals(1.1f, FORWARD_EXIT_SCALE, 0.001f)
-        assertEquals(1.1f, POP_ENTER_SCALE, 0.001f)
-        assertEquals(0.8f, POP_EXIT_SCALE, 0.001f)
-        assertEquals(0.9f, PREDICTIVE_EXIT_SCALE, 0.001f)
-        assertEquals(FastOutSlowInEasing, TRANSITION_EASING)
     }
 }
