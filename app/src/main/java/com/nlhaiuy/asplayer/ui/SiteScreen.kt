@@ -4,7 +4,6 @@ package com.nlhaiuy.asplayer.ui
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,7 +81,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    BackHandler(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
+    PredictiveBack(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
     SiteList(online, browse, navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,10 +9,35 @@ import androidx.navigation3.runtime.NavBackStack
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
+
+/**
+ * 页内返回（搜索/分类/目录上级/歌词/栈底回首页）的官方预测性返回：
+ * PredictiveBackHandler 收集手势进度，确认完成才执行动作，取消不执行；
+ * 普通 BackHandler 会截断手势、无法预览和取消。页面级返回不走这里，
+ * 由 NavDisplay 内置 NavigationBackHandler 处理。
+ */
+@Composable
+internal fun PredictiveBack(enabled: Boolean = true, onBack: () -> Unit) {
+    PredictiveBackHandler(enabled = enabled) { progress ->
+        runPredictiveBack(progress, onBack)
+    }
+}
+
+/** 手势确认完成才执行返回动作；取消（CancellationException）留在当前页。 */
+internal suspend fun runPredictiveBack(progress: Flow<*>, onBack: () -> Unit) {
+    try {
+        progress.collect { }
+        onBack()
+    } catch (_: CancellationException) {
+        // 手势取消：不执行返回动作
+    }
+}
 
 /** Navigation 3 目的地。没有底栏：音声库是首页，其余页面叠在其上，返回就是逐层弹栈。 */
 @Serializable

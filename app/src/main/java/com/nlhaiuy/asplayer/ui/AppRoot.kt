@@ -1,15 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -79,24 +71,6 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
 
-/** 前进/按钮返回/预测性返回统一时长。 */
-internal const val NAV_TRANSITION_MS = 300
-
-/**
- * 预测性返回预览的缩放终点：上层只缩到 0.9 露出下层。
- * 官方默认 scaleOut(0.7) + spring 在轻滑时 seek 分数一小段就接近终点，
- * 页面缩成一截停在画面里（日志最小缩放 0.702、停滞 58ms）。
- */
-internal const val PREDICTIVE_EXIT_SCALE = 0.9f
-internal const val PREDICTIVE_ENTER_SCALE = 0.95f
-
-/**
- * 前进/按钮返回的页面缩放：全程不透明，只缩放不淡入淡出。
- * 整页 fadeIn 时上层半透明，不透明背景也挡不住下层透出，
- * 两页文字重叠成重影（播放列表进出录屏实证）；alpha 混合本身就是叠加。
- */
-internal const val NAV_PAGE_SCALE = 0.98f
-
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
     // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
@@ -134,7 +108,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 栈底系统返回：官方多底栈规则回首页本地，不回上一个站点
     // （asmr 栈底返回曾跳 jp/a18）；已在本地不拦截、按系统默认退出。
     // 栈内返回由 NavDisplay 弹本栈。
-    BackHandler(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
+    PredictiveBack(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
         navigator.backToHome()?.let { online.selectSource(it) }
     }
 
@@ -178,38 +152,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 else -> Unit
                             }
                         },
-                        // 前进：新页全程不透明、从 0.98 放大到位盖住旧页，旧页垫底到转场结束。
-                        // 返回：旧页全程不透明、缩到 0.98 露出下层，下层静止垫底。
-                        // 两条路径都不做整页 alpha 淡入淡出——淡入中的上层半透明，
-                        // 下层必然透出与上层文字重叠（重影），不透明背景救不了。
-                        transitionSpec = {
-                            ContentTransform(
-                                targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS), initialScale = NAV_PAGE_SCALE),
-                                initialContentExit = fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)),
-                                targetContentZIndex = 1f,
-                            )
-                        },
-                        popTransitionSpec = {
-                            ContentTransform(
-                                targetContentEnter = fadeIn(tween(1)),
-                                initialContentExit = scaleOut(tween(NAV_TRANSITION_MS), targetScale = NAV_PAGE_SCALE),
-                                targetContentZIndex = -1f,
-                            )
-                        },
-                        // 预测性返回恢复缩放预览，但与手势进度对齐：NavDisplay 用手势进度
-                        // seek 这条转场，线性 tween 使 seek 分数 = 手势进度，缩放严格跟手——
-                        // 轻滑只缩一点露出下层预览，松手取消原路弹回、确认按剩余比例走完，
-                        // 长滑进度大直接完成；上下层同一时长同一 easing，不会一层先到位停留。
-                        // 下层 zIndex 压低，保证缩小的上层盖在预览页之上。
-                        predictivePopTransitionSpec = {
-                            ContentTransform(
-                                // 同样只缩放不淡化：上层不透明缩小露出下层预览，
-                                // 淡化会让两页半透明重叠成重影。
-                                targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
-                                initialContentExit = scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
-                                targetContentZIndex = -1f,
-                            )
-                        },
+                        // 转场全部官方默认：不传 transitionSpec/popTransitionSpec/
+                        // predictivePopTransitionSpec。Navigation 3 1.2 内置预测性返回
+                        // 完成/取消回调（NavigationBackHandler）与默认预览转场，
+                        // 手配缩放参数会与手势进度错位、两页重叠（录屏实证）。
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),

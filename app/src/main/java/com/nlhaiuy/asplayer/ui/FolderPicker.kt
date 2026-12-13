@@ -2,15 +2,9 @@ package com.nlhaiuy.asplayer.ui
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -148,7 +142,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
     val atVolumeRoot = path == volume.dir.path
     val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
-    BackHandler(onBack = up)
+    PredictiveBack(onBack = up)
 
     // 已经添加的目录（含经系统选择器添加的），用来标记和防止重复扫描
     val added = remember(libraryState.roots) { libraryState.roots.mapNotNull { root -> Storage.pathOf(root)?.let { it to root } }.toMap() }
@@ -187,19 +181,11 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         AnimatedContent(
             targetState = listing,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            // 与导航转场同一规则：新列表全程不透明缩放盖住旧列表，不整块淡入淡出，
-            // 否则两份目录文字半透明重叠成重影。
-            transitionSpec = {
-                ContentTransform(
-                    targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS), initialScale = NAV_PAGE_SCALE),
-                    initialContentExit = fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)),
-                    targetContentZIndex = 1f,
-                )
-            },
+            // 转场官方默认，不手配参数
             contentKey = { it?.first },
             label = "folder",
         ) { shown ->
-            // 内容不透明背景：缩放转场中盖住旧列表，不透出下层文字
+            // 内容不透明背景
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 if (shown != null) {
                     states.SaveableStateProvider(shown.first) {
@@ -370,7 +356,7 @@ private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, on
             updates.grantPermissions()
         }
     }
-    BackHandler(onBack = onClose)
+    PredictiveBack(onBack = onClose)
     val name = if (Build.VERSION.SDK_INT >= 30) "所有文件访问权限" else "读取存储权限"
     Column(Modifier.fillMaxSize()) {
         Header("添加文件夹", onClose)

@@ -4,7 +4,6 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Info
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Check
@@ -141,8 +140,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
         library.setQuery("")
         searching = false
     }
-    BackHandler(enabled = searchOpen) { closeSearch() }
-    BackHandler(enabled = !searchOpen && shelf != "all") { shelf = "all" }
+    PredictiveBack(enabled = searchOpen) { closeSearch() }
+    PredictiveBack(enabled = !searchOpen && shelf != "all") { shelf = "all" }
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()

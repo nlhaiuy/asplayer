@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer.ui
 
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -143,7 +142,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             }
 
             if (lyrics) {
-                BackHandler { lyrics = false }
+                PredictiveBack { lyrics = false }
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { LyricsView(playback, library) { lyrics = false } }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(dismiss), Alignment.Center) {
