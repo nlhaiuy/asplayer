@@ -482,7 +482,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 }
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
-                    WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
+                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
+                    }
                     val pageRefresh = pagePaging.loadState.refresh
                     when {
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
@@ -500,7 +502,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForProgress(progress) }
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
-                    WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == marksPagerState.currentPage) { listRef = it }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == marksPagerState.currentPage)) {
+                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == marksPagerState.currentPage) { listRef = it }
+                    }
                     val pageRefresh = pagePaging.loadState.refresh
                     when {
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
@@ -792,6 +796,7 @@ private fun WorkGrid(
             }
             WorkCard(
                 cover = online.cover(work.id),
+                coverKey = onlineCoverKey(work.id),
                 title = work.title,
                 subtitle = work.circle.orEmpty(),
                 trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
@@ -869,10 +874,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         },
     ) {
         item {
-            DetailCover(online.cover(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
+            DetailCover(online.cover(work.id), onlineCoverKey(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.detailContentEnter(navigator.instantTransition).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(work.title) {
                     IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)

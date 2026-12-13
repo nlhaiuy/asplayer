@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -61,3 +63,18 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
 /** 手势返回：NavDisplay 按手势进度 seek，松手取消沿原路弹回。 */
 internal fun predictiveBackTransform(): ContentTransform =
     zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
+
+/** 详情页整页淡入淡出的时长；详情页不做整页缩放，连续性由封面的共享元素承担。 */
+internal const val DETAIL_FADE_MS = 200
+
+/** 进入详情页：淡入盖在列表上，列表保持不透明垫底。 */
+internal fun detailEnterTransform() = ContentTransform(
+    fadeIn(tween(DETAIL_FADE_MS, easing = LinearEasing)),
+    ExitTransition.KeepUntilTransitionsFinished,
+)
+
+/** 从详情页返回：详情页淡出，下面的列表保持不动。手势返回时 [durationMs] 取整段时长以便跟手。 */
+internal fun detailExitTransform(durationMs: Int = DETAIL_FADE_MS) = ContentTransform(
+    EnterTransition.None,
+    fadeOut(tween(durationMs, easing = LinearEasing)),
+)

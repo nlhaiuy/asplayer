@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material.icons.outlined.Search
@@ -61,7 +62,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -192,6 +192,8 @@ internal fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     adjustBounds: Boolean = false,
     crossfade: Boolean = true,
+    cacheKey: String? = null,
+    placeholderKey: String? = cacheKey,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
@@ -199,6 +201,8 @@ internal fun RemoteImage(
         model = ImageRequest.Builder(LocalContext.current)
             .data(uri)
             .crossfade(crossfade)
+            .memoryCacheKey(cacheKey)
+            .placeholderMemoryCacheKey(placeholderKey)
             .build(),
         contentDescription = null,
         modifier = modifier,
@@ -211,43 +215,54 @@ internal fun RemoteImage(
 /**
  * 作品页的封面：宽度铺满，高度按图片本身的比例；4:3 既是占位框的比例，也是最高的限制。
  * 更高的图用 Fit 完整显示，两边留出底色。
+ * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-fun DetailCover(uri: String?, modifier: Modifier = Modifier, corner: Dp = 20.dp) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri) {
     // 详情封面常与列表封面是不同地址（asmr18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
     var shown by remember { mutableStateOf<String?>(null) }
-    BoxWithConstraints(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        val cap = maxWidth * 3 / 4
-        if (shown == null) {
-            Box(Modifier.fillMaxWidth().height(cap), Alignment.Center) {
-                Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+    SharedCover(coverKey, detail = true, modifier) {
+        Box(
+            Modifier.fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val cap = (constraints.maxWidth * 3 / 4).coerceIn(constraints.minHeight, constraints.maxHeight)
+                    val placeable = measurable.measure(constraints.copy(maxHeight = cap))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (shown == null) {
+                Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), Alignment.Center) {
+                    Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
             }
-        }
-        val under = shown
-        if (under != null && under != uri) {
-            RemoteImage(
-                under,
-                Modifier.fillMaxWidth().heightIn(max = cap),
-                contentScale = ContentScale.Fit,
-                adjustBounds = true,
-                crossfade = false,
-            )
-        }
-        if (uri != null) {
-            RemoteImage(
-                uri,
-                Modifier.fillMaxWidth().heightIn(max = cap),
-                contentScale = ContentScale.Fit,
-                adjustBounds = true,
-                crossfade = false,
-                onLoaded = { shown = uri },
-                // 新图加载失败就继续显示上一张（或占位），不清空
-            )
+            val under = shown
+            if (under != null && under != uri) {
+                RemoteImage(
+                    under,
+                    Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Fit,
+                    adjustBounds = true,
+                    crossfade = false,
+                    cacheKey = under,
+                )
+            }
+            if (uri != null) {
+                RemoteImage(
+                    uri,
+                    Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Fit,
+                    adjustBounds = true,
+                    crossfade = false,
+                    cacheKey = uri,
+                    placeholderKey = if (shown == null) placeholder else uri,
+                    onLoaded = { shown = uri },
+                    // 新图加载失败就继续显示上一张（或占位），不清空
+                )
+            }
         }
     }
 }
@@ -267,7 +282,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {
-            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, onError = { failed = true })
+            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, cacheKey = uri, onError = { failed = true })
         }
     }
 }
@@ -283,13 +298,16 @@ internal fun WorkCard(
     cover: String?,
     title: String,
     subtitle: String,
+    coverKey: String? = null,
     trailingSubtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
+    val listTop = LocalListTop.current
+    val tappedTop = LocalTappedListTop.current
     Card(
-        onClick = onClick,
+        onClick = { tappedTop.floatValue = listTop(); onClick() },
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
@@ -297,7 +315,9 @@ internal fun WorkCard(
         ),
     ) {
         Box {
-            Cover(cover, Modifier.fillMaxWidth().aspectRatio(4f / 3f), corner = 0.dp)
+            SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp)
+            }
             coverOverlay()
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
@@ -1051,15 +1071,19 @@ private fun WorkGrid(
     modifier: Modifier = Modifier,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
+    val top = remember { mutableFloatStateOf(0f) }
+    val listTop = remember { { top.floatValue } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalListTop provides listTop) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().onGloballyPositioned { top.floatValue = it.positionInRoot().y },
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
+    }
 }
 
 /** 空状态覆盖提示（页内居中，可带一个操作按钮）；空状态不卸载 Pager/列表。 */

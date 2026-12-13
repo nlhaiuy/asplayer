@@ -236,7 +236,9 @@ private fun SiteList(
                 beyondViewportPageCount = 1,
             ) { page ->
                 val tab = siteTabsAll[page]
-                SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, onVerify)
+                androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
+                    SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, onVerify)
+                }
             }
         } else {
             SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, onVerify)
@@ -287,6 +289,7 @@ private fun SiteGrid(
         items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
+                coverKey = siteCoverKey(browse.site.key, post.key),
                 title = post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
@@ -391,10 +394,10 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         },
     ) {
         item {
-            DetailCover(detail?.cover ?: post.cover, Modifier.fillMaxWidth().padding(top = 4.dp))
+            DetailCover(detail?.cover ?: post.cover, siteCoverKey(browse.site.key, post.key), Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = post.cover)
         }
         item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.detailContentEnter(navigator.instantTransition).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title)
                 val date = detail?.date?.ifEmpty { null } ?: post.date
                 if (date.isNotEmpty()) DetailMetaText(date)

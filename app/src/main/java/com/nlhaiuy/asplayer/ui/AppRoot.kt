@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -118,6 +120,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         if (instantTransition) navigator.clearInstantTransition()
     }
 
+    val tappedListTop = remember { mutableFloatStateOf(0f) }
+
     // 上次崩溃留了没看过的日志，启动时提示一次
     CrashLogPrompt(onView = { navigator.openSettings() })
 
@@ -134,6 +138,20 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
+                    // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
+                    fun detailMetadata() = NavDisplay.transitionSpec {
+                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
+                        else detailEnterTransform()
+                    } + NavDisplay.popTransitionSpec {
+                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
+                        else detailExitTransform()
+                    } + NavDisplay.predictivePopTransitionSpec { detailExitTransform(TRANSITION_MS) }
+
+                    SharedTransitionLayout(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(
+                        LocalSharedScope provides this,
+                        LocalTappedListTop provides tappedListTop,
+                    ) {
                     NavDisplay(
                         backStack = backStack,
                         onBack = {
@@ -204,9 +222,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }, metadata = emptyMap()) { key ->
                                 Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
                             }
-                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = emptyMap()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = emptyMap()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = emptyMap()) { key ->
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = detailMetadata()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = detailMetadata()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = detailMetadata()) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                         ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
@@ -238,6 +256,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                         },
                     )
+                    }
+                    }
                 }
 
                 if (mini) {

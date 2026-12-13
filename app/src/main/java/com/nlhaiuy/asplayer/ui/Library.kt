@@ -233,7 +233,9 @@ fun LibraryScreen(
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 Box(Modifier.fillMaxSize()) {
                     if (works.isNotEmpty()) {
-                        WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
+                            WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
+                        }
                     } else if (!state.loading) {
                         when (shelf) {
                             "favorites" -> EmptyOverlay("还没有收藏，在作品页点爱心就会出现在这里")
@@ -419,6 +421,7 @@ private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, nav
         items(works, key = { it.key }, contentType = { "work" }) { item ->
             WorkCard(
                 cover = item.cover,
+                coverKey = localCoverKey(item.key),
                 title = item.title,
                 subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
                 trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
