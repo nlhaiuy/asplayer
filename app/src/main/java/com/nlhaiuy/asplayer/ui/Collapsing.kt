@@ -49,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -403,17 +406,33 @@ internal fun SonaTabs(
             indicator = {},
         ) {
             labels.forEachIndexed { index, label ->
-                androidx.compose.material3.Tab(
-                    selected = index == selected,
-                    onClick = {
-                        if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
-                        else scope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    text = {
+                // 不用 Tab 本体：它的 indication 状态层按整格页签 bounds 画矩形，
+                // 选中时胶囊外套一圈方形底。改官方 selectable + indication 接口：
+                // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
+                // 涟漪 clip 成 CircleShape，范围与胶囊指示器一致，无方形底。
+                Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .selectable(
+                                selected = index == selected,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = androidx.compose.material3.ripple(),
+                                role = Role.Tab,
+                            ) {
+                                if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
+                                else scope.launch { pagerState.animateScrollToPage(index) }
+                            }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
                             label,
                             maxLines = 1,
                             style = MaterialTheme.typography.labelLarge,
+                            color = if (index == selected) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
                                 val entry = center to coords.size.width.toFloat()
@@ -422,10 +441,8 @@ internal fun SonaTabs(
                                 }
                             },
                         )
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    }
+                }
             }
         }
     }
