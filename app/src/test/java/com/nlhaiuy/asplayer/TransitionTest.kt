@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.ui.NAV_PAGE_SCALE
 import com.nlhaiuy.asplayer.ui.NAV_TRANSITION_MS
 import com.nlhaiuy.asplayer.ui.PREDICTIVE_ENTER_SCALE
 import com.nlhaiuy.asplayer.ui.PREDICTIVE_EXIT_SCALE
@@ -18,6 +19,13 @@ class TransitionTest {
         assertTrue(PREDICTIVE_EXIT_SCALE in 0.85f..0.95f)
         // 下层从略小于 1 放大到位，与上层缩小同向、不交叉
         assertTrue(PREDICTIVE_ENTER_SCALE in PREDICTIVE_EXIT_SCALE..1f)
+    }
+
+    @Test
+    fun pageTransitionScaleIsOpaqueZoomNotFade() {
+        // 前进/返回只做温和缩放、全程不透明；整页淡入会让上层半透明、
+        // 下层透出重叠成重影，缩放幅度过大又会露出大片下层像停留。
+        assertTrue(NAV_PAGE_SCALE in 0.95f..1f)
     }
 
     @Test

@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -90,6 +89,13 @@ internal const val NAV_TRANSITION_MS = 300
  */
 internal const val PREDICTIVE_EXIT_SCALE = 0.9f
 internal const val PREDICTIVE_ENTER_SCALE = 0.95f
+
+/**
+ * 前进/按钮返回的页面缩放：全程不透明，只缩放不淡入淡出。
+ * 整页 fadeIn 时上层半透明，不透明背景也挡不住下层透出，
+ * 两页文字重叠成重影（播放列表进出录屏实证）；alpha 混合本身就是叠加。
+ */
+internal const val NAV_PAGE_SCALE = 0.98f
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
@@ -172,11 +178,24 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 else -> Unit
                             }
                         },
-                        // 前进与按钮返回：上层淡入、下层保持不透明垫底到淡入完成。
-                        // 双向同时淡入淡出会在中途两层都半透明、亮度凹陷，就是点击闪一下；
-                        // 帧探针已证帧间隔正常无卡顿，闪烁来自交叉淡化本身。
-                        transitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
-                        popTransitionSpec = { fadeIn(tween(NAV_TRANSITION_MS)) togetherWith fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)) },
+                        // 前进：新页全程不透明、从 0.98 放大到位盖住旧页，旧页垫底到转场结束。
+                        // 返回：旧页全程不透明、缩到 0.98 露出下层，下层静止垫底。
+                        // 两条路径都不做整页 alpha 淡入淡出——淡入中的上层半透明，
+                        // 下层必然透出与上层文字重叠（重影），不透明背景救不了。
+                        transitionSpec = {
+                            ContentTransform(
+                                targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS), initialScale = NAV_PAGE_SCALE),
+                                initialContentExit = fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)),
+                                targetContentZIndex = 1f,
+                            )
+                        },
+                        popTransitionSpec = {
+                            ContentTransform(
+                                targetContentEnter = fadeIn(tween(1)),
+                                initialContentExit = scaleOut(tween(NAV_TRANSITION_MS), targetScale = NAV_PAGE_SCALE),
+                                targetContentZIndex = -1f,
+                            )
+                        },
                         // 预测性返回恢复缩放预览，但与手势进度对齐：NavDisplay 用手势进度
                         // seek 这条转场，线性 tween 使 seek 分数 = 手势进度，缩放严格跟手——
                         // 轻滑只缩一点露出下层预览，松手取消原路弹回、确认按剩余比例走完，
@@ -184,10 +203,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         // 下层 zIndex 压低，保证缩小的上层盖在预览页之上。
                         predictivePopTransitionSpec = {
                             ContentTransform(
-                                targetContentEnter = fadeIn(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
-                                    scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
-                                initialContentExit = fadeOut(tween(NAV_TRANSITION_MS, easing = LinearEasing)) +
-                                    scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
+                                // 同样只缩放不淡化：上层不透明缩小露出下层预览，
+                                // 淡化会让两页半透明重叠成重影。
+                                targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS, easing = LinearEasing), initialScale = PREDICTIVE_ENTER_SCALE),
+                                initialContentExit = scaleOut(tween(NAV_TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE),
                                 targetContentZIndex = -1f,
                             )
                         },

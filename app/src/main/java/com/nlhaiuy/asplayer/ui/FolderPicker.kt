@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -185,15 +187,24 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         AnimatedContent(
             targetState = listing,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            // 与导航转场同一规则：新列表全程不透明缩放盖住旧列表，不整块淡入淡出，
+            // 否则两份目录文字半透明重叠成重影。
+            transitionSpec = {
+                ContentTransform(
+                    targetContentEnter = scaleIn(tween(NAV_TRANSITION_MS), initialScale = NAV_PAGE_SCALE),
+                    initialContentExit = fadeOut(tween(1, delayMillis = NAV_TRANSITION_MS)),
+                    targetContentZIndex = 1f,
+                )
+            },
             contentKey = { it?.first },
             label = "folder",
         ) { shown ->
-            if (shown == null) {
-                Box(Modifier.fillMaxSize())
-            } else {
-                states.SaveableStateProvider(shown.first) {
-                    FolderList(shown.second, added.keys) { path = it.absolutePath }
+            // 内容不透明背景：缩放转场中盖住旧列表，不透出下层文字
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                if (shown != null) {
+                    states.SaveableStateProvider(shown.first) {
+                        FolderList(shown.second, added.keys) { path = it.absolutePath }
+                    }
                 }
             }
         }
