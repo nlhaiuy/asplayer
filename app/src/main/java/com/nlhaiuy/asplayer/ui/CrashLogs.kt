@@ -140,6 +140,12 @@ internal fun CrashLogPrompt(onView: () -> Unit) {
 
 /** 分享走 Intent 文本，过长会超出 Binder 事务上限。 */
 private const val SHARE_LIMIT = 100_000
+private const val SHARE_HEAD = 4_000
+
+/** 过长时保留开头的摘要和最新的事件。 */
+private fun clipForShare(text: String): String =
+    if (text.length <= SHARE_LIMIT) text
+    else text.take(SHARE_HEAD) + "\n……（中间省略，完整内容见下载目录）\n" + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
 
 private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, "崩溃日志")
 
@@ -181,11 +187,11 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     SettingRow(
         "界面问题标记",
         detail = if (marks.isEmpty()) "开启调试日志后，点屏幕上的“标记”按钮记录最近 30 秒"
-        else "${marks.size} 份，也存在“下载/asplayer”；点此分享最新一份",
+        else "${marks.size} 份（含自动记录），也存在“下载/asplayer”；点此分享最新一份",
         onClick = {
             tick++
             val latest = UiMarks.list(context).firstOrNull()
-            if (latest != null) shareLog(context, latest.readText().takeLast(SHARE_LIMIT), "界面问题记录")
+            if (latest != null) shareLog(context, clipForShare(latest.readText()), "界面问题记录")
         },
     )
     if (show) {

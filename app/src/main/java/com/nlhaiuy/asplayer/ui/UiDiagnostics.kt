@@ -1,18 +1,20 @@
 package com.nlhaiuy.asplayer.ui
 
+import android.app.Activity
+import android.content.Context
+import android.os.Build
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,52 +24,134 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.metrics.performance.JankStats
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.nlhaiuy.asplayer.diagnostics.AnomalyDetector
 import com.nlhaiuy.asplayer.diagnostics.UiMarks
 import com.nlhaiuy.asplayer.diagnostics.UiRecorder
+import com.nlhaiuy.asplayer.diagnostics.UiWatch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 界面事件记录是否开启（跟“调试日志”开关）。关闭时下面的记录点不挂任何副作用。 */
-internal val LocalUiTracing = staticCompositionLocalOf { false }
+private const val WATCH_INTERVAL_MS = 250L
+private const val CATEGORY_TIMEOUT_MS = 8_000L
+private val CATEGORIES = listOf("转场", "指示器", "跳转", "滑动", "其他")
 
 /**
- * 调试开启时的全局部分：页面栈、返回手势、掉帧记录，以及可拖动的“标记”按钮。
- * 按钮上的时间和记录里的时间一致，录屏时用来对齐。弹窗与底部面板是独立窗口，会盖住按钮。
+ * 调试开启时的全局部分：页面栈、返回手势、焦点、掉帧记录，异常自动检测，截屏即标记，
+ * 以及可拖动的“标记”按钮。按钮上的时间和记录里的时间一致，录屏时用来对齐。
+ * 弹窗与底部面板是独立窗口，会盖住按钮，这时用系统截屏触发。
  */
 @Composable
 internal fun BoxScope.UiDiagnostics(navigator: Navigator) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    // 最近一次手动标记，等用户点选问题类型
+    var pending by remember { mutableStateOf<UiMarks.Saved?>(null) }
+    val manualMark: (String) -> Unit = { reason ->
+        scope.launch { pending = mark(context, reason, auto = false) }
+    }
+
     TraceBackStack(navigator)
     TraceBackGesture()
+    TraceFocus()
     TraceJank()
-    MarkButton(Modifier.align(Alignment.CenterEnd))
+    DetectAnomalies { description -> scope.launch { mark(context, "自动：$description", auto = true) } }
+    DetectScreenshot { manualMark("系统截屏") }
+
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            delay(CATEGORY_TIMEOUT_MS)
+            pending = null
+        }
+    }
+    MarkPanel(
+        Modifier.align(Alignment.CenterEnd),
+        categories = if (pending != null) CATEGORIES else emptyList(),
+        onCategory = { category ->
+            val saved = pending ?: return@MarkPanel
+            pending = null
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { UiMarks.categorize(context, saved, category) } }
+                    .onFailure { toast(context, "写入问题类型失败：${it.message}") }
+            }
+        },
+        onMark = { manualMark("标记按钮") },
+    )
+}
+
+/** 存一份标记；事件快照在调用瞬间取，写文件期间的新事件不混进来。 */
+private suspend fun mark(context: Context, reason: String, auto: Boolean): UiMarks.Saved? {
+    UiRecorder.record("标记") { reason }
+    val events = UiRecorder.snapshot()
+    return withContext(Dispatchers.IO) { runCatching { UiMarks.save(context, reason, events, auto) } }
+        .onSuccess {
+            val where = if (it.download != null) "下载/asplayer/${it.name}" else "应用内（写下载目录失败）"
+            toast(context, if (auto) "检测到界面异常，已记录到 $where" else "已存到 $where")
+        }
+        .onFailure { toast(context, "标记失败：${it.message}") }
+        .getOrNull()
+}
+
+private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+/** 前台时定期跑一遍各部件的检查项。 */
+@Composable
+private fun DetectAnomalies(onAnomaly: (String) -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val latest by rememberUpdatedState(onAnomaly)
+    val detector = remember { AnomalyDetector() }
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            detector.reset()
+            while (true) {
+                delay(WATCH_INTERVAL_MS)
+                val found = detector.evaluate(SystemClock.uptimeMillis(), UiWatch.problems())
+                if (found.isNotEmpty()) {
+                    found.forEach { problem -> UiRecorder.record("异常") { problem.description } }
+                    latest(found.joinToString("；") { it.description })
+                }
+            }
+        }
+    }
+}
+
+/** Android 14 起系统提供截屏回调（只响应用户按键或手势截屏）。 */
+@Composable
+private fun DetectScreenshot(onScreenshot: () -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+    val activity = LocalActivity.current ?: return
+    val latest by rememberUpdatedState(onScreenshot)
+    LifecycleStartEffect(activity) {
+        val callback = Activity.ScreenCaptureCallback { latest() }
+        activity.registerScreenCaptureCallback(activity.mainExecutor, callback)
+        onStopOrDispose { activity.unregisterScreenCaptureCallback(callback) }
+    }
 }
 
 @Composable
@@ -79,13 +163,15 @@ private fun TraceBackStack(navigator: Navigator) {
     }
 }
 
-/** 系统返回手势的进度（预测性返回），按 5% 记一次。 */
+/** 系统返回手势的进度（预测性返回），按 5% 记一次；进行中暂停异常检测。 */
 @Composable
 private fun TraceBackGesture() {
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return
+    DisposableEffect(dispatcher) { onDispose { UiWatch.backGesture = false } }
     LaunchedEffect(dispatcher) {
         var last = ""
         dispatcher.transitionState.collect { state ->
+            UiWatch.backGesture = state is NavigationEventTransitionState.InProgress
             val line = when (state) {
                 is NavigationEventTransitionState.InProgress ->
                     "进度=${(state.latestEvent.progress * 20).roundToInt() * 5}% 边=${state.latestEvent.swipeEdge}"
@@ -94,6 +180,16 @@ private fun TraceBackGesture() {
             if (line.isNotEmpty() && line != last) UiRecorder.record("返回手势") { line }
             last = if (state is NavigationEventTransitionState.InProgress) line else ""
         }
+    }
+}
+
+/** 主窗口失去焦点：弹窗、底部面板、菜单或系统下拉栏盖在上面。 */
+@Composable
+private fun TraceFocus() {
+    val window = LocalWindowInfo.current
+    LaunchedEffect(window) {
+        snapshotFlow { window.isWindowFocused }.distinctUntilChanged().drop(1)
+            .collect { focused -> UiRecorder.record("焦点") { if (focused) "回到主界面" else "弹窗/面板/菜单盖住主界面" } }
     }
 }
 
@@ -110,9 +206,7 @@ private fun TraceJank() {
 }
 
 @Composable
-private fun MarkButton(modifier: Modifier) {
-    val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+private fun MarkPanel(modifier: Modifier, categories: List<String>, onCategory: (String) -> Unit, onMark: () -> Unit) {
     var drag by remember { mutableStateOf(Offset.Zero) }
     var time by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -122,21 +216,8 @@ private fun MarkButton(modifier: Modifier) {
             delay(100)
         }
     }
-    Surface(
-        onClick = {
-            // 点击瞬间取快照，写文件期间的新事件不混进来
-            UiRecorder.record("标记") { "用户标记" }
-            val events = UiRecorder.snapshot()
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching { UiMarks.save(context, events) } }
-                val text = result.fold(
-                    { if (it.inDownloads) "已存到 下载/asplayer/${it.name}" else "已存在应用内，写下载目录失败" },
-                    { "标记失败：${it.message}" },
-                )
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-            }
-        },
-        modifier = modifier
+    Column(
+        modifier
             .offset { IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
             .pointerInput(Unit) {
                 detectDragGestures { change, amount ->
@@ -144,93 +225,25 @@ private fun MarkButton(modifier: Modifier) {
                     drag += amount
                 }
             },
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("标记", style = MaterialTheme.typography.labelLarge)
-            Text(time, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+        categories.forEach { category ->
+            SuggestionChip(
+                onClick = { onCategory(category) },
+                label = { Text(category) },
+                colors = SuggestionChipDefaults.suggestionChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+            )
         }
-    }
-}
-
-/** 记录每次触摸的起止位置、时长和是否被子组件消费；只旁听，不拦截。 */
-internal fun Modifier.recordTouches(enabled: Boolean): Modifier = if (!enabled) this else pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        var last = down
-        var consumed = false
-        var fingers = 1
-        do {
-            // Final 阶段能看到子组件有没有消费这次事件
-            val event = awaitPointerEvent(PointerEventPass.Final)
-            fingers = maxOf(fingers, event.changes.size)
-            event.changes.firstOrNull { it.id == down.id }?.let {
-                last = it
-                consumed = consumed || it.isConsumed
+        Surface(
+            onClick = onMark,
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("标记", style = MaterialTheme.typography.labelLarge)
+                Text(time, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
             }
-        } while (event.changes.any { it.pressed })
-        UiRecorder.record("触摸") {
-            "(${down.position.x.toInt()},${down.position.y.toInt()})→(${last.position.x.toInt()},${last.position.y.toInt()}) " +
-                "${last.uptimeMillis - down.uptimeMillis}ms 手指=$fingers ${if (consumed) "已消费" else "无人消费"}"
-        }
-    }
-}
-
-/**
- * 记录一个导航页面的进出场状态，以及转场期间它在屏幕上的实际位置和缩放宽度（逐帧，只记变化）。
- * 必须在 NavDisplay 的目的地内调用。
- */
-@OptIn(ExperimentalAnimationApi::class)
-@Composable
-internal fun Modifier.traceTransition(page: String): Modifier {
-    if (!LocalUiTracing.current) return this
-    val transition = LocalNavAnimatedContentScope.current.transition
-    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    DisposableEffect(page) {
-        UiRecorder.record("页面") { "$page 加入" }
-        onDispose { UiRecorder.record("页面") { "$page 移除" } }
-    }
-    LaunchedEffect(page, transition) {
-        var last = ""
-        snapshotFlow { transition.currentState to transition.targetState }.collectLatest { (from, to) ->
-            UiRecorder.record("转场") { "$page $from→$to" }
-            do {
-                withFrameNanos { }
-                val current = coordinates[0]?.takeIf { it.isAttached } ?: break
-                val rootWidth = current.findRootCoordinates().size.width.coerceAtLeast(1)
-                val left = current.localToWindow(Offset.Zero).x
-                val right = current.localToWindow(Offset(current.size.width.toFloat(), 0f)).x
-                val line = "$page 左=${left.roundToInt()} 宽=${((right - left) * 100 / rootWidth).roundToInt()}%"
-                if (line != last) {
-                    last = line
-                    UiRecorder.record("转场帧") { line }
-                }
-            } while (from != to || transition.isRunning)
-        }
-    }
-    return onPlaced { coordinates[0] = it }
-}
-
-/** 记录 Pager 的页码、偏移和手指拖动。 */
-@Composable
-internal fun TracePager(name: String, state: PagerState) {
-    if (!LocalUiTracing.current) return
-    LaunchedEffect(name, state) {
-        launch {
-            snapshotFlow {
-                "当前=${state.currentPage} 目标=${state.targetPage} 停稳=${state.settledPage} " +
-                    "偏移=${(state.currentPageOffsetFraction * 10).roundToInt() / 10f} 滚动中=${state.isScrollInProgress}"
-            }.distinctUntilChanged().collect { UiRecorder.record("Pager") { "$name $it" } }
-        }
-        state.interactionSource.interactions.collect { interaction ->
-            val action = when (interaction) {
-                is DragInteraction.Start -> "手指开始拖动"
-                is DragInteraction.Stop -> "松手"
-                is DragInteraction.Cancel -> "拖动被打断"
-                else -> return@collect
-            }
-            UiRecorder.record("Pager") { "$name $action" }
         }
     }
 }

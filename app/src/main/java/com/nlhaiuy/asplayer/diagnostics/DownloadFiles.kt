@@ -14,11 +14,11 @@ import java.io.File
  * Android 10 以下没有免权限写下载目录的接口，写到应用的外部文件目录。
  */
 internal object DownloadFiles {
-    fun write(context: Context, name: String, text: String) {
+    /** 返回写出的文件地址，供 [overwrite] 改写。 */
+    fun write(context: Context, name: String, text: String): Uri {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val dir = checkNotNull(context.getExternalFilesDir(null)) { "外部存储不可用" }
-            File(dir, name).writeText(text)
-            return
+            return Uri.fromFile(File(dir, name).apply { writeText(text) })
         }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -27,7 +27,13 @@ internal object DownloadFiles {
         }
         val resolver = context.contentResolver
         val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) { "无法创建下载文件" }
-        checkNotNull(resolver.openOutputStream(uri)) { "无法写入下载文件" }.use { it.write(text.toByteArray()) }
+        overwrite(context, uri, text)
+        return uri
+    }
+
+    fun overwrite(context: Context, uri: Uri, text: String) {
+        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) { "无法写入下载文件" }
+            .use { it.write(text.toByteArray()) }
     }
 
     /** 名字以 [prefix] 开头的文本文件只保留最新 [keep] 份。 */

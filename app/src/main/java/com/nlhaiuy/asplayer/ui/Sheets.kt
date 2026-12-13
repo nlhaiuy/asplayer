@@ -181,6 +181,8 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
+    TraceShown("播放列表面板")
+    TraceList("播放列表", list)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val state = playbackState.playerState
         Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

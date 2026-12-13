@@ -241,14 +241,18 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
                     }
                 }
-                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
+                val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
+                TraceList("列表 ${pageView.label}", list)
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                     tracks(library, playback, matched)
                 }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
-                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
+                val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
+                TraceList("列表 ${pageView.label}", list)
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(

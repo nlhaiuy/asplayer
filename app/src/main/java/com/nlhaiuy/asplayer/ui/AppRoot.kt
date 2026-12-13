@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,7 +75,10 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
     // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    Box(Modifier.fillMaxSize().traceTransition(describeKey(key)).background(MaterialTheme.colorScheme.surface)) { content() }
+    val name = describeKey(key)
+    CompositionLocalProvider(LocalPageName provides name) {
+        Box(Modifier.fillMaxSize().traceTransition(name).background(MaterialTheme.colorScheme.surface)) { content() }
+    }
 }
 
 @Composable
@@ -128,7 +132,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val tracing = libraryState.settings.debugLog
     CompositionLocalProvider(LocalUiTracing provides tracing) {
         Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().recordTouches(tracing)) {
+            Box(Modifier.fillMaxSize().recordTouches(tracing, LocalView.current)) {
                 CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                     NavDisplay(
                         backStack = backStack,
@@ -208,6 +212,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 }
 
                 if (mini) {
+                    TraceShown("播放栏")
                     val surface = MaterialTheme.colorScheme.surface
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()

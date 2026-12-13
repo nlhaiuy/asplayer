@@ -11,7 +11,7 @@ import java.util.Locale
  */
 object UiRecorder {
     const val WINDOW_MS = 30_000L
-    const val MAX_ENTRIES = 2000
+    const val MAX_ENTRIES = 3000
 
     private class Entry(val time: Long, val tag: String, val message: String)
 

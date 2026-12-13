@@ -2,7 +2,6 @@
 
 package com.nlhaiuy.asplayer.ui
 
-import com.nlhaiuy.asplayer.diagnostics.UiRecorder
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -62,6 +61,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,6 +160,7 @@ internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     DisposableEffect(state) {
         onDispose { savedOffset = state.offsetPx }
     }
+    TraceHeader(state)
     return state
 }
 
@@ -369,6 +370,8 @@ internal fun SonaTabs(
     val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
     val density = androidx.compose.ui.platform.LocalDensity.current
     val padPx = with(density) { 32.dp.toPx() }
+    val probe = remember(labels.size) { TabProbe(labels.size) }
+    TraceTabs(labels.first(), pagerState, probe)
     // 实测边界：行原点 + 每个页签文字的中心/宽（相对行左边缘，px）
     var rowOriginX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var rowWidthPx by remember { mutableIntStateOf(0) }
@@ -386,6 +389,7 @@ internal fun SonaTabs(
         modifier.onGloballyPositioned {
             rowOriginX = it.positionInRoot().x
             rowWidthPx = it.size.width
+            probe.row = it
         },
     ) {
         if (geometry != null && rowWidthPx > 0) {
@@ -396,6 +400,7 @@ internal fun SonaTabs(
                     .align(Alignment.CenterStart)
                     .offset { androidx.compose.ui.unit.IntOffset(xPx, 0) }
                     .size(with(density) { widthPx.toDp() }, 32.dp)
+                    .onPlaced { probe.capsule = it }
                     .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             )
         }
@@ -434,6 +439,7 @@ internal fun SonaTabs(
                             color = if (index == selected) MaterialTheme.colorScheme.onSecondaryContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.onGloballyPositioned { coords ->
+                                probe.texts[index] = coords
                                 val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
                                 val entry = center to coords.size.width.toFloat()
                                 if (index < bounds.size && bounds[index] != entry) {
