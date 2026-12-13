@@ -3,6 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -385,12 +387,27 @@ internal fun SonaTabs(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             labels.forEachIndexed { index, label ->
-                SonaTab(
-                    label,
-                    selected = index == interp.from && interp.fraction < 0.5f || index == interp.to && interp.fraction >= 0.5f,
-                    capsule = false,
-                    modifier = Modifier.onGloballyPositioned { rects[index] = it.boundsInParent() },
-                ) { onClick(index) }
+                val selected = index == interp.from && interp.fraction < 0.5f || index == interp.to && interp.fraction >= 0.5f
+                // 不用 FilterChip：它的最小触摸目标把 bounds 撑到 48dp 高，
+                // 指示器按 bounds 画会变成高椭圆，按压涟漪也超出胶囊。
+                // 这里页签本体就是 32dp 高的横向胶囊，bounds 即视觉尺寸。
+                Box(
+                    Modifier
+                        .onGloballyPositioned { rects[index] = it.boundsInParent() }
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .clickable { onClick(index) }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
