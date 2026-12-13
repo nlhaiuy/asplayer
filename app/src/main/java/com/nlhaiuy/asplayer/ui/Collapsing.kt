@@ -323,11 +323,11 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
  */
 @Composable
 internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: () -> Unit): Modifier {
-    if (!enabled) return this
     val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
     val prev by androidx.compose.runtime.rememberUpdatedState(onPrev)
     val next by androidx.compose.runtime.rememberUpdatedState(onNext)
-    return this.pointerInput(threshold) {
+    return this.pointerInput(enabled, threshold) {
+        if (!enabled) return@pointerInput
         var total = 0f
         androidx.compose.foundation.gestures.detectHorizontalDragGestures(
             onDragStart = { total = 0f },
