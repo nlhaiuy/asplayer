@@ -221,6 +221,8 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 }
             }
         }
+        // 与在线页统一：内容区常驻折叠拖拽，空列表时上滑也能收起快捷卡片
+        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse) { browse.grid }) {
         // 站点页签内容官方 HorizontalPager：收藏/历史/词条态不分页，搜索态不滑切
         if (browse.shelf == "home" && browse.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             androidx.compose.foundation.pager.HorizontalPager(
@@ -234,6 +236,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             }
         } else {
             SiteGrid(browse, navigator, onVerify)
+        }
         }
     }
 }

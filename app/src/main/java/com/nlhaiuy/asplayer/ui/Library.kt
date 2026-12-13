@@ -222,18 +222,13 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
         }
 
         val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
-        when {
-            works.isEmpty() && state.loading -> Unit
-            works.isEmpty() && shelf == "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
-            works.isEmpty() && shelf == "history" -> Hint("还没有播放过的作品")
-            works.isEmpty() -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Hint(
-                    if (state.scanning) "正在扫描…"
-                    else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
-                )
-                Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
-            }
-            else -> androidx.compose.foundation.pager.HorizontalPager(
+        // 与在线页统一：内容区常驻折叠拖拽 + HorizontalPager，空状态只是页内覆盖提示。
+        // 以前没作品时不组合 Pager、内容区也不可拖，页签滑不动、快捷卡片也收不起来。
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .collapsingHeaderDrag(collapse) { if (view == LibraryView.WORKS) gridRef else listStates[view] },
+        ) {
+            androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
             ) { page ->
                 val pageView = LibraryView.entries[page]
@@ -242,12 +237,34 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 val shown = remember(works, query, sort, state.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, state.playedAt)
                 }
-                // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移
-                val recentKeys = rememberSaveable {
+                // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移。
+                // 空状态下 Pager 也常驻，快照等有作品时再取（works.isEmpty() 作 key 重新初始化）
+                val recentKeys = rememberSaveable(works.isEmpty()) {
                     works.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }.take(10).map { it.key }
                 }
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
-                WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
+                Box(Modifier.fillMaxSize()) {
+                    if (works.isNotEmpty()) {
+                        WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
+                    } else if (!state.loading) {
+                        Column(
+                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            when (shelf) {
+                                "favorites" -> Hint("还没有收藏，在作品页点爱心就会出现在这里")
+                                "history" -> Hint("还没有播放过的作品")
+                                else -> {
+                                    Hint(
+                                        if (state.scanning) "正在扫描…"
+                                        else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。"
+                                    )
+                                    Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             LibraryView.TRACKS -> {
                 val matched = remember(works, query) {
@@ -263,7 +280,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
-                LazyColumn(state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
+                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(
