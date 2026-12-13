@@ -61,8 +61,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -83,7 +81,7 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 internal const val TRANSITION_MS = 300
-internal const val PREDICTIVE_TARGET_SCALE = 0.92f
+internal const val PREDICTIVE_TARGET_SCALE = 0.7f
 
 /** 预测性返回缩放随手势进度线性插值：轻划只缩一点，取消逆向弹回。 */
 internal fun predictiveScale(progress: Float): Float =
@@ -173,11 +171,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         // 70% 后滞留（录屏/日志实证）。预测性返回用线性 tween，
                         // NavDisplay 按手势进度 seek：轻划只缩一点跟手、松手取消
                         // 逆向弹回，长划完成剩余比例，不再整段播放。
-                        // 前进上层淡入盖住下层（下层垫底不淡出，避免双向交叉重影）；
-                        // 返回上层淡出缩小、下层静止垫底。
+                        // 缩放数值恢复官方默认 70%，不做淡入淡出（上层不透明，
+                        // 下层垫底静止，避免双向交叉重影）；只保留 300ms 时长。
                         transitionSpec = {
                             ContentTransform(
-                                fadeIn(tween(TRANSITION_MS)) + scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
+                                scaleIn(tween(TRANSITION_MS), initialScale = 0.7f),
                                 ExitTransition.KeepUntilTransitionsFinished,
                                 targetContentZIndex = 1f,
                             )
@@ -185,15 +183,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         popTransitionSpec = {
                             ContentTransform(
                                 EnterTransition.None,
-                                fadeOut(tween(TRANSITION_MS)) + scaleOut(tween(TRANSITION_MS), targetScale = 0.96f),
+                                scaleOut(tween(TRANSITION_MS), targetScale = 0.7f),
                                 targetContentZIndex = -1f,
                             )
                         },
                         predictivePopTransitionSpec = {
                             ContentTransform(
                                 EnterTransition.None,
-                                fadeOut(tween(TRANSITION_MS, easing = LinearEasing)) +
-                                    scaleOut(tween(TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_TARGET_SCALE),
+                                scaleOut(tween(TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_TARGET_SCALE),
                                 targetContentZIndex = -1f,
                             )
                         },
