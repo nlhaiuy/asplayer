@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.tabIndicatorInterpolation
 import com.nlhaiuy.asplayer.ui.tabIndicatorCapsuleX
+import com.nlhaiuy.asplayer.ui.tabCapsuleGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,5 +63,29 @@ class TabIndicatorTest {
         assertEquals(0, empty.to)
         val nan = tabIndicatorInterpolation(currentPage = 1, offsetFraction = Float.NaN, tabCount = 4)
         assertEquals(1, nan.from)
+    }
+
+    @Test
+    fun capsuleGeometrySameAlgorithmEveryScreen() {
+        // 发现页 4 页签、进度页 5 页签行宽不同，同一算法：停稳时胶囊中心
+        // 必须落在选中页签文字中心，不能停在两个页签之间或被左边缘截断
+        val discoverCenters = listOf(93f, 280f, 467f, 654f)
+        val discoverWidths = List(4) { 158f }
+        val (c0, w0) = tabCapsuleGeometry(discoverCenters, discoverWidths, 0f)!!
+        assertEquals(93f, c0, 0.001f)
+        assertTrue(tabIndicatorCapsuleX(c0.toInt(), w0.toInt(), 748) >= 0)
+        val (c1, _) = tabCapsuleGeometry(discoverCenters, discoverWidths, 1f)!!
+        assertEquals(280f, c1, 0.001f)
+        // 滑动中途在相邻页签间插值
+        val (cm, _) = tabCapsuleGeometry(discoverCenters, discoverWidths, 0.5f)!!
+        assertEquals(186.5f, cm, 0.001f)
+        val progressCenters = listOf(102f, 307f, 512f, 717f, 922f)
+        val progressWidths = listOf(170f, 170f, 205f, 170f, 170f)
+        val (cp, wp) = tabCapsuleGeometry(progressCenters, progressWidths, 2f)!!
+        assertEquals(512f, cp, 0.001f)
+        assertEquals(205f, wp, 0.001f)
+        // 越界页码钳制到末页签
+        val (ce, _) = tabCapsuleGeometry(progressCenters, progressWidths, 9f)!!
+        assertEquals(922f, ce, 0.001f)
     }
 }

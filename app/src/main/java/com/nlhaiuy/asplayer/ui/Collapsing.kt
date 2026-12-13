@@ -55,6 +55,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
@@ -316,23 +319,36 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 /**
- * 胶囊指示器在整行内的左偏移：以胶囊中心对齐页签中心，钳制在整行范围内。
- * v2.0.292 诊断日志：tabIndicatorLayout 的 constraints.maxWidth 是单个页签宽
- * （发现 187px、进度 205px）而非整行宽，旧代码拿它钳制 x，
- * 中心在第 3 个页签时 x 也被钳到 29，胶囊永远停在最左不动。
- * 必须按整行宽（最后一个页签的 left + width）钳制。
+ * 胶囊几何（纯函数，可测）：按实测的每个页签文字中心/宽度插值。
+ * 不用 TabRow indicator 插槽的坐标：各界面页签数、行宽、内边距不同，
+ * tabIndicatorLayout 的 constraints/放置原点随界面变化，胶囊曾错位、
+ * 被左边缘截断、停在最左。统一改为实测文字边界后，所有界面同一套算法。
+ * 返回 (中心px, 宽px)；宽 = 文字宽 + 左右各 16dp（调用方换算 px 传入）。
  */
+internal fun tabCapsuleGeometry(
+    centersPx: List<Float>,
+    widthsPx: List<Float>,
+    page: Float,
+): Pair<Float, Float>? {
+    if (centersPx.isEmpty() || centersPx.size != widthsPx.size) return null
+    val floor = kotlin.math.floor(page).toInt()
+    val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(floor, page - floor, centersPx.size)
+    fun lerp(a: Float, b: Float) = a + (b - a) * interp.fraction
+    return lerp(centersPx[interp.from], centersPx[interp.to]) to
+        lerp(widthsPx[interp.from], widthsPx[interp.to])
+}
+
+/** 胶囊左偏移：中心对齐，钳制在整行内不被边缘截断。 */
 internal fun tabIndicatorCapsuleX(centerPx: Int, widthPx: Int, rowWidthPx: Int): Int =
     (centerPx - widthPx / 2).coerceIn(0, (rowWidthPx - widthPx).coerceAtLeast(0))
 
 /**
- * 页签行，完全按官方做法重置：[androidx.compose.material3.PrimaryTabRow] 与
+ * 页签行，完全按官方做法：[androidx.compose.material3.PrimaryTabRow] 与
  * HorizontalPager 共用同一个 [androidx.compose.foundation.pager.PagerState]，
  * 点页签 animateScrollToPage、滑页面同步选中，选中状态以 PagerState 为唯一来源。
- * 唯一例外是指示器：用官方 indicator 插槽画横向胶囊（secondaryContainer 底），
- * 位置/宽度按 currentPage + currentPageOffsetFraction 在相邻页签间插值跟手，
- * 索引经 tabIndicatorInterpolation 钳制，末页正偏移不会越界。
- * 点当前页签不切换，回调 [onReselect]（回顶部）。
+ * 唯一例外是指示器用横向胶囊：胶囊不走 indicator 插槽坐标，而是按实测的
+ * 页签文字边界统一插值定位（见 [tabCapsuleGeometry]），每个界面同一套算法，
+ * 不受页签数/行宽/内边距差异影响。点当前页签回调 [onReselect]（回顶部）。
  */
 @Composable
 internal fun SonaTabs(
@@ -343,75 +359,71 @@ internal fun SonaTabs(
 ) {
     val scope = rememberCoroutineScope()
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
-    // 必须在组合阶段读滑动进度：TabRow 的 indicator 在子组合测量里执行，
-    // 只在 tabIndicatorLayout 测量 lambda 里读 PagerState 不会触发重新布局，
-    // 指示器会完全不动。组合阶段读则每帧重组页签行，指示器随之移动。
+    // 组合阶段读滑动进度，胶囊随每帧重组跟手移动
     val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
-    val tracing = LocalUiTracing.current
-    val lastTrace = remember { arrayOf("") }
-    androidx.compose.material3.PrimaryTabRow(
-        selectedTabIndex = selected,
-        modifier = modifier,
-        containerColor = Color.Transparent,
-        divider = {},
-        indicator = {
-            Box(
-                Modifier
-                    // indicator 插槽叠在页签上层（官方为底部线条不遮字），
-                    // 横向胶囊必须降到页签文字下层，否则选中页签文字被胶囊盖住
-                    .zIndex(-1f)
-                    .tabIndicatorLayout { measurable, constraints, tabPositions ->
-                        val pageFloor = kotlin.math.floor(indicatorPage).toInt()
-                        val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
-                            pageFloor,
-                            indicatorPage - pageFloor,
-                            tabPositions.size,
-                        )
-                        val from = tabPositions[interp.from]
-                        val to = tabPositions[interp.to]
-                        fun lerp(a: androidx.compose.ui.unit.Dp, b: androidx.compose.ui.unit.Dp) =
-                            a + (b - a) * interp.fraction
-                        val center = lerp(from.left + from.width / 2, to.left + to.width / 2)
-                        // 整行宽 = 最后一个页签的右边缘；constraints.maxWidth 只是单个页签宽，
-                        // 拿它做布局宽/钳制会把胶囊永远钳在最左（v2.0.292 日志 x 恒为 29/18）
-                        val rowWidthPx = tabPositions.lastOrNull()
-                            ?.let { (it.left + it.width).roundToPx() }
-                            ?: constraints.maxWidth
-                        // 胶囊宽度 = 文字宽 + 左右各 16dp 内边距，与原页签一致；高 32dp 横向胶囊
-                        val capsuleWidth = lerp(from.contentWidth, to.contentWidth) + 32.dp
-                        val widthPx = capsuleWidth.roundToPx().coerceAtMost(rowWidthPx)
-                        val heightPx = 32.dp.roundToPx().coerceAtMost(constraints.maxHeight)
-                        val placeable = measurable.measure(
-                            Constraints.fixed(widthPx, heightPx),
-                        )
-                        layout(rowWidthPx, constraints.maxHeight) {
-                            val x = tabIndicatorCapsuleX(center.roundToPx(), widthPx, rowWidthPx)
-                            placeable.place(x, (constraints.maxHeight - heightPx) / 2)
-                            if (tracing) {
-                                val line = "页签[${labels.first()}] x=$x 宽=$widthPx 行宽=$rowWidthPx " +
-                                    "页位置=${"%.2f".format(indicatorPage)} 页签${interp.from}→${interp.to}"
-                                if (line != lastTrace[0]) {
-                                    lastTrace[0] = line
-                                    UiRecorder.record("指示器") { line }
-                                }
-                            }
-                        }
-                    }
-                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-            )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val padPx = with(density) { 32.dp.toPx() }
+    // 实测边界：行原点 + 每个页签文字的中心/宽（相对行左边缘，px）
+    var rowOriginX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    var bounds by remember(labels.size) {
+        androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>?>>(List(labels.size) { null })
+    }
+    val geometry = if (bounds.all { it != null }) {
+        tabCapsuleGeometry(
+            bounds.map { it!!.first },
+            bounds.map { it!!.second + padPx },
+            indicatorPage,
+        )
+    } else null
+    Box(
+        modifier.onGloballyPositioned {
+            rowOriginX = it.positionInRoot().x
+            rowWidthPx = it.size.width
         },
     ) {
-        labels.forEachIndexed { index, label ->
-            androidx.compose.material3.Tab(
-                selected = index == selected,
-                onClick = {
-                    if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
-                    else scope.launch { pagerState.animateScrollToPage(index) }
-                },
-                text = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) },
-                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (geometry != null && rowWidthPx > 0) {
+            val widthPx = geometry.second.toInt().coerceAtMost(rowWidthPx)
+            val xPx = tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx)
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { androidx.compose.ui.unit.IntOffset(xPx, 0) }
+                    .size(with(density) { widthPx.toDp() }, 32.dp)
+                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             )
+        }
+        androidx.compose.material3.PrimaryTabRow(
+            selectedTabIndex = selected,
+            containerColor = Color.Transparent,
+            divider = {},
+            indicator = {},
+        ) {
+            labels.forEachIndexed { index, label ->
+                androidx.compose.material3.Tab(
+                    selected = index == selected,
+                    onClick = {
+                        if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
+                        else scope.launch { pagerState.animateScrollToPage(index) }
+                    },
+                    text = {
+                        Text(
+                            label,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
+                                val entry = center to coords.size.width.toFloat()
+                                if (index < bounds.size && bounds[index] != entry) {
+                                    bounds = bounds.toMutableList().also { it[index] = entry }
+                                }
+                            },
+                        )
+                    },
+                    selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
