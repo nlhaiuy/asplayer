@@ -17,16 +17,20 @@ import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 
 /**
- * 全部返回手势统一 Navigation 3 内置机制（NavigationEvent）：
- * 页面级返回由 NavDisplay 内置手势弹栈；页内回退（搜索/分类/目录上级/
- * 歌词/栈底回首页）用 NavigationBackHandler，enabled 仅确需拦截时为 true，
- * 手势完成才执行动作、取消留在当前页。不自定义转场与手势进度动画。
+ * 页面级返回由 NavDisplay 直接接系统手势弹栈，progress 自动 seek
+ * predictivePopTransitionSpec（轻划预览、松手取消弹回）。
+ * 页内回退（搜索/分类/目录上级/歌词/栈底回首页）才用
+ * NavigationBackHandler，且仅确需拦截时才注册：禁用状态的 handler
+ * 仍留在 NavigationEventDispatcher 上会截断 NavDisplay 的手势进度
+ * （日志实证：进度恒 0%、详情页不跟手、松手后才弹栈），
+ * 所以 enabled=false 时直接不组合、不注册。
  */
 @Composable
 internal fun Nav3Back(
     enabled: Boolean = true,
     onBack: () -> Unit,
 ) {
+    if (!enabled) return
     val state = rememberNavigationEventState(NavigationEventInfo.None)
     NavigationBackHandler(
         state = state,
