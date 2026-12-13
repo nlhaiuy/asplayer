@@ -136,6 +136,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
+    var tabDrag by remember { mutableStateOf(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun scrollTop() { collapse.open(); scope.launch { browse.grid.animateScrollToItem(0) } }
     if (account) AccountSheet(online) { account = false }
@@ -172,13 +173,28 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 ),
                 Modifier.collapsingHeader(collapse),
             )
-            LazyRow(
+            val q = browse.query
+            if (browse.shelf == "home" && q !is SiteQuery.Term) {
+                val siteTabs = browse.site.tabs
+                val siteIndex = siteTabs.indexOf(browse.tab).coerceAtLeast(0)
+                val animated by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = siteIndex - tabDrag, label = "siteTabIndicator",
+                )
+                Box(Modifier.height(52.dp), contentAlignment = Alignment.CenterStart) {
+                    SonaTabs(
+                        siteTabs.map { it.label },
+                        animated,
+                        Modifier.padding(horizontal = 12.dp),
+                    ) { index ->
+                        if (index == siteIndex) scrollTop() else browse.show(tab = siteTabs[index])
+                    }
+                }
+            } else LazyRow(
                 Modifier.height(52.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val q = browse.query
                 when {
                     browse.shelf != "home" -> {
                         item { SonaTab("‹ 发现", false) { browse.show(SiteQuery.Home) } }
@@ -189,7 +205,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                         item { SonaTab("‹ 全部", false) { browse.show(SiteQuery.Home) } }
                         item { SonaTab(q.label, true) { scrollTop() } }
                     }
-                    else -> items(browse.site.tabs) { t -> SonaTab(t.label, browse.tab == t) { if (browse.tab == t) scrollTop() else browse.show(tab = t) } }
+                    else -> Unit
                 }
             }
         }
@@ -201,6 +217,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 enabled = browse.shelf == "home" && browse.query !is SiteQuery.Term && browse.query !is SiteQuery.Search && tabs.size > 1,
                 onPrev = { if (tabIndex > 0) browse.show(tab = tabs[tabIndex - 1]) },
                 onNext = { if (tabIndex in 0 until tabs.lastIndex) browse.show(tab = tabs[tabIndex + 1]) },
+                onProgress = { tabDrag = it },
             ),
         ) { SiteGrid(browse, navigator, onVerify) }
     }

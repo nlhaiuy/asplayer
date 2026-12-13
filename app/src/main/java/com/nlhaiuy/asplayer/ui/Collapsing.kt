@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +57,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
@@ -299,7 +303,7 @@ private fun ButtonGroupScope.tileItem(
 
 /** 页签：Material 3 的 [FilterChip]，去掉描边和未选中的底色，只有选中的是整块药丸，和 Sona 的页签一致。 */
 @Composable
-internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modifier, capsule: Boolean = true, onClick: () -> Unit) {
     androidx.compose.material3.FilterChip(
         selected = selected,
         onClick = onClick,
@@ -309,7 +313,7 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
             containerColor = Color.Transparent,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedContainerColor = if (capsule) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ),
         border = null,
@@ -322,22 +326,71 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
  * 纵向滚动优先，横向手势只在明确横拖时接管。
  */
 @Composable
-internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: () -> Unit): Modifier {
+internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: () -> Unit, onProgress: (Float) -> Unit = {}): Modifier {
     val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
     val prev by androidx.compose.runtime.rememberUpdatedState(onPrev)
     val next by androidx.compose.runtime.rememberUpdatedState(onNext)
+    val progress by androidx.compose.runtime.rememberUpdatedState(onProgress)
     return this.pointerInput(enabled, threshold) {
         if (!enabled) return@pointerInput
         var total = 0f
         androidx.compose.foundation.gestures.detectHorizontalDragGestures(
             onDragStart = { total = 0f },
-            onHorizontalDrag = { change, dragAmount -> total += dragAmount; change.consume() },
+            onHorizontalDrag = { change, dragAmount -> total += dragAmount; progress((total / threshold).coerceIn(-1f, 1f)); change.consume() },
             onDragEnd = {
+                progress(0f)
                 when {
                     total <= -threshold -> next()
                     total >= threshold -> prev()
                 }
             },
         )
+    }
+}
+
+/**
+ * 页签行（胶囊指示器跟手）：指示器按 [pageFloat]（Pager currentPage+offsetFraction）
+ * 在相邻页签间插值移动/变宽，官方 TabRow+Pager 联动方式；页签本身透明底，
+ * 只有胶囊是 secondaryContainer。间隔与原 LazyRow 一致（4dp），不改。
+ */
+@Composable
+internal fun SonaTabs(
+    labels: List<String>,
+    pageFloat: Float,
+    modifier: Modifier = Modifier,
+    onClick: (Int) -> Unit,
+) {
+    val rects = remember(labels.size) {
+        androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.geometry.Rect?>().apply {
+            repeat(labels.size) { add(null) }
+        }
+    }
+    val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
+        pageFloat.toInt(), pageFloat - pageFloat.toInt(), labels.size,
+    )
+    val from = rects.getOrNull(interp.from)
+    val to = rects.getOrNull(interp.to)
+    Box(modifier) {
+        if (from != null && to != null) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val x = from.left + (to.left - from.left) * interp.fraction
+            val w = from.width + (to.width - from.width) * interp.fraction
+            Box(
+                Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), from.top.roundToInt()) }
+                    .size(with(density) { w.toDp() }, with(density) { from.height.toDp() })
+                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            labels.forEachIndexed { index, label ->
+                SonaTab(
+                    label,
+                    selected = index == interp.from && interp.fraction < 0.5f || index == interp.to && interp.fraction >= 0.5f,
+                    capsule = false,
+                    modifier = Modifier.onGloballyPositioned { rects[index] = it.boundsInParent() },
+                ) { onClick(index) }
+            }
+        }
     }
 }

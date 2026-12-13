@@ -198,12 +198,13 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 Modifier.collapsingHeader(collapse),
             )
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.lazy.LazyRow(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, pagerState.currentPage == v.ordinal) { if (pagerState.currentPage == v.ordinal) scrollTop() else scope.launch { pagerState.animateScrollToPage(v.ordinal) } } } }
+                SonaTabs(
+                    LibraryView.entries.map { it.label },
+                    pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                    Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
+                ) { index ->
+                    if (pagerState.currentPage == index) scrollTop()
+                    else scope.launch { pagerState.animateScrollToPage(index) }
                 }
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {

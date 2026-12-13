@@ -366,31 +366,36 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 Modifier.collapsingHeader(collapse),
             )
             if (state.onlineSource != "lists") Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                LazyRow(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    when (state.onlineSource) {
-                        "discover" -> items(ORDERS.size) { index ->
-                            SonaTab(ORDERS[index].second, pagerState.currentPage == index) {
-                                if (pagerState.currentPage == index) scrollTop()
-                                else pagerScope.launch { pagerState.animateScrollToPage(index) }
+                when (state.onlineSource) {
+                    "discover" -> SonaTabs(
+                        ORDERS.map { it.second },
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                        Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
+                    ) { index ->
+                        if (pagerState.currentPage == index) scrollTop()
+                        else pagerScope.launch { pagerState.animateScrollToPage(index) }
+                    }
+                    "marks" -> SonaTabs(
+                        PROGRESS.map { (key, label) -> state.progressCounts[key]?.let { "$label $it" } ?: label },
+                        marksPagerState.currentPage + marksPagerState.currentPageOffsetFraction,
+                        Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
+                    ) { index ->
+                        if (marksPagerState.currentPage == index) scrollTop()
+                        else pagerScope.launch { marksPagerState.animateScrollToPage(index) }
+                    }
+                    else -> LazyRow(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        when (state.onlineSource) {
+                            "playlist" -> {
+                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
+                                item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
                             }
+                            "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                            else -> Unit
                         }
-                        "marks" -> items(PROGRESS) { (key, label) ->
-                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, marksPagerState.currentPage == PROGRESS.indexOfFirst { it.first == key }) {
-                                val index = PROGRESS.indexOfFirst { it.first == key }
-                                if (marksPagerState.currentPage == index) scrollTop()
-                                else pagerScope.launch { marksPagerState.animateScrollToPage(index) }
-                            }
-                        }
-                        "playlist" -> {
-                            item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.replaceOnline(OnlineKey(source = "lists")) } }
-                            item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
-                        }
-                        "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
-                        else -> Unit
                     }
                 }
                 if (discover) {
