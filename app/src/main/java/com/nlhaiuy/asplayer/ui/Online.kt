@@ -273,7 +273,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0),
         pageCount = { ORDERS.size },
     )
-    // 进度分类同样左右滑动：每类一页，与发现排序同一套 Pager 手感；页签样式不变、无指示器联动
+    // 进度分类同样官方 PrimaryTabRow + HorizontalPager 联动：每类一页
     val marksPagerState = rememberPagerState(
         initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress }.coerceAtLeast(0),
         pageCount = { PROGRESS.size },
@@ -369,20 +369,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 when (state.onlineSource) {
                     "discover" -> SonaTabs(
                         ORDERS.map { it.second },
-                        pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                        pagerState,
                         Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                    ) { index ->
-                        if (pagerState.currentPage == index) scrollTop()
-                        else pagerScope.launch { pagerState.animateScrollToPage(index) }
-                    }
+                    ) { scrollTop() }
                     "marks" -> SonaTabs(
                         PROGRESS.map { (key, label) -> state.progressCounts[key]?.let { "$label $it" } ?: label },
-                        marksPagerState.currentPage + marksPagerState.currentPageOffsetFraction,
+                        marksPagerState,
                         Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                    ) { index ->
-                        if (marksPagerState.currentPage == index) scrollTop()
-                        else pagerScope.launch { marksPagerState.animateScrollToPage(index) }
-                    }
+                    ) { scrollTop() }
                     else -> LazyRow(
                         Modifier.weight(1f),
                         contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
@@ -423,7 +417,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         if (discover) {
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val order = ORDERS[page].first
                 val pageKey = online.onlineKeyForOrder(order)
                 val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order) }
@@ -446,7 +440,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                 }
             }
         } else if (state.onlineSource == "marks") {
-            HorizontalPager(state = marksPagerState, modifier = Modifier.fillMaxSize()) { page ->
+            HorizontalPager(state = marksPagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val progress = PROGRESS[page].first
                 val pageKey = "marks|$progress"
                 val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForProgress(progress) }

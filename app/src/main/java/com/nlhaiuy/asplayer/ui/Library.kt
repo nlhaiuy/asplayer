@@ -152,7 +152,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridRef by remember { mutableStateOf<LazyGridState?>(null) }
     val listStates = remember { mutableMapOf<LibraryView, LazyListState>() }
-    // 音声库视图左右滑动：每视图一页，与发现/进度同一套 Pager 手感；页签样式不变
+    // 音声库视图官方 PrimaryTabRow + HorizontalPager 联动：每视图一页
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(
         initialPage = view.ordinal, pageCount = { LibraryView.entries.size },
     )
@@ -200,12 +200,9 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 SonaTabs(
                     LibraryView.entries.map { it.label },
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                    pagerState,
                     Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
-                ) { index ->
-                    if (pagerState.currentPage == index) scrollTop()
-                    else scope.launch { pagerState.animateScrollToPage(index) }
-                }
+                ) { scrollTop() }
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
@@ -236,7 +233,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
             else -> androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState, modifier = Modifier.fillMaxSize(),
+                state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
             ) { page ->
                 val pageView = LibraryView.entries[page]
                 when (pageView) {

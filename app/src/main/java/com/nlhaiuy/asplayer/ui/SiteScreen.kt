@@ -136,9 +136,27 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
-    var tabDrag by remember { mutableStateOf(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun scrollTop() { collapse.open(); scope.launch { browse.grid.animateScrollToItem(0) } }
+    // 站点页签官方 PrimaryTabRow + HorizontalPager 联动，与发现/进度/音声库同一套；
+    // 数据只有一份，滑动停稳到哪页才加载哪页（settledPage），相邻页滑动中为空白
+    val siteTabsAll = browse.site.tabs
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = siteTabsAll.indexOf(browse.tab).coerceAtLeast(0),
+        pageCount = { siteTabsAll.size },
+    )
+    LaunchedEffect(pagerState.settledPage) {
+        val target = siteTabsAll.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        if (browse.shelf == "home" && browse.query !is SiteQuery.Term && target != browse.tab) {
+            browse.show(tab = target)
+        }
+    }
+    LaunchedEffect(browse.tab) {
+        val target = siteTabsAll.indexOf(browse.tab)
+        if (target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
     if (account) AccountSheet(online) { account = false }
     Column(Modifier.fillMaxSize().nestedScroll(collapse.connection)) {
         Header(
@@ -175,19 +193,12 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             )
             val q = browse.query
             if (browse.shelf == "home" && q !is SiteQuery.Term) {
-                val siteTabs = browse.site.tabs
-                val siteIndex = siteTabs.indexOf(browse.tab).coerceAtLeast(0)
-                val animated by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = siteIndex - tabDrag, label = "siteTabIndicator",
-                )
                 Box(Modifier.height(52.dp), contentAlignment = Alignment.CenterStart) {
                     SonaTabs(
-                        siteTabs.map { it.label },
-                        animated,
+                        siteTabsAll.map { it.label },
+                        pagerState,
                         Modifier.padding(horizontal = 12.dp),
-                    ) { index ->
-                        if (index == siteIndex) scrollTop() else browse.show(tab = siteTabs[index])
-                    }
+                    ) { scrollTop() }
                 }
             } else LazyRow(
                 Modifier.height(52.dp),
@@ -209,17 +220,20 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 }
             }
         }
-        // 站点页签左右滑动：数据只有一份，用统一滑动手势切相邻页签（发现/收藏/历史/搜索态不切）
-        val tabs = browse.site.tabs
-        val tabIndex = tabs.indexOf(browse.tab)
-        Box(
-            Modifier.fillMaxSize().swipeTabs(
-                enabled = browse.shelf == "home" && browse.query !is SiteQuery.Term && browse.query !is SiteQuery.Search && tabs.size > 1,
-                onPrev = { if (tabIndex > 0) browse.show(tab = tabs[tabIndex - 1]) },
-                onNext = { if (tabIndex in 0 until tabs.lastIndex) browse.show(tab = tabs[tabIndex + 1]) },
-                onProgress = { tabDrag = it },
-            ),
-        ) { SiteGrid(browse, navigator, onVerify) }
+        // 站点页签内容官方 HorizontalPager：收藏/历史/词条态不分页，搜索态不滑切
+        if (browse.shelf == "home" && browse.query !is SiteQuery.Term && siteTabsAll.size > 1) {
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = browse.query !is SiteQuery.Search,
+                beyondViewportPageCount = 0,
+            ) { page ->
+                if (page == siteTabsAll.indexOf(browse.tab)) SiteGrid(browse, navigator, onVerify)
+                else Box(Modifier.fillMaxSize())
+            }
+        } else {
+            SiteGrid(browse, navigator, onVerify)
+        }
     }
 }
 

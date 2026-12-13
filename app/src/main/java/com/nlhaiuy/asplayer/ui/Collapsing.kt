@@ -3,20 +3,14 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -60,13 +53,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -324,91 +314,70 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 /**
- * 左右滑动切换页签（数据只有一份、没法做 Pager 的页面用，如站点页签）：
- * 横向拖过阈值松手切到相邻页签，与 HorizontalPager 同方向、同阈值手感；
- * 纵向滚动优先，横向手势只在明确横拖时接管。
- */
-@Composable
-internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: () -> Unit, onProgress: (Float) -> Unit = {}): Modifier {
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
-    val prev by androidx.compose.runtime.rememberUpdatedState(onPrev)
-    val next by androidx.compose.runtime.rememberUpdatedState(onNext)
-    val progress by androidx.compose.runtime.rememberUpdatedState(onProgress)
-    return this.pointerInput(enabled, threshold) {
-        if (!enabled) return@pointerInput
-        var total = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { total = 0f },
-            onHorizontalDrag = { change, dragAmount -> total += dragAmount; progress((total / threshold).coerceIn(-1f, 1f)); change.consume() },
-            onDragEnd = {
-                progress(0f)
-                when {
-                    total <= -threshold -> next()
-                    total >= threshold -> prev()
-                }
-            },
-        )
-    }
-}
-
-/**
- * 页签行（胶囊指示器跟手）：指示器按 [pageFloat]（Pager currentPage+offsetFraction）
- * 在相邻页签间插值移动/变宽，官方 TabRow+Pager 联动方式；页签本身透明底，
- * 只有胶囊是 secondaryContainer。间隔与原 LazyRow 一致（4dp），不改。
+ * 页签行，完全按官方做法重置：[androidx.compose.material3.PrimaryTabRow] 与
+ * HorizontalPager 共用同一个 [androidx.compose.foundation.pager.PagerState]，
+ * 点页签 animateScrollToPage、滑页面同步选中，选中状态以 PagerState 为唯一来源。
+ * 唯一例外是指示器：用官方 indicator 插槽画横向胶囊（secondaryContainer 底），
+ * 位置/宽度按 currentPage + currentPageOffsetFraction 在相邻页签间插值跟手，
+ * 索引经 tabIndicatorInterpolation 钳制，末页正偏移不会越界。
+ * 点当前页签不切换，回调 [onReselect]（回顶部）。
  */
 @Composable
 internal fun SonaTabs(
     labels: List<String>,
-    pageFloat: Float,
+    pagerState: androidx.compose.foundation.pager.PagerState,
     modifier: Modifier = Modifier,
-    onClick: (Int) -> Unit,
+    onReselect: () -> Unit,
 ) {
-    val rects = remember(labels.size) {
-        androidx.compose.runtime.mutableStateListOf<androidx.compose.ui.geometry.Rect?>().apply {
-            repeat(labels.size) { add(null) }
-        }
-    }
-    val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
-        pageFloat.toInt(), pageFloat - pageFloat.toInt(), labels.size,
-    )
-    val from = rects.getOrNull(interp.from)
-    val to = rects.getOrNull(interp.to)
-    Box(modifier) {
-        if (from != null && to != null) {
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val x = from.left + (to.left - from.left) * interp.fraction
-            val w = from.width + (to.width - from.width) * interp.fraction
+    val scope = rememberCoroutineScope()
+    val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+    androidx.compose.material3.PrimaryTabRow(
+        selectedTabIndex = selected,
+        modifier = modifier,
+        containerColor = Color.Transparent,
+        divider = {},
+        indicator = {
             Box(
                 Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(x.roundToInt(), from.top.roundToInt()) }
-                    .size(with(density) { w.toDp() }, with(density) { from.height.toDp() })
+                    .tabIndicatorLayout { measurable, constraints, tabPositions ->
+                        val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
+                            pagerState.currentPage,
+                            pagerState.currentPageOffsetFraction,
+                            tabPositions.size,
+                        )
+                        val from = tabPositions[interp.from]
+                        val to = tabPositions[interp.to]
+                        fun lerp(a: androidx.compose.ui.unit.Dp, b: androidx.compose.ui.unit.Dp) =
+                            a + (b - a) * interp.fraction
+                        val center = lerp(from.left + from.width / 2, to.left + to.width / 2)
+                        // 胶囊宽度 = 文字宽 + 左右各 16dp 内边距，与原页签一致；高 32dp 横向胶囊
+                        val capsuleWidth = lerp(from.contentWidth, to.contentWidth) + 32.dp
+                        val widthPx = capsuleWidth.roundToPx().coerceAtMost(constraints.maxWidth)
+                        val heightPx = 32.dp.roundToPx().coerceAtMost(constraints.maxHeight)
+                        val placeable = measurable.measure(
+                            Constraints.fixed(widthPx, heightPx),
+                        )
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            val x = (center.roundToPx() - widthPx / 2)
+                                .coerceIn(0, (constraints.maxWidth - widthPx).coerceAtLeast(0))
+                            placeable.place(x, (constraints.maxHeight - heightPx) / 2)
+                        }
+                    }
                     .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            labels.forEachIndexed { index, label ->
-                val selected = index == interp.from && interp.fraction < 0.5f || index == interp.to && interp.fraction >= 0.5f
-                // 不用 FilterChip：它的最小触摸目标把 bounds 撑到 48dp 高，
-                // 指示器按 bounds 画会变成高椭圆，按压涟漪也超出胶囊。
-                // 这里页签本体就是 32dp 高的横向胶囊，bounds 即视觉尺寸。
-                Box(
-                    Modifier
-                        .onGloballyPositioned { rects[index] = it.boundsInParent() }
-                        .height(32.dp)
-                        .clip(CircleShape)
-                        .clickable { onClick(index) }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        },
+    ) {
+        labels.forEachIndexed { index, label ->
+            androidx.compose.material3.Tab(
+                selected = index == selected,
+                onClick = {
+                    if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
+                    else scope.launch { pagerState.animateScrollToPage(index) }
+                },
+                text = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) },
+                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
