@@ -1,5 +1,9 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,8 +84,16 @@ private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
-    // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+    val coverKey = when (key) {
+        is WorkKey -> localCoverKey(key.key)
+        is OnlineWorkKey -> onlineCoverKey(key.id)
+        is SiteWorkKey -> siteCoverKey(key.site, key.postKey)
+        else -> null
+    }
+    CompositionLocalProvider(LocalPageId provides key.toString()) {
+        // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
+        Box(Modifier.fillMaxSize().sharedContainer(coverKey, detail = true).background(MaterialTheme.colorScheme.surface)) { content() }
+    }
 }
 
 @Composable
@@ -121,6 +133,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     }
 
     val tappedListTop = remember { mutableFloatStateOf(0f) }
+    val cardOrigins = remember { mutableMapOf<String, String>() }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val flightEasing: () -> Easing = remember(dispatcher) {
+        {
+            if (dispatcher?.transitionState?.value is NavigationEventTransitionState.InProgress) LinearEasing
+            else EmphasizedEasing
+        }
+    }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
     CrashLogPrompt(onView = { navigator.openSettings() })
@@ -141,16 +161,19 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
                     fun detailMetadata() = NavDisplay.transitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
+                        else containerTransform()
                     } + NavDisplay.popTransitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { detailPredictiveTransform() }
+                        else containerTransform()
+                    } + NavDisplay.predictivePopTransitionSpec { containerTransform() }
 
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalSharedScope provides this,
                         LocalTappedListTop provides tappedListTop,
+                        LocalCardOrigins provides cardOrigins,
+                        LocalFlightEasing provides flightEasing,
+                        LocalInstantTransition provides instantTransition,
                     ) {
                     NavDisplay(
                         backStack = backStack,

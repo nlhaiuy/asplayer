@@ -397,7 +397,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             DetailCover(detail?.cover ?: post.cover, siteCoverKey(browse.site.key, post.key), Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = post.cover)
         }
         item {
-            Column(Modifier.detailContentEnter(navigator.instantTransition).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title)
                 val date = detail?.date?.ifEmpty { null } ?: post.date
                 if (date.isNotEmpty()) DetailMetaText(date)

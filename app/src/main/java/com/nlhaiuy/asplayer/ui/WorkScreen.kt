@@ -137,7 +137,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             DetailCover(entry.cover, localCoverKey(entry.key), Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         item {
-            Column(Modifier.detailContentEnter(navigator.instantTransition).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(entry.title) {
                     entry.code?.let { code ->
                         IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {

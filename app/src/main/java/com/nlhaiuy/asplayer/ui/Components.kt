@@ -306,9 +306,15 @@ internal fun WorkCard(
 ) {
     val listTop = LocalListTop.current
     val tappedTop = LocalTappedListTop.current
+    val origins = LocalCardOrigins.current
+    val pageId = LocalPageId.current
     Card(
-        onClick = { tappedTop.floatValue = listTop(); onClick() },
-        modifier = modifier,
+        onClick = {
+            tappedTop.floatValue = listTop()
+            if (coverKey != null) origins[coverKey] = pageId
+            onClick()
+        },
+        modifier = modifier.sharedContainer(coverKey, detail = false),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
