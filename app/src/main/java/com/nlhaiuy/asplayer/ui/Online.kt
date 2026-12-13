@@ -252,7 +252,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
     val discover = state.onlineSource == "discover"
     // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = if (discover) null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
+    val paging = if (discover || state.onlineSource == "marks") null else key?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
@@ -273,6 +273,11 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder }.coerceAtLeast(0),
         pageCount = { ORDERS.size },
     )
+    // 进度分类同样左右滑动：每类一页，与发现排序同一套 Pager 手感；页签样式不变、无指示器联动
+    val marksPagerState = rememberPagerState(
+        initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress }.coerceAtLeast(0),
+        pageCount = { PROGRESS.size },
+    )
     val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
     // 点当前页签回到顶部（替代回到顶部按钮）；点其他页签正常切换
     fun scrollTop() {
@@ -289,6 +294,18 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         val target = ORDERS.indexOfFirst { it.first == state.onlineOrder }
         if (discover && target >= 0 && target != pagerState.currentPage && !pagerState.isScrollInProgress) {
             pagerState.animateScrollToPage(target)
+        }
+    }
+    LaunchedEffect(marksPagerState.currentPage) {
+        val progress = PROGRESS[marksPagerState.currentPage].first
+        if (state.onlineSource == "marks" && progress != state.onlineProgress) {
+            online.onlineShow("marks", progress); navigator.replaceOnline(OnlineKey(source = "marks", progress = progress))
+        }
+    }
+    LaunchedEffect(state.onlineProgress) {
+        val target = PROGRESS.indexOfFirst { it.first == state.onlineProgress }
+        if (state.onlineSource == "marks" && target >= 0 && target != marksPagerState.currentPage && !marksPagerState.isScrollInProgress) {
+            marksPagerState.animateScrollToPage(target)
         }
     }
     // 只在来源真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
@@ -362,9 +379,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                             }
                         }
                         "marks" -> items(PROGRESS) { (key, label) ->
-                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, state.onlineProgress == key) {
-                                if (state.onlineProgress == key) scrollTop()
-                                else { online.onlineShow("marks", key); navigator.replaceOnline(OnlineKey(source = "marks", progress = key)) }
+                            SonaTab(state.progressCounts[key]?.let { "$label $it" } ?: label, marksPagerState.currentPage == PROGRESS.indexOfFirst { it.first == key }) {
+                                val index = PROGRESS.indexOfFirst { it.first == key }
+                                if (marksPagerState.currentPage == index) scrollTop()
+                                else pagerScope.launch { marksPagerState.animateScrollToPage(index) }
                             }
                         }
                         "playlist" -> {
@@ -400,7 +418,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
         if (discover) {
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val order = ORDERS[page].first
                 val pageKey = online.onlineKeyForOrder(order)
                 val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order) }
@@ -418,6 +436,29 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, onSettin
                         }
                         pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
                         pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("没有找到作品") }
+                        else -> Unit
+                    }
+                }
+            }
+        } else if (state.onlineSource == "marks") {
+            HorizontalPager(state = marksPagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                val progress = PROGRESS[page].first
+                val pageKey = "marks|$progress"
+                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForProgress(progress) }
+                    .collectAsLazyPagingItems()
+                Box(Modifier.fillMaxSize()) {
+                    WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == marksPagerState.currentPage) { listRef = it }
+                    val pageRefresh = pagePaging.loadState.refresh
+                    when {
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error -> Column(
+                            Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Hint(pageRefresh.error.message ?: "加载失败")
+                            Button({ pagePaging.retry() }, ButtonDefaults.shapes()) { Text("重试") }
+                        }
+                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
+                        pagePaging.itemCount == 0 -> Box(Modifier.align(Alignment.Center)) { Hint("这个状态下还没有作品") }
                         else -> Unit
                     }
                 }

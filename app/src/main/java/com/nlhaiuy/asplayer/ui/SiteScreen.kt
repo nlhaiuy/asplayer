@@ -193,7 +193,16 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                 }
             }
         }
-        SiteGrid(browse, navigator, onVerify)
+        // 站点页签左右滑动：数据只有一份，用统一滑动手势切相邻页签（发现/收藏/历史/搜索态不切）
+        val tabs = browse.site.tabs
+        val tabIndex = tabs.indexOf(browse.tab)
+        Box(
+            Modifier.fillMaxSize().swipeTabs(
+                enabled = browse.shelf == "home" && browse.query !is SiteQuery.Term && browse.query !is SiteQuery.Search && tabs.size > 1,
+                onPrev = { if (tabIndex > 0) browse.show(tab = tabs[tabIndex - 1]) },
+                onNext = { if (tabIndex in 0 until tabs.lastIndex) browse.show(tab = tabs[tabIndex + 1]) },
+            ),
+        ) { SiteGrid(browse, navigator, onVerify) }
     }
 }
 

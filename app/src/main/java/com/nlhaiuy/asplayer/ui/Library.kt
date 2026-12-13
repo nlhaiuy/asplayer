@@ -152,6 +152,17 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridRef by remember { mutableStateOf<LazyGridState?>(null) }
     val listStates = remember { mutableMapOf<LibraryView, LazyListState>() }
+    // 音声库视图左右滑动：每视图一页，与发现/进度同一套 Pager 手感；页签样式不变
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = view.ordinal, pageCount = { LibraryView.entries.size },
+    )
+    LaunchedEffect(pagerState.currentPage) {
+        val target = LibraryView.entries[pagerState.currentPage]
+        if (target != view) view = target
+    }
+    LaunchedEffect(view) {
+        if (view.ordinal != pagerState.currentPage && !pagerState.isScrollInProgress) pagerState.animateScrollToPage(view.ordinal)
+    }
     fun scrollTop() {
         collapse.open()
         scope.launch {
@@ -192,7 +203,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                     contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, view == v) { if (view == v) scrollTop() else view = v } } }
+                    LibraryView.entries.forEach { v -> item { SonaTab(v.label, pagerState.currentPage == v.ordinal) { if (pagerState.currentPage == v.ordinal) scrollTop() else scope.launch { pagerState.animateScrollToPage(v.ordinal) } } } }
                 }
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
@@ -223,7 +234,12 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 )
                 Button(onAddFolder, ButtonDefaults.shapes()) { Text("选择文件夹") }
             }
-            view == LibraryView.WORKS -> {
+            else -> androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+            ) { page ->
+                val pageView = LibraryView.entries[page]
+                when (pageView) {
+            LibraryView.WORKS -> {
                 val shown = remember(works, query, sort, state.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, state.playedAt)
                 }
@@ -234,21 +250,21 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
             }
-            view == LibraryView.TRACKS -> {
+            LibraryView.TRACKS -> {
                 val matched = remember(works, query) {
                     works.flatMap { work ->
                         if (query.isBlank() || work.matches(query)) work.work.tracks
                         else work.work.tracks.filter { it.title.contains(query, true) || it.fileName.contains(query, true) }
                     }
                 }
-                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }.also { listStates[view] = it }, contentPadding = listPadding) {
+                LazyColumn(Modifier.fillMaxSize(), state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                     tracks(library, playback, matched)
                 }
             }
             else -> {
-                val groups = remember(works, view, query) { facets(works, view, query) }
-                LazyColumn(state = rememberSaveable(view, saver = LazyListState.Saver) { LazyListState() }.also { listStates[view] = it }, contentPadding = listPadding) {
+                val groups = remember(works, pageView, query) { facets(works, pageView, query) }
+                LazyColumn(state = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(
@@ -258,6 +274,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                         ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
+                }
+            }
             }
         }
     }

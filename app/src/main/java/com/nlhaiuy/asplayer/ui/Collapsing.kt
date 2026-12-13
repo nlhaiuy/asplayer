@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -313,4 +314,30 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
         ),
         border = null,
     )
+}
+
+/**
+ * 左右滑动切换页签（数据只有一份、没法做 Pager 的页面用，如站点页签）：
+ * 横向拖过阈值松手切到相邻页签，与 HorizontalPager 同方向、同阈值手感；
+ * 纵向滚动优先，横向手势只在明确横拖时接管。
+ */
+@Composable
+internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: () -> Unit): Modifier {
+    if (!enabled) return this
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val prev by androidx.compose.runtime.rememberUpdatedState(onPrev)
+    val next by androidx.compose.runtime.rememberUpdatedState(onNext)
+    return this.pointerInput(threshold) {
+        var total = 0f
+        androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+            onDragStart = { total = 0f },
+            onHorizontalDrag = { change, dragAmount -> total += dragAmount; change.consume() },
+            onDragEnd = {
+                when {
+                    total <= -threshold -> next()
+                    total >= threshold -> prev()
+                }
+            },
+        )
+    }
 }
