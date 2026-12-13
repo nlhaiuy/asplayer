@@ -156,11 +156,55 @@ private val ORDERS = listOf(
     "rate_average_2dp" to "评分",
 )
 
-/** 在线列表目的地：asmr.one 列表或网页站点列表，按目的地参数对齐状态。 */
+/**
+ * asmr.one 列表页的三种形态：分区根（小分区页内切换）、搜索下钻（自带搜索词）、
+ * 播放列表下钻（自带列表 id）。下钻形态不读共享的根部小分区状态，
+ * 上下层同时组合时各显示各的，返回不靠状态回滚。
+ */
+private data class OnlineListMode(
+    val sourceOverride: String? = null,
+    val searchId: Long? = null,
+    val initialQuery: String = "",
+    val playlistId: String? = null,
+    val playlistLabel: String = "",
+) {
+    val isRoot: Boolean get() = sourceOverride == null
+}
+
+/** asmr.one 分区根：发现/进度/列表/历史是页内小分区。 */
 @Composable
-internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
-    LaunchedEffect(key) { online.applyOnlineList(key.source, key.query, key.progress, key.search) }
-    OnlineScreen(online, navigator, key, onSettings)
+internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, onSettings: () -> Unit) {
+    OnlineScreen(online, navigator, OnlineListMode(), onSettings)
+}
+
+/** asmr.one 搜索下钻目的地。 */
+@Composable
+internal fun OnlineSearchHost(online: OnlineViewModel, navigator: Navigator, key: OnlineSearchKey, onSettings: () -> Unit) {
+    OnlineScreen(online, navigator, OnlineListMode("discover", key.id, key.query), onSettings)
+}
+
+/** asmr.one 播放列表下钻目的地。 */
+@Composable
+internal fun OnlinePlaylistHost(online: OnlineViewModel, navigator: Navigator, key: OnlinePlaylistKey, onSettings: () -> Unit) {
+    OnlineScreen(online, navigator, OnlineListMode("playlist", playlistId = key.id, playlistLabel = key.label), onSettings)
+}
+
+/** 旧版目的地恢复映射：搜索/播放列表按旧字段渲染，其余按小分区对齐根部状态。 */
+@Composable
+internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    when {
+        key.search -> OnlineScreen(online, navigator, OnlineListMode("discover", -1L, key.query), onSettings)
+        key.source == "playlist" -> OnlineScreen(
+            online, navigator,
+            OnlineListMode("playlist", playlistId = state.onlinePlaylist?.id, playlistLabel = state.onlinePlaylist?.label.orEmpty()),
+            onSettings,
+        )
+        else -> {
+            LaunchedEffect(key) { if (key.source != state.onlineSource) online.onlineShow(key.source) }
+            OnlineScreen(online, navigator, OnlineListMode(), onSettings)
+        }
+    }
 }
 
 /** asmr.one 作品详情目的地：按 id 加载，数据不匹配才请求。 */
@@ -223,20 +267,21 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
 private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
 @Composable
-private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: OnlineKey, onSettings: () -> Unit) {
+private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: OnlineListMode, onSettings: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    // 输入框内容每次进入页面都以当前关键字为准：从作品页点标签回来时，
-    // 如果还原成旧内容，下面的防抖会把刚设置的关键字又清掉，页面就“回到主页”了
-    var text by remember { mutableStateOf(state.onlineQuery) }
-    val discoverNow = state.onlineSource == "discover"
-    val searching = state.onlineSearchOpen
-    // 搜索只有站内搜索一种：别的页面点搜索会先跳到发现页，所以离开发现页时搜索框一定是收起的
-    LaunchedEffect(state.onlineSource) { if (!discoverNow) online.setSearchOpen(false) }
-    // 已经交给列表的关键字。点标签、点声优等从外部改了关键字时，输入框要跟着变，
+    // 本页来源：根部读页内小分区状态，下钻目的地用自带来源，不互相覆盖
+    val source = mode.sourceOverride ?: state.onlineSource
+    val searching = mode.searchId != null
+    val discover = source == "discover"
+    // 搜索词：根部发现小分区用共享词，搜索下钻用目的地自己的词（嵌套互不覆盖）
+    var committedQuery by rememberSaveable(mode.searchId) { mutableStateOf(mode.initialQuery) }
+    val effectiveQuery = if (searching) committedQuery else state.onlineQuery
+    var text by rememberSaveable(mode.searchId) { mutableStateOf(effectiveQuery) }
+    // 已经交给列表的关键字。根部外部改了关键字时输入框跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(state.onlineQuery) }
     LaunchedEffect(state.onlineQuery) {
-        if (state.onlineQuery != sent) {
+        if (!searching && state.onlineQuery != sent) {
             sent = state.onlineQuery
             text = state.onlineQuery
         }
@@ -245,21 +290,30 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
     var filterSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
-    val listKey = state.onlineKey
-    val discover = state.onlineSource == "discover"
+    val listKey = when (source) {
+        "history", "lists", "discover", "marks" -> null
+        "favorites" -> "fav"
+        "playlist" -> "pl|${mode.playlistId}"
+        else -> null
+    }
     // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = if (discover || state.onlineSource == "marks") null else listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k) }.collectAsLazyPagingItems() }
+    val paging = listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k, source, mode.playlistId) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
     val refresh = paging?.loadState?.refresh
     val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
 
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
-        if (state.onlineSource == "discover" && text != state.onlineQuery) {
+        if (discover && text != effectiveQuery) {
             delay(450)
-            sent = text
-            online.onlineFilter(query = text)
+            if (searching) {
+                committedQuery = text
+                online.noteSearchQuery(mode.searchId!!, text)
+            } else {
+                sent = text
+                online.onlineFilter(query = text)
+            }
         }
     }
 
@@ -270,31 +324,29 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
         initialPage = ORDERS.indexOfFirst { it.first == state.onlineOrder },
         pageCount = ORDERS.size,
         selectedIndex = ORDERS.indexOfFirst { it.first == state.onlineOrder },
-        enabled = key.source == "discover",
+        enabled = source == "discover",
     ) { online.onlineFilter(order = ORDERS[it].first) }
     val marksPagerState = rememberSyncedPagerState(
         initialPage = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
         pageCount = PROGRESS.size,
         selectedIndex = PROGRESS.indexOfFirst { it.first == state.onlineProgress },
-        enabled = key.source == "marks",
+        enabled = source == "marks",
     ) {
-        // 分类是页内 Pager 状态，不是导航目的地：只切状态，不换目的地键，
-        // 否则每次切换都触发导航转场、页面移除重组（日志 showTop 同一目的地反复 + 掉帧）
+        // 进度分类是小分区内的页内 Pager 状态：只切状态，不换目的地
         online.onlineShow("marks", PROGRESS[it].first)
     }
     TracePager("发现排序", pagerState)
     TracePager("进度分类", marksPagerState)
     val scrollTop = rememberScrollTop(collapse) { listRef }
-    // 只在来源真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
+    // 只在小分区真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
     var lastSource by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.onlineSource) {
-        if (lastSource != null && lastSource != state.onlineSource) collapse.open()
-        lastSource = state.onlineSource
+    LaunchedEffect(source) {
+        if (lastSource != null && lastSource != source) collapse.open()
+        lastSource = source
     }
-    // 搜索图标：打开/关闭搜索，关闭时直接回到搜索之前的页面，不刷新
+    // 搜索图标：根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
     fun toggleSearch() {
-        // 打开搜索是叠一个搜索目的地，关闭就是弹栈回到上一列表
-        if (!searching) navigator.pushOnlineSearch(state.onlineQuery)
+        if (!searching) navigator.pushOnlineSearch(if (state.onlineSource == "discover") state.onlineQuery else "")
         else navigator.popTop()
     }
     Box(Modifier.fillMaxSize()) {
@@ -335,13 +387,18 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
                     Tile(label, icon, tileShape) {
                         when {
                             source != "discover" && source != "history" && state.account == null -> account = true
-                            else -> { online.onlineShow(source); navigator.replaceOnline(OnlineKey(source = source, progress = state.onlineProgress)) }
+                            else -> {
+                                // 小分区同级页内切换、无转场、不产生导航历史；
+                                // 在搜索/播放列表下钻页点卡片则弹回分区根再切换
+                                online.onlineShow(source)
+                                if (!mode.isRoot) navigator.popToPartitionRoot("asmr")
+                            }
                         }
                     }
                 },
                 Modifier.collapsingHeader(collapse),
             )
-            if (state.onlineSource != "lists") when (state.onlineSource) {
+            if (source != "lists") when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
                     val on = state.onlineSubtitleOnly
@@ -370,10 +427,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
                         contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        when (state.onlineSource) {
+                        when (source) {
                             "playlist" -> {
-                                item { SonaTab("‹ 全部列表", false) { online.onlineShow("lists"); navigator.popOnlineTo(OnlineKey(source = "lists")) } }
-                                item { SonaTab(state.onlinePlaylist?.label.orEmpty(), true) { scrollTop() } }
+                                item { SonaTab("‹ 全部列表", false) { navigator.popTop() } }
+                                item { SonaTab(mode.playlistLabel.ifEmpty { state.onlinePlaylist?.label.orEmpty() }, true) { scrollTop() } }
                             }
                             "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
                             else -> Unit
@@ -388,8 +445,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
             // 都是纵向手势，与 Pager 的横向滑动不冲突
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val order = ORDERS[page].first
-                val pageKey = online.onlineKeyForOrder(order)
-                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order) }
+                val pageKey = online.onlineKeyForOrder(order, effectiveQuery)
+                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForOrder(order, effectiveQuery) }
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
                     WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
@@ -403,7 +460,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
                     }
                 }
             }
-        } else if (state.onlineSource == "marks") {
+        } else if (source == "marks") {
             HorizontalPager(state = marksPagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                 val progress = PROGRESS[page].first
                 val pageKey = "marks|$progress"
@@ -422,12 +479,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
                 }
             }
         } else when {
-            state.onlineSource == "lists" -> PlaylistList(online, navigator)
+            source == "lists" -> PlaylistList(online, navigator)
             count == 0 && refresh is LoadState.Error ->
                 ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.fillMaxWidth().padding(top = 24.dp))
             count == 0 && busy -> Unit
             count == 0 -> Hint(
-                when (state.onlineSource) {
+                when (source) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
@@ -441,12 +498,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, key: Onl
     }
     if (account) AccountSheet(online) { account = false }
     if (filterSheet) FilterSheet(online) { filterSheet = false }
-    if (favSheet) FavoritesSheet(online, navigator) { favSheet = false }
+    if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }
 }
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
 @Composable
-private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, onDismiss: () -> Unit) {
+private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQuery: String, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     Sheet("我的标签收藏", onDismiss) {
         val named = state.favorites.filter { it.name.isNotBlank() }
@@ -471,7 +528,7 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, onDism
                 state.seriesFavorites.entries.toList().forEach { (id, name) ->
                     Pill(name, kindContainer("series"), actions = listOf("取消收藏" to { online.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(name))
+                        navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
                     }
                 }
             }
@@ -493,7 +550,7 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, onDism
                         actions = online.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name)))
+                        navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name), baseQuery))
                     }
                 }
             }
@@ -749,6 +806,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             .collect { online.onlineWorkScroll = it }
     }
 
+    // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
+    fun search(token: String) {
+        val base = navigator.onlineSearchBase(state.onlineSource, state.onlineQuery, online::searchQueryOf)
+        navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))
+    }
+
     Page(
         work.code,
         onBack = { navigator.popTop() },
@@ -814,20 +877,20 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 if (work.circle != null || work.voices.isNotEmpty() || series != null) {
                     DetailSection("社团 | 声优") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = online.pillActions("circle", c, work.circleId.orEmpty())) { navigator.pushOnlineSearch(online.onlineSearchQuery("\$circle:$c\$")) } }
+                            work.circle?.let { c -> Pill(c, kindContainer("circle"), icon = kindIcon("circle"), actions = online.pillActions("circle", c, work.circleId.orEmpty())) { search("\$circle:$c\$") } }
                             work.voices.forEach { v ->
-                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { navigator.pushOnlineSearch(online.onlineSearchQuery("\$va:$v\$")) }
+                                Pill(v, kindContainer("va"), icon = kindIcon("va"), actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { search("\$va:$v\$") }
                             }
                             detail?.info?.let { i ->
                                 i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { navigator.pushOnlineSearch(online.onlineSearchQuery(s)) }
+                                    Pill("系列 $s", kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) }
                                 }
                             }
                         }
                     }
                 }
                 detail?.info?.let { i ->
-                    SeriesSection(online, i, navigator, onSearch = { navigator.pushOnlineSearch(online.onlineSearchQuery(it)) }) { other -> openSeries(online, navigator, other) }
+                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> openSeries(online, navigator, other) }
                 }
                 if (work.editions.isNotEmpty()) {
                     DetailSection("其他语言") {
@@ -839,7 +902,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 if (work.tags.isNotEmpty()) {
                     DetailSection("标签") {
                         TagFlow(work.tags, work.lowTags, { online.pillActions("tag", work.tagKeys[it] ?: it, work.tagIds[work.tagKeys[it] ?: it].orEmpty()) }) {
-                            navigator.pushOnlineSearch(online.onlineSearchQuery("\$tag:${work.tagKeys[it] ?: it}\$"))
+                            search("\$tag:${work.tagKeys[it] ?: it}\$")
                         }
                     }
                 }
@@ -1124,7 +1187,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             items(lists, key = { it.id }) { list ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .clickable { online.onlineShow("playlist", playlist = list); navigator.pushOnline(OnlineKey(source = "playlist")) }
+                        .clickable { online.selectPlaylist(list); navigator.pushOnlinePlaylist(list.id, list.label) }
                         .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

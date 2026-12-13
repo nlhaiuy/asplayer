@@ -19,11 +19,12 @@ import kotlinx.serialization.modules.subclass
 /**
  * 页面级返回由 NavDisplay 直接接系统手势弹栈，progress 自动 seek
  * predictivePopTransitionSpec（轻划预览、松手取消弹回）。
- * 页内回退（搜索/分类/目录上级/歌词/栈底回首页）才用
- * NavigationBackHandler，且仅确需拦截时才注册：禁用状态的 handler
- * 仍留在 NavigationEventDispatcher 上会截断 NavDisplay 的手势进度
+ * 页内回退（目录上级/歌词关闭等真覆盖层）才用 NavigationBackHandler，
+ * 且仅确需拦截时才注册：禁用状态的 handler 仍留在
+ * NavigationEventDispatcher 上会截断 NavDisplay 的手势进度
  * （日志实证：进度恒 0%、详情页不跟手、松手后才弹栈），
  * 所以 enabled=false 时直接不组合、不注册。
+ * 四分区根部与小分区不注册任何返回拦截：系统返回直接退出。
  */
 @Composable
 internal fun Nav3Back(
@@ -40,17 +41,36 @@ internal fun Nav3Back(
     )
 }
 
-/** Navigation 3 目的地。没有底栏：音声库是首页，其余页面叠在其上，返回就是逐层弹栈。 */
+/**
+ * 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 是同级四分区，
+ * 各自独立返回栈。分区内快捷小分区是页内状态，不进导航栈；
+ * 搜索、详情、播放列表是分区内下钻目的地，压栈、逐层返回所属分区。
+ * 四分区根部和小分区返回直接退出，不拦截、不回本地、不回默认小分区。
+ */
+
+/** 本地音声库分区根。 */
 @Serializable
 data object LibraryKey : NavKey
 
-/** 本地搜索目的地，携带搜索词；从作品页点标签搜索时叠在作品页上，返回回到作品页。 */
+/** 本地搜索下钻目的地，自带搜索词；返回弹回上一层（根或作品页）。 */
 @Serializable
 data class LibrarySearchKey(val query: String) : NavKey
 
+/** asmr.one 分区根：发现/进度/列表/历史小分区是页内状态，不换目的地。 */
+@Serializable
+data object OnlineRootKey : NavKey
+
+/** asmr.one 搜索下钻目的地，自带搜索词；[id] 区分嵌套搜索各自的当前词。 */
+@Serializable
+data class OnlineSearchKey(val id: Long, val query: String) : NavKey
+
+/** asmr.one 某个播放列表下钻目的地，叠在全部列表（分区根的列表小分区）上。 */
+@Serializable
+data class OnlinePlaylistKey(val id: String, val label: String) : NavKey
+
 /**
- * 在线列表目的地：来源（发现/收藏/标记/历史/列表/某个目录）、搜索词等参数都在键里。
- * 点标签搜索时再叠一个搜索目的地，返回弹栈即恢复上一列表。
+ * 旧版在线列表目的地（分区/搜索双重角色），仅为恢复旧保存状态保留：
+ * 升级后进程恢复出旧栈时按字段映射渲染，不再新产生。
  */
 @Serializable
 data class OnlineKey(
@@ -60,9 +80,22 @@ data class OnlineKey(
     val search: Boolean = false,
 ) : NavKey
 
-/** 网页站点列表目的地（japaneseasmr / asmr18.fans 各自底栈的根）。 */
+/** 网页站点分区根（japaneseasmr / asmr18.fans 各自底栈的根）。 */
 @Serializable
 data class SiteKey(val site: String) : NavKey
+
+/**
+ * 网页站点搜索下钻目的地，自带查询：[termPath] 非空是站内分类页（标签/社团/声优/系列/插画），
+ * 否则是手动搜索词 [text]。[id] 区分嵌套搜索各自的列表状态。
+ */
+@Serializable
+data class SiteSearchKey(
+    val site: String,
+    val id: Long,
+    val text: String = "",
+    val termPath: String? = null,
+    val termLabel: String? = null,
+) : NavKey
 
 /** asmr.one 作品详情目的地。 */
 @Serializable
@@ -89,24 +122,28 @@ data object NowPlayingKey : NavKey
  * 顶层导航的唯一入口（Navigation 3 教科书做法）：返回栈由界面层持有，
  * 各页面拿到 [Navigator] 后在导航事件发生处直接操作它；
  * ViewModel 只准备/加载数据，不持有导航状态或回调。
- * 本地/asmr.one/各站点各自独立底栈（多返回栈），切换顶层保留各栈状态。
+ * 四分区各自独立底栈（多返回栈），同级切换只换显示的栈、无转场，
+ * 各栈与页面保存状态保留，切回不重载。
  */
 class Navigator(
     private val stacks: Map<String, NavBackStack<NavKey>>,
     initialTop: String,
 ) {
-    /** 当前顶层（local / asmr / jp / a18）。多底栈：每顶层独立返回栈，切换只换显示的栈，
-     *  各栈与页面保存状态都保留，切回不重载（Navigation 3 官方多返回栈模式）。 */
+    /** 当前分区（local / asmr / jp / a18）。 */
     var topLevel by mutableStateOf(initialTop)
         private set
 
-    /** 顶层访问历史（最近访问在末尾、去重），仅记录切换顺序。 */
-    private var topHistory by mutableStateOf(listOf(initialTop))
+    /**
+     * 下一次场景切换无转场：同级四分区切换、从下钻页点快捷卡片回分区根时置位，
+     * AppRoot 的 transitionSpec 据此返回无动画，切换完成后清除。
+     * 详情/搜索等下钻进出不置位，保留缩放转场。
+     */
+    var instantTransition by mutableStateOf(false)
+        private set
 
-    /** 栈底系统返回的目标：官方多底栈规则，非首页栈底返回回首页（本地），
-     *  不回上一个访问的站点（asmr 栈底返回跳 jp/a18 就是这个异常）；
-     *  已在本地则 null，不拦截、按系统默认退出。 */
-    val rootBackTarget: String? get() = if (topLevel == "local") null else "local"
+    fun clearInstantTransition() { instantTransition = false }
+
+    private var nextSearchId = 1L
 
     private val backStack: NavBackStack<NavKey> get() = stacks.getValue(topLevel)
     private fun stackOf(top: String) = stacks.getValue(top)
@@ -116,40 +153,46 @@ class Navigator(
     /** 当前栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
     val stack: List<NavKey> get() = backStack.toList()
 
-    /** 当前栈是否只剩根目的地（栈底系统返回回上一顶层，没有上一顶层则退出）。 */
+    /** 当前栈是否只剩分区根：根部系统返回不拦截、直接退出。 */
     val atRoot: Boolean get() = backStack.size <= 1
 
     private fun logNav(action: String) =
-        DebugLog.log("nav") { "$action 顶层=$topLevel 栈=${backStack.map { describeKey(it) }}" }
+        DebugLog.log("nav") { "$action 分区=$topLevel 栈=${backStack.map { describeKey(it) }}" }
 
     private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
 
-    /** 切换顶层：只换显示的底栈，其他栈原样保留；记入顶层访问历史。 */
-    fun showTop(top: String) {
-        // 已在该顶层不重复触发（不打日志、不动状态）
+    /**
+     * 同级切换四分区：只换显示的底栈，其他栈原样保留，无转场。
+     * 系列跨站跳转等下钻式跨分区进入传 [instant]=false，保留详情转场。
+     */
+    fun showTop(top: String, instant: Boolean = true) {
         if (top !in stacks || top == topLevel) return
-        topHistory = topHistory.filter { it != top } + top
+        if (instant) instantTransition = true
         topLevel = top
         logNav("showTop $top")
     }
 
-    /** 栈底系统返回：回首页本地（各站点底栈与页面状态原样保留），返回 "local"；
-     *  已在本地返回 null 由系统退出。绝不回上一个站点。 */
-    fun backToHome(): String? {
-        val target = rootBackTarget ?: return null
-        topHistory = listOf(target)
-        topLevel = target
-        logNav("backToHome $target")
-        return target
-    }
-
     fun showLocal() = showTop("local")
 
-    /** 兼容旧调用：切到 asmr.one 顶层。站点切换请用 showTop(site)。 */
+    /** 兼容旧调用：切到 asmr.one 分区。 */
     fun showOnline() = showTop("asmr")
 
-    /** 弹掉当前栈顶，返回被弹掉的目的地（栈底不弹）。 */
+    /**
+     * 从下钻页（搜索/播放列表）点快捷卡片切小分区：弹回分区根再由界面切页内状态，
+     * 同级切换无转场，不产生导航历史。
+     */
+    fun popToPartitionRoot(partition: String = topLevel) {
+        val stack = stackOf(partition)
+        if (stack.size > 1) {
+            instantTransition = true
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        }
+        showTop(partition)
+        logNav("popToPartitionRoot $partition")
+    }
+
+    /** 弹掉当前栈顶，返回被弹掉的目的地（分区根不弹，系统返回直接退出）。 */
     fun popTop(): NavKey? {
         val popped = if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
         logNav("返回 popTop=${describeKey(popped)}")
@@ -164,7 +207,7 @@ class Navigator(
         local.popKey(SettingsKey); local.popKey(PickerKey); local.popKey(NowPlayingKey)
         local.removeAll { it is WorkKey && it.key == key }
         local.add(WorkKey(key))
-        showTop("local")
+        showTop("local", instant = false)
     }
 
     fun closeWork() {
@@ -174,58 +217,63 @@ class Navigator(
         logNav("closeWork")
     }
 
-    fun openLibrarySearch(query: String) { stackOf("local").pushKey(LibrarySearchKey(query)); showTop("local") }
-
-    /** 切换 asmr.one 来源分区：清掉搜索/详情层，列表目的地换成新来源（只动 asmr 栈）。 */
-    fun replaceOnline(key: OnlineKey) {
-        val asmr = stackOf("asmr")
-        // 已在同一目的地不重复换键，避免无谓的导航转场与页面重组
-        if (topLevel == "asmr" && asmr.lastOrNull() == key) return
-        asmr.removeAll { it is OnlineWorkKey || it == SettingsKey || it == PickerKey }
-        // 分区切换回栈底单层：子层级（lists->playlist）与搜索层一并清掉，
-        // 只换栈顶会留下 lists 在下面，返回又回到全部列表
-        val index = asmr.indexOfFirst { it is OnlineKey }
-        asmr.removeAll { it is OnlineKey }
-        asmr.add(if (index >= 0) index else asmr.size, key)
-        showTop("asmr")
+    /** 本地搜索下钻：叠在当前层上，返回弹回上一层。 */
+    fun openLibrarySearch(query: String) {
+        stackOf("local").pushKey(LibrarySearchKey(query))
+        showTop("local", instant = false)
+        logNav("openLibrarySearch")
     }
 
-    /** 进入子层级在线列表（如全部列表 lists -> 某个播放列表 playlist）：叠在当前列表上，
-     *  返回弹栈回上一层；不能用 replaceOnline 换掉 lists，否则栈底返回直接回音声库。 */
-    fun pushOnline(key: OnlineKey) {
-        stackOf("asmr").pushKey(key)
-        showTop("asmr")
-        logNav("pushOnline ${describeKey(key)}")
+    /** asmr.one 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
+    fun pushOnlineSearch(query: String): OnlineSearchKey {
+        val key = OnlineSearchKey(nextSearchId++, query)
+        stackOf("asmr").add(key)
+        showTop("asmr", instant = false)
+        logNav("pushOnlineSearch")
+        return key
     }
 
-    /** 从子层级在线列表回上一层（如 playlist -> lists）：栈里有上一层就弹栈；
-     *  旧版本恢复出的单层栈没有上一层，退回换键到目标层。 */
-    fun popOnlineTo(key: OnlineKey) {
-        val asmr = stackOf("asmr")
-        if (asmr.size > 1 && asmr[asmr.lastIndex - 1] == key) {
-            popTop()
-        } else {
-            replaceOnline(key)
+    /**
+     * 详情页点标签叠加搜索的基准词：栈里最近一层搜索目的地的当前词优先，
+     * 否则根部发现小分区的搜索词；不在发现小分区时为空（新搜索不带旧条件）。
+     */
+    fun onlineSearchBase(rootSource: String, rootQuery: String, currentQuery: (Long, String) -> String): String {
+        val search = stackOf("asmr").filterIsInstance<OnlineSearchKey>().lastOrNull()
+        return when {
+            search != null -> currentQuery(search.id, search.query)
+            rootSource == "discover" -> rootQuery.trim()
+            else -> ""
         }
     }
 
-    fun pushOnlineSearch(query: String) {
-        stackOf("asmr").pushKey(OnlineKey(query = query, search = true))
-        showTop("asmr")
+    /** 进入某个播放列表：下钻叠在全部列表上，返回弹回全部列表。 */
+    fun pushOnlinePlaylist(id: String, label: String) {
+        stackOf("asmr").pushKey(OnlinePlaylistKey(id, label))
+        showTop("asmr", instant = false)
+        logNav("pushOnlinePlaylist")
     }
 
     fun openOnlineWork(id: Long) {
         val asmr = stackOf("asmr")
         asmr.popKey(SettingsKey); asmr.popKey(PickerKey)
         asmr.add(OnlineWorkKey(id))
-        showTop("asmr")
+        showTop("asmr", instant = false)
+    }
+
+    /** 网页站点搜索下钻：手动搜索词或分类页路径，返回弹回上一层（详情或分区根）。 */
+    fun pushSiteSearch(site: String, text: String = "", termPath: String? = null, termLabel: String? = null): SiteSearchKey {
+        val key = SiteSearchKey(site, nextSearchId++, text, termPath, termLabel)
+        stackOf(site).add(key)
+        showTop(site, instant = false)
+        logNav("pushSiteSearch $site")
+        return key
     }
 
     fun openSiteWork(site: String, postKey: String) {
         val stack = stackOf(site)
         stack.popKey(SettingsKey); stack.popKey(PickerKey)
         stack.add(SiteWorkKey(site, postKey))
-        showTop(site)
+        showTop(site, instant = false)
     }
 
     /** 把本地作品栈设为 [keys]（只动本地栈）。 */
@@ -236,7 +284,7 @@ class Navigator(
             local.removeAll { it is WorkKey || it == SettingsKey || it == PickerKey }
             local.addAll(keys.map(::WorkKey))
         }
-        showTop("local")
+        showTop("local", instant = false)
     }
 
     fun openSettings() { backStack.pushKey(SettingsKey); logNav("openSettings") }
@@ -248,9 +296,12 @@ class Navigator(
 /** 日志里的目的地简称；搜索词等内容不写进日志。 */
 internal fun describeKey(key: NavKey?): String = when (key) {
     null -> "无"
-    is OnlineKey -> "Online(source=${key.source},search=${key.search})"
+    is OnlineKey -> "Online旧(source=${key.source},search=${key.search})"
+    is OnlineSearchKey -> "OnlineSearch"
+    is OnlinePlaylistKey -> "OnlinePlaylist"
     is OnlineWorkKey -> "OnlineWork(id=${key.id})"
     is SiteKey -> "Site(site=${key.site})"
+    is SiteSearchKey -> "SiteSearch(site=${key.site})"
     is SiteWorkKey -> "SiteWork(site=${key.site})"
     else -> key.javaClass.simpleName
 }
@@ -265,8 +316,12 @@ val NavSavedStateConfiguration = SavedStateConfiguration {
         polymorphic(NavKey::class) {
             subclass(LibraryKey::class, LibraryKey.serializer())
             subclass(LibrarySearchKey::class, LibrarySearchKey.serializer())
+            subclass(OnlineRootKey::class, OnlineRootKey.serializer())
+            subclass(OnlineSearchKey::class, OnlineSearchKey.serializer())
+            subclass(OnlinePlaylistKey::class, OnlinePlaylistKey.serializer())
             subclass(OnlineKey::class, OnlineKey.serializer())
             subclass(SiteKey::class, SiteKey.serializer())
+            subclass(SiteSearchKey::class, SiteSearchKey.serializer())
             subclass(OnlineWorkKey::class, OnlineWorkKey.serializer())
             subclass(SiteWorkKey::class, SiteWorkKey.serializer())
             subclass(WorkKey::class, WorkKey.serializer())

@@ -72,20 +72,35 @@ import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTerm
 import com.nlhaiuy.asplayer.data.SiteBrowse
+import com.nlhaiuy.asplayer.data.SiteListState
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：首页分栏、搜索、作品页与播放。 */
+/** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：分区根，快捷小分区页内切换。 */
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    Nav3Back(enabled = browse.query != SiteQuery.Home || browse.shelf != "home") { browse.show(SiteQuery.Home) }
-    SiteList(online, browse, navigator, onSettings) { verifying = true }
+    // 分区根与小分区不注册返回拦截：系统返回直接退出
+    SiteList(online, browse, browse.rootList, searching = false, initialText = "", navigator, onSettings) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
+    }
+}
+
+/** 网页站点搜索下钻目的地：自带列表状态，返回弹回上一层（分区根或详情页）。 */
+@Composable
+internal fun SiteSearchHost(online: OnlineViewModel, browse: SiteBrowse, key: SiteSearchKey, navigator: Navigator, onSettings: () -> Unit) {
+    var verifying by remember { mutableStateOf(false) }
+    val query = key.termPath?.let { SiteQuery.Term(it, key.termLabel.orEmpty()) }
+        ?: if (key.text.isBlank()) SiteQuery.Home else SiteQuery.Search(key.text)
+    val list = remember(key.id) { browse.searchList(key.id, query) }
+    SiteList(online, browse, list, searching = true, initialText = key.text, navigator, onSettings) { verifying = true }
+    val url = list.challenge
+    if (verifying && url != null) {
+        ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; list.challenge = null; list.more() }, onClose = { verifying = false })
     }
 }
 
@@ -96,7 +111,7 @@ internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: S
     var verifying by remember { mutableStateOf(false) }
     LaunchedEffect(site, postKey) {
         if (postKey !in browse.details) {
-            val post = (browse.items + browse.favorites + browse.history).firstOrNull { it.key == postKey }
+            val post = (browse.allItems() + browse.favorites + browse.history).firstOrNull { it.key == postKey }
             if (post != null) browse.open(post)
         }
     }
@@ -109,57 +124,53 @@ internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: S
 }
 
 @Composable
-private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit, onVerify: () -> Unit) {
-    var searching by remember { mutableStateOf(browse.query is SiteQuery.Search) }
-    var text by remember { mutableStateOf((browse.query as? SiteQuery.Search)?.text.orEmpty()) }
-    // 只在用户真的输入后才去搜，打开搜索框本身不改变当前列表
+private fun SiteList(
+    online: OnlineViewModel,
+    browse: SiteBrowse,
+    list: SiteListState,
+    searching: Boolean,
+    initialText: String,
+    navigator: Navigator,
+    onSettings: () -> Unit,
+    onVerify: () -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+    // 只在用户真的输入后才去搜，打开搜索页本身不改变列表（初始词已在目的地键里）
     var typed by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
-        if (!typed) return@LaunchedEffect
+        if (!searching || !typed) return@LaunchedEffect
         delay(450)
         val query = if (text.isBlank()) SiteQuery.Home else SiteQuery.Search(text.trim())
-        if (query != browse.query) browse.show(query = query)
-    }
-    // 从作品页点标签、社团、声优回来时，输入框跟着当前的搜索词
-    LaunchedEffect(browse.query) {
-        val q = browse.query
-        if (q !is SiteQuery.Search) {
-            if (!typed) text = ""
-        } else if (!typed) {
-            text = q.text
-            searching = true
-        }
+        if (query != list.query) list.show(query = query)
     }
 
     var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
-    val scrollTop = rememberScrollTop(collapse) { browse.grid }
+    val scrollTop = rememberScrollTop(collapse) { list.grid }
     // 站点页签官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套；
     // 数据只有一份，滑动停稳到哪页才加载哪页（settled），相邻页滑动中为空白
     val siteTabsAll = browse.site.tabs
     val pagerState = rememberSyncedPagerState(
-        initialPage = siteTabsAll.indexOf(browse.tab),
+        initialPage = siteTabsAll.indexOf(list.tab),
         pageCount = siteTabsAll.size,
-        selectedIndex = siteTabsAll.indexOf(browse.tab),
-        enabled = browse.shelf == "home" && browse.query !is SiteQuery.Term,
+        selectedIndex = siteTabsAll.indexOf(list.tab),
+        enabled = (searching || browse.shelf == "home") && list.query !is SiteQuery.Term,
         settled = true,
-    ) { siteTabsAll.getOrNull(it)?.let { target -> browse.show(tab = target) } }
+    ) { siteTabsAll.getOrNull(it)?.let { target -> if (searching) list.show(tab = target) else browse.show(tab = target) } }
     TracePager("站点页签", pagerState)
     if (account) AccountSheet(online) { account = false }
-    CollapsingListPage(collapse, { browse.grid }, header = {
+    CollapsingListPage(collapse, { list.grid }, header = {
         Header(
             browse.site.name,
             sources = online,
             navigator = navigator,
             actions = {
                 HeaderActions(
-                    busy = browse.loading && browse.items.isNotEmpty(),
+                    busy = list.loading && list.items.isNotEmpty(),
                     searching = searching,
                     onSearch = {
-                        if (searching && browse.query is SiteQuery.Search) browse.show(query = SiteQuery.Home)
-                        searching = !searching
-                        text = ""
-                        typed = false
+                        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
+                        if (searching) navigator.popTop() else navigator.pushSiteSearch(browse.site.key)
                     },
                     onSettings = onSettings,
                     online = online,
@@ -173,14 +184,21 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
             }
             ShortcutRow(
                 listOf(
-                    Tile("发现", Icons.Outlined.Explore, ShortcutShapes.discover) { browse.show(SiteQuery.Home) },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) { browse.showShelf("favorites") },
-                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) { browse.showShelf("history") },
+                    // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
+                    Tile("发现", Icons.Outlined.Explore, ShortcutShapes.discover) {
+                        browse.show(SiteQuery.Home); if (searching) navigator.popToPartitionRoot(browse.site.key)
+                    },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) {
+                        browse.showShelf("favorites"); if (searching) navigator.popToPartitionRoot(browse.site.key)
+                    },
+                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) {
+                        browse.showShelf("history"); if (searching) navigator.popToPartitionRoot(browse.site.key)
+                    },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
-            val q = browse.query
-            if (browse.shelf == "home" && q !is SiteQuery.Term) {
+            val q = list.query
+            if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
             } else LazyRow(
                 Modifier.height(52.dp),
@@ -195,7 +213,7 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
                         else item { SonaTab("我的收藏", true) { scrollTop() } }
                     }
                     q is SiteQuery.Term -> {
-                        item { SonaTab("‹ 全部", false) { browse.show(SiteQuery.Home) } }
+                        // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
                         item { SonaTab(q.label, true) { scrollTop() } }
                     }
                     else -> Unit
@@ -204,27 +222,27 @@ private fun SiteList(online: OnlineViewModel, browse: SiteBrowse, navigator: Nav
         }
     }, content = {
         // 站点页签内容官方 HorizontalPager：收藏/历史/词条态不分页，搜索态不滑切
-        if (browse.shelf == "home" && browse.query !is SiteQuery.Term && siteTabsAll.size > 1) {
+        if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             androidx.compose.foundation.pager.HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = browse.query !is SiteQuery.Search,
+                userScrollEnabled = list.query !is SiteQuery.Search,
                 beyondViewportPageCount = 0,
             ) { page ->
-                if (page == siteTabsAll.indexOf(browse.tab)) SiteGrid(browse, navigator, onVerify)
+                if (page == siteTabsAll.indexOf(list.tab)) SiteGrid(browse, list, navigator, onVerify)
                 else Box(Modifier.fillMaxSize())
             }
         } else {
-            SiteGrid(browse, navigator, onVerify)
+            SiteGrid(browse, list, navigator, onVerify)
         }
     })
 }
 
 @Composable
-private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> Unit) {
-    val state = browse.grid
-    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= browse.items.size - 6 } }
-    LaunchedEffect(nearEnd, browse.items.size) { if (nearEnd && browse.items.isNotEmpty()) browse.more() }
+private fun SiteGrid(browse: SiteBrowse, list: SiteListState, navigator: Navigator, onVerify: () -> Unit) {
+    val state = list.grid
+    val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.items.size - 6 } }
+    LaunchedEffect(nearEnd, list.items.size) { if (nearEnd && list.items.isNotEmpty()) list.more() }
     // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
     val visibleRange by remember {
         derivedStateOf {
@@ -233,12 +251,12 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(visibleRange, browse.items.size) {
+    LaunchedEffect(visibleRange, list.items.size) {
         delay(300)
         val from = visibleRange.first.coerceAtLeast(0)
-        val to = (visibleRange.second + 6).coerceAtMost(browse.items.lastIndex)
+        val to = (visibleRange.second + 6).coerceAtMost(list.items.lastIndex)
         if (from > to) return@LaunchedEffect
-        val posts = browse.items.subList(from, to + 1).toList()
+        val posts = list.items.subList(from, to + 1).toList()
         browse.prefetch(posts)
         val loader = coil3.SingletonImageLoader.get(context)
         posts.forEach { p ->
@@ -246,7 +264,7 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
         }
     }
     WorkLazyGrid(state = state) {
-        items(browse.items, key = { it.key }, contentType = { "work" }) { post ->
+        items(list.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
                 title = post.title,
@@ -262,16 +280,16 @@ private fun SiteGrid(browse: SiteBrowse, navigator: Navigator, onVerify: () -> U
         item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
-                    browse.challenge != null -> ChallengeHint(onVerify)
-                    browse.error != null -> ErrorRetry(browse.error.orEmpty(), browse::more)
-                    browse.loading -> LoadingIndicator(Modifier.size(40.dp))
-                    browse.items.isEmpty() -> Text(
+                    list.challenge != null -> ChallengeHint(onVerify)
+                    list.error != null -> ErrorRetry(list.error.orEmpty(), list::more)
+                    list.loading -> LoadingIndicator(Modifier.size(40.dp))
+                    list.items.isEmpty() -> Text(
                         when (browse.shelf) {
                             "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
                             "history" -> "还没有看过的作品，打开过的作品会记在这里"
                             else -> "没有找到作品"
                         }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    !browse.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    !list.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -334,6 +352,14 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     val detail = detailState.detail
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
+    // 点标签/社团/声优/系列/插画：叠搜索下钻目的地，返回弹回本详情页
+    fun search(query: SiteQuery) {
+        when (query) {
+            is SiteQuery.Search -> navigator.pushSiteSearch(browse.site.key, text = query.text)
+            is SiteQuery.Term -> navigator.pushSiteSearch(browse.site.key, termPath = query.path, termLabel = query.label)
+            SiteQuery.Home -> Unit
+        }
+    }
     val pageUrl = detail?.pageUrl ?: post.url
 
     Page(
@@ -373,9 +399,9 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 val series = detail?.series.orEmpty()
                 if (circles.isNotEmpty() || voices.isNotEmpty() || series.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        circles.forEach { c -> Pill(c.name, kindContainer("circle"), icon = kindIcon("circle")) { browse.show(query = c.query) } }
-                        voices.forEach { v -> Pill(v.name, kindContainer("va"), icon = kindIcon("va")) { browse.show(query = v.query) } }
-                        series.forEach { s -> Pill("系列 ${s.name}", kindContainer("series"), icon = kindIcon("series")) { browse.show(query = s.query) } }
+                        circles.forEach { c -> Pill(c.name, kindContainer("circle"), icon = kindIcon("circle")) { search(c.query) } }
+                        voices.forEach { v -> Pill(v.name, kindContainer("va"), icon = kindIcon("va")) { search(v.query) } }
+                        series.forEach { s -> Pill("系列 ${s.name}", kindContainer("series"), icon = kindIcon("series")) { search(s.query) } }
                     }
                 }
                 if (detail != null && detail.streams.isNotEmpty()) {
@@ -387,7 +413,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 if (detail != null && detail.tags.isNotEmpty()) {
                     DetailSection("标签") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            detail.tags.forEach { t -> Pill(t.name) { browse.show(query = t.query) } }
+                            detail.tags.forEach { t -> Pill(t.name) { search(t.query) } }
                         }
                     }
                 }
@@ -398,7 +424,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                     IllustSection(
                         if (images.isEmpty()) "插画" else "插画 · ${images.size}",
                         illustrators.map { it.name },
-                        { name -> illustrators.firstOrNull { it.name == name }?.let { browse.show(query = it.query) } },
+                        { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
                     ) { if (images.isNotEmpty()) ImageStrip(images) { viewer = it } }
                     viewer?.let { ImageViewer(images, it) { viewer = null } }
                 }

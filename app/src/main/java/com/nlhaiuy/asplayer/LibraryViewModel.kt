@@ -76,7 +76,7 @@ data class WorkItem(
 /**
  * 本地库的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
  * 目录、根目录、已听/最近播放、本地收藏、资料语言、设置来自 Repository 的共享状态，
- * 这里镜像进 UiState；扫描/取资料的进度与搜索词是本地库页自己的状态。
+ * 这里镜像进 UiState；扫描/取资料的进度与小分区是本地库页自己的状态；搜索词在搜索下钻目的地里。
  */
 data class LibraryUiState(
     val settings: Settings = Settings(),
@@ -91,7 +91,8 @@ data class LibraryUiState(
     val playedAt: Map<String, Long> = emptyMap(),
     /** 收藏的本地作品 key。 */
     val localFavorites: Set<String> = emptySet(),
-    val query: String = "",
+    /** 分区根小分区：all 全部 / favorites 收藏 / history 历史，页内状态不进导航栈。 */
+    val shelf: String = "all",
     /** 作品页的返回栈镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
     val openWorks: List<String> = emptyList(),
     val message: String? = null,
@@ -194,7 +195,7 @@ class LibraryViewModel(
 
     fun work(key: String): WorkItem? = state.works.firstOrNull { it.key == key }
 
-    fun setQuery(query: String) = update { it.copy(query = query) }
+    fun setShelf(shelf: String) = update { it.copy(shelf = shelf) }
 
     fun openWork(key: String) = update { it.copy(openWorks = it.openWorks - key + key) }
 

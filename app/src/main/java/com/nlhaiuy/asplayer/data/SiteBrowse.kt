@@ -26,7 +26,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.room.withTransaction
 
-/** 一个网页站点的浏览状态：列表、分栏、搜索、打开的作品。滚动状态放在这里，离开页面再回来位置还在。 */
+/**
+ * 一个网页站点的浏览状态：分区根列表（发现/收藏/历史小分区）、搜索下钻各自的列表、打开的作品。
+ * 根列表与每个搜索目的地各持一份 [SiteListState]，嵌套搜索互不覆盖，返回不靠状态回滚。
+ * 滚动状态放在列表状态里，离开页面再回来位置还在。
+ */
 class SiteBrowse(
     val site: Site,
     private val scope: CoroutineScope,
@@ -35,8 +39,31 @@ class SiteBrowse(
     /** 全局黑白名单：返回 true 的作品不出现在首页和搜索列表里（自己收藏、看过的不受影响）。 */
     private val hide: (SitePost) -> Boolean = { false },
 ) {
-    val items = mutableStateListOf<SitePost>()
-    val grid = LazyGridState()
+    /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
+    val rootList = SiteListState(site, scope, hide)
+
+    // 根列表的便捷转发：界面与 ViewModel 读法不变
+    val items get() = rootList.items
+    val grid get() = rootList.grid
+    val query get() = rootList.query
+    val tab get() = rootList.tab
+    val loading get() = rootList.loading
+    val error get() = rootList.error
+    val hasNext get() = rootList.hasNext
+    var challenge: String?
+        get() = rootList.challenge
+        set(value) { rootList.challenge = value }
+
+    /** 搜索下钻目的地各自的列表状态，按目的地 id 持有，移除后清理。 */
+    private val searchLists = mutableMapOf<Long, SiteListState>()
+
+    fun searchList(id: Long, query: SiteQuery): SiteListState =
+        searchLists.getOrPut(id) { SiteListState(site, scope, hide).also { it.show(query) } }
+
+    fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
+
+    /** 根列表与各搜索列表的条目合集：详情目的地按 postKey 找回列表数据用。 */
+    fun allItems(): List<SitePost> = rootList.items + searchLists.values.flatMap { it.items }
 
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
     var shelf by mutableStateOf("home")
@@ -73,13 +100,13 @@ class SiteBrowse(
         scope.launch {
             db.siteShelfDao().flow(site.key, "favorites").collect { rows ->
                 favorites.clear(); favorites.addAll(rows.map { it.toPost() })
-                if (shelf == "favorites") { items.clear(); items.addAll(favorites) }
+                if (shelf == "favorites") { rootList.items.clear(); rootList.items.addAll(favorites) }
             }
         }
         scope.launch {
             db.siteShelfDao().flow(site.key, "history").collect { rows ->
                 history.clear(); history.addAll(rows.map { it.toPost() })
-                if (shelf == "history") { items.clear(); items.addAll(history) }
+                if (shelf == "history") { rootList.items.clear(); rootList.items.addAll(history) }
             }
         }
     }
@@ -111,40 +138,15 @@ class SiteBrowse(
     fun clearHistory() {
         history.clear()
         saveShelf("history", history)
-        if (shelf == "history") items.clear()
+        if (shelf == "history") rootList.items.clear()
     }
 
-    /** 看收藏或历史：列表来自本地，不请求网站。 */
+    /** 看收藏或历史小分区：页内切换，列表来自本地，不请求网站、不产生导航历史。 */
     fun showShelf(name: String) {
-        job?.cancel()
         post = null
         shelf = name
-        items.clear()
-        items += if (name == "favorites") favorites else history
-        hasNext = false
-        loading = false
-        error = null
-        challenge = null
-        scope.launch { grid.scrollToItem(0) }
+        rootList.showLocal(if (name == "favorites") favorites else history)
     }
-
-    var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
-        private set
-    var tab by mutableStateOf(site.tabs.first())
-        private set
-    var loading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-
-    /** 非空表示被 Cloudflare 拦住，需要在可见的浏览器里通过验证；值是要打开的地址。 */
-    var challenge by mutableStateOf<String?>(null)
-        private set
-
-    private var page = 0
-    var hasNext by mutableStateOf(true)
-        private set
-    private var job: Job? = null
 
     /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */
     var post by mutableStateOf<SitePost?>(null)
@@ -196,65 +198,20 @@ class SiteBrowse(
         }
     }
 
-    /** 换查询或分栏，从第一页重新开始，并回到列表。 */
+    /** 分区根换查询或页签（发现小分区内），从第一页重新开始。 */
     fun show(query: SiteQuery = this.query, tab: SiteTab = this.tab) {
-        job?.cancel()
-        this.query = query
-        this.tab = tab
         shelf = "home"
         post = null
-        items.clear()
-        page = 0
-        hasNext = true
-        loading = false
-        error = null
-        challenge = null
-        scope.launch { grid.scrollToItem(0) }
-        more()
+        rootList.show(query, tab)
     }
 
-    /** 黑白名单改了：把当前首页列表里新被挡掉的作品去掉（收藏、历史不动）。 */
+    /** 黑白名单改了：把根列表与各搜索列表里新被挡掉的作品去掉（收藏、历史不动）。 */
     fun refilter() {
-        if (shelf == "home") items.removeAll { hide(it) }
+        if (shelf == "home") rootList.refilter()
+        searchLists.values.forEach { it.refilter() }
     }
 
-    fun more() {
-        if (job?.isActive == true || !hasNext) return
-        val next = page + 1
-        job = scope.launch {
-            loading = true
-            error = null
-            challenge = null
-            try {
-                // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
-                var number = next
-                var result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
-                var fresh = emptyList<SitePost>()
-                var skipped = 0
-                while (true) {
-                    val known = items.map { it.key }.toSet()
-                    // 同一页里也可能有重复条目：列表用 key 作网格键，重复会直接闪退
-                    fresh = result.items.filter { it.key !in known && !hide(it) }.distinctBy { it.key }
-                    // 一页全被屏蔽时接着取下一页，免得列表看起来到头了；最多往后看几页
-                    if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
-                    skipped++
-                    number++
-                    result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
-                }
-                items += fresh
-                page = number
-                hasNext = result.hasNext
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: JapaneseChallenge) {
-                challenge = e.url
-            } catch (e: Exception) {
-                error = e.message ?: "加载失败"
-            } finally {
-                loading = false
-            }
-        }
-    }
+    fun more() = rootList.more()
 
     fun open(p: SitePost) {
         history.removeAll { it.key == p.key }
@@ -304,6 +261,108 @@ class SiteBrowse(
     fun retryAfterChallenge() {
         challenge = null
         post?.let { reloadDetail(it.key) } ?: more()
+    }
+}
+
+/**
+ * 一份站点列表状态：查询、页签、已加载条目、滚动、分页进度。
+ * 分区根与每个搜索下钻目的地各一份，互不覆盖。
+ */
+class SiteListState(
+    private val site: Site,
+    private val scope: CoroutineScope,
+    private val hide: (SitePost) -> Boolean,
+) {
+    val items = mutableStateListOf<SitePost>()
+    val grid = LazyGridState()
+
+    var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
+        private set
+    var tab by mutableStateOf(site.tabs.first())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** 非空表示被 Cloudflare 拦住，需要在可见的浏览器里通过验证；值是要打开的地址。 */
+    var challenge by mutableStateOf<String?>(null)
+
+    private var page = 0
+    var hasNext by mutableStateOf(true)
+        private set
+    private var job: Job? = null
+
+    fun cancel() { job?.cancel() }
+
+    /** 本地列表（收藏/历史小分区）：不请求网站。 */
+    fun showLocal(list: List<SitePost>) {
+        job?.cancel()
+        items.clear()
+        items += list
+        hasNext = false
+        loading = false
+        error = null
+        challenge = null
+        scope.launch { grid.scrollToItem(0) }
+    }
+
+    /** 换查询或页签，从第一页重新开始。 */
+    fun show(query: SiteQuery = this.query, tab: SiteTab = this.tab) {
+        job?.cancel()
+        this.query = query
+        this.tab = tab
+        items.clear()
+        page = 0
+        hasNext = true
+        loading = false
+        error = null
+        challenge = null
+        scope.launch { grid.scrollToItem(0) }
+        more()
+    }
+
+    /** 黑白名单改了：把当前列表里新被挡掉的作品去掉。 */
+    fun refilter() {
+        items.removeAll { hide(it) }
+    }
+
+    fun more() {
+        if (job?.isActive == true || !hasNext) return
+        val next = page + 1
+        job = scope.launch {
+            loading = true
+            error = null
+            challenge = null
+            try {
+                // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
+                var number = next
+                var result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
+                var fresh = emptyList<SitePost>()
+                var skipped = 0
+                while (true) {
+                    val known = items.map { it.key }.toSet()
+                    // 同一页里也可能有重复条目：列表用 key 作网格键，重复会直接闪退
+                    fresh = result.items.filter { it.key !in known && !hide(it) }.distinctBy { it.key }
+                    // 一页全被屏蔽时接着取下一页，免得列表看起来到头了；最多往后看几页
+                    if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
+                    skipped++
+                    number++
+                    result = withContext(Dispatchers.Default) { site.list(query, tab, number) }
+                }
+                items += fresh
+                page = number
+                hasNext = result.hasNext
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: JapaneseChallenge) {
+                challenge = e.url
+            } catch (e: Exception) {
+                error = e.message ?: "加载失败"
+            } finally {
+                loading = false
+            }
+        }
     }
 }
 

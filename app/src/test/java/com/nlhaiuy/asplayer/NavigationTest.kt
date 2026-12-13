@@ -3,34 +3,48 @@ package com.nlhaiuy.asplayer
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.nlhaiuy.asplayer.ui.LibraryKey
+import com.nlhaiuy.asplayer.ui.LibrarySearchKey
 import com.nlhaiuy.asplayer.ui.Navigator
-import com.nlhaiuy.asplayer.ui.OnlineKey
+import com.nlhaiuy.asplayer.ui.OnlinePlaylistKey
+import com.nlhaiuy.asplayer.ui.OnlineRootKey
+import com.nlhaiuy.asplayer.ui.OnlineSearchKey
 import com.nlhaiuy.asplayer.ui.OnlineWorkKey
 import com.nlhaiuy.asplayer.ui.SiteKey
+import com.nlhaiuy.asplayer.ui.SiteSearchKey
+import com.nlhaiuy.asplayer.ui.SiteWorkKey
+import com.nlhaiuy.asplayer.ui.WorkKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Navigation 3 多底栈行为：各顶层独立栈、栈底返回回首页、根不弹。 */
+/**
+ * 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 同级，
+ * 各自独立栈；小分区页内切换不进栈；搜索/详情/播放列表下钻压栈；
+ * 四分区根部返回不弹根、不回本地（界面不注册拦截，系统直接退出）。
+ */
 class NavigationTest {
-    private fun navigator(): Navigator {
+    private fun navigator(initial: String = "local"): Navigator {
         val stacks = mapOf<String, NavBackStack<NavKey>>(
             "local" to NavBackStack(LibraryKey),
-            "asmr" to NavBackStack(OnlineKey()),
+            "asmr" to NavBackStack(OnlineRootKey),
             "jp" to NavBackStack(SiteKey("jp")),
+            "a18" to NavBackStack(SiteKey("a18")),
         )
-        return Navigator(stacks, "local")
+        return Navigator(stacks, initial)
     }
 
     @Test
-    fun multiStackKeepsEachStack() {
+    fun multiStackKeepsEachStackAndSwitchIsInstant() {
         val nav = navigator()
         nav.openOnlineWork(42)
         assertEquals("asmr", nav.topLevel)
         assertEquals(OnlineWorkKey(42), nav.top)
         nav.showTop("jp")
+        // 同级四分区切换无转场
+        assertTrue(nav.instantTransition)
+        nav.clearInstantTransition()
         nav.showTop("asmr")
         // 切回 asmr 栈原样保留，不重载
         assertEquals(OnlineWorkKey(42), nav.top)
@@ -38,64 +52,127 @@ class NavigationTest {
     }
 
     @Test
-    fun popAndRootBehavior() {
+    fun rootBackDoesNotPopOrReturnLocalInAnyPartition() {
+        for (partition in listOf("local", "asmr", "jp", "a18")) {
+            val nav = navigator(partition)
+            assertTrue(nav.atRoot)
+            // 根部不弹根：界面不注册拦截，系统返回直接退出，不回本地/默认小分区
+            assertNull(nav.popTop())
+            assertEquals(partition, nav.topLevel)
+            assertEquals(1, nav.stack.size)
+        }
+        // 访问顺序 local -> jp -> asmr：根部返回也不跳其他分区
         val nav = navigator()
-        nav.openOnlineWork(1)
-        assertEquals(OnlineWorkKey(1), nav.popTop())
-        assertTrue(nav.atRoot)
-        // 栈底不弹根
-        assertNull(nav.popTop())
-        assertEquals(1, nav.stack.size)
-    }
-
-    @Test
-    fun sameTopAndSameOnlineKeyDoNotRetrigger() {
-        val nav = navigator()
-        val marks = OnlineKey(source = "marks", progress = "marked")
-        nav.replaceOnline(marks)
-        assertEquals("asmr", nav.topLevel)
-        // 同一目的地重复 replaceOnline / showTop 不换键、不动栈（否则每次分类切换都转场重组）
-        nav.replaceOnline(OnlineKey(source = "marks", progress = "marked"))
-        nav.showTop("asmr")
-        assertSame(marks, nav.top)
-        assertEquals(1, nav.stack.size)
-    }
-
-    @Test
-    fun playlistReturnsToAllListsNotHome() {
-        val nav = navigator()
-        nav.replaceOnline(OnlineKey(source = "lists"))
-        // 进入某个播放列表是子层级入栈，不是换掉全部列表
-        nav.pushOnline(OnlineKey(source = "playlist"))
-        assertEquals(2, nav.stack.size)
-        assertEquals(OnlineKey(source = "playlist"), nav.popTop())
-        assertEquals(OnlineKey(source = "lists"), nav.top)
-        assertTrue(nav.atRoot)
-        // 全部列表栈底返回才回音声库
-        assertEquals("local", nav.backToHome())
-    }
-
-    @Test
-    fun partitionSwitchFromPlaylistClearsSubLevel() {
-        val nav = navigator()
-        nav.replaceOnline(OnlineKey(source = "lists"))
-        nav.pushOnline(OnlineKey(source = "playlist"))
-        // 在播放列表里点快捷卡片切分区：回单层栈底，不留 lists 在下面
-        nav.replaceOnline(OnlineKey(source = "discover"))
-        assertEquals(listOf(OnlineKey(source = "discover")), nav.stack)
-        assertTrue(nav.atRoot)
-    }
-
-    @Test
-    fun backAtRootReturnsHomeNotPreviousSite() {
-        val nav = navigator()
-        // 访问顺序 local -> jp -> asmr：asmr 栈底返回必须回首页，
-        // 不能回上一个站点 jp（日志 backToPreviousTop jp 异常）
         nav.showTop("jp")
         nav.showTop("asmr")
-        assertEquals("local", nav.backToHome())
-        assertEquals("local", nav.topLevel)
-        // 已在本地返回 null 由系统退出
-        assertNull(nav.backToHome())
+        assertNull(nav.popTop())
+        assertEquals("asmr", nav.topLevel)
+    }
+
+    @Test
+    fun onlineSearchPushesAndPopsBackToDetail() {
+        val nav = navigator()
+        nav.showTop("asmr")
+        nav.openOnlineWork(7)
+        val search = nav.pushOnlineSearch("\$tag:x\$")
+        assertEquals(search, nav.top)
+        assertEquals(3, nav.stack.size)
+        // 详情点标签搜索：返回弹回详情，不回根部列表
+        assertEquals(search, nav.popTop())
+        assertEquals(OnlineWorkKey(7), nav.top)
+    }
+
+    @Test
+    fun nestedOnlineSearchesAreIndependent() {
+        val nav = navigator()
+        nav.showTop("asmr")
+        val first = nav.pushOnlineSearch("a")
+        nav.openOnlineWork(9)
+        val second = nav.pushOnlineSearch("a b")
+        assertTrue(first.id != second.id)
+        // 叠加搜索基准词取栈里最近一层搜索的当前词
+        val base = nav.onlineSearchBase("discover", "root") { id, fallback ->
+            if (id == second.id) "a b c" else fallback
+        }
+        assertEquals("a b c", base)
+        assertEquals(second, nav.popTop())
+        assertEquals(OnlineWorkKey(9), nav.top)
+        assertEquals(OnlineWorkKey(9), nav.popTop())
+        assertEquals(first, nav.top)
+    }
+
+    @Test
+    fun siteSearchPushesAndPopsBackToDetail() {
+        val nav = navigator()
+        nav.showTop("jp")
+        nav.openSiteWork("jp", "post1")
+        val search = nav.pushSiteSearch("jp", termPath = "tag/x", termLabel = "x")
+        assertEquals(SiteSearchKey("jp", search.id, "", "tag/x", "x"), nav.top)
+        // 站点详情点标签：进入搜索下钻页，返回弹回详情
+        assertEquals(search, nav.popTop())
+        assertEquals(SiteWorkKey("jp", "post1"), nav.top)
+        // 手动搜索同样压栈
+        val manual = nav.pushSiteSearch("a18", text = "keyword")
+        assertEquals("a18", nav.topLevel)
+        assertEquals(manual, nav.top)
+        assertEquals(manual, nav.popTop())
+        assertTrue(nav.atRoot)
+    }
+
+    @Test
+    fun librarySearchPushesAndPopsBackToWork() {
+        val nav = navigator()
+        nav.openWork("work1")
+        // 本地分类页点社团/声优与详情点标签同一机制：压搜索目的地
+        nav.openLibrarySearch("circle")
+        assertEquals(LibrarySearchKey("circle"), nav.top)
+        assertEquals(LibrarySearchKey("circle"), nav.popTop())
+        assertEquals(WorkKey("work1"), nav.top)
+    }
+
+    @Test
+    fun playlistReturnsToAllListsRoot() {
+        val nav = navigator()
+        nav.showTop("asmr")
+        // 全部列表是分区根的列表小分区；进入某个播放列表是下钻入栈
+        nav.pushOnlinePlaylist("pl1", "我的列表")
+        assertEquals(OnlinePlaylistKey("pl1", "我的列表"), nav.top)
+        assertEquals(2, nav.stack.size)
+        assertEquals(OnlinePlaylistKey("pl1", "我的列表"), nav.popTop())
+        assertEquals(OnlineRootKey, nav.top)
+        assertTrue(nav.atRoot)
+    }
+
+    @Test
+    fun sectionSwitchFromDrillDownPopsToPartitionRoot() {
+        val nav = navigator()
+        nav.showTop("asmr")
+        nav.pushOnlinePlaylist("pl1", "我的列表")
+        // 在播放列表里点快捷卡片切小分区：弹回分区根单层，无转场，不留子层级
+        nav.popToPartitionRoot("asmr")
+        assertEquals(listOf(OnlineRootKey), nav.stack)
+        assertTrue(nav.atRoot)
+        assertTrue(nav.instantTransition)
+
+        val site = navigator()
+        site.showTop("jp")
+        site.clearInstantTransition()
+        site.pushSiteSearch("jp", text = "x")
+        site.popToPartitionRoot("jp")
+        assertEquals(listOf(SiteKey("jp")), site.stack)
+        assertTrue(site.instantTransition)
+    }
+
+    @Test
+    fun drillDownPushIsNotInstant() {
+        val nav = navigator()
+        nav.showTop("asmr")
+        nav.clearInstantTransition()
+        nav.pushOnlineSearch("x")
+        // 搜索下钻保留缩放转场
+        assertFalse(nav.instantTransition)
+        nav.popTop()
+        nav.pushOnlinePlaylist("pl1", "列表")
+        assertFalse(nav.instantTransition)
     }
 }

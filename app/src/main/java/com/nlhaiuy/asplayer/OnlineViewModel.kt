@@ -69,8 +69,6 @@ data class OnlineUiState(
     val onlineOrder: String = "release",
     val onlineSubtitleOnly: Boolean = false,
     val onlineFilters: OnlineFilters = OnlineFilters(),
-    /** 搜索框是否展开：点标签搜索时展开，让人看到条件并能继续叠加。 */
-    val onlineSearchOpen: Boolean = false,
     val onlineProgress: String = "marked",
     val onlinePlaylist: OnlinePlaylist? = null,
     /** 不分页的列表（历史）内容。 */
@@ -108,15 +106,15 @@ data class OnlineUiState(
     val currentSource: String get() = if (!online) "local" else site
 
     /**
-     * 当前列表的缓存键：来源加上决定内容的条件（搜索词、排序、筛选、进度、目录、屏蔽词）。
+     * 分区根当前小分区列表的缓存键：来源加上决定内容的条件（搜索词、排序、筛选、进度、屏蔽词）。
      * 条件相同就命中同一份缓存。历史（本地）和列表（目录）不分页，返回 null。
+     * 搜索/播放列表下钻目的地自带参数，键由界面按目的地算，不走这里。
      */
     val onlineKey: String?
         get() = when (onlineSource) {
             "history", "lists" -> null
             "favorites" -> "fav"
             "marks" -> "marks|$onlineProgress"
-            "playlist" -> "pl|${onlinePlaylist?.id}"
             // 黑白名单不进缓存键：规则变化（尤其云端同步在滑动中途到达）不能让列表换键整表重载、
             // 已显示的作品消失。过滤在取数时按最新规则做，显式改规则时才主动刷新（applyRulesChange）。
             else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}"
@@ -257,7 +255,7 @@ class OnlineViewModel(
         update { it.copy(site = source) }
         switchOnline(true)
         val browse = onlineRepo.browse(source)
-        if (browse != null && browse.items.isEmpty() && !browse.loading) browse.show()
+        if (browse != null && browse.shelf == "home" && browse.items.isEmpty() && !browse.loading) browse.show()
     }
 
     /** 下拉账号图标只在在线站点之间换；切到下一个站点，返回目标站点，界面层据此 showOnline。 */
@@ -330,30 +328,23 @@ class OnlineViewModel(
         )
     }
 
-    fun setSearchOpen(open: Boolean) = update { it.copy(onlineSearchOpen = open) }
-
     /**
-     * 点标签、声优、社团：和发现页里已有的搜索条件叠加（同时满足），已经有就不重复。
-     * 返回叠加后的搜索词，界面层据此叠一个搜索目的地，返回弹栈即恢复上一列表。
+     * 点标签、声优、社团：和基准搜索条件叠加（同时满足），已经有就不重复。
+     * 基准词由界面按导航栈算（最近一层搜索的当前词，或根部发现小分区的词），
+     * 返回叠加后的搜索词，界面层据此叠一个搜索下钻目的地。
      */
-    fun onlineSearchQuery(token: String): String {
-        val base = if (state.onlineSource == "discover") state.onlineQuery.trim() else ""
-        return if (base.split(Regex("\\s+")).contains(token)) base else "$base $token".trim()
+    fun onlineSearchQuery(token: String, base: String): String {
+        val trimmed = base.trim()
+        return if (trimmed.split(Regex("\\s+")).contains(token)) trimmed else "$trimmed $token".trim()
     }
 
-    /** 在线列表目的地进入时按参数对齐状态（来源、搜索词、进度、搜索框）。 */
-    fun applyOnlineList(source: String, query: String, progress: String, search: Boolean) {
-        // 进度分类是进度分区的页内 Pager 状态，各分区各自保留：目的地键里的
-        // progress 只是默认值（快捷卡片切换不带分类），任何分区切换都不能拿它
-        // 覆盖当前分类——切到发现/列表时 onlineShow 顺手重置，回到进度就被打回 0，
-        // 还与旧 Pager 状态冲突动画。发现排序同理只存在状态里、不进键，不受影响。
-        if (state.onlineSource != source) {
-            onlineShow(source, state.onlineProgress, playlist = if (source == "playlist") state.onlinePlaylist else null)
-        }
-        if (state.onlineQuery != query) onlineFilter(query = query)
-        setSearchOpen(search)
-        if (source == "history") showHistory()
-    }
+    // 搜索下钻目的地各自的当前词（输入防抖提交后更新）：详情页叠加搜索时
+    // 按目的地 id 取基准词，嵌套搜索互不覆盖。目的地移除后清理。
+    private val searchQueries = mutableMapOf<Long, String>()
+
+    fun noteSearchQuery(id: Long, query: String) { searchQueries[id] = query }
+    fun searchQueryOf(id: Long, fallback: String): String = searchQueries[id] ?: fallback
+    fun closeSearch(id: Long) { searchQueries.remove(id) }
 
     /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
     fun onlineReload() {
@@ -378,18 +369,22 @@ class OnlineViewModel(
         }
     }
 
-    /** 当前列表某个键对应的分页数据：Paging 从 Room 读，缓存过期时向站内取。 */
-    fun onlinePager(key: String): Flow<PagingData<OnlineWork>> =
-        pagers.getOrPut(key) { buildPager(key) }
+    /**
+     * 某个键对应的分页数据：Paging 从 Room 读，缓存过期时向站内取。
+     * [source] 是目的地自己的来源（根部小分区或播放列表下钻），不读共享状态，
+     * 下层根页面与上层下钻页同时组合时各取各的。
+     */
+    fun onlinePager(key: String, source: String, playlistId: String? = null): Flow<PagingData<OnlineWork>> =
+        pagers.getOrPut(key) { buildPager(key, sourceOverride = source, playlistIdOverride = playlistId) }
 
-    /** 发现页某个排序的缓存键：与 [OnlineUiState.onlineKey] 同构，只是排序换成 [order]。 */
-    fun onlineKeyForOrder(order: String): String =
-        "d|${state.onlineQuery}|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}"
+    /** 发现/搜索某个排序的缓存键：搜索词是目的地自己的，排序换成 [order]。 */
+    fun onlineKeyForOrder(order: String, query: String): String =
+        "d|$query|$order|${state.onlineSubtitleOnly}|${state.onlineFilters.tokens()}"
 
-    /** 发现页某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
-    fun onlinePagerForOrder(order: String): Flow<PagingData<OnlineWork>> {
-        val key = onlineKeyForOrder(order)
-        return pagers.getOrPut(key) { buildPager(key, order) }
+    /** 发现/搜索某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
+    fun onlinePagerForOrder(order: String, query: String): Flow<PagingData<OnlineWork>> {
+        val key = onlineKeyForOrder(order, query)
+        return pagers.getOrPut(key) { buildPager(key, order, queryOverride = query) }
     }
 
     /** 进度页某个分类的分页数据：HorizontalPager 每页一份，分类用该页的。 */
@@ -403,13 +398,26 @@ class OnlineViewModel(
     private fun onlineFields(work: OnlineWork) =
         Fields(work.title, work.code, work.circle, work.voices, work.tags)
 
-    private fun buildPager(key: String, orderOverride: String? = null, progressOverride: String? = null): Flow<PagingData<OnlineWork>> {
+    private fun buildPager(
+        key: String,
+        orderOverride: String? = null,
+        progressOverride: String? = null,
+        sourceOverride: String? = null,
+        queryOverride: String? = null,
+        playlistIdOverride: String? = null,
+    ): Flow<PagingData<OnlineWork>> {
         val current = state
-        // 指定排序时是发现页 Pager 的某一页：来源按发现页算，排序用该页的，不随当前选中页变
-        val source = when { orderOverride != null -> "discover"; progressOverride != null -> "marks"; else -> current.onlineSource }
-        val (query, order, subtitle) = Triple(current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
+        // 指定排序时是发现/搜索 Pager 的某一页：来源按发现页算，排序与搜索词用该目的地的，
+        // 不随当前选中页或共享状态变
+        val source = when {
+            orderOverride != null -> "discover"
+            progressOverride != null -> "marks"
+            else -> sourceOverride ?: current.onlineSource
+        }
+        val (query, order, subtitle) = Triple(queryOverride ?: current.onlineQuery, orderOverride ?: current.onlineOrder, current.onlineSubtitleOnly)
         val filters = current.onlineFilters
-        val (progress, list) = (progressOverride ?: current.onlineProgress) to current.onlinePlaylist
+        val progress = progressOverride ?: current.onlineProgress
+        val playlistId = playlistIdOverride ?: current.onlinePlaylist?.id
         return onlineRepo.pager(
             key = key,
             // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏。
@@ -438,27 +446,23 @@ class OnlineViewModel(
                             update { it.copy(progressCounts = it.progressCounts + (progress to result.total)) }
                         }
                     }
-                    "playlist" -> onlineRepo.client.playlistWorks(list?.id ?: return@pager OnlinePage(emptyList(), 0), page)
+                    "playlist" -> onlineRepo.client.playlistWorks(playlistId ?: return@pager OnlinePage(emptyList(), 0), page)
                     else -> onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
                 }.also { accountRepo.rememberHost() }
             },
         ).cachedIn(viewModelScope)
     }
 
-    /** 切换浏览来源。需要账号的来源在未登录时不会生效。 */
-    fun onlineShow(source: String, progress: String = state.onlineProgress, playlist: OnlinePlaylist? = null) {
+    /**
+     * 切换分区根的小分区（发现/进度/列表/历史）：页内状态，不换导航目的地、
+     * 不产生导航历史，返回直接退出。进度分类各自保留，不被切换重置。
+     */
+    fun onlineShow(source: String, progress: String = state.onlineProgress) {
         update {
             it.copy(
-                onlineSearchOpen = false,
                 onlineSource = source,
                 onlineProgress = progress,
-                onlinePlaylist = playlist,
             )
-        }
-        // 点进某个目录，“列表”卡片的封面马上换成这个目录的封面
-        playlist?.let { p ->
-            (p.coverWork.takeIf { it > 0 } ?: state.playlistCovers[p.id])
-                ?.let { onlineRepo.noteTileCover("lists", it) }
         }
         when (source) {
             "history" -> showHistory()
@@ -470,6 +474,14 @@ class OnlineViewModel(
             else -> Unit
         }
         if (source == "marks") loadProgressCounts()
+    }
+
+    /** 点进某个播放列表（下钻目的地）：记住列表对象供标题/封面用，根部小分区仍是列表。 */
+    fun selectPlaylist(playlist: OnlinePlaylist) {
+        update { it.copy(onlinePlaylist = playlist) }
+        // “列表”卡片的封面马上换成这个目录的封面
+        (playlist.coverWork.takeIf { it > 0 } ?: state.playlistCovers[playlist.id])
+            ?.let { onlineRepo.noteTileCover("lists", it) }
     }
 
     private fun loadProgressCounts(force: Boolean = false) {

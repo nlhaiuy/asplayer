@@ -97,7 +97,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
-    fun search(text: String) { library.setQuery(text); navigator.openLibrarySearch(text) }
+    fun search(text: String) { navigator.openLibrarySearch(text) }
 
     Page(
         entry.code ?: "作品",

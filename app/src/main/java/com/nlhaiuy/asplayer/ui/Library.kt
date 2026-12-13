@@ -115,15 +115,27 @@ private fun sorted(list: List<WorkItem>, mode: SortMode, played: Map<String, Lon
 }
 
 @Composable
-fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, onSettings: () -> Unit, onAddFolder: () -> Unit) {
+/**
+ * 本地音声库分区根（[searchQuery] 为 null，小分区页内切换）或搜索下钻目的地
+ * （自带搜索词，返回弹回上一层）。根部与小分区不注册返回拦截，系统返回直接退出。
+ */
+fun LibraryScreen(
+    library: LibraryViewModel,
+    online: OnlineViewModel,
+    playback: PlaybackViewModel,
+    navigator: Navigator,
+    onSettings: () -> Unit,
+    searchQuery: String? = null,
+    onAddFolder: () -> Unit,
+) {
     val state by library.uiState.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
-    var searching by rememberSaveable { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
-    val query = state.query
-    // 快捷卡片：全部 / 收藏 / 历史（播放过的，按最近播放排）
-    var shelf by rememberSaveable { mutableStateOf("all") }
+    val searching = searchQuery != null
+    var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
+    // 快捷卡片小分区：全部 / 收藏 / 历史（播放过的，按最近播放排），页内状态
+    val shelf = state.shelf
     var account by remember { mutableStateOf(false) }
     val allWorks = state.works
     val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
@@ -133,15 +145,8 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             else -> allWorks
         }
     }
-    val searchOpen = searching || query.isNotEmpty()
     val bottom = LocalBottomInset.current
 
-    fun closeSearch() {
-        library.setQuery("")
-        searching = false
-    }
-    Nav3Back(enabled = searchOpen) { closeSearch() }
-    Nav3Back(enabled = !searchOpen && shelf != "all") { shelf = "all" }
     if (account) AccountSheet(online) { account = false }
 
     val collapse = rememberCollapsingHeaderState()
@@ -166,20 +171,30 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
             actions = {
                 HeaderActions(
                     busy = state.scanning || state.fetching,
-                    searching = searchOpen,
-                    onSearch = { if (searchOpen) closeSearch() else searching = true },
+                    searching = searching,
+                    onSearch = {
+                        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
+                        if (searching) navigator.popTop() else navigator.openLibrarySearch("")
+                    },
                     onSettings = onSettings,
                     online = online,
                     navigator = navigator,
                 ) { account = true }
             },
         ) {
-            if (searchOpen) SearchField(query, focus = searching && query.isEmpty()) { library.setQuery(it) }
+            if (searching) SearchField(query, focus = query.isEmpty()) { query = it }
             ShortcutRow(
                 listOf(
-                    Tile("全部", Icons.Outlined.Explore, ShortcutShapes.discover) { shelf = "all" },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) { shelf = "favorites" },
-                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) { shelf = "history" },
+                    // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
+                    Tile("全部", Icons.Outlined.Explore, ShortcutShapes.discover) {
+                        library.setShelf("all"); if (searching) navigator.popToPartitionRoot("local")
+                    },
+                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) {
+                        library.setShelf("favorites"); if (searching) navigator.popToPartitionRoot("local")
+                    },
+                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) {
+                        library.setShelf("history"); if (searching) navigator.popToPartitionRoot("local")
+                    },
                 ),
                 Modifier.collapsingHeader(collapse),
             )
@@ -258,7 +273,7 @@ fun LibraryScreen(library: LibraryViewModel, online: OnlineViewModel, playback: 
                         SettingRow(
                             name,
                             padding = 24.dp,
-                            onClick = { library.setQuery(name); view = LibraryView.WORKS },
+                            onClick = { navigator.openLibrarySearch(name) },
                         ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }

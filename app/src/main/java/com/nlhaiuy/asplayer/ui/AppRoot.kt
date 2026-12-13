@@ -105,11 +105,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
-    // 音声库常驻栈底（保住列表滚动位置），在线页/作品页/设置/文件夹选择叠在其上。
-    // 多底栈（Navigation 3 官方模式）：本地、asmr.one、各站点各自独立返回栈，
-    // 切换顶层只换显示的栈，各栈与页面保存状态保留，切回不重载。
+    // 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 同级，
+    // 各自独立返回栈；同级切换只换显示的栈、无转场，各栈与页面保存状态保留。
+    // 分区内小分区是页内状态；搜索/详情/播放列表是下钻目的地。
+    // 四分区根部与小分区不注册返回拦截，系统返回直接退出。
     val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey as NavKey)
-    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineKey() as NavKey)
+    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey as NavKey)
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
     val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18") as NavKey)
     val navigator = remember(localStack, asmrStack, jpStack, a18Stack) {
@@ -124,11 +125,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "a18" -> a18Stack
         else -> localStack
     }
-    // 栈底系统返回：官方多底栈规则回首页本地，不回上一个站点
-    // （asmr 栈底返回曾跳 jp/a18）；已在本地不拦截、按系统默认退出。
-    // 栈内返回由 NavDisplay 弹本栈。
-    Nav3Back(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
-        navigator.backToHome()?.let { online.selectSource(it) }
+    // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
+    // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
+    val instantTransition = navigator.instantTransition
+    LaunchedEffect(navigator.topLevel, navigator.top) {
+        if (instantTransition) navigator.clearInstantTransition()
     }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
@@ -152,20 +153,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     NavDisplay(
                         backStack = backStack,
                         onBack = {
-                            // 页面级返回一律弹栈。详情数据不在这里清：退场动画还没播完，
+                            // 页面级返回一律弹栈。下钻目的地自带参数、根部小分区是页内状态，
+                            // 弹栈不需状态回滚。详情/搜索数据不在这里清：退场动画还没播完，
                             // 立刻清会让正在缩小的页面变空白。清理延后到 onPop（页面离开组合后）。
-                            val popped = navigator.popTop()
-                            when (popped) {
-                                // 子层级列表弹栈（如 playlist -> lists）：状态对齐新栈顶列表，
-                                // 不能靠下层 LaunchedEffect 是否重跑
-                                is OnlineKey -> (navigator.top as? OnlineKey)?.let {
-                                    online.applyOnlineList(it.source, it.query, it.progress, it.search)
-                                }
-                                is LibrarySearchKey -> library.setQuery(
-                                    (navigator.stack.lastOrNull { it is LibrarySearchKey } as? LibrarySearchKey)?.query.orEmpty()
-                                )
-                                else -> Unit
-                            }
+                            navigator.popTop()
                         },
                         // 官方 transitionSpec 接口配 300ms：默认转场约 700ms 且缩到
                         // 70% 后滞留（录屏/日志实证）。预测性返回用线性 tween，
@@ -174,7 +165,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         // 缩放数值用上版本（前进/按钮返回 0.96、预测性 0.92），不做淡入淡出（上层不透明，
                         // 下层垫底静止，避免双向交叉重影）；只保留 300ms 时长。
                         transitionSpec = {
-                            ContentTransform(
+                            if (instantTransition) {
+                                // 同级四分区切换/弹回分区根：无转场
+                                ContentTransform(EnterTransition.None, ExitTransition.None)
+                            } else ContentTransform(
                                 scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
                                 ExitTransition.KeepUntilTransitionsFinished,
                                 targetContentZIndex = 1f,
@@ -212,6 +206,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                                 online.browse(site)?.close(rest.substringAfter(":"))
                                             }
                                             ck.startsWith("work:") -> library.closeWork(ck.removePrefix("work:"))
+                                            ck.startsWith("onlineSearch:") ->
+                                                ck.removePrefix("onlineSearch:").toLongOrNull()?.let { online.closeSearch(it) }
+                                            ck.startsWith("siteSearch:") -> {
+                                                val rest = ck.removePrefix("siteSearch:")
+                                                rest.substringAfter(":").toLongOrNull()?.let {
+                                                    online.browse(rest.substringBefore(":"))?.closeSearch(it)
+                                                }
+                                            }
                                         }
                                     }
                                 }) { entry -> entry.Content() }
@@ -223,11 +225,18 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
                             }
                             entry<LibrarySearchKey> { key ->
-                                LaunchedEffect(key) { library.setQuery(key.query) }
-                                Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() } }
+                                Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }, searchQuery = key.query) { navigator.openPicker() } }
                             }
-                            entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
+                            entry<OnlineRootKey> { key -> Page(key) { OnlineHost(online, playback, navigator) { navigator.openSettings() } } }
+                            entry<OnlineSearchKey>(clazzContentKey = { "onlineSearch:${it.id}" }, metadata = emptyMap()) { key ->
+                                Page(key) { OnlineSearchHost(online, navigator, key) { navigator.openSettings() } }
+                            }
+                            entry<OnlinePlaylistKey> { key -> Page(key) { OnlinePlaylistHost(online, navigator, key) { navigator.openSettings() } } }
+                            entry<OnlineKey> { key -> Page(key) { OnlineLegacyHost(online, navigator, key) { navigator.openSettings() } } }
                             entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
+                            entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }, metadata = emptyMap()) { key ->
+                                Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
+                            }
                             entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = emptyMap()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
                             entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = emptyMap()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                             entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = emptyMap()) { key ->
@@ -251,7 +260,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                         onOpenOnline = {
                                             playbackState.playerState.track?.let { track ->
                                                 online.openOnlineFromTrack(track.uri)?.let { target ->
-                                                    navigator.showTop(target.site)
+                                                    navigator.showTop(target.site, instant = false)
                                                     target.workId?.let { navigator.openOnlineWork(it) }
                                                     target.postKey?.let { navigator.openSiteWork(target.site, it) }
                                                 }

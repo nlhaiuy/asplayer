@@ -351,7 +351,7 @@ internal fun openSeriesHit(
     hit: com.nlhaiuy.asplayer.data.SeriesHit,
 ) {
     online.openSeriesHit(hit) {
-        navigator.showTop(hit.siteKey)
+        navigator.showTop(hit.siteKey, instant = false)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
@@ -359,7 +359,7 @@ internal fun openSeriesHit(
 
 internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, code: String) {
     online.openSeriesWork(code) { hit ->
-        navigator.showTop(hit.siteKey)
+        navigator.showTop(hit.siteKey, instant = false)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
