@@ -85,11 +85,11 @@ internal const val FORWARD_SCALE = 0.96f
 internal const val POP_SCALE = 0.96f
 internal const val PREDICTIVE_TARGET_SCALE = 0.92f
 
-/** 全应用转场统一缓动（页面下钻、文件夹、播放/暂停图标共用）；预测性返回为手势 seek 用线性，例外。 */
+/** 全应用转场统一缓动（页面下钻、文件夹共用）；预测性返回为手势 seek 用线性，例外。 */
 internal val TRANSITION_EASING = androidx.compose.animation.core.FastOutSlowInEasing
 
 /**
- * AnimatedContent 统一转场（文件夹切换、播放/暂停图标）：与页面下钻同一
+ * AnimatedContent 统一转场（文件夹切换）：与页面下钻同一
  * 时长/缓动/缩放数值，无淡入淡出，上层不透明垫底。
  */
 internal fun unifiedContentTransform(): ContentTransform = ContentTransform(
@@ -185,7 +185,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             )
                         },
                         popTransitionSpec = {
-                            ContentTransform(
+                            // 弹回分区根会被 NavDisplay 判定为返回（新栈是旧栈前缀），
+                            // 走的是这里而不是 transitionSpec，同样要按无转场处理
+                            if (instantTransition) {
+                                ContentTransform(EnterTransition.None, ExitTransition.None)
+                            } else ContentTransform(
                                 EnterTransition.None,
                                 scaleOut(tween(TRANSITION_MS, easing = TRANSITION_EASING), targetScale = POP_SCALE),
                                 targetContentZIndex = -1f,

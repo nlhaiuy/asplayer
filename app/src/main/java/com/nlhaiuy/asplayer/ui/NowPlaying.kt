@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer.ui
 
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
@@ -340,18 +339,12 @@ private fun PlayButton(playing: Boolean, source: MutableInteractionSource, modif
             checkedContentColor = MaterialTheme.colorScheme.onPrimary,
         ),
     ) {
-        AnimatedContent(
-            playing,
-            // 与页面下钻统一的时长/缓动/缩放（见 unifiedContentTransform）
-            transitionSpec = { unifiedContentTransform() },
-            label = "playPause",
-        ) {
-            Icon(
-                if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (it) "暂停" else "播放",
-                Modifier.size(32.dp),
-            )
-        }
+        // 图标直接替换：图标本身透明，无淡出的缩放转场会让两个图标叠在一起
+        Icon(
+            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (playing) "暂停" else "播放",
+            Modifier.size(32.dp),
+        )
     }
 }
 
