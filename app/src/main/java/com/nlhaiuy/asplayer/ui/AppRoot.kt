@@ -190,9 +190,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                             entry<OnlineKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key) { navigator.openSettings() } } }
                             entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = emptyMap()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = emptyMap()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = emptyMap()) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                         ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
