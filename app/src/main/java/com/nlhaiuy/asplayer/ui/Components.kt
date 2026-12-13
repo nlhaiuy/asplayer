@@ -902,7 +902,7 @@ internal fun ConnectedToggleButton(
                 lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
             },
-            colors = androidx.compose.material3.ToggleButtonDefaults.toggleButtonColors(
+            colors = androidx.compose.material3.ToggleButtonDefaults.colors(
                 containerColor = TabTokens.unselectedContainer,
                 contentColor = TabTokens.unselectedContent,
                 checkedContainerColor = TabTokens.selectedContainer,
