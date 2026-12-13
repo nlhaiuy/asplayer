@@ -40,7 +40,7 @@ class SiteBrowse(
     private val hide: (SitePost) -> Boolean = { false },
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
-    val rootList = SiteListState(site, scope, hide, RoomSiteListCache(db))
+    val rootList = SiteListState(site, scope, RoomSiteListCache(db), hide)
 
     // 根列表的便捷转发：界面与 ViewModel 读法不变
     val items get() = rootList.items
@@ -58,7 +58,7 @@ class SiteBrowse(
     private val searchLists = mutableMapOf<Long, SiteListState>()
 
     fun searchList(id: Long, query: SiteQuery): SiteListState =
-        searchLists.getOrPut(id) { SiteListState(site, scope, hide, RoomSiteListCache(db)).also { it.show(query) } }
+        searchLists.getOrPut(id) { SiteListState(site, scope, RoomSiteListCache(db), hide).also { it.show(query) } }
 
     fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
 
@@ -296,8 +296,8 @@ class SiteTabPage(val tab: SiteTab) {
 class SiteListState(
     private val site: Site,
     private val scope: CoroutineScope,
-    private val hide: (SitePost) -> Boolean,
     private val cache: SiteListCache? = null,
+    private val hide: (SitePost) -> Boolean,
 ) {
     var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
         private set

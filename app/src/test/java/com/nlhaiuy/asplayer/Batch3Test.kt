@@ -100,7 +100,7 @@ class Batch3Test {
         val cache = FakeCache()
         cache.map[SiteCachePolicy.cacheKey("fake", SiteQuery.Home, "a")] =
             CachedSiteList(listOf(post("cached")), page = 1, hasNext = true, updatedAt = System.currentTimeMillis())
-        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { false }, cache)
+        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), cache) { false }
         list.show()
         delay(200)
         assertEquals(0, site.calls)
@@ -117,7 +117,7 @@ class Batch3Test {
             listOf(post("old")), page = 2, hasNext = true,
             updatedAt = System.currentTimeMillis() - SiteCachePolicy.FRESH_MS - 1,
         )
-        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { false }, cache)
+        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), cache) { false }
         list.show()
         delay(300)
         assertEquals(1, site.calls)
@@ -131,7 +131,7 @@ class Batch3Test {
         val cache = FakeCache()
         cache.map[SiteCachePolicy.cacheKey("fake", SiteQuery.Home, "a")] =
             CachedSiteList(listOf(post("cached")), page = 1, hasNext = false, updatedAt = System.currentTimeMillis())
-        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { false }, cache)
+        val list = SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), cache) { false }
         list.show()
         delay(200)
         list.refresh(site.tabs[0])
