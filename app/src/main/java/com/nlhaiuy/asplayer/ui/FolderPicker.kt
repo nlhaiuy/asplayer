@@ -178,7 +178,6 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
             Breadcrumbs(volume, path) { path = it }
         }
 
-        val motion = MaterialTheme.motionScheme
         AnimatedContent(
             targetState = listing,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -186,7 +185,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
             transitionSpec = {
                 val from = initialState?.first?.count { it == '/' } ?: 0
                 val to = targetState?.first?.count { it == '/' } ?: 0
-                unifiedContentTransform(motion, back = to < from).apply { targetContentZIndex = to.toFloat() }
+                unifiedContentTransform(back = to < from).apply { targetContentZIndex = to.toFloat() }
             },
             contentKey = { it?.first },
             label = "folder",

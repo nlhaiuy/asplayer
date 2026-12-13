@@ -114,7 +114,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
     // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
     val instantTransition = navigator.instantTransition
-    val motion = MaterialTheme.motionScheme
     LaunchedEffect(navigator.topLevel, navigator.top) {
         if (instantTransition) navigator.clearInstantTransition()
     }
@@ -147,13 +146,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         transitionSpec = {
                             // 同级四分区切换：无转场
                             if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(motion, back = false)
+                            else unifiedContentTransform(back = false)
                         },
                         popTransitionSpec = {
                             // 弹回分区根会被 NavDisplay 判定为返回（新栈是旧栈前缀），
                             // 走的是这里而不是 transitionSpec，同样要按无转场处理
                             if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(motion, back = true)
+                            else unifiedContentTransform(back = true)
                         },
                         predictivePopTransitionSpec = { predictiveBackTransform() },
                         entryDecorators = listOf(

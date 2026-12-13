@@ -1,53 +1,63 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.material3.MotionScheme
 
 /*
- * 缩放转场，弹簧取主题的 Material 3 motion scheme：整屏切换用 slow 档。
- * 只有上层页面淡变，下层页面始终不透明：背景色不会在中途透出来造成闪烁，
- * 上层页面也不会突然出现或消失。
+ * 缩放加 fade through：400ms，缩放用 Material 3 的 Emphasized 缓动。
+ * 缩放值与淡变分界取 Android 预测性返回设计规范（整屏页面 90% / 110%，35% 分界），
+ * 进入下级是返回的镜像。
  */
 
-private const val SMALL_SCALE = 0.8f
+private const val SMALL_SCALE = 0.9f
 private const val LARGE_SCALE = 1.1f
-private const val PREDICTIVE_EXIT_SCALE = 0.9f
 
-/** 手势返回按进度 seek 的总时长，也决定松手后剩余动画的长短。 */
-private const val PREDICTIVE_MS = 300
+internal const val TRANSITION_MS = 400
 
-/** 手势返回中上层页面保持不透明的部分，之后才淡出。 */
-private const val PREDICTIVE_OPAQUE_MS = PREDICTIVE_MS * 65 / 100
+/** 旧页面在前 35% 淡完，之后新页面才淡入。 */
+private const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
+private const val FADE_IN_MS = TRANSITION_MS - FADE_OUT_MS
 
-/** 进入下级与按钮返回，页面与文件夹列表共用。 */
-internal fun unifiedContentTransform(motion: MotionScheme, back: Boolean): ContentTransform {
-    val spatial = motion.slowSpatialSpec<Float>()
-    val effects = motion.slowEffectsSpec<Float>()
-    return if (back) {
-        ContentTransform(
-            scaleIn(spatial, initialScale = LARGE_SCALE),
-            scaleOut(spatial, targetScale = SMALL_SCALE) + fadeOut(effects),
-        )
+/** 手势返回的缩放缓动，取自同一规范。 */
+private val PredictiveEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+
+private const val EMPHASIZED_SPLIT_TIME = 0.166666f
+private const val EMPHASIZED_SPLIT_VALUE = 0.4f
+private val EmphasizedStart = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+private val EmphasizedEnd = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+/**
+ * Material 3 Emphasized：由两段三次贝塞尔首尾相接。这里把两段各自归一化后拼接，
+ * 不依赖 android.graphics.Path，可直接做单元测试。
+ */
+internal val EmphasizedEasing = Easing { fraction ->
+    if (fraction < EMPHASIZED_SPLIT_TIME) {
+        EMPHASIZED_SPLIT_VALUE * EmphasizedStart.transform(fraction / EMPHASIZED_SPLIT_TIME)
     } else {
-        ContentTransform(
-            scaleIn(spatial, initialScale = SMALL_SCALE) + fadeIn(effects),
-            scaleOut(spatial, targetScale = LARGE_SCALE),
-        )
+        val rest = ((fraction - EMPHASIZED_SPLIT_TIME) / (1f - EMPHASIZED_SPLIT_TIME)).coerceAtMost(1f)
+        EMPHASIZED_SPLIT_VALUE + (1f - EMPHASIZED_SPLIT_VALUE) * EmphasizedEnd.transform(rest)
     }
 }
 
-/**
- * 手势返回：进度由手指决定，用线性 tween 才跟手（弹簧会让页面跑在手指前面）。
- * 滑动中上层页面不透明，接近末尾才淡出，停住手指时两页文字不会叠在一起。
- */
-internal fun predictiveBackTransform(): ContentTransform = ContentTransform(
-    scaleIn(tween(PREDICTIVE_MS, easing = LinearEasing), initialScale = LARGE_SCALE),
-    scaleOut(tween(PREDICTIVE_MS, easing = LinearEasing), targetScale = PREDICTIVE_EXIT_SCALE) +
-        fadeOut(tween(PREDICTIVE_MS - PREDICTIVE_OPAQUE_MS, delayMillis = PREDICTIVE_OPAQUE_MS, easing = LinearEasing)),
+private fun zoomFadeThrough(enterFrom: Float, exitTo: Float, easing: Easing) = ContentTransform(
+    scaleIn(tween(TRANSITION_MS, easing = easing), initialScale = enterFrom) +
+        fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = LinearEasing)),
+    scaleOut(tween(TRANSITION_MS, easing = easing), targetScale = exitTo) +
+        fadeOut(tween(FADE_OUT_MS, easing = LinearEasing)),
 )
+
+/** 进入下级与按钮返回，页面与文件夹列表共用。 */
+internal fun unifiedContentTransform(back: Boolean): ContentTransform =
+    if (back) zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, EmphasizedEasing)
+    else zoomFadeThrough(SMALL_SCALE, LARGE_SCALE, EmphasizedEasing)
+
+/** 手势返回：NavDisplay 按手势进度 seek，松手取消沿原路弹回。 */
+internal fun predictiveBackTransform(): ContentTransform =
+    zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)

@@ -2,9 +2,11 @@ package com.nlhaiuy.asplayer
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.nlhaiuy.asplayer.ui.EmphasizedEasing
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
+import com.nlhaiuy.asplayer.ui.TRANSITION_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,5 +33,16 @@ class TransitionTest {
         assertFalse(navigator.instantTransition)
         navigator.openOnlineWork(1)
         assertFalse(navigator.instantTransition)
+    }
+
+    @Test
+    fun emphasizedEasingPassesThroughItsJoint() {
+        assertEquals(0f, EmphasizedEasing.transform(0f), 0.001f)
+        assertEquals(0.4f, EmphasizedEasing.transform(0.166666f), 0.001f)
+        assertEquals(1f, EmphasizedEasing.transform(1f), 0.001f)
+        // 全程单调不回退
+        val values = (0..100).map { EmphasizedEasing.transform(it / 100f) }
+        assertTrue(values.zipWithNext().all { (a, b) -> b >= a - 0.001f })
+        assertEquals(400, TRANSITION_MS)
     }
 }
