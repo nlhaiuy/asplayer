@@ -18,18 +18,34 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import androidx.room.withTransaction
 import java.io.File
 
 data class Snapshot(val tracks: List<Track> = emptyList(), val extras: List<Extra> = emptyList()) {
     val byUri: Map<String, Track> by lazy { tracks.associateBy { it.uri } }
 }
 
-/** library.json 的存档结构（与旧版字段一致，旧缓存可直接读）。 */
-@Serializable
-private data class SnapshotDto(val tracks: List<Track> = emptyList(), val extras: List<Extra> = emptyList())
+/** 本地库增量写入的纯逻辑：只写变化行、删失效行，单测直接覆盖。 */
+object LocalSnapshotDiff {
+    fun changedTracks(old: List<LocalTrackRow>, new: List<LocalTrackRow>): List<LocalTrackRow> {
+        val byUri = old.associateBy { it.uri }
+        return new.filter { byUri[it.uri] != it }
+    }
+    fun deletedTracks(old: List<LocalTrackRow>, new: List<LocalTrackRow>): List<String> {
+        val keep = new.mapTo(HashSet()) { it.uri }
+        return old.map { it.uri }.filter { it !in keep }
+    }
+    fun changedExtras(old: List<LocalExtraRow>, new: List<LocalExtraRow>): List<LocalExtraRow> {
+        val byUri = old.associateBy { it.uri }
+        return new.filter { byUri[it.uri] != it }
+    }
+    fun deletedExtras(old: List<LocalExtraRow>, new: List<LocalExtraRow>): List<String> {
+        val keep = new.mapTo(HashSet()) { it.uri }
+        return old.map { it.uri }.filter { it !in keep }
+    }
+}
 
 /** 本地文件、手动设置和联网资料合成的界面目录。 */
 data class LibraryCatalog(
@@ -48,6 +64,7 @@ class LibraryRepository(
     private val store: Store,
     private val scanner: Scanner,
     private val workInfo: WorkInfoRepository,
+    private val db: OnlineDb,
 ) {
     val snapshot = MutableStateFlow(Snapshot())
 
@@ -155,33 +172,44 @@ class LibraryRepository(
 
     private var loaded = false
 
-    private fun file() = File(context.filesDir, "library.json")
+    /** 旧版扫描快照文件：不再读取，Room 有数据或扫描成功后删除。 */
+    private fun legacyFiles() = listOf(File(context.filesDir, "library.json"), File(context.filesDir, "library.tmp"))
 
-    /** 读缓存快照；须在后台线程调用。 */
-    @Synchronized
-    fun load(): Snapshot {
+    private fun deleteLegacy() = legacyFiles().forEach { runCatching { it.delete() } }
+
+    /**
+     * 从 Room 读本地库。旧 library.json 不导入：Room 为空时返回空快照，
+     * 由启动流程按已保存文件夹自动重扫填充。
+     */
+    suspend fun load(): Snapshot {
         if (loaded) return snapshot.value
-        val result = runCatching {
-            val dto = AppJson.decodeFromString<SnapshotDto>(file().readText())
-            Snapshot(dto.tracks.filter { it.uri.isNotBlank() }, dto.extras.filter { it.uri.isNotBlank() })
-        }.getOrDefault(Snapshot())
+        val dao = db.localDao()
+        val result = Snapshot(
+            dao.tracks().mapNotNull { it.toTrack() }.filter { it.uri.isNotBlank() },
+            dao.extras().mapNotNull { it.toExtra() }.filter { it.uri.isNotBlank() },
+        )
         loaded = true
         snapshot.value = result
+        if (result.tracks.isNotEmpty()) deleteLegacy()
         return result
     }
 
-    /** 保存快照；须在后台线程调用。 */
-    @Synchronized
-    fun save(value: Snapshot) {
+    /** 增量写入 Room：只写变化行、删失效行；成功后删除旧快照文件。 */
+    suspend fun save(value: Snapshot) {
+        val dao = db.localDao()
+        val newTracks = value.tracks.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.map(LocalTrackRow::of)
+        val newExtras = value.extras.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.map(LocalExtraRow::of)
+        db.withTransaction {
+            val oldTracks = dao.tracks()
+            val oldExtras = dao.extras()
+            LocalSnapshotDiff.changedTracks(oldTracks, newTracks).chunked(400).forEach { dao.putTracks(it) }
+            LocalSnapshotDiff.changedExtras(oldExtras, newExtras).chunked(400).forEach { dao.putExtras(it) }
+            LocalSnapshotDiff.deletedTracks(oldTracks, newTracks).chunked(400).forEach { dao.deleteTracks(it) }
+            LocalSnapshotDiff.deletedExtras(oldExtras, newExtras).chunked(400).forEach { dao.deleteExtras(it) }
+        }
         loaded = true
         snapshot.value = value
-        runCatching {
-            val text = AppJson.encodeToString(SnapshotDto.serializer(), SnapshotDto(value.tracks, value.extras))
-            // 先写临时文件，避免中途被杀导致缓存损坏
-            val temp = File(context.filesDir, "library.tmp")
-            temp.writeText(text)
-            temp.renameTo(file())
-        }
+        deleteLegacy()
     }
 
     /** 扫描根目录；须在后台线程调用。 */

@@ -105,10 +105,7 @@ internal fun predictiveScale(progress: Float): Float =
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
     // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-    val name = describeKey(key)
-    CompositionLocalProvider(LocalPageName provides name) {
-        Box(Modifier.fillMaxSize().traceTransition(name).background(MaterialTheme.colorScheme.surface)) { content() }
-    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @Composable
@@ -160,10 +157,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
-    val tracing = libraryState.settings.debugLog
-    CompositionLocalProvider(LocalUiTracing provides tracing) {
-        Surface(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().recordTouches(tracing, LocalView.current)) {
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                     NavDisplay(
                         backStack = backStack,
@@ -289,7 +284,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 }
 
                 if (mini) {
-                    TraceShown("播放栏")
                     val surface = MaterialTheme.colorScheme.surface
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -298,8 +292,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
                 }
 
-                if (tracing) UiDiagnostics(navigator)
-            }
         }
     }
 

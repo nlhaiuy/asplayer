@@ -40,7 +40,7 @@ class SiteBrowse(
     private val hide: (SitePost) -> Boolean = { false },
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
-    val rootList = SiteListState(site, scope, hide)
+    val rootList = SiteListState(site, scope, hide, RoomSiteListCache(db))
 
     // 根列表的便捷转发：界面与 ViewModel 读法不变
     val items get() = rootList.items
@@ -58,7 +58,7 @@ class SiteBrowse(
     private val searchLists = mutableMapOf<Long, SiteListState>()
 
     fun searchList(id: Long, query: SiteQuery): SiteListState =
-        searchLists.getOrPut(id) { SiteListState(site, scope, hide).also { it.show(query) } }
+        searchLists.getOrPut(id) { SiteListState(site, scope, hide, RoomSiteListCache(db)).also { it.show(query) } }
 
     fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
 
@@ -297,6 +297,7 @@ class SiteListState(
     private val site: Site,
     private val scope: CoroutineScope,
     private val hide: (SitePost) -> Boolean,
+    private val cache: SiteListCache? = null,
 ) {
     var query by mutableStateOf<SiteQuery>(SiteQuery.Home)
         private set
@@ -391,6 +392,11 @@ class SiteListState(
     /** 指定页加载下一页（该页滚到底或该页重试）。 */
     fun more(tab: SiteTab) = loadMore(pageFor(tab))
 
+    /** 手动刷新指定页：绕过缓存新鲜期强制取第一页，成功才替换，失败保留现有列表。 */
+    fun refresh(tab: SiteTab) {
+        if (!localMode) loadMore(pageFor(tab), force = true)
+    }
+
     /** 验证通过后重试被拦住的那一页（不一定是当前页）。 */
     fun retryChallenge() {
         challenge = null
@@ -399,25 +405,40 @@ class SiteListState(
         if (!localMode) loadMore(pageFor(target ?: tab))
     }
 
-    private fun loadMore(pageState: SiteTabPage) {
-        if (pageState.job?.isActive == true || !pageState.hasNext) return
+    private fun loadMore(pageState: SiteTabPage, force: Boolean = false) {
+        if (pageState.job?.isActive == true || (!force && !pageState.hasNext)) return
         pageState.started = true
         val generation = pageState.generation
         val query = this.query
-        val next = pageState.page + 1
         pageState.job = scope.launch {
             pageState.loading = true
             pageState.error = null
             try {
+                var replace = force
+                // 首屏先显示 Room 缓存：新鲜期内不再请求；过期则显示缓存同时后台刷新，
+                // 刷新成功才替换，失败保留缓存列表并给出错误/重试。
+                if (!force && pageState.page == 0 && pageState.items.isEmpty() && cache != null) {
+                    val cached = runCatching {
+                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key))
+                    }.getOrNull()
+                    if (generation != pageState.generation || query != this@SiteListState.query) return@launch
+                    if (cached != null) {
+                        pageState.items += cached.items.filter { !hide(it) }.distinctBy { it.key }
+                        pageState.page = cached.page
+                        pageState.hasNext = cached.hasNext
+                        if (SiteCachePolicy.isFresh(cached.updatedAt, System.currentTimeMillis())) return@launch
+                        replace = true
+                    }
+                }
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
-                var number = next
+                var number = if (replace) 1 else pageState.page + 1
                 var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
                 var fresh = emptyList<SitePost>()
                 var skipped = 0
                 while (true) {
                     // 查询已切换：旧结果丢弃，不覆盖新查询的列表
                     if (generation != pageState.generation || query != this@SiteListState.query) return@launch
-                    val known = pageState.items.map { it.key }.toSet()
+                    val known = if (replace) emptySet() else pageState.items.map { it.key }.toSet()
                     // 同一页里也可能有重复条目：列表用 key 作网格键，重复会直接闪退
                     fresh = result.items.filter { it.key !in known && !hide(it) }.distinctBy { it.key }
                     // 一页全被屏蔽时接着取下一页，免得列表看起来到头了；最多往后看几页
@@ -427,9 +448,20 @@ class SiteListState(
                     result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
                 }
                 if (generation != pageState.generation || query != this@SiteListState.query) return@launch
+                if (replace) pageState.items.clear()
                 pageState.items += fresh
                 pageState.page = number
                 pageState.hasNext = result.hasNext
+                // 落 Room：杀进程重开/切分区先显示这份缓存
+                if (cache != null) {
+                    runCatching {
+                        cache.save(
+                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key),
+                            site.key, query, pageState.tab.key,
+                            pageState.items.toList(), pageState.page, pageState.hasNext,
+                        )
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JapaneseChallenge) {
@@ -438,6 +470,7 @@ class SiteListState(
                     challengeTab = pageState.tab
                 }
             } catch (e: Exception) {
+                // 失败保留已有/缓存列表，只在页脚显示错误与重试
                 if (generation == pageState.generation) pageState.error = e.message ?: "加载失败"
             } finally {
                 pageState.loading = false

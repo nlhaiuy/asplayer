@@ -365,8 +365,6 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         // 进度分类是小分区内的页内 Pager 状态：只切状态，不换目的地
         online.onlineShow("marks", PROGRESS[it].first)
     }
-    TracePager("发现排序", pagerState)
-    TracePager("进度分类", marksPagerState)
     val scrollTop = rememberScrollTop(collapse) { listRef }
     // 只在小分区真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
     var lastSource by rememberSaveable { mutableStateOf<String?>(null) }

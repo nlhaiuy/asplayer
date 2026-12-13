@@ -585,7 +585,6 @@ internal fun Page(
 ) {
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, actions)
-        TraceList("列表", listState)
         val list: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -813,7 +812,6 @@ internal fun Sheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // 不设半展开状态：否则上滑展开后要返回两次才能关掉
-    TraceShown("底部面板")
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1034,9 +1032,25 @@ internal fun HeaderActions(
 internal fun WorkLazyGrid(
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
     modifier: Modifier = Modifier,
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    TraceList("网格", state)
+    if (onRefresh != null) {
+        PullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) {
+            WorkGrid(state, Modifier, content)
+        }
+    } else {
+        WorkGrid(state, modifier, content)
+    }
+}
+
+@Composable
+private fun WorkGrid(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    modifier: Modifier = Modifier,
+    content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
+) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,

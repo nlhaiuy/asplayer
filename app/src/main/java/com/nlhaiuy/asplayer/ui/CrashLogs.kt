@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
-import com.nlhaiuy.asplayer.diagnostics.UiMarks
 import java.io.File
 
 /** 设置页「诊断」一节：崩溃日志列表/详情、复制、分享、清空。 */
@@ -170,7 +169,7 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     SwitchRow(
         "调试日志",
         enabled,
-        detail = "记录导航、网络与界面事件，并显示“标记”按钮，排查完请关闭",
+        detail = "记录导航与网络事件，排查完请关闭",
     ) { v ->
         onEnabledChange(v)
         tick++
@@ -182,17 +181,6 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
             if (size == 0L) "暂无记录" else "约 ${size / 1024} KB，点开查看"
         },
         onClick = { show = true },
-    )
-    val marks = remember(tick, show, enabled) { UiMarks.list(context) }
-    SettingRow(
-        "界面问题标记",
-        detail = if (marks.isEmpty()) "开启调试日志后，点屏幕上的“标记”按钮记录最近 30 秒"
-        else "${marks.size} 份（含自动记录），也存在“下载/asplayer”；点此分享最新一份",
-        onClick = {
-            tick++
-            val latest = UiMarks.list(context).firstOrNull()
-            if (latest != null) shareLog(context, clipForShare(latest.readText()), "界面问题记录")
-        },
     )
     if (show) {
         val text = remember(tick) { DebugLog.read().ifBlank { "暂无记录" } }

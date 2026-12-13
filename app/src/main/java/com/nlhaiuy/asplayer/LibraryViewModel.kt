@@ -256,25 +256,41 @@ class LibraryViewModel(
         }
         scanJob = viewModelScope.launch {
             update { it.copy(scanning = true) }
-            do {
-                scanAgain = false
-                val target = state.roots
-                val previous = library.snapshot.value
-                val result = withContext(Dispatchers.IO) { library.scan(target, previous) }
-                if (target != state.roots) {
-                    scanAgain = true
-                    continue
-                }
-                if (result != library.snapshot.value) {
-                    withContext(Dispatchers.IO) { library.save(result) }
-                    rebuild().join()
-                }
-            } while (scanAgain)
-            lastScan = SystemClock.elapsedRealtime()
-            update { it.copy(scanning = false) }
+            var scanOk = true
+            try {
+                do {
+                    scanAgain = false
+                    val target = state.roots
+                    val previous = library.snapshot.value
+                    val result = withContext(Dispatchers.IO) { library.scan(target, previous) }
+                    if (target != state.roots) {
+                        scanAgain = true
+                        continue
+                    }
+                    // 扫不到任何文件多半是权限被收回或路径失效：不把空结果写进 Room
+                    // 清空本地库，保留现有数据并提示重选文件夹/重试扫描。
+                    if (target.isNotEmpty() && result.tracks.isEmpty()) {
+                        scanOk = false
+                        setMessage("扫描不到音频文件，请检查文件夹权限，或重新选择文件夹后在设置中重新扫描")
+                        continue
+                    }
+                    if (result != library.snapshot.value) {
+                        withContext(Dispatchers.IO) { library.save(result) }
+                        rebuild().join()
+                    }
+                } while (scanAgain)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                scanOk = false
+                setMessage("扫描失败：${e.message ?: e.javaClass.simpleName}，请重试或重新选择文件夹")
+            } finally {
+                update { it.copy(scanning = false) }
+            }
+            if (scanOk) lastScan = SystemClock.elapsedRealtime()
             playbackRepo.relocatePending()
             playbackRepo.restoreQueue()
-            fetchInfo()
+            if (scanOk) fetchInfo()
         }
     }
 

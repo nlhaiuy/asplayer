@@ -18,6 +18,11 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.nlhaiuy.asplayer.core.Extra
+import com.nlhaiuy.asplayer.core.SiteQuery
+import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.OnlineWorkDto
 import kotlinx.serialization.decodeFromString
@@ -161,20 +166,204 @@ interface OnlineDao {
     suspend fun clearPrefix(prefix: String)
 }
 
+
+/** 本地库曲目一行：扫描结果落 Room，[json] 为完整 Track，常用字段单独成列供查询/增量比对。 */
+@Entity(tableName = "local_track", indices = [Index("workKey"), Index("folderPath")])
+data class LocalTrackRow(
+    @PrimaryKey val uri: String,
+    val folderPath: String,
+    val workKey: String,
+    val size: Long,
+    val modified: Long,
+    val json: String,
+) {
+    fun toTrack(): Track? = runCatching { AppJson.decodeFromString<Track>(json) }.getOrNull()
+    companion object {
+        fun of(t: Track) = LocalTrackRow(t.uri, t.folderPath, t.workKey, t.size, t.modified, AppJson.encodeToString(t))
+    }
+}
+
+/** 本地库附件（图片/台本/字幕）一行。 */
+@Entity(tableName = "local_extra", indices = [Index("folderPath")])
+data class LocalExtraRow(
+    @PrimaryKey val uri: String,
+    val folderPath: String,
+    val kind: String,
+    val json: String,
+) {
+    fun toExtra(): Extra? = runCatching { AppJson.decodeFromString<Extra>(json) }.getOrNull()
+    companion object {
+        fun of(e: Extra) = LocalExtraRow(e.uri, e.folderPath, e.kind.name, AppJson.encodeToString(e))
+    }
+}
+
+/** 网页站点列表缓存的键行：一个站点+查询+页签一份，[page] 为已加载到的页数。 */
+@Entity(tableName = "site_list_key", indices = [Index("updatedAt")])
+data class SiteListKeyRow(
+    @PrimaryKey val cacheKey: String,
+    val site: String,
+    val queryKey: String,
+    val tabKey: String,
+    val page: Int,
+    val hasNext: Boolean,
+    val updatedAt: Long,
+)
+
+/** 网页站点列表缓存条目行，按 [pos] 保持列表顺序。 */
+@Entity(tableName = "site_list", primaryKeys = ["cacheKey", "pos"])
+data class SiteListRow(val cacheKey: String, val pos: Int, val json: String) {
+    fun toPost(): SitePost? = runCatching { AppJson.decodeFromString<SitePost>(json) }.getOrNull()
+}
+
+@Dao
+interface LocalDao {
+    @Query("SELECT * FROM local_track")
+    suspend fun tracks(): List<LocalTrackRow>
+
+    @Query("SELECT * FROM local_extra")
+    suspend fun extras(): List<LocalExtraRow>
+
+    @Query("SELECT COUNT(*) FROM local_track")
+    suspend fun trackCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putTracks(rows: List<LocalTrackRow>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putExtras(rows: List<LocalExtraRow>)
+
+    @Query("DELETE FROM local_track WHERE uri IN (:uris)")
+    suspend fun deleteTracks(uris: List<String>)
+
+    @Query("DELETE FROM local_extra WHERE uri IN (:uris)")
+    suspend fun deleteExtras(uris: List<String>)
+}
+
+@Dao
+interface SiteListDao {
+    @Query("SELECT * FROM site_list_key WHERE cacheKey = :key")
+    suspend fun key(key: String): SiteListKeyRow?
+
+    @Query("SELECT * FROM site_list WHERE cacheKey = :key ORDER BY pos")
+    suspend fun rows(key: String): List<SiteListRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putKey(row: SiteListKeyRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRows(rows: List<SiteListRow>)
+
+    @Query("DELETE FROM site_list WHERE cacheKey = :key")
+    suspend fun clearRows(key: String)
+
+    @Query("DELETE FROM site_list_key WHERE updatedAt < :before")
+    suspend fun pruneKeys(before: Long)
+
+    @Query("DELETE FROM site_list WHERE cacheKey NOT IN (SELECT cacheKey FROM site_list_key)")
+    suspend fun pruneOrphanRows()
+
+    @Query("SELECT cacheKey FROM site_list_key ORDER BY updatedAt DESC LIMIT -1 OFFSET :keep")
+    suspend fun overflowKeys(keep: Int): List<String>
+
+    @Query("DELETE FROM site_list_key WHERE cacheKey IN (:keys)")
+    suspend fun deleteKeys(keys: List<String>)
+}
+
+/** 站点列表缓存的纯逻辑：键、有效期与修剪阈值，单测直接覆盖。 */
+object SiteCachePolicy {
+    /** 缓存新鲜期：期内先显示缓存不发请求；过期显示缓存同时后台刷新。 */
+    const val FRESH_MS = 30 * 60 * 1000L
+    /** 超过一周没用的列表缓存删掉。 */
+    const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
+    /** 最多保留的列表份数（站点×查询×页签），超出按最久未更新删。 */
+    const val MAX_KEYS = 120
+
+    fun queryKey(query: SiteQuery): String = when (query) {
+        SiteQuery.Home -> "home"
+        is SiteQuery.Search -> "search:${query.text.trim()}"
+        is SiteQuery.Term -> "term:${query.path}"
+    }
+
+    fun cacheKey(site: String, query: SiteQuery, tabKey: String): String =
+        "$site|${queryKey(query)}|$tabKey"
+
+    fun isFresh(updatedAt: Long, now: Long): Boolean = now - updatedAt in 0..FRESH_MS
+}
+
+/** 一份已缓存的站点列表。 */
+data class CachedSiteList(val items: List<SitePost>, val page: Int, val hasNext: Boolean, val updatedAt: Long)
+
+/** 站点列表缓存接口：生产走 Room，单测可注入假实现。 */
+interface SiteListCache {
+    suspend fun load(cacheKey: String): CachedSiteList?
+    suspend fun save(cacheKey: String, site: String, query: SiteQuery, tabKey: String, items: List<SitePost>, page: Int, hasNext: Boolean)
+}
+
+/** Room 实现：整份列表事务替换；保存时顺带修剪过期与超量缓存。 */
+class RoomSiteListCache(private val db: OnlineDb) : SiteListCache {
+    override suspend fun load(cacheKey: String): CachedSiteList? {
+        val dao = db.siteListDao()
+        val key = dao.key(cacheKey) ?: return null
+        val items = dao.rows(cacheKey).mapNotNull { it.toPost() }
+            .filter { it.key.isNotBlank() && it.url.isNotBlank() }
+        if (items.isEmpty()) return null
+        return CachedSiteList(items, key.page, key.hasNext, key.updatedAt)
+    }
+
+    override suspend fun save(
+        cacheKey: String, site: String, query: SiteQuery, tabKey: String,
+        items: List<SitePost>, page: Int, hasNext: Boolean,
+    ) {
+        val dao = db.siteListDao()
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            dao.clearRows(cacheKey)
+            dao.putRows(items.distinctBy { it.key }.mapIndexed { i, post ->
+                SiteListRow(cacheKey, i, AppJson.encodeToString(post))
+            })
+            dao.putKey(SiteListKeyRow(cacheKey, site, SiteCachePolicy.queryKey(query), tabKey, page, hasNext, now))
+            dao.pruneKeys(now - SiteCachePolicy.MAX_AGE_MS)
+            val overflow = dao.overflowKeys(SiteCachePolicy.MAX_KEYS)
+            if (overflow.isNotEmpty()) dao.deleteKeys(overflow)
+            dao.pruneOrphanRows()
+        }
+    }
+}
+
+/** v2→v3：只加本地库与站点列表缓存新表，收藏/历史/资料等旧表原样保留。 */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `local_track` (`uri` TEXT NOT NULL, `folderPath` TEXT NOT NULL, `workKey` TEXT NOT NULL, `size` INTEGER NOT NULL, `modified` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`uri`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_track_workKey` ON `local_track` (`workKey`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_track_folderPath` ON `local_track` (`folderPath`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `local_extra` (`uri` TEXT NOT NULL, `folderPath` TEXT NOT NULL, `kind` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`uri`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_extra_folderPath` ON `local_extra` (`folderPath`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `site_list_key` (`cacheKey` TEXT NOT NULL, `site` TEXT NOT NULL, `queryKey` TEXT NOT NULL, `tabKey` TEXT NOT NULL, `page` INTEGER NOT NULL, `hasNext` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_site_list_key_updatedAt` ON `site_list_key` (`updatedAt`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `site_list` (`cacheKey` TEXT NOT NULL, `pos` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`cacheKey`, `pos`))")
+    }
+}
+
 @Database(
-    entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class],
-    version = 2,
+    entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class,
+        LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class OnlineDb : RoomDatabase() {
     abstract fun dao(): OnlineDao
     abstract fun siteShelfDao(): SiteShelfDao
     abstract fun workInfoDao(): WorkInfoDao
+    abstract fun localDao(): LocalDao
+    abstract fun siteListDao(): SiteListDao
 
     companion object {
-        // 列表只是缓存，结构变了直接重建；收藏/历史与作品资料重建后从旧 DataStore/文件导入，不丢数据
+        // v2→v3 正式迁移只加新表，不动收藏/历史/资料；更旧版本沿用以往的重建策略
         fun build(context: Context): OnlineDb =
-            Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db").fallbackToDestructiveMigration(true).build()
+            Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db")
+                .addMigrations(MIGRATION_2_3)
+                .fallbackToDestructiveMigrationFrom(true, 1)
+                .build()
     }
 }
 

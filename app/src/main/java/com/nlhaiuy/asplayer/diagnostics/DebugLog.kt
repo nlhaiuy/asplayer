@@ -37,8 +37,6 @@ object DebugLog {
     @PublishedApi
     @Synchronized
     internal fun write(tag: String, level: String, message: String) {
-        // 同一条也进记录器，标记文件里能看到当时的导航、网络与列表刷新
-        UiRecorder.record(tag) { message }
         val directory = dir ?: return
         runCatching {
             directory.mkdirs()

@@ -159,7 +159,6 @@ fun LibraryScreen(
         pageCount = LibraryView.entries.size,
         selectedIndex = view.ordinal,
     ) { view = LibraryView.entries[it] }
-    TracePager("音声库视图", pagerState)
     val scrollTop = rememberScrollTop(collapse, currentList)
     val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
     Box(Modifier.fillMaxSize()) {
@@ -257,7 +256,6 @@ fun LibraryScreen(
                     }
                 }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                TraceList("列表 ${pageView.label}", list)
                 LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
                     if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
                     tracks(library, playback, matched)
@@ -266,7 +264,6 @@ fun LibraryScreen(
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                TraceList("列表 ${pageView.label}", list)
                 LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->

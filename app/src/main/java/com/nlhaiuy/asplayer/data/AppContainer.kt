@@ -42,7 +42,7 @@ class AppContainer(context: Context) {
     val favorites: FavoritesRepository by lazy {
         FavoritesRepository(app, store, onlineClient, account, settings, appScope)
     }
-    val library: LibraryRepository by lazy { LibraryRepository(app, store, scanner, workInfo) }
+    val library: LibraryRepository by lazy { LibraryRepository(app, store, scanner, workInfo, onlineDb) }
     val online: OnlineRepository by lazy {
         OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope)
     }

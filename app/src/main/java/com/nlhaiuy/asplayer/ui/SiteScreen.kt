@@ -157,7 +157,6 @@ private fun SiteList(
         selectedIndex = siteTabsAll.indexOf(list.tab),
         enabled = (searching || browse.shelf == "home") && list.query !is SiteQuery.Term,
     ) { siteTabsAll.getOrNull(it)?.let { target -> list.selectTab(target) } }
-    TracePager("站点页签", pagerState)
     if (account) AccountSheet(online) { account = false }
     CollapsingListPage(collapse, { list.grid }, header = {
         Header(
@@ -280,7 +279,11 @@ private fun SiteGrid(
             p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
         }
     }
-    WorkLazyGrid(state = state) {
+    WorkLazyGrid(
+        state = state,
+        refreshing = page.loading && page.items.isNotEmpty(),
+        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
+    ) {
         items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
@@ -298,7 +301,7 @@ private fun SiteGrid(
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                 when {
                     list.challenge != null -> ChallengeHint(onVerify)
-                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.more(tab) })
+                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
                     page.loading -> LoadingIndicator(Modifier.size(40.dp))
                     page.items.isEmpty() -> Text(
                         emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

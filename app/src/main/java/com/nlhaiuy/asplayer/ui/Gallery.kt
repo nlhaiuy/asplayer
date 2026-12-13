@@ -61,8 +61,6 @@ internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
 @Composable
 internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
     val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
-    TracePager("图片查看", pager)
-    TraceShown("图片查看")
     FullscreenDialog(
         onClose = onClose,
         title = "${pager.currentPage + 1} / ${urls.size}",

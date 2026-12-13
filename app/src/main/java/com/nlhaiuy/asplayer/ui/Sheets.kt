@@ -174,8 +174,6 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
-    TraceShown("播放列表面板")
-    TraceList("播放列表", list)
     // 与其他底部弹窗共用 Sheet 壳（形状/底色/内边距/标题/关闭统一），列表自己滚动
     Sheet(
         title = "播放队列 ${queue.size}",
