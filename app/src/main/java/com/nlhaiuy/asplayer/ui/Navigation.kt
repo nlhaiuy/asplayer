@@ -72,12 +72,13 @@ class Navigator(
     var topLevel by mutableStateOf(initialTop)
         private set
 
-    /** 顶层访问历史（最近访问在末尾、去重）：栈底系统返回回上一顶层，
-     *  没有上一顶层时不拦截、按系统默认退出；绝不无条件跳音声库。 */
+    /** 顶层访问历史（最近访问在末尾、去重），仅记录切换顺序。 */
     private var topHistory by mutableStateOf(listOf(initialTop))
 
-    /** 上一顶层（栈底返回的目标），没有则 null。 */
-    val previousTop: String? get() = topHistory.dropLast(1).lastOrNull()
+    /** 栈底系统返回的目标：官方多底栈规则，非首页栈底返回回首页（本地），
+     *  不回上一个访问的站点（asmr 栈底返回跳 jp/a18 就是这个异常）；
+     *  已在本地则 null，不拦截、按系统默认退出。 */
+    val rootBackTarget: String? get() = if (topLevel == "local") null else "local"
 
     private val backStack: NavBackStack<NavKey> get() = stacks.getValue(topLevel)
     private fun stackOf(top: String) = stacks.getValue(top)
@@ -114,13 +115,14 @@ class Navigator(
         logNav("showTop $top")
     }
 
-    /** 栈底系统返回：回上一顶层（其底栈与页面状态原样保留），返回目标顶层；没有则返回 null 由系统退出。 */
-    fun backToPreviousTop(): String? {
-        val previous = previousTop ?: return null
-        topHistory = topHistory.dropLast(1)
-        topLevel = previous
-        logNav("backToPreviousTop $previous")
-        return previous
+    /** 栈底系统返回：回首页本地（各站点底栈与页面状态原样保留），返回 "local"；
+     *  已在本地返回 null 由系统退出。绝不回上一个站点。 */
+    fun backToHome(): String? {
+        val target = rootBackTarget ?: return null
+        topHistory = listOf(target)
+        topLevel = target
+        logNav("backToHome $target")
+        return target
     }
 
     fun showLocal() = showTop("local")

@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Navigation 3 多底栈行为：各顶层独立栈、栈底返回回上一顶层、根不弹。 */
+/** Navigation 3 多底栈行为：各顶层独立栈、栈底返回回首页、根不弹。 */
 class NavigationTest {
     private fun navigator(): Navigator {
         val stacks = mapOf<String, NavBackStack<NavKey>>(
@@ -48,12 +48,15 @@ class NavigationTest {
     }
 
     @Test
-    fun backAtRootReturnsToPreviousTop() {
+    fun backAtRootReturnsHomeNotPreviousSite() {
         val nav = navigator()
+        // 访问顺序 local -> jp -> asmr：asmr 栈底返回必须回首页，
+        // 不能回上一个站点 jp（日志 backToPreviousTop jp 异常）
         nav.showTop("jp")
-        assertEquals("local", nav.backToPreviousTop())
+        nav.showTop("asmr")
+        assertEquals("local", nav.backToHome())
         assertEquals("local", nav.topLevel)
-        // 没有上一顶层时返回 null 由系统退出
-        assertNull(nav.backToPreviousTop())
+        // 已在本地返回 null 由系统退出
+        assertNull(nav.backToHome())
     }
 }

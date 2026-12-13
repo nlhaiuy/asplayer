@@ -125,10 +125,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "a18" -> a18Stack
         else -> localStack
     }
-    // 栈底系统返回：回上一顶层（站点栈底不直接跳音声库、不丢站点状态）；
-    // 没有上一顶层时不拦截、按系统默认退出。栈内返回由 NavDisplay 弹本栈。
-    BackHandler(enabled = navigator.atRoot && navigator.previousTop != null) {
-        navigator.backToPreviousTop()?.let { online.selectSource(it) }
+    // 栈底系统返回：官方多底栈规则回首页本地，不回上一个站点
+    // （asmr 栈底返回曾跳 jp/a18）；已在本地不拦截、按系统默认退出。
+    // 栈内返回由 NavDisplay 弹本栈。
+    BackHandler(enabled = navigator.atRoot && navigator.rootBackTarget != null) {
+        navigator.backToHome()?.let { online.selectSource(it) }
     }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
