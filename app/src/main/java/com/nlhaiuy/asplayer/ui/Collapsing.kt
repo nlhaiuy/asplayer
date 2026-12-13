@@ -331,6 +331,10 @@ internal fun SonaTabs(
 ) {
     val scope = rememberCoroutineScope()
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+    // 必须在组合阶段读滑动进度：TabRow 的 indicator 在子组合测量里执行，
+    // 只在 tabIndicatorLayout 测量 lambda 里读 PagerState 不会触发重新布局，
+    // 指示器会完全不动。组合阶段读则每帧重组页签行，指示器随之移动。
+    val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
     androidx.compose.material3.PrimaryTabRow(
         selectedTabIndex = selected,
         modifier = modifier,
@@ -340,9 +344,10 @@ internal fun SonaTabs(
             Box(
                 Modifier
                     .tabIndicatorLayout { measurable, constraints, tabPositions ->
+                        val pageFloor = kotlin.math.floor(indicatorPage).toInt()
                         val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
-                            pagerState.currentPage,
-                            pagerState.currentPageOffsetFraction,
+                            pageFloor,
+                            indicatorPage - pageFloor,
                             tabPositions.size,
                         )
                         val from = tabPositions[interp.from]
