@@ -33,7 +33,7 @@ class TransitionTest {
     fun predictiveScaleFollowsGestureLinearly() {
         // 轻划只缩一点、松手取消逆向弹回同一路径，长划到目标缩放
         assertEquals(1f, predictiveScale(0f), 0.001f)
-        assertEquals(0.97f, predictiveScale(0.1f), 0.001f)
+        assertEquals(0.992f, predictiveScale(0.1f), 0.001f)
         assertEquals(PREDICTIVE_TARGET_SCALE, predictiveScale(1f), 0.001f)
         assertEquals(PREDICTIVE_TARGET_SCALE, predictiveScale(2f), 0.001f)
         assertEquals(300, TRANSITION_MS)

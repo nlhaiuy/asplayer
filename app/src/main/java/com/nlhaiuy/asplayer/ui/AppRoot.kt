@@ -81,7 +81,7 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 internal const val TRANSITION_MS = 300
-internal const val PREDICTIVE_TARGET_SCALE = 0.7f
+internal const val PREDICTIVE_TARGET_SCALE = 0.92f
 
 /** 预测性返回缩放随手势进度线性插值：轻划只缩一点，取消逆向弹回。 */
 internal fun predictiveScale(progress: Float): Float =
@@ -171,11 +171,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         // 70% 后滞留（录屏/日志实证）。预测性返回用线性 tween，
                         // NavDisplay 按手势进度 seek：轻划只缩一点跟手、松手取消
                         // 逆向弹回，长划完成剩余比例，不再整段播放。
-                        // 缩放数值恢复官方默认 70%，不做淡入淡出（上层不透明，
+                        // 缩放数值用上版本（前进/按钮返回 0.96、预测性 0.92），不做淡入淡出（上层不透明，
                         // 下层垫底静止，避免双向交叉重影）；只保留 300ms 时长。
                         transitionSpec = {
                             ContentTransform(
-                                scaleIn(tween(TRANSITION_MS), initialScale = 0.7f),
+                                scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
                                 ExitTransition.KeepUntilTransitionsFinished,
                                 targetContentZIndex = 1f,
                             )
@@ -183,7 +183,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         popTransitionSpec = {
                             ContentTransform(
                                 EnterTransition.None,
-                                scaleOut(tween(TRANSITION_MS), targetScale = 0.7f),
+                                scaleOut(tween(TRANSITION_MS), targetScale = 0.96f),
                                 targetContentZIndex = -1f,
                             )
                         },
