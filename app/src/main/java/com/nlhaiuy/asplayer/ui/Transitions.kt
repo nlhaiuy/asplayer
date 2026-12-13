@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -63,18 +62,20 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
 internal fun predictiveBackTransform(): ContentTransform =
     zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
 
-/** 详情页整页淡入淡出的时长；详情页不做整页缩放，连续性由封面的共享元素承担。 */
-internal const val DETAIL_FADE_MS = 200
+/*
+ * 详情页不做整页缩放，连续性由封面的共享元素承担。两页文字错开：旧页先淡完，新页再淡入，
+ * 中间由飞行中的封面衔接。叠着淡变会让两页文字重在一起。
+ */
+internal const val DETAIL_FADE_OUT_MS = 90
+internal const val DETAIL_FADE_IN_MS = 200
 
-/** 进入详情页：淡入盖在列表上，列表保持不透明垫底。 */
-internal fun detailEnterTransform() = ContentTransform(
-    fadeIn(tween(DETAIL_FADE_MS, easing = LinearEasing)),
-    // 列表透明度保持 1，停留到封面飞到位
-    fadeOut(tween(TRANSITION_MS), targetAlpha = 1f),
+private fun detailFadeThrough(outMs: Int, inMs: Int) = ContentTransform(
+    fadeIn(tween(inMs, delayMillis = outMs, easing = LinearEasing)),
+    fadeOut(tween(outMs, easing = LinearEasing)),
 )
 
-/** 从详情页返回：详情页淡出，下面的列表保持不动。手势返回时 [durationMs] 取整段时长以便跟手。 */
-internal fun detailExitTransform(durationMs: Int = DETAIL_FADE_MS) = ContentTransform(
-    EnterTransition.None,
-    fadeOut(tween(durationMs, easing = LinearEasing)),
-)
+/** 进入与离开详情页。 */
+internal fun detailTransform() = detailFadeThrough(DETAIL_FADE_OUT_MS, DETAIL_FADE_IN_MS)
+
+/** 手势返回按整段时长 seek，35% 处分界；手指停在任何位置都只看得到一页。 */
+internal fun detailPredictiveTransform() = detailFadeThrough(FADE_OUT_MS, FADE_IN_MS)

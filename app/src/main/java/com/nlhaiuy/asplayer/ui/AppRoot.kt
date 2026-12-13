@@ -141,11 +141,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
                     fun detailMetadata() = NavDisplay.transitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailEnterTransform()
+                        else detailTransform()
                     } + NavDisplay.popTransitionSpec {
                         if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailExitTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { detailExitTransform(TRANSITION_MS) }
+                        else detailTransform()
+                    } + NavDisplay.predictivePopTransitionSpec { detailPredictiveTransform() }
 
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(

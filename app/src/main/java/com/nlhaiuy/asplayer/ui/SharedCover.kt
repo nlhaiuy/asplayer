@@ -119,7 +119,7 @@ internal fun Modifier.detailContentEnter(instant: Boolean): Modifier {
     if (instant || LocalSharedScope.current == null) return this
     return with(LocalNavAnimatedContentScope.current) {
         this@detailContentEnter.animateEnterExit(
-            enter = slideInVertically(tween(DETAIL_FADE_MS, easing = LinearEasing)) { fullHeight -> minOf(fullHeight, 64) },
+            enter = slideInVertically(tween(DETAIL_FADE_IN_MS, delayMillis = DETAIL_FADE_OUT_MS, easing = LinearEasing)) { fullHeight -> minOf(fullHeight, 64) },
             exit = ExitTransition.None,
         )
     }
