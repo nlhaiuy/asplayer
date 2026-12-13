@@ -56,6 +56,15 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
@@ -72,6 +81,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
+
+internal const val TRANSITION_MS = 300
+internal const val PREDICTIVE_TARGET_SCALE = 0.92f
+
+/** 预测性返回缩放随手势进度线性插值：轻划只缩一点，取消逆向弹回。 */
+internal fun predictiveScale(progress: Float): Float =
+    1f - (1f - PREDICTIVE_TARGET_SCALE) * progress.coerceIn(0f, 1f)
 
 @Composable
 private fun Page(key: NavKey, content: @Composable () -> Unit) {
@@ -153,10 +169,34 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 else -> Unit
                             }
                         },
-                        // 转场全部官方默认：不传 transitionSpec/popTransitionSpec/
-                        // predictivePopTransitionSpec。Navigation 3 1.2 内置预测性返回
-                        // 完成/取消回调（NavigationBackHandler）与默认预览转场，
-                        // 手配缩放参数会与手势进度错位、两页重叠（录屏实证）。
+                        // 官方 transitionSpec 接口配 300ms：默认转场约 700ms 且缩到
+                        // 70% 后滞留（录屏/日志实证）。预测性返回用线性 tween，
+                        // NavDisplay 按手势进度 seek：轻划只缩一点跟手、松手取消
+                        // 逆向弹回，长划完成剩余比例，不再整段播放。
+                        // 前进上层淡入盖住下层（下层垫底不淡出，避免双向交叉重影）；
+                        // 返回上层淡出缩小、下层静止垫底。
+                        transitionSpec = {
+                            ContentTransform(
+                                fadeIn(tween(TRANSITION_MS)) + scaleIn(tween(TRANSITION_MS), initialScale = 0.96f),
+                                ExitTransition.KeepUntilTransitionsFinished,
+                                targetContentZIndex = 1f,
+                            )
+                        },
+                        popTransitionSpec = {
+                            ContentTransform(
+                                EnterTransition.None,
+                                fadeOut(tween(TRANSITION_MS)) + scaleOut(tween(TRANSITION_MS), targetScale = 0.96f),
+                                targetContentZIndex = -1f,
+                            )
+                        },
+                        predictivePopTransitionSpec = {
+                            ContentTransform(
+                                EnterTransition.None,
+                                fadeOut(tween(TRANSITION_MS, easing = LinearEasing)) +
+                                    scaleOut(tween(TRANSITION_MS, easing = LinearEasing), targetScale = PREDICTIVE_TARGET_SCALE),
+                                targetContentZIndex = -1f,
+                            )
+                        },
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),
