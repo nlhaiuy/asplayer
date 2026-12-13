@@ -3,6 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -334,7 +335,7 @@ internal fun Modifier.swipeTabs(enabled: Boolean, onPrev: () -> Unit, onNext: ()
     return this.pointerInput(enabled, threshold) {
         if (!enabled) return@pointerInput
         var total = 0f
-        androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+        detectHorizontalDragGestures(
             onDragStart = { total = 0f },
             onHorizontalDrag = { change, dragAmount -> total += dragAmount; progress((total / threshold).coerceIn(-1f, 1f)); change.consume() },
             onDragEnd = {
