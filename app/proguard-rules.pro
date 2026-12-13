@@ -2,3 +2,5 @@
 -keep class com.nlhaiuy.asplayer.update.InstallerService { *; }
 -keep class com.nlhaiuy.asplayer.update.IInstaller { *; }
 -keep class com.nlhaiuy.asplayer.update.IInstaller$* { *; }
+# 调试日志与界面问题记录按类名标注导航目的地（NavKey），混淆后读不出是哪个页面
+-keepnames class * implements androidx.navigation3.runtime.NavKey
