@@ -38,6 +38,7 @@ class NavigationTest {
     @Test
     fun multiStackKeepsEachStackAndSwitchIsInstant() {
         val nav = navigator()
+        nav.showTop("asmr")
         nav.openOnlineWork(42)
         assertEquals("asmr", nav.topLevel)
         assertEquals(OnlineWorkKey(42), nav.top)
@@ -111,12 +112,12 @@ class NavigationTest {
         // 站点详情点标签：进入搜索下钻页，返回弹回详情
         assertEquals(search, nav.popTop())
         assertEquals(SiteWorkKey("jp", "post1"), nav.top)
-        // 手动搜索同样压栈
+        // 手动搜索同样压当前历史栈，不切分区
         val manual = nav.pushSiteSearch("a18", text = "keyword")
-        assertEquals("a18", nav.topLevel)
+        assertEquals("jp", nav.topLevel)
         assertEquals(manual, nav.top)
         assertEquals(manual, nav.popTop())
-        assertTrue(nav.atRoot)
+        assertEquals(SiteWorkKey("jp", "post1"), nav.top)
     }
 
     @Test
@@ -174,5 +175,51 @@ class NavigationTest {
         nav.popTop()
         nav.pushOnlinePlaylist("pl1", "列表")
         assertFalse(nav.instantTransition)
+    }
+
+    @Test
+    fun crossPartitionSeriesReturnsToOriginDetail() {
+        // 本地详情 -> asmr.one 系列作品：压当前历史栈，返回原详情，不落 asmr.one 根部
+        val nav = navigator()
+        nav.openWork("localA")
+        nav.openOnlineWork(42)
+        assertEquals("local", nav.topLevel)
+        assertEquals(OnlineWorkKey(42), nav.top)
+        assertEquals(OnlineWorkKey(42), nav.popTop())
+        assertEquals(WorkKey("localA"), nav.top)
+        assertEquals("local", nav.topLevel)
+
+        // asmr.one 详情 -> jp 系列作品：返回 asmr.one 原详情
+        val asmr = navigator("asmr")
+        asmr.openOnlineWork(7)
+        asmr.openSiteWork("jp", "post9")
+        assertEquals("asmr", asmr.topLevel)
+        assertEquals(SiteWorkKey("jp", "post9"), asmr.popTop())
+        assertEquals(OnlineWorkKey(7), asmr.top)
+    }
+
+    @Test
+    fun continuousCrossPartitionPopsLayerByLayer() {
+        // 本地 -> asmr.one -> jp -> a18：逐层弹回每一层原详情
+        val nav = navigator()
+        nav.openWork("localA")
+        nav.openOnlineWork(42)
+        nav.openSiteWork("jp", "post9")
+        // 跨分区详情内点标签：搜索压同一历史栈，返回先弹回 jp 详情
+        val search = nav.pushSiteSearch("jp", termPath = "tag/x", termLabel = "x")
+        assertEquals(search, nav.popTop())
+        assertEquals(SiteWorkKey("jp", "post9"), nav.top)
+        nav.openSiteWork("a18", "post10")
+        assertEquals(SiteWorkKey("a18", "post10"), nav.popTop())
+        assertEquals(SiteWorkKey("jp", "post9"), nav.top)
+        assertEquals(SiteWorkKey("jp", "post9"), nav.popTop())
+        assertEquals(OnlineWorkKey(42), nav.top)
+        // 跨分区 asmr.one 详情内点标签同理
+        val tagSearch = nav.pushOnlineSearch("\$tag:y\$")
+        assertEquals(tagSearch, nav.popTop())
+        assertEquals(OnlineWorkKey(42), nav.top)
+        assertEquals(OnlineWorkKey(42), nav.popTop())
+        assertEquals(WorkKey("localA"), nav.top)
+        assertEquals("local", nav.topLevel)
     }
 }

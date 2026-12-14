@@ -163,8 +163,8 @@ class Navigator(
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
 
     /**
-     * 同级切换四分区：只换显示的底栈，其他栈原样保留，无转场。
-     * 系列跨站跳转等下钻式跨分区进入传 [instant]=false，保留详情转场。
+     * 同级切换四分区：只换显示的底栈，其他栈原样保留，无转场，不产生返回历史。
+     * 跨分区下钻（系列跳转等）不走这里：目的地压入当前历史栈，返回逐层弹回原详情。
      */
     fun showTop(top: String, instant: Boolean = true) {
         if (top !in stacks || top == topLevel) return
@@ -203,32 +203,31 @@ class Navigator(
     fun closeNowPlaying() { stacks.values.forEach { it.popKey(NowPlayingKey) }; logNav("closeNowPlaying") }
 
     fun openWork(key: String) {
-        val local = stackOf("local")
-        local.popKey(SettingsKey); local.popKey(PickerKey); local.popKey(NowPlayingKey)
-        local.removeAll { it is WorkKey && it.key == key }
-        local.add(WorkKey(key))
-        showTop("local", instant = false)
+        // 下钻压入当前历史栈：本地已拥有作品、正在播放页打开作品都回到来处，不切分区。
+        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.removeAll { it is WorkKey && it.key == key }
+        backStack.add(WorkKey(key))
+        logNav("openWork")
     }
 
     fun closeWork() {
-        val local = stackOf("local")
-        val index = local.indexOfLast { it is WorkKey }
-        if (index >= 0) local.removeAt(index)
+        // 作品详情可能在任一分区的历史栈里（跨分区下钻），只关当前栈里最近一层。
+        val index = backStack.indexOfLast { it is WorkKey }
+        if (index >= 0) backStack.removeAt(index)
         logNav("closeWork")
     }
 
     /** 本地搜索下钻：叠在当前层上，返回弹回上一层。 */
     fun openLibrarySearch(query: String) {
-        stackOf("local").pushKey(LibrarySearchKey(query))
-        showTop("local", instant = false)
+        backStack.pushKey(LibrarySearchKey(query))
         logNav("openLibrarySearch")
     }
 
     /** asmr.one 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
     fun pushOnlineSearch(query: String): OnlineSearchKey {
+        // 跨分区详情（本地栈里的 asmr.one 详情）点标签也压当前栈，返回弹回该详情。
         val key = OnlineSearchKey(nextSearchId++, query)
-        stackOf("asmr").add(key)
-        showTop("asmr", instant = false)
+        backStack.add(key)
         logNav("pushOnlineSearch")
         return key
     }
@@ -238,7 +237,7 @@ class Navigator(
      * 否则根部发现小分区的搜索词；不在发现小分区时为空（新搜索不带旧条件）。
      */
     fun onlineSearchBase(rootSource: String, rootQuery: String, currentQuery: (Long, String) -> String): String {
-        val search = stackOf("asmr").filterIsInstance<OnlineSearchKey>().lastOrNull()
+        val search = backStack.filterIsInstance<OnlineSearchKey>().lastOrNull()
         return when {
             search != null -> currentQuery(search.id, search.query)
             rootSource == "discover" -> rootQuery.trim()
@@ -248,32 +247,31 @@ class Navigator(
 
     /** 进入某个播放列表：下钻叠在全部列表上，返回弹回全部列表。 */
     fun pushOnlinePlaylist(id: String, label: String) {
-        stackOf("asmr").pushKey(OnlinePlaylistKey(id, label))
-        showTop("asmr", instant = false)
+        backStack.pushKey(OnlinePlaylistKey(id, label))
         logNav("pushOnlinePlaylist")
     }
 
     fun openOnlineWork(id: Long) {
-        val asmr = stackOf("asmr")
-        asmr.popKey(SettingsKey); asmr.popKey(PickerKey)
-        asmr.add(OnlineWorkKey(id))
-        showTop("asmr", instant = false)
+        // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
+        // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 asmr.one 栈）。
+        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.add(OnlineWorkKey(id))
+        logNav("openOnlineWork")
     }
 
     /** 网页站点搜索下钻：手动搜索词或分类页路径，返回弹回上一层（详情或分区根）。 */
     fun pushSiteSearch(site: String, text: String = "", termPath: String? = null, termLabel: String? = null): SiteSearchKey {
+        // 跨分区站点详情点标签/系列也压当前栈，返回弹回该详情。
         val key = SiteSearchKey(site, nextSearchId++, text, termPath, termLabel)
-        stackOf(site).add(key)
-        showTop(site, instant = false)
+        backStack.add(key)
         logNav("pushSiteSearch $site")
         return key
     }
 
     fun openSiteWork(site: String, postKey: String) {
-        val stack = stackOf(site)
-        stack.popKey(SettingsKey); stack.popKey(PickerKey)
-        stack.add(SiteWorkKey(site, postKey))
-        showTop(site, instant = false)
+        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.add(SiteWorkKey(site, postKey))
+        logNav("openSiteWork $site")
     }
 
     /** 把本地作品栈设为 [keys]（只动本地栈）。 */

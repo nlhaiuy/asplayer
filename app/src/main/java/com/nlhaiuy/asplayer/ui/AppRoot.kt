@@ -262,7 +262,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                         onOpenOnline = {
                                             playbackState.playerState.track?.let { track ->
                                                 online.openOnlineFromTrack(track.uri)?.let { target ->
-                                                    navigator.showTop(target.site, instant = false)
                                                     target.workId?.let { navigator.openOnlineWork(it) }
                                                     target.postKey?.let { navigator.openSiteWork(target.site, it) }
                                                 }

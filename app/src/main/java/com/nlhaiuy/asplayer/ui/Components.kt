@@ -385,14 +385,13 @@ internal fun rememberIfResumed(): (() -> Unit) -> Unit {
     }
 }
 
-/** 系列跳转自然入栈：在线列表层（如不在栈）+ 详情目的地叠到当前页面上，返回逐层弹回。 */
+/** 系列跳转自然入栈：详情目的地压入当前历史栈（不切分区），返回逐层弹回原详情。 */
 internal fun openSeriesHit(
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
     hit: com.nlhaiuy.asplayer.data.SeriesHit,
 ) {
     online.openSeriesHit(hit) {
-        navigator.showTop(hit.siteKey, instant = false)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }
@@ -400,7 +399,6 @@ internal fun openSeriesHit(
 
 internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, code: String) {
     online.openSeriesWork(code) { hit ->
-        navigator.showTop(hit.siteKey, instant = false)
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }

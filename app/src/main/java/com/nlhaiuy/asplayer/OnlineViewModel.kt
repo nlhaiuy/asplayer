@@ -789,11 +789,11 @@ class OnlineViewModel(
     fun openSeriesHit(hit: SeriesHit, onHit: (SeriesHit) -> Unit) {
         if (hit.work == null && hit.post == null) return
         update { it.copy(seriesHits = null, message = null) }
+        // 详情按 id / site+postKey 加载，不切 source：selectSource 会持久化在线站点，
+        // 返回原分区后列表状态与下次启动分区都会被污染。
         if (hit.work != null) {
-            if (!state.online || state.site != "asmr") selectSource("asmr")
             openOnlineWork(hit.work)
         } else if (hit.post != null) {
-            selectSource(hit.siteKey)
             onlineRepo.browse(hit.siteKey)?.open(hit.post)
         }
         onHit(hit)
@@ -806,11 +806,9 @@ class OnlineViewModel(
     /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
     fun openOnlineFromTrack(uri: String): OnlineTarget? {
         val target = playbackRepo.onlineTargetOf(uri) ?: return null
+        // 同系列跳转：详情按 id / site+postKey 加载，不切 source 污染原分区状态。
         if (target.postKey != null) {
-            selectSource(target.site)
             target.post?.let { onlineRepo.browse(target.site)?.open(it) }
-        } else if (!state.online) {
-            switchOnline(true)
         }
         return OnlineTarget(target.site, target.workId, target.postKey)
     }
