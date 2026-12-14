@@ -95,6 +95,7 @@ import com.nlhaiuy.asplayer.OnlineViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import kotlinx.coroutines.launch
@@ -185,13 +186,13 @@ fun LibraryScreen(
             ShortcutRow(
                 listOf(
                     // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
-                    Tile("全部", Icons.Outlined.Explore, ShortcutShapes.discover) {
+                    discoverTile("全部") {
                         library.setShelf("all"); if (searching) navigator.popToPartitionRoot("local")
                     },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) {
+                    favoritesTile() {
                         library.setShelf("favorites"); if (searching) navigator.popToPartitionRoot("local")
                     },
-                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) {
+                    historyTile() {
                         library.setShelf("history"); if (searching) navigator.popToPartitionRoot("local")
                     },
                 ),
@@ -353,7 +354,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
 @Composable
 private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Unit) {
     val kind = term.kind.orEmpty()
-    val label = when (kind) { "tag" -> "标签"; "va" -> "声优"; "circle" -> "社团"; else -> "" }
+    val label = OnlineKinds.label(kind)
     androidx.compose.material3.Surface(
         onClick = onRemove,
         shape = CircleShape,

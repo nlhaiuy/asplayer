@@ -144,12 +144,7 @@ import kotlinx.coroutines.launch
 
 private const val ASMR_SITE = "https://asmr.one/work/"
 
-private val TILES = listOf(
-    Triple("discover", "发现", Icons.Outlined.Explore),
-    Triple("marks", "进度", Icons.Outlined.Checklist),
-    Triple("lists", "列表", Icons.AutoMirrored.Outlined.QueueMusic),
-    Triple("history", "历史", Icons.Outlined.History),
-)
+private val TILES = listOf("discover", "marks", "lists", "history")
 
 private val ORDERS = listOf(
     "release" to "最新",
@@ -221,7 +216,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
 private fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
-    (if (isFavorite(kind, name, id)) "取消收藏" else "收藏") to { toggleFavorite(kind, name, id) },
+    favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
     "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
 )
 
@@ -405,15 +400,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 SearchAssist(online, text) { text = it }
             }
             ShortcutRow(
-                TILES.map { (source, label, icon) ->
-                    // 图标底形全应用互不重复：发现 Clover4Leaf、进度 Square、列表 Diamond、历史 Cookie6Sided
-                    val tileShape = when (source) {
-                        "discover" -> ShortcutShapes.discover
-                        "marks" -> ShortcutShapes.progress
-                        "lists" -> ShortcutShapes.list
-                        else -> ShortcutShapes.history
-                    }
-                    Tile(label, icon, tileShape) {
+                TILES.map { source ->
+                    val onTileClick = {
                         when {
                             source != "discover" && source != "history" && state.account == null -> account = true
                             else -> {
@@ -423,6 +411,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                                 if (!mode.isRoot) navigator.popToPartitionRoot("asmr")
                             }
                         }
+                    }
+                    when (source) {
+                        "discover" -> discoverTile("发现", onTileClick)
+                        "marks" -> progressTile(onTileClick)
+                        "lists" -> listTile(onTileClick)
+                        else -> historyTile(onTileClick)
                     }
                 },
                 Modifier.collapsingHeader(collapse),
@@ -567,7 +561,7 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.seriesFavorites.entries.toList().forEach { (id, name) ->
-                    Pill(name, kindContainer("series"), actions = listOf("取消收藏" to { online.toggleSeriesFavorite(id, name) })) {
+                    Pill(name, kindContainer("series"), actions = listOf(favoriteActionLabel(true) to { online.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
                         navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
                     }
@@ -931,7 +925,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 DetailChipsSection("其他语言", work.editions.map { (label, id) ->
                     DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } }
                 })
-                DetailChipsSection("标签", work.tags.map { tag ->
+                DetailChipsSection(DetailTitles.TAG, work.tags.map { tag ->
                     DetailChip(
                         tag,
                         dim = tag in work.lowTags,
@@ -944,7 +938,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 if (illustrators.isNotEmpty() || images.isNotEmpty()) {
                     var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
                     IllustSection(
-                        if (images.isEmpty()) "插画" else "插画 · ${images.size}",
+                        DetailTitles.illust(images.size),
                         illustrators,
                         { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
                     ) {
@@ -1195,7 +1189,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Hint(state.playlistsError.orEmpty())
-            Button(online::loadPlaylists, ButtonDefaults.shapes()) { Text("重试") }
+            RetryButton(online::loadPlaylists)
         }
         lists == null -> Unit
         else -> LazyColumn(

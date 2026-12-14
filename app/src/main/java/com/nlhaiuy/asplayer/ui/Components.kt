@@ -1131,11 +1131,25 @@ internal fun BoxScope.EmptyOverlay(
     }
 }
 
+/** 收藏切换文案单一来源。 */
+internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) "取消收藏" else "收藏"
+
+/** 重试按钮单一来源（实心与弹窗文字版）。 */
+@Composable
+internal fun RetryButton(onRetry: () -> Unit) {
+    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text("重试") }
+}
+
+@Composable
+internal fun RetryTextButton(onRetry: () -> Unit) {
+    androidx.compose.material3.TextButton(onRetry) { Text("重试") }
+}
+
 /** 加载失败 + 重试（覆盖层与网格页脚共用一套）。 */
 @Composable
 internal fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Hint(message)
-        androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text("重试") }
+        RetryButton(onRetry)
     }
 }

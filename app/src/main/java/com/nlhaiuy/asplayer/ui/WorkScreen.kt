@@ -109,8 +109,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         actions = {
             val fav = entry.key in libraryState.localFavorites
             IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
-                if (fav) Icon(Icons.Rounded.Favorite, "取消收藏", tint = MaterialTheme.colorScheme.primary)
-                else Icon(Icons.Outlined.FavoriteBorder, "收藏")
+                if (fav) Icon(Icons.Rounded.Favorite, favoriteActionLabel(true), tint = MaterialTheme.colorScheme.primary)
+                else Icon(Icons.Outlined.FavoriteBorder, favoriteActionLabel(false))
             }
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
@@ -198,9 +198,9 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     }
                 }
                 info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-                    DetailChipsSection("标签", tags.map { tag -> DetailChip(tag) { search(tag) } })
+                    DetailChipsSection(DetailTitles.TAG, tags.map { tag -> DetailChip(tag) { search(tag) } })
                 }
-                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> IllustSection("插画", names, ::search) }
+                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> IllustSection(DetailTitles.ILLUST, names, ::search) }
                 info?.intro?.let {
                     Text(
                         it,
@@ -274,7 +274,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
 private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
-    listOf((if (online.isFavorite(kind, name)) "取消收藏" else "收藏") to { online.toggleFavorite(kind, name) })
+    listOf(favoriteActionLabel(online.isFavorite(kind, name)) to { online.toggleFavorite(kind, name) })
 
 @Composable
 private fun DocumentViewer(library: LibraryViewModel, extra: Extra, onClose: () -> Unit) {
@@ -337,10 +337,10 @@ internal fun SeriesSection(
             },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    androidx.compose.material3.TextButton({
+                    RetryTextButton {
                         online.dismissSeriesUnsure()
                         openSeries(online, navigator, unsure.code)
-                    }) { Text("重试") }
+                    }
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesUnsure()
                         runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(unsure.code)) }
@@ -413,7 +413,7 @@ internal fun seriesActions(online: OnlineViewModel, state: com.nlhaiuy.asplayer.
     val id = info.seriesId ?: return emptyList()
     val name = info.series ?: return emptyList()
     return listOf(
-        (if (id in state.seriesFavorites) "取消收藏" else "收藏") to { online.toggleSeriesFavorite(id, name) },
+        favoriteActionLabel(id in state.seriesFavorites) to { online.toggleSeriesFavorite(id, name) },
         "在 DLsite 打开系列页面" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }

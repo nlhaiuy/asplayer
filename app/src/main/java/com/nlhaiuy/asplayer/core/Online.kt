@@ -374,7 +374,8 @@ object OnlineKinds {
     fun label(kind: String) = when (kind) {
         "tag" -> "标签"
         "va" -> "声优"
-        else -> "社团"
+        "circle" -> "社团"
+        else -> ""
     }
 
     /** 按输入联想：前缀匹配优先，其次包含；同一类型里作品多的在前，每类最多 limit 项。 */

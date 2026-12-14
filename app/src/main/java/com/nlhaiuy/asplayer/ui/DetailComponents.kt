@@ -53,6 +53,13 @@ import androidx.compose.ui.unit.dp
  * 不容器化、无目录进度条。
  */
 
+/** 详情分区标题单一来源：三套详情页共用。 */
+internal object DetailTitles {
+    const val TAG = "标签"
+    const val ILLUST = "插画"
+    fun illust(count: Int) = if (count == 0) ILLUST else "$ILLUST · $count"
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun Pill(
@@ -189,7 +196,7 @@ internal fun DetailChipsSection(title: String?, chips: List<DetailChip>) {
 internal fun DetailErrorRetry(message: String, onRetry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Hint(message)
-        Button(onRetry, shapes = ButtonDefaults.shapes()) { Text("重试") }
+        RetryButton(onRetry)
     }
 }
 

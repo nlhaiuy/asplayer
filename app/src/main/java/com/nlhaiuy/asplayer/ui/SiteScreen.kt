@@ -184,13 +184,13 @@ private fun SiteList(
             ShortcutRow(
                 listOf(
                     // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
-                    Tile("发现", Icons.Outlined.Explore, ShortcutShapes.discover) {
+                    discoverTile("发现") {
                         browse.show(SiteQuery.Home); if (searching) navigator.popToPartitionRoot(browse.site.key)
                     },
-                    Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress) {
+                    favoritesTile() {
                         browse.showShelf("favorites"); if (searching) navigator.popToPartitionRoot(browse.site.key)
                     },
-                    Tile("历史", Icons.Outlined.History, ShortcutShapes.history) {
+                    historyTile() {
                         browse.showShelf("history"); if (searching) navigator.popToPartitionRoot(browse.site.key)
                     },
                 ),
@@ -381,8 +381,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
-                if (fav) Icon(Icons.Rounded.Favorite, "取消收藏", tint = MaterialTheme.colorScheme.primary)
-                else Icon(Icons.Outlined.FavoriteBorder, "收藏")
+                if (fav) Icon(Icons.Rounded.Favorite, favoriteActionLabel(true), tint = MaterialTheme.colorScheme.primary)
+                else Icon(Icons.Outlined.FavoriteBorder, favoriteActionLabel(false))
             }
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
@@ -417,14 +417,14 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                     DetailPlayButton(fillWidth = false) { online.playSite(browse.site.key, post, detail) }
                 }
                 if (detail != null && detail.tags.isNotEmpty()) {
-                    DetailChipsSection("标签", detail.tags.map { t -> DetailChip(t.name) { search(t.query) } })
+                    DetailChipsSection(DetailTitles.TAG, detail.tags.map { t -> DetailChip(t.name) { search(t.query) } })
                 }
                 val images = detail?.images.orEmpty().filter { it != detail?.cover }
                 val illustrators = detail?.illustrators.orEmpty()
                 if (images.isNotEmpty() || illustrators.isNotEmpty()) {
                     var viewer by remember(post.key) { mutableStateOf<Int?>(null) }
                     IllustSection(
-                        if (images.isEmpty()) "插画" else "插画 · ${images.size}",
+                        DetailTitles.illust(images.size),
                         illustrators.map { it.name },
                         { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
                     ) { if (images.isNotEmpty()) ImageStrip(images) { viewer = it } }

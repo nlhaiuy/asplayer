@@ -25,6 +25,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -485,6 +491,13 @@ internal object ShortcutShapes {
     val list = androidx.compose.material3.MaterialShapes.Sunny
     val history = androidx.compose.material3.MaterialShapes.Cookie6Sided
 }
+
+/** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
+internal fun discoverTile(label: String, onClick: () -> Unit) = Tile(label, Icons.Outlined.Explore, ShortcutShapes.discover, onClick)
+internal fun progressTile(onClick: () -> Unit) = Tile("进度", Icons.Outlined.Checklist, ShortcutShapes.progress, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress, onClick)
+internal fun listTile(onClick: () -> Unit) = Tile("列表", Icons.AutoMirrored.Outlined.QueueMusic, ShortcutShapes.list, onClick)
+internal fun historyTile(onClick: () -> Unit) = Tile("历史", Icons.Outlined.History, ShortcutShapes.history, onClick)
 
 /**
  * 折叠列表页脚手架（音声库/在线/站点共用一套）：纵向 nestedScroll 收起快捷卡片，
