@@ -77,8 +77,15 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 private val MINI_PLAYER_HEIGHT = 76.dp
 
+/** 进出详情页的目的地转场；[instant] 为 true 时（同级分区切换）不做动画。 */
+internal fun detailMetadata(instant: () -> Boolean) = NavDisplay.transitionSpec {
+    if (instant()) ContentTransform(EnterTransition.None, ExitTransition.None) else detailTransform()
+} + NavDisplay.popTransitionSpec {
+    if (instant()) ContentTransform(EnterTransition.None, ExitTransition.None) else detailTransform()
+} + NavDisplay.predictivePopTransitionSpec { detailTransform() }
+
 @Composable
-private fun Page(key: NavKey, content: @Composable () -> Unit) {
+internal fun Page(key: NavKey, content: @Composable () -> Unit) {
     val coverKey = when (key) {
         is WorkKey -> localCoverKey(key.key)
         is OnlineWorkKey -> onlineCoverKey(key.id)
@@ -88,7 +95,8 @@ private fun Page(key: NavKey, content: @Composable () -> Unit) {
     val detail = coverKey != null
     CompositionLocalProvider(LocalPageId provides key.toString()) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        val container = if (detail) Modifier.sharedContainer(coverKey, detail = true) else Modifier
+        val isOnStack = LocalIsOnStack.current
+        val container = if (detail) Modifier.sharedContainer(coverKey, detail = true, dismissed = { !isOnStack(key) }) else Modifier
         Box(container.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
@@ -154,19 +162,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
                     // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
-                    fun detailMetadata() = NavDisplay.transitionSpec {
-                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
-                    } + NavDisplay.popTransitionSpec {
-                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { detailTransform() }
-
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalSharedScope provides this,
                         LocalCardOrigins provides cardOrigins,
                         LocalDetailFlight provides detailFlight,
+                        LocalIsOnStack provides navigator::isOnStack,
                         LocalInstantTransition provides instantTransition,
                     ) {
                     NavDisplay(
@@ -239,9 +240,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }, metadata = emptyMap()) { key ->
                                 Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
                             }
-                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = detailMetadata()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = detailMetadata()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = detailMetadata()) { key ->
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = detailMetadata { navigator.instantTransition }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = detailMetadata { navigator.instantTransition }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = detailMetadata { navigator.instantTransition }) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                         ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
