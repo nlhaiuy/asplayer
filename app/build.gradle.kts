@@ -25,6 +25,23 @@ android {
         versionCode = 100 + buildNumber
         versionName = "2.0.$buildNumber"
     }
+    // 正式版与测试版共存：beta 用不同 applicationId 与应用名，可与正式版同时安装、数据互不影响。
+    // 播放器/歌词界面按 flavor 源集拆分（src/stable 正式版、src/beta Sona 界面）。
+    flavorDimensions += "channel"
+    productFlavors {
+        create("stable") {
+            dimension = "channel"
+            resValue("string", "app_name", "ASPlayer")
+            buildConfigField("boolean", "IS_BETA", "false")
+        }
+        create("beta") {
+            dimension = "channel"
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            resValue("string", "app_name", "ASPlayer 测试版")
+            buildConfigField("boolean", "IS_BETA", "true")
+        }
+    }
     signingConfigs {
         create("release") {
             storeFile = keystore

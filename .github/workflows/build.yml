@@ -22,15 +22,21 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       - name: Test and build
-        run: ./gradlew testDebugUnitTest assembleRelease --stacktrace
+        run: ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease --stacktrace
       - name: Rename APK
         run: |
-          out=app/build/outputs/apk/release
-          code=$(jq -r '.elements[0].versionCode' "$out/output-metadata.json")
-          name=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
           mkdir dist
-          cp "$out/app-release.apk" "dist/asplayer-$code.apk"
-          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          for flavor in stable beta; do
+            out=app/build/outputs/apk/$flavor/release
+            code=$(jq -r '.elements[0].versionCode' "$out/output-metadata.json")
+            name=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
+            if [ "$flavor" = beta ]; then
+              cp "$out/app-$flavor-release.apk" "dist/asplayer-test-$code.apk"
+            else
+              cp "$out/app-$flavor-release.apk" "dist/asplayer-$code.apk"
+              echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+            fi
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: asplayer-apk

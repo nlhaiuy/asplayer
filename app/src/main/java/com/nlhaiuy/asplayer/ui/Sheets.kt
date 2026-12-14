@@ -22,7 +22,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.DspSettings
+import com.nlhaiuy.asplayer.core.SKIP_BACK
+import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
@@ -56,12 +60,36 @@ private fun Chips(content: @Composable () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
+/**
+ * 播放器 … 更多菜单：Sona 版面放不下的 asplayer 功能全部收在这里——
+ * 查看作品、后退/前进秒数、A-B 循环、倍速、音频信息、字幕与歌词偏移、声场。
+ */
 @Composable
-internal fun OptionsSheet(playback: PlaybackViewModel, onOpenWork: (() -> Unit)?, onSound: () -> Unit, onDismiss: () -> Unit) {
+internal fun OptionsSheet(
+    playback: PlaybackViewModel,
+    onOpenWork: (() -> Unit)?,
+    onSound: () -> Unit,
+    onInfo: () -> Unit = {},
+    onSubtitle: () -> Unit = {},
+    onDismiss: () -> Unit,
+) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
     Sheet("更多", onDismiss) {
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
-        SettingRow("声场与音量", padding = 0.dp, onClick = onSound)
+        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
+        SettingRow("后退 $SKIP_BACK 秒", padding = 0.dp) { playback.skip(-SKIP_BACK) }
+        SettingRow("前进 $SKIP_FORWARD 秒", padding = 0.dp) { playback.skip(SKIP_FORWARD) }
+        SettingRow(
+            "A-B 循环",
+            padding = 0.dp,
+            detail = when {
+                loop.startMs == null -> "点按设置起点"
+                loop.endMs == null -> "已设起点，点按设置终点"
+                else -> "循环中，点按清除"
+            },
+        ) { playback.cycleAbLoop() }
+        }
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),
@@ -69,6 +97,23 @@ internal fun OptionsSheet(playback: PlaybackViewModel, onOpenWork: (() -> Unit)?
             { if (it == 1f) "原速" else "$it×" },
             padding = 0.dp,
         ) { playback.setSpeed(it) }
+        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
+        SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
+        SettingRow("更换字幕", padding = 0.dp, onClick = onSubtitle)
+        SettingRow(
+            "歌词偏移",
+            padding = 0.dp,
+            detail = "${if (playbackState.lyricOffset >= 0) "+" else ""}${playbackState.lyricOffset / 1000f} 秒",
+        ) {
+            IconButton({ playback.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+            }
+            IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+            }
+        }
+        }
+        SettingRow("声场与音量", padding = 0.dp, onClick = onSound)
     }
 }
 

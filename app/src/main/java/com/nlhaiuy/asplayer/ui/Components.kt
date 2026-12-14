@@ -777,6 +777,7 @@ internal fun <T> Choices(
 }
 
 private const val WAVE_PERIOD_SECONDS = 2.6f
+private const val SONA_WAVE_PERIOD_SECONDS = 4f  // Sona SQUIGGLES_LOOP_DURATION_MILLIS=4000
 
 /** 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。 */
 @Composable
@@ -785,6 +786,9 @@ internal fun ValueSlider(
     description: String,
     modifier: Modifier = Modifier,
     wavy: Boolean = false,
+    // 测试版 Sona 规格开关：正式版保持原滑块形态与动画
+    sona: Boolean = false,
+    activeColor: androidx.compose.ui.graphics.Color? = null,
     onChange: (Float) -> Unit,
     onFinished: () -> Unit = {},
 ) {
@@ -794,16 +798,23 @@ internal fun ValueSlider(
     val dragged by interaction.collectIsDraggedAsState()
     val thumbWidth by animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
     SideEffect { slider.value = value }
-    val active = MaterialTheme.colorScheme.primary
-    val inactive = MaterialTheme.colorScheme.secondaryContainer
-    val amplitude by animateFloatAsState(if (wavy) 1f else 0f, label = "wave")
+    // Sona PlayerSliderColors：激活色为播放器 button 色，未播放段同色 alpha 0.22
+    val active = activeColor ?: MaterialTheme.colorScheme.primary
+    val inactive = if (sona) active.copy(alpha = 0.22f) else MaterialTheme.colorScheme.secondaryContainer
+    // Sona 拖动/暂停时波浪以 spring StiffnessLow 压平（SquigglySlider）；正式版保持原动画
+    val amplitude by animateFloatAsState(
+        if (wavy) 1f else 0f,
+        if (sona) androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessLow)
+        else androidx.compose.animation.core.spring(),
+        label = "wave",
+    )
     var phase by remember { mutableFloatStateOf(0f) }
     // 只在播放时逐帧推进，暂停后不占用刷新
     LaunchedEffect(wavy) {
         var last = 0L
         while (wavy) {
             withFrameNanos { now ->
-                if (last != 0L) phase = (phase + (now - last) / (WAVE_PERIOD_SECONDS * 1_000_000_000f)) % 1f
+                if (last != 0L) phase = (phase + (now - last) / ((if (sona) SONA_WAVE_PERIOD_SECONDS else WAVE_PERIOD_SECONDS) * 1_000_000_000f)) % 1f
                 last = now
             }
         }
@@ -815,14 +826,19 @@ internal fun ValueSlider(
         modifier = modifier.semantics { contentDescription = description },
         interactionSource = interaction,
         thumb = {
-            Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
-                Box(Modifier.size(width = thumbWidth, height = 22.dp).background(active, CircleShape))
+            if (sona) {
+                // Sona 拇指 4x20 竖条（PlayerSeekThumbSize）
+                Box(Modifier.size(width = 4.dp, height = 20.dp).background(active, CircleShape))
+            } else {
+                Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
+                    Box(Modifier.size(width = thumbWidth, height = 22.dp).background(active, CircleShape))
+                }
             }
         },
         track = {
-            Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp)) {
                 val stroke = 4.dp.toPx()
-                val gap = 9.dp.toPx()
+                val gap = if (sona) 6.dp.toPx() else 9.dp.toPx()  // Sona PlayerSeekThumbGap=6
                 val middle = size.height / 2
                 val x = size.width * value.coerceIn(0f, 1f)
                 val end = x - gap

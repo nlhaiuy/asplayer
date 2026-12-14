@@ -54,7 +54,8 @@ class ReleaseClient(private val http: Http) {
                 AppJson.decodeFromString<GithubReleaseDto>(response.body?.string().orEmpty())
             }.getOrNull() ?: return null
             for (asset in release.assets) {
-                val apk = Files.apkVersionCode(asset.name) ?: continue
+                // 只认本渠道的安装包：正式版 asplayer-<code>.apk，测试版 asplayer-test-<code>.apk
+                val apk = channelVersionCode(asset.name) ?: continue
                 return Release(apk, release.tagName, asset.downloadUrl)
             }
             return null
@@ -70,18 +71,29 @@ class ReleaseClient(private val http: Http) {
             if (response.code != 200) return null
             response.body?.string().orEmpty()
         }
-        val match = Regex("""href="([^"]*/(asplayer-\d+\.apk))""").find(html) ?: return null
-        val code = Files.apkVersionCode(match.groupValues[2]) ?: return null
+        val namePattern = if (BuildConfig.IS_BETA) "asplayer-test-\\d+\\.apk" else "asplayer-\\d+\\.apk"
+        val match = Regex("""href="([^"]*/($namePattern))""").find(html) ?: return null
+        val code = channelVersionCode(match.groupValues[2]) ?: return null
         val href = match.groupValues[1]
         return Release(code, tag, if (href.startsWith("http")) href else "https://github.com$href")
     }
 
     private fun updatesDir(context: Context) = File(context.cacheDir, "updates")
 
+    private fun channelApkName(versionCode: Int): String =
+        if (BuildConfig.IS_BETA) "asplayer-test-$versionCode.apk" else "asplayer-$versionCode.apk"
+
+    private fun channelVersionCode(fileName: String): Int? =
+        if (BuildConfig.IS_BETA) {
+            Regex("""asplayer-test-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
+        } else {
+            Files.apkVersionCode(fileName)
+        }
+
     /** 缓存里比当前版本新的完整安装包：版本名与文件；过期的顺手删掉。 */
     fun pending(context: Context): Pair<String, File>? {
         for (apk in updatesDir(context).listFiles().orEmpty()) {
-            val code = Files.apkVersionCode(apk.name) ?: continue
+            val code = channelVersionCode(apk.name) ?: continue
             if (code <= BuildConfig.VERSION_CODE) {
                 apk.delete()
                 continue
@@ -95,7 +107,7 @@ class ReleaseClient(private val http: Http) {
     /** 断点续传：数据写在 .part 里，旁边的 .tag 记录服务器给的校验值，续传时用 If-Range 确认文件没变。 */
     fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File {
         val dir = updatesDir(context).apply { mkdirs() }
-        val target = File(dir, "asplayer-${release.versionCode}.apk")
+        val target = File(dir, channelApkName(release.versionCode))
         if (target.exists() && isValid(context, target, release)) return target
         val part = File(dir, "${target.name}.part")
         val tag = File(dir, "${target.name}.part.tag")

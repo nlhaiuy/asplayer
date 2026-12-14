@@ -1,3 +1,3 @@
 <resources>
-    <string name="app_name">ASPlayer</string>
+    <!-- app_name 由 productFlavors 的 resValue 按渠道提供（正式版 / 测试版） -->
 </resources>
