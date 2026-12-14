@@ -6,10 +6,6 @@ import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.draw.blur
 
-import androidx.compose.animation.core.tween
-
-import androidx.compose.animation.core.CubicBezierEasing
-
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.ButtonDefaults
@@ -98,7 +94,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
 
 /**
  * Sona Lyrics 规格：26sp Bold（lyricsLineTextStyle，默认字号 26；asplayer 字号设置 18/22/26 同值映射）、
- * 行距 16、当前行锚点 35% 高度、滚动 tween 700ms CubicBezier(0.2,0,0,1)、
+ * 行距 16、当前行锚点 35% 高度、滚动用官方默认动画（Sona 的 700ms CubicBezier 无对应参数）、
  * 非当前行模糊+渐淡（lyricsLineBlur 默认开，距离越远越糊越淡）、点行跳转、手动滑动后 5 秒恢复跟随。
  * 文本左缘对齐播放器 keyline 24（LyricsTextInset 16 + 外层 8）。
  */
@@ -126,10 +122,9 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         LaunchedEffect(current, browsing, cues) {
             if (!browsing && current >= 0) {
-                list.animateScrollToItem(
-                    current,
-                    scrollSpec = tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                )
+                // LazyListState.animateScrollToItem 无 scrollSpec 参数，用官方默认滚动动画
+                // （Sona 源码的 700ms CubicBezier 无法直接套用）。
+                list.animateScrollToItem(current)
             }
         }
         LazyColumn(
