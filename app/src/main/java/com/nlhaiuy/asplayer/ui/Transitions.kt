@@ -57,6 +57,19 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
     if (back) zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, EmphasizedEasing)
     else zoomFadeThrough(SMALL_SCALE, LARGE_SCALE, EmphasizedEasing)
 
+/**
+ * 从播放器返回：进场与普通返回一致，退场淡出仍是前 140ms，但退场页的
+ * 缩放拉长到 700ms 才结束转场——播放器页（歌词库、封面 pager 等）的销毁与
+ * 下层页转场结束重组随之推迟到迷你栏 reveal spring 落底（约 600ms）之后，
+ * 不与迷你栏快到底的下降段同帧抢主线程。淡出后退场页不可见，缩放不可见。
+ */
+internal fun playerPopTransform() = ContentTransform(
+    scaleIn(tween(TRANSITION_MS, easing = EmphasizedEasing), initialScale = LARGE_SCALE) +
+        fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = LinearEasing)),
+    scaleOut(tween(700, easing = EmphasizedEasing), targetScale = SMALL_SCALE) +
+        fadeOut(tween(FADE_OUT_MS, easing = LinearEasing)),
+)
+
 /** 进出详情页里的淡变：不回弹、比位移快。示例的 600ms 淡变会让两页长时间叠在一起，看着像残影。 */
 internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
 

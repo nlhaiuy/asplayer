@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
@@ -139,7 +140,19 @@ private val MINI_PLAYER_HEIGHT = 86.dp
 // 复刻进出与拖动；展开/收起交接见 AppRoot 的 reveal。
 private val MiniSheetSoftSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessLow)
 private val MiniSheetSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
-private val MiniRevealSoftSpec = spring<Float>(Spring.DampingRatioNoBouncy, Spring.StiffnessLow)
+/**
+ * reveal 是 0..1 的比例，栏位移 = (屏高-clearance) × reveal，约 700dp 量级。
+ * Float spring 默认 visibilityThreshold 0.01，尾段 snap 到 0 时栏一帧跳约 7dp，
+ * 正是返回落底「卡顿一下」的来源（Sona 的 sheet 高度是 Dp spring，阈值 0.01dp
+ * 量级，无此跳变）。阈值压到 0.0005，snap 跳变约 0.35dp，不足一像素；
+ * spring 规格（无回弹、StiffnessLow）与 Sona 一致，只改收尾精度。
+ */
+internal const val MINI_REVEAL_VISIBILITY_THRESHOLD = 0.0005f
+private val MiniRevealSoftSpec = spring<Float>(
+    Spring.DampingRatioNoBouncy,
+    Spring.StiffnessLow,
+    visibilityThreshold = MINI_REVEAL_VISIBILITY_THRESHOLD,
+)
 
 /** 打开到这一比例时迷你栏已淡完、全屏内容才开始淡入（Sona COLLAPSED_HAND_OFF）。 */
 internal const val MINI_HAND_OFF = 0.25f
@@ -317,11 +330,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         }
     }
     val sheetVisible by remember(sheet) { derivedStateOf { sheet.value > 0.dp } }
-    val sheetAtRest by remember(sheet, clearance) { derivedStateOf { sheet.value <= clearance } }
-    val revealDone by remember(revealAnim) { derivedStateOf { revealAnim.value >= 1f } }
+    // 播放器打开期间迷你栏也保持组合（alpha 0、移出屏外、不可交互）：返回时
+    // 不必在落底动画途中首次组合栏内容，避免与落底同帧抢主线程。
     val showMini = navigator.top != PickerKey && lastTrack != null &&
-        (hasTrack || sheetVisible) &&
-        !(navigator.top == NowPlayingKey && revealDone && sheetAtRest)
+        (hasTrack || sheetVisible)
     val miniScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -470,7 +482,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 val above = maxOf(
                                     (sheet.value - clearance).coerceAtLeast(0.dp),
                                     (expandedBound - clearance) * revealAnim.value,
-                                )
+                                ) + 80.dp * ((reveal - MINI_HAND_OFF) / (1f - MINI_HAND_OFF))
+                                    .coerceIn(0f, 1f)
                                 translationY = (below - above).toPx()
                                 alpha = miniCollapsedAlpha(reveal)
                             }
@@ -478,6 +491,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     ) {
                         MiniPlayer(
                             playback, library, lastTrack!!,
+                            interactive = navigator.top != NowPlayingKey,
                             onOpen = { navigator.openNowPlaying() },
                             onSheetDrag = { deltaPx ->
                                 miniScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -543,6 +557,7 @@ private fun MiniPlayer(
     playback: PlaybackViewModel,
     library: LibraryViewModel,
     track: Track,
+    interactive: Boolean,
     onOpen: () -> Unit,
     onSheetDrag: (Float) -> Unit,
     onSheetFling: (Float) -> Unit,
@@ -571,11 +586,13 @@ private fun MiniPlayer(
 
     Box(
         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
+            .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
             .onSizeChanged { playerWidth = it.width }
             // 纵向拖 sheet（上拖展开、下拖 dismiss）：只认陡峭纵向（纵向分量 ≥ 横向 2 倍，
             // 约 27° 内，Sona awaitSteepDragSlop），浅斜让给横向滑切歌；认领后全程消费，
             // 松手按速度/中点落位（onSheetFling）。横向切歌与震动逻辑不变。
-            .pointerInput(Unit) {
+            .pointerInput(interactive) {
+                if (!interactive) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var stretch = Offset.Zero
@@ -618,7 +635,8 @@ private fun MiniPlayer(
                     }
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(interactive) {
+                if (!interactive) return@pointerInput
                 var dragPull = 0f
                 var dragOffset = 0f
                 var armed = false
@@ -674,6 +692,7 @@ private fun MiniPlayer(
         }
         Surface(
             onClick = onOpen,
+            enabled = interactive,
             modifier = Modifier.fillMaxWidth().height(70.dp)
                 .absoluteOffset { IntOffset(offsetX.value.roundToInt(), 0) },
             shape = RoundedCornerShape(28.dp),
@@ -760,6 +779,7 @@ private fun MiniPlayer(
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 playback.toggle()
                             },
+                            enabled = interactive,
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(8.dp),
@@ -782,6 +802,7 @@ private fun MiniPlayer(
                                 view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 playback.next()
                             },
+                            enabled = interactive,
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(8.dp),

@@ -17,7 +17,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
-private class Destination(val entry: NavEntry<NavKey>, val detail: Boolean)
+private class Destination(val entry: NavEntry<NavKey>, val detail: Boolean, val player: Boolean)
 
 /** 新栈是旧栈的真前缀即为返回（与 Navigation 3 的判定一致）。 */
 internal fun isPop(old: List<Any>, new: List<Any>): Boolean =
@@ -34,7 +34,11 @@ internal fun NavContent(backStack: List<NavKey>, entries: List<NavEntry<NavKey>>
     val destinations = remember { mutableMapOf<Any, Destination>() }
     entries.forEachIndexed { index, entry ->
         val key = backStack[index]
-        destinations[entry.contentKey] = Destination(entry, key is WorkKey || key is OnlineWorkKey || key is SiteWorkKey)
+        destinations[entry.contentKey] = Destination(
+            entry,
+            key is WorkKey || key is OnlineWorkKey || key is SiteWorkKey,
+            key == NowPlayingKey,
+        )
     }
     val keys = entries.map { it.contentKey }
     val previous = remember { mutableListOf<Any>() }
@@ -49,10 +53,11 @@ internal fun NavContent(backStack: List<NavKey>, entries: List<NavEntry<NavKey>>
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
             // 进详情看目标页，返回看离开的页
-            val detail = destinations.getValue(if (pop) initialState else targetState).detail
+            val leaving = destinations.getValue(if (pop) initialState else targetState)
             when {
                 instant -> ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
-                detail -> detailTransform()
+                leaving.detail -> detailTransform()
+                pop && leaving.player -> playerPopTransform() using null
                 else -> unifiedContentTransform(back = pop) using null
             }
         },

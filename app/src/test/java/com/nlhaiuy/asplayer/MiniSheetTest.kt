@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.ui.MINI_REVEAL_VISIBILITY_THRESHOLD
 import com.nlhaiuy.asplayer.ui.MiniSheetAnchor
 import com.nlhaiuy.asplayer.ui.miniBottomInset
 import com.nlhaiuy.asplayer.ui.miniCollapsedAlpha
@@ -53,6 +54,14 @@ class MiniSheetTest {
             miniBottomInset(24.dp, 1f, enabled = true),
         )
         assertEquals(67.dp, miniBottomInset(24.dp, 0.5f, enabled = true))
+    }
+
+    @Test
+    fun revealSnapJumpSubPixel() {
+        // reveal 尾段 snap 跳变 = 阈值 × (屏高-clearance)，须不足 0.5dp；
+        // 默认阈值 0.01 时约 7dp，正是返回落底卡顿一下的来源
+        val jump = MINI_REVEAL_VISIBILITY_THRESHOLD * (expanded - collapsed).value
+        assertEquals(true, jump < 0.5f)
     }
 
     @Test
