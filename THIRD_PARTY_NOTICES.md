@@ -15,4 +15,11 @@
 - 版权：Copyright Calvin Liang
 - 许可证：Apache License 2.0
 
+## Telephoto
+
+- 图片查看器缩放/平移：`me.saket.telephoto:zoomable-image-coil3`
+- 项目：https://github.com/saket/telephoto
+- 版权：Copyright Saket Narayan
+- 许可证：Apache License 2.0
+
 Apache License 2.0 全文见 https://www.apache.org/licenses/LICENSE-2.0

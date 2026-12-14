@@ -133,5 +133,6 @@ dependencies {
     implementation(libs.lyrics.ui)
     implementation(libs.lyrics.core)
     implementation(libs.reorderable)
+    implementation(libs.telephoto.zoomable.image.coil3)
     testImplementation(libs.junit)
 }
