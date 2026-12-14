@@ -211,59 +211,6 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
 }
 
-                val active = index == current
-                val alpha by animateFloatAsState(
-                    when {
-                        active || browsing -> 1f
-                        distance == 1 -> 0.55f
-                        distance == 2 -> 0.38f
-                        else -> 0.25f
-                    },
-                    label = "lyricAlpha",
-                )
-                val blurRadius by animateFloatAsState(
-                    if (active || browsing) 0f else (distance * 2.5f).coerceAtMost(10f),
-                    label = "lyricBlur",
-                )
-                val parts = cue.text.split("\n")
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clickable {
-                            browsing = false
-                            playback.seekTo(cue.startMs - playbackState.lyricOffset)
-                        }
-                        .padding(vertical = 8.dp)
-                        .then(if (blurRadius > 0.1f) Modifier.blur(blurRadius.dp) else Modifier),
-                ) {
-                    Text(
-                        parts.first(),
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = textSize.sp,
-                            lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
-                            letterSpacing = 0.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    // 翻译行 0.55 倍字号（Sona translationTextStyle）
-                    parts.drop(1).forEach { line ->
-                        Text(
-                            line,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = alpha * 0.8f),
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = (textSize * 0.55f).sp,
-                                lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
-                                letterSpacing = 0.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** 选择字幕：本机文件，或当前作品在 ASMRONE 上的字幕。 */
 @Composable
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
