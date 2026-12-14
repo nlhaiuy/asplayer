@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 双渠道更新：测试版预发布不打扰正式版，测试版能跟上预发布与正式发布。 */
+/** 双渠道更新：测试版预发布不打扰正式版；正式发布只含正式包，测试版跳过它认自己的预发布。 */
 class UpdateChannelTest {
 
     private fun betaPre(code: Int) = ReleaseCandidate(
@@ -22,7 +22,6 @@ class UpdateChannelTest {
         draft = false,
         assets = listOf(
             "asplayer-$code.apk" to "https://example.com/asplayer-$code.apk",
-            "asplayer-test-$code.apk" to "https://example.com/asplayer-test-$code.apk",
         ),
     )
 
@@ -46,16 +45,16 @@ class UpdateChannelTest {
     }
 
     @Test
-    fun betaFollowsStableReleaseTestApk() {
+    fun betaSkipsStableOnlyRelease() {
         val picked = selectChannelRelease(listOf(stableRelease(471), betaPre(470)), isBeta = true)
-        assertEquals(471, picked?.versionCode)
-        assertEquals("https://example.com/asplayer-test-471.apk", picked?.url)
+        assertEquals(470, picked?.versionCode)
+        assertEquals("https://example.com/asplayer-test-470.apk", picked?.url)
     }
 
     @Test
     fun draftIsSkippedByBothChannels() {
         val draft = stableRelease(472).copy(draft = true)
         assertEquals(465, selectChannelRelease(listOf(draft, stableRelease(465)), isBeta = false)?.versionCode)
-        assertEquals(465, selectChannelRelease(listOf(draft, stableRelease(465)), isBeta = true)?.versionCode)
+        assertNull(selectChannelRelease(listOf(draft, stableRelease(465)), isBeta = true))
     }
 }

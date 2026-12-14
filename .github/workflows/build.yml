@@ -14,9 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_NUMBER: ${{ github.run_number }}
-      # 提交信息带 [beta] = 只发测试版：只构建 beta、只含测试包、发布为 pre-release，
-      # 正式版的更新检查跳过 pre-release，不会被测试版更新打扰。
-      # 无标记 = 正式发布：双 flavor 都构建，普通 Release 同时含正式包与测试包。
+      # 提交信息带 [beta] = 按需发测试版：只构建 beta、只含测试包、发布为 pre-release，
+      # 内容为当时最新正式版代码加该次改动；正式版更新检查跳过 pre-release，不受打扰。
+      # 无标记 = 正式发布（默认）：只构建 stable，普通 Release 只含正式包。
       BETA_ONLY: ${{ contains(github.event.head_commit.message, '[beta]') }}
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +30,7 @@ jobs:
           if [ "$BETA_ONLY" = "true" ]; then
             ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace
           else
-            ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease --stacktrace
+            ./gradlew testStableDebugUnitTest assembleStableRelease --stacktrace
           fi
       - name: Rename APK
         run: |
@@ -38,7 +38,7 @@ jobs:
           if [ "$BETA_ONLY" = "true" ]; then
             flavors="beta"
           else
-            flavors="stable beta"
+            flavors="stable"
           fi
           for flavor in $flavors; do
             out=app/build/outputs/apk/$flavor/release

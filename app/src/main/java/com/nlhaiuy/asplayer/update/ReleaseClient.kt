@@ -40,7 +40,8 @@ internal data class ReleaseCandidate(
 /**
  * 按渠道从新到旧挑第一个可用的 Release：
  * 正式版只认非 pre-release 里的 asplayer-<code>.apk，测试版的预发布不打扰正式版；
- * 测试版认最新 Release（含 pre-release）里的 asplayer-test-<code>.apk，正式发布里也带测试包，可跟上。
+ * 测试版按需发布，认含 asplayer-test-<code>.apk 的最新 Release（含 pre-release），
+ * 只含正式包的正式 Release 没有测试包资产，自然跳过，不会把正式包当测试版更新。
  */
 internal fun selectChannelRelease(candidates: List<ReleaseCandidate>, isBeta: Boolean): Release? {
     for (candidate in candidates) {
@@ -65,7 +66,7 @@ internal fun channelVersionCode(fileName: String, isBeta: Boolean): Int? =
 class ReleaseClient(private val http: Http) {
     private val SITE = "https://github.com/nlhaiuy/asplayer"
     private val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
-    private val RELEASES = "https://api.github.com/repos/nlhaiuy/asplayer/releases?per_page=10"
+    private val RELEASES = "https://api.github.com/repos/nlhaiuy/asplayer/releases?per_page=30"
 
     private fun open(url: String, followRedirects: Boolean = true, configure: Request.Builder.() -> Unit = {}): Response {
         val request = Request.Builder().url(url).header("User-Agent", "ASPlayer").apply(configure).build()
@@ -119,7 +120,7 @@ class ReleaseClient(private val http: Http) {
                 response.body?.string().orEmpty()
             }
             Regex("""/nlhaiuy/asplayer/releases/tag/([^"/]+)""").findAll(html)
-                .map { it.groupValues[1] }.distinct().take(6).toList()
+                .map { it.groupValues[1] }.distinct().take(20).toList()
         } else {
             val tag = open("$SITE/releases/latest", followRedirects = false).use { response ->
                 response.header("Location")?.substringAfterLast("/tag/", "")?.takeIf { it.isNotEmpty() }
