@@ -149,22 +149,6 @@ private val MiniRevealSoftSpec = spring<Float>(
     visibilityThreshold = MINI_REVEAL_VISIBILITY_THRESHOLD,
 )
 
-/**
- * 返回收回专用规格：比展开快一档（StiffnessMediumLow，Sona dismiss/fling 的同档），
- * 是体感对齐而非 Sona collapseSoft 原规格。原因：Sona 收起时全屏内容随 sheet 全程
- * 下滑陪跑，迷你栏最后 25% 才淡入（约 190ms 时距底约 175dp），速度有参照；
- * asplayer 播放器页 140ms 已淡完，迷你栏独自拖着约 440ms 的可见尾段落底
- * （190ms 可见 → 约 625ms 距底 1dp → 约 707ms 落定），体感明显慢。
- * 改 MediumLow 后：约 135ms 可见 → 约 442ms 距底 1dp → 约 500ms 落定，
- * 可见段由约 435ms 缩到约 307ms。展开方向迷你栏 68ms 即淡完、其余不可见，
- * 保持 Low 与 Sona expandSoft 一致，不同步加快。阈值不变，snap 跳变仍约 0.35dp。
- */
-internal val MiniRevealReturnSpec = spring<Float>(
-    Spring.DampingRatioNoBouncy,
-    Spring.StiffnessMediumLow,
-    visibilityThreshold = MINI_REVEAL_VISIBILITY_THRESHOLD,
-)
-
 /** 打开到这一比例时迷你栏已淡完、全屏内容才开始淡入（Sona COLLAPSED_HAND_OFF）。 */
 internal const val MINI_HAND_OFF = 0.25f
 
@@ -325,11 +309,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 revealAnim.animateTo(1f, MiniRevealSoftSpec)
             previous == NowPlayingKey && navigator.top != NowPlayingKey -> {
                 if (sheet.value > clearance) {
-                    // 纵拖展开进来的 sheet 与 reveal 取 max 驱动栏位移，收回须同档
-                    // MediumLow，否则 sheet 的 Low 曲线会把落底拖回旧速度。
-                    launch { sheet.animateTo(clearance, MiniSheetSpec) }
+                    launch { sheet.animateTo(clearance, MiniSheetSoftSpec) }
                 }
-                revealAnim.animateTo(0f, MiniRevealReturnSpec)
+                revealAnim.animateTo(0f, MiniRevealSoftSpec)
             }
         }
     }

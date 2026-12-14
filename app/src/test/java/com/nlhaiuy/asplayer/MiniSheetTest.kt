@@ -1,9 +1,7 @@
 package com.nlhaiuy.asplayer
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.ui.MINI_REVEAL_VISIBILITY_THRESHOLD
-import com.nlhaiuy.asplayer.ui.MiniRevealReturnSpec
 import com.nlhaiuy.asplayer.ui.MiniSheetAnchor
 import com.nlhaiuy.asplayer.ui.miniCollapsedAlpha
 import com.nlhaiuy.asplayer.ui.miniContentAlpha
@@ -50,15 +48,6 @@ class MiniSheetTest {
         // 默认阈值 0.01 时约 7dp，正是返回落底卡顿一下的来源
         val jump = MINI_REVEAL_VISIBILITY_THRESHOLD * (expanded - collapsed).value
         assertEquals(true, jump < 0.5f)
-    }
-
-    @Test
-    fun revealReturnSpecFasterThanExpand() {
-        // 返回落底体感对齐：MediumLow（约 500ms 落定），展开保持 Low；
-        // 阈值与 382 相同，snap 跳变仍亚像素
-        assertEquals(Spring.StiffnessMediumLow, MiniRevealReturnSpec.stiffness, 0.001f)
-        assertEquals(Spring.DampingRatioNoBouncy, MiniRevealReturnSpec.dampingRatio, 0.001f)
-        assertEquals(MINI_REVEAL_VISIBILITY_THRESHOLD, MiniRevealReturnSpec.visibilityThreshold!!, 0.000001f)
     }
 
     @Test
