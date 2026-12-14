@@ -150,9 +150,6 @@ class Navigator(
 
     val top: NavKey? get() = backStack.lastOrNull()
 
-    /** 目的地是否还在任一分区的返回栈里。 */
-    fun isOnStack(key: NavKey): Boolean = stacks.values.any { key in it }
-
     /** 当前栈的快照，AppRoot 弹栈后据此同步清理 ViewModel 状态。 */
     val stack: List<NavKey> get() = backStack.toList()
 

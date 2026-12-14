@@ -1,7 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
-import androidx.compose.animation.EnterExitState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.material.icons.outlined.Close
@@ -308,12 +306,11 @@ internal fun WorkCard(
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val origins = LocalCardOrigins.current
+    val ifResumed = rememberIfResumed()
     val pageId = LocalPageId.current
-    // 只忽略来自正在离开的页面的点击；返回途中进场的列表立即可点
-    val transition = if (LocalSharedScope.current == null) null else LocalNavAnimatedContentScope.current.transition
     Card(
         onClick = {
-            if (transition?.targetState != EnterExitState.PostExit) {
+            ifResumed {
                 if (coverKey != null) origins[coverKey] = pageId
                 onClick()
             }

@@ -1,7 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.navigation3.runtime.NavKey
-import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
@@ -50,9 +48,6 @@ internal val LocalCardOrigins = staticCompositionLocalOf<MutableMap<String, Stri
 /** 本次切换是否无转场（同级分区切换）。 */
 internal val LocalInstantTransition = compositionLocalOf { false }
 
-/** 目的地是否还在某个返回栈里；false 表示它已被弹出、正在退场。 */
-internal val LocalIsOnStack = staticCompositionLocalOf<(NavKey) -> Boolean> { { true } }
-
 /** 本次切换是否进出详情页。列表端的淡变和顶栏滑动只在这种切换里生效。 */
 internal val LocalDetailFlight = compositionLocalOf { false }
 
@@ -97,14 +92,9 @@ private fun flightCorner(entering: Dp, resting: Dp, leaving: Dp): Dp {
 @Composable
 private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current && (detail || LocalDetailFlight.current)
 
-/**
- * 整张卡片与整个详情页。[detail] 区分两端。
- * [dismissed] 为 true 表示详情页已被弹出：NavDisplay 返回时把它排在列表上层，会接住点击，
- * 因此把它的布局位置移出屏幕，让触摸落到下面的列表。画面不受影响：飞行中的内容画在覆盖层上。
- * 只在找到对应卡片且转场进行中时移开：此时内容在覆盖层绘制；否则移开会让画面直接消失。
- */
+/** 整张卡片与整个详情页。[detail] 区分两端。 */
 @Composable
-internal fun Modifier.sharedContainer(work: String?, detail: Boolean, dismissed: () -> Boolean = { false }): Modifier {
+internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
     val shared = LocalSharedScope.current
     if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
     val scope = LocalNavAnimatedContentScope.current
@@ -114,19 +104,8 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean, dismissed:
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     return with(shared) {
-        val state = rememberSharedContentState(key)
-        val base = if (!detail) this@sharedContainer else this@sharedContainer
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) {
-                    // 在放置阶段读取，弹栈和匹配结果变化时只重新放置
-                    val away = dismissed() && state.isMatchFound && shared.isTransitionActive
-                    placeable.place(if (away) placeable.width else 0, 0)
-                }
-            }
-            .clip(shape)
-        base.sharedBounds(
-            sharedContentState = state,
+        (if (detail) this@sharedContainer.clip(shape) else this@sharedContainer).sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = scope,
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
             exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
