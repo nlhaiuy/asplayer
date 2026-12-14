@@ -1215,9 +1215,9 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             RetryButton(online::loadPlaylists)
         }
         lists == null -> Unit
-        else -> LazyColumn(
+        else -> InsetLazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+            start = 16.dp, end = 16.dp, top = 4.dp, extraBottom = 16.dp,
         ) {
             items(lists, key = { it.id }) { list ->
                 Row(
