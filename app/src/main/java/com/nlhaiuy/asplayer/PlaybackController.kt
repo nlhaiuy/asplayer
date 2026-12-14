@@ -56,12 +56,17 @@ data class PlaybackUiState(
     val playerState: PlayerState = PlayerState(),
     val queue: List<String> = emptyList(),
     val cues: List<Cue> = emptyList(),
+    /** 字幕状态：读取中（预览行微光占位）/ 无字幕（显示「暂无歌词」）/ 已就绪。 */
+    val subtitleState: SubtitleState = SubtitleState.NONE,
     val lyricOffset: Long = 0L,
     val header: AudioHeader? = null,
     /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
     val onlineSubtitles: List<Pair<String, String>>? = null,
     val message: String? = null,
 )
+/** 当前曲目字幕的加载状态，区分「还在读」与「确认没有」，预览行与歌词页据此显示。 */
+enum class SubtitleState { LOADING, NONE, READY }
+
 class PlaybackController(
     private val app: Application,
     private val scope: CoroutineScope,
@@ -150,6 +155,8 @@ class PlaybackController(
             durationMs = c.duration.coerceAtLeast(0),
             repeatMode = c.repeatMode,
             shuffle = c.shuffleModeEnabled,
+            buffering = c.playbackState == Player.STATE_BUFFERING,
+            ended = c.playbackState == Player.STATE_ENDED,
             speed = c.playbackParameters.speed,
             queueIndex = c.currentMediaItemIndex,
         )
@@ -178,15 +185,25 @@ class PlaybackController(
         val key = "${track?.uri}|${source?.first}"
         if (key == subtitleKey) return
         subtitleKey = key
+        // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
         _uiState.update {
-            it.copy(cues = emptyList(), lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L)
+            it.copy(
+                cues = emptyList(),
+                subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
+                lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
+            )
         }
         if (source == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
-            if (key == subtitleKey) _uiState.update { it.copy(cues = loaded) }
+            if (key == subtitleKey) _uiState.update {
+                it.copy(
+                    cues = loaded,
+                    subtitleState = if (loaded.isEmpty()) SubtitleState.NONE else SubtitleState.READY,
+                )
+            }
         }
     }
 

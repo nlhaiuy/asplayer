@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +51,7 @@ import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.SubtitleState
 import com.nlhaiuy.asplayer.core.Subtitles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -76,6 +76,16 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
     if (choosing) SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
 
     val cues = playbackState.cues
+    if (playbackState.subtitleState == SubtitleState.LOADING) {
+        // Sona 歌词页读取中：六行微光占位（TextPlaceholder ×6），文本左缘对齐 keyline
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            repeat(6) { ShimmerPlaceholder(it) }
+        }
+        return
+    }
     if (cues.isEmpty()) {
         Column(
             Modifier.fillMaxSize(),
@@ -89,13 +99,14 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
     }
 
     // 歌词偏移与更换字幕在播放器 … 更多菜单里（Sona 歌词页版面无此行）
-    Box(Modifier.fillMaxSize()) { Lines(playback, library) }
+    // 列表底部留白 12（Sona Lyrics 容器 padding bottom 12）
+    Box(Modifier.fillMaxSize().padding(bottom = 12.dp)) { Lines(playback, library) }
 }
 
 /**
  * Sona Lyrics 规格：26sp Bold（lyricsLineTextStyle，默认字号 26；asplayer 字号设置 18/22/26 同值映射）、
  * 行距 16、当前行锚点 35% 高度、滚动用官方默认动画（Sona 的 700ms CubicBezier 无对应参数）、
- * 非当前行模糊+渐淡（lyricsLineBlur 默认开，距离越远越糊越淡）、点行跳转、手动滑动后 5 秒恢复跟随。
+ * 非当前行模糊+渐淡（lyricsLineBlur 默认开，距离越远越糊越淡）、点行跳转、手动滑动后 5 秒自动恢复跟随（Sona 无「回到当前句」按钮）。
  * 文本左缘对齐播放器 keyline 24（LyricsTextInset 16 + 外层 8）。
  */
 @Composable
@@ -104,7 +115,9 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val cues = playbackState.cues
     val current = Subtitles.indexAt(cues, playbackState.playerState.positionMs + playbackState.lyricOffset)
-    val list = rememberLazyListState()
+    // 打开时落在当前句（Sona initialFirstVisibleItemIndex），不从头滚过去
+    val initialIndex = remember(cues) { current.coerceAtLeast(0) }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val dragged by list.interactionSource.collectIsDraggedAsState()
     var browsing by remember(cues) { mutableStateOf(false) }
 
@@ -183,11 +196,6 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                     }
                 }
             }
-        }
-        if (browsing) {
-            FilledTonalButton(
-                { browsing = false }, ButtonDefaults.shapes(),
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) { Text("回到当前句") }
         }
     }
 }

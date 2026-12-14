@@ -24,6 +24,10 @@ data class PlayerState(
     val durationMs: Long = 0,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
+    /** Media3 STATE_BUFFERING：播放键显示波浪转圈（Sona isBuffering）。 */
+    val buffering: Boolean = false,
+    /** Media3 STATE_ENDED：播放键显示重播图标（Sona hasEnded）。 */
+    val ended: Boolean = false,
     val speed: Float = 1f,
     val queueIndex: Int = 0,
 )

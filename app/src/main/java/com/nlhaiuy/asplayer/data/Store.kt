@@ -70,6 +70,8 @@ data class Settings(
     val preloadNext: Boolean = true,
     /** 调试日志开关（诊断用，默认关）：开启后关键路径写文件。 */
     val debugLog: Boolean = false,
+    /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
+    val showsTotalDuration: Boolean = false,
 )
 
 
@@ -166,6 +168,7 @@ class Store(context: Context) {
                 allowWords = allow,
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
+                showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
             )
         }
         set(v) = edit {
@@ -184,6 +187,7 @@ class Store(context: Context) {
             it[stringPreferencesKey("allowWords")] = v.allowWords
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
             it[booleanPreferencesKey("debugLog")] = v.debugLog
+            it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
         }
 
     /** 在线页快捷卡片的封面：来源 → 作品编号。 */
