@@ -62,6 +62,8 @@ class PlaybackViewModel(
 
     fun playQueueItem(index: Int) = playbackRepo.playQueueItem(index)
 
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackRepo.moveQueueItem(fromIndex, toIndex)
+
     fun removeQueueItem(index: Int) = playbackRepo.removeQueueItem(index)
 
     fun trackByUri(uri: String): Track? = playbackRepo.trackByUri(uri)

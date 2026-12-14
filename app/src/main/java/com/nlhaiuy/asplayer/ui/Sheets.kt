@@ -5,6 +5,7 @@ import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -39,13 +40,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +63,8 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
 import kotlinx.coroutines.delay
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -236,13 +243,54 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
+    val haptics = LocalHapticFeedback.current
+    // 行的稳定键：同一 uri 可在队列出现多次，用出现次序区分，拖拽中键随行走
+    val queueRows = remember(queue) {
+        val seen = mutableMapOf<String, Int>()
+        queue.map { uri ->
+            val occurrence = seen.getOrDefault(uri, 0)
+            seen[uri] = occurrence + 1
+            "$occurrence:$uri" to uri
+        }
+    }
+    // 拖拽中本地排好的顺序（Sona arrangedQueue）：首次移动时建立，落位后等播放队列回应再交还
+    var arrangedRows by remember { mutableStateOf<SnapshotStateList<Pair<String, String>>?>(null) }
+    var draggedKey by remember { mutableStateOf<String?>(null) }
+    val rows = arrangedRows ?: queueRows
+    val reorderableState = rememberReorderableLazyListState(lazyListState = list) { from, to ->
+        val arranged = arrangedRows ?: queueRows.toMutableStateList().also { arrangedRows = it }
+        if (draggedKey == null) draggedKey = from.key as String
+        arranged.add(to.index, arranged.removeAt(from.index))
+    }
+    // 落位：把拖起行在原队列的位置移到排好顺序中的位置，一次性改播放队列（Sona 同做法）；
+    // 原地落下或拖拽期间队列被改动则直接交还队列显示
+    LaunchedEffect(reorderableState.isAnyItemDragging) {
+        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
+        val arranged = arrangedRows ?: return@LaunchedEffect
+        val key = draggedKey
+        draggedKey = null
+        val fromPosition = queueRows.indexOfFirst { it.first == key }
+        val toPosition = arranged.indexOfFirst { it.first == key }
+        val isSameQueue = queueRows.mapTo(HashSet()) { it.first } == arranged.mapTo(HashSet()) { it.first }
+        if (isSameQueue && fromPosition >= 0 && fromPosition != toPosition) {
+            playback.moveQueueItem(fromPosition, toPosition)
+        } else {
+            arrangedRows = null
+        }
+    }
+    // 播放队列的回应（或任何队列变化）接管显示
+    LaunchedEffect(queue) {
+        if (!reorderableState.isAnyItemDragging) arrangedRows = null
+    }
     // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 64、横向 inset 8、行距 4、
     // 圆角 16、封面 48、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
+    // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
         title = "播放队列 ${queue.size}",
         onDismiss = onDismiss,
@@ -271,45 +319,60 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         },
     ) {
         LazyColumn(Modifier.weight(1f), state = list) {
-            itemsIndexed(queue, key = { index, uri -> "$index:$uri" }) { index, uri ->
-                val current = index == playbackState.playerState.queueIndex
-                val track = playback.trackByUri(uri)
-                val work = library.workOf(uri)
-                Row(
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .then(
-                            if (current) {
-                                Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
-                            } else Modifier,
-                        )
-                        .clickable { playback.playQueueItem(index) }
-                        .height(64.dp)
-                        .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            items(rows, key = { it.first }) { (key, uri) ->
+                ReorderableItem(
+                    state = reorderableState,
+                    key = key,
+                    // 行来去不淡入淡出、只邻行滑动让位（Sona 同规格）
+                    animateItemModifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 ) {
-                    Cover(library.coverOf(uri), Modifier.size(48.dp), corner = 12.dp)
-                    Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
-                        Text(
-                            track?.title ?: "未知曲目",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
-                                ?: work?.circle ?: track?.artist?.takeIf { it.isNotBlank() }
-                                ?: work?.title ?: track?.album.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton({ playback.removeQueueItem(index) }, IconButtonDefaults.shapes(), enabled = !current) {
-                        Icon(Icons.Rounded.Close, "移出队列")
+                    val queueIndex = queueRows.indexOfFirst { it.first == key }
+                    val current = queueIndex == playbackState.playerState.queueIndex
+                    val track = playback.trackByUri(uri)
+                    val work = library.workOf(uri)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .then(
+                                if (current) {
+                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                                } else Modifier,
+                            )
+                            .clickable { if (queueIndex >= 0) playback.playQueueItem(queueIndex) }
+                            .longPressDraggableHandle(
+                                onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                            )
+                            .height(64.dp)
+                            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Cover(library.coverOf(uri), Modifier.size(48.dp), corner = 12.dp)
+                        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+                            Text(
+                                track?.title ?: "未知曲目",
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
+                                    ?: work?.circle ?: track?.artist?.takeIf { it.isNotBlank() }
+                                    ?: work?.title ?: track?.album.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            { if (queueIndex >= 0) playback.removeQueueItem(queueIndex) },
+                            IconButtonDefaults.shapes(),
+                            enabled = !current,
+                        ) {
+                            Icon(Icons.Rounded.Close, "移出队列")
+                        }
                     }
                 }
             }

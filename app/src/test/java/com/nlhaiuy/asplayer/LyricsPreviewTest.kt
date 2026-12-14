@@ -2,8 +2,11 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.ui.PreviewStep
+import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
+import com.nlhaiuy.asplayer.ui.cuesToSyncedLyrics
 import com.nlhaiuy.asplayer.ui.previewSteps
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,5 +37,27 @@ class LyricsPreviewTest {
         val steps = previewSteps(listOf(Cue(3_000, 5_000, " "), Cue(4_000, 6_000, "一句")))
         assertEquals(1, steps.size)
         assertTrue(steps[0] is PreviewStep.Line)
+    }
+
+    @Test
+    fun cuesConvertToSyncedLinesWithTranslationAndHeldEnd() {
+        val lines = cuesToSyncedLyrics(
+            listOf(
+                Cue(1_000, 3_000, "第一句\n译文"),
+                Cue(5_000, 7_000, "第二句"),
+                Cue(20_000, 22_000, "第三句\n第三句"),
+                Cue(23_000, 24_000, " "),
+            ),
+        ).lines.filterIsInstance<SyncedLine>()
+        assertEquals(3, lines.size)
+        assertEquals("第一句", lines[0].content)
+        assertEquals("译文", lines[0].translation)
+        // 句间 2s：结束延到下一句开始，不提前切行
+        assertEquals(5_000, lines[0].end)
+        assertNull(lines[1].translation)
+        // 句间 13s：保持原结束，中间呼吸点
+        assertEquals(7_000, lines[1].end)
+        // 翻译与正文相同则不带翻译
+        assertNull(lines[2].translation)
     }
 }

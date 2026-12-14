@@ -262,6 +262,15 @@ class PlaybackController(
         c.play()
     }
 
+    /** 拖拽排序落位：移动 Media3 队列项，当前播放不中断、当前下标随之跟随，并持久化新顺序。 */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val c = controller ?: return
+        if (fromIndex !in 0 until c.mediaItemCount || toIndex !in 0 until c.mediaItemCount) return
+        if (fromIndex == toIndex) return
+        c.moveMediaItem(fromIndex, toIndex)
+        saveQueue()
+    }
+
     fun removeQueueItem(index: Int) {
         val c = controller ?: return
         if (index !in 0 until c.mediaItemCount) return
