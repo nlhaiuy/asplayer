@@ -75,8 +75,14 @@ internal fun OptionsSheet(
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val setFloating = rememberFloatingToggle(playback)
     Sheet("更多", onDismiss) {
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
+        // 正式版标题行只留更多，悬浮歌词开关收进这里；测试版标题行有开关钮，不重复
+        if (!com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
+            SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
+        }
         if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
         SettingRow("后退 $SKIP_BACK 秒", padding = 0.dp) { playback.skip(-SKIP_BACK) }
         SettingRow("前进 $SKIP_FORWARD 秒", padding = 0.dp) { playback.skip(SKIP_FORWARD) }
@@ -97,8 +103,9 @@ internal fun OptionsSheet(
             { if (it == 1f) "原速" else "$it×" },
             padding = 0.dp,
         ) { playback.setSpeed(it) }
-        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
+        // 音频信息两版都进菜单（正式版进度条已无格式摘要入口）
         SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
+        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
         SettingRow("更换字幕", padding = 0.dp, onClick = onSubtitle)
         SettingRow(
             "歌词偏移",
