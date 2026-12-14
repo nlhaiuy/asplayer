@@ -164,7 +164,7 @@ fun LibraryScreen(
     Box(Modifier.fillMaxSize()) {
     CollapsingListPage(collapse, currentList, header = {
         Header(
-            "音声库",
+            sourceLabel("local"),
             sources = online,
             navigator = navigator,
             actions = {

@@ -367,6 +367,9 @@ internal fun WorkCard(
 /** 音声库的来源：本地和三个在线站点。 */
 internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "ASMRONE", "jp" to "JPASMR", "a18" to "ASMR18")
 
+/** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
+internal fun sourceLabel(key: String): String = SOURCES.firstOrNull { it.first == key }?.second ?: key
+
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
     online.selectSource(source)
@@ -490,7 +493,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
         }
         if (menu) {

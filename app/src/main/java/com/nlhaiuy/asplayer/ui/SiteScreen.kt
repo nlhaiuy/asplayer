@@ -160,7 +160,7 @@ private fun SiteList(
     if (account) AccountSheet(online) { account = false }
     CollapsingListPage(collapse, { list.grid }, header = {
         Header(
-            browse.site.name,
+            sourceLabel(browse.site.key),
             sources = online,
             navigator = navigator,
             actions = {

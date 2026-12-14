@@ -380,7 +380,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     Box(Modifier.fillMaxSize()) {
     CollapsingListPage(collapse, { listRef }, header = {
         Header(
-            "ASMRONE",
+            sourceLabel("asmr"),
             sources = online,
             navigator = navigator,
             actions = {
