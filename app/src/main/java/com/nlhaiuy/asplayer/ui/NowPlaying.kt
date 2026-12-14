@@ -56,7 +56,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.ripple
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -83,6 +82,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -181,7 +181,7 @@ private val SkipIconSize = 28.dp
 private val PlayButtonSize = 72.dp          // PlayerControls.PlayButtonSize
 private val PlayIconSize = 32.dp
 private const val PRESSED_EXPANDED_RATIO = 0.12f  // SonaComponentStyle
-private val CornerRadius = 12.dp            // SonaComponentStyle.CornerRadius（激活方角）
+private val ActiveCornerRadius = 12.dp            // SonaComponentStyle.CornerRadius（激活方角）
 private val PressedCornerRadius = 8.dp      // SonaComponentStyle.PressedCornerRadius
 
 /**
@@ -575,7 +575,7 @@ private fun FadingMarquee(
         val contentWidthPx = textWidthPx + endGapPx
         val widthPx = constraints.maxWidth
         val distance = if (contentWidthPx > widthPx) {
-            contentWidthPx + with(MarqueeDefaults.Spacing) { calculateSpacing(contentWidthPx, widthPx) }
+            contentWidthPx + with(density) { MarqueeDefaults.Spacing.run { calculateSpacing(contentWidthPx, widthPx) } }
         } else 0
         val offset = remember { Animatable(0f) }
         LaunchedEffect(distance, text) {
@@ -1157,7 +1157,7 @@ private fun ButtonGroupScope.groupTextToggle(
             shapes = IconButtonDefaults.toggleableShapes(
                 shape = CircleShape,
                 pressedShape = RoundedCornerShape(PressedCornerRadius),
-                checkedShape = RoundedCornerShape(CornerRadius),
+                checkedShape = RoundedCornerShape(ActiveCornerRadius),
             ),
             colors = IconToggleButtonColors(
                 containerColor = Color.Transparent,
@@ -1213,7 +1213,7 @@ private fun BottomBar(
                 shapes = androidx.compose.material3.ToggleButtonShapes(
                     shape = CircleShape,
                     pressedShape = RoundedCornerShape(PressedCornerRadius),
-                    checkedShape = RoundedCornerShape(CornerRadius),
+                    checkedShape = RoundedCornerShape(ActiveCornerRadius),
                 ),
                 colors = ToggleButtonColors(
                     containerColor = Color.Transparent,
@@ -1247,7 +1247,7 @@ private fun BottomBar(
                 shapes = IconButtonDefaults.toggleableShapes(
                     shape = CircleShape,
                     pressedShape = RoundedCornerShape(PressedCornerRadius),
-                    checkedShape = RoundedCornerShape(CornerRadius),
+                    checkedShape = RoundedCornerShape(ActiveCornerRadius),
                 ),
                 colors = IconToggleButtonColors(
                     containerColor = Color.Transparent,
