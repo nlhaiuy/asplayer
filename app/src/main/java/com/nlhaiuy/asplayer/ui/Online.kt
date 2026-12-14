@@ -7,6 +7,8 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
+import com.nlhaiuy.asplayer.core.Asmr18
+import com.nlhaiuy.asplayer.core.Japanese
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.material3.Checkbox
@@ -528,7 +530,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         }
     })
     }
-    if (account) AccountSheet(online) { account = false }
+    if (account) AccountSheet(online, "asmr") { account = false }
     if (filterSheet) FilterSheet(effectiveFilters, { next ->
         if (searching) updateSearch { s -> s.copy(filters = next) }
         else online.onlineFilter(filters = next)
@@ -1009,8 +1011,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     }
 }
 
+/**
+ * 账号面板。[partitionKey] 是打开面板时所在分区：在线分区显示跳该站点主页的按钮，
+ * 本地音声库没有网页，不显示。
+ */
 @Composable
-internal fun AccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
+internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
@@ -1053,6 +1059,23 @@ internal fun AccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
                 }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
                 enabled = !busy && name.isNotBlank() && password.isNotEmpty()) { Text(if (busy) "登录中…" else "登录") }
+        }
+        if (partitionKey != "local") {
+            val webUrl = when (partitionKey) {
+                "jp" -> Japanese.BASE
+                "a18" -> Asmr18.BASE
+                else -> ASMR_SITE.removeSuffix("work/")
+            }
+            val uriHandler = LocalUriHandler.current
+            OutlinedButton(
+                { runCatching { uriHandler.openUri(webUrl) } },
+                ButtonDefaults.shapes(),
+                Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+            ) {
+                Icon(Icons.Outlined.Public, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("在浏览器打开 ${PartitionNames.label(partitionKey)} 网页")
+            }
         }
         Text(
             "接口地址",
@@ -1144,7 +1167,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", marks.lists.any { !it.first.system && it.second }) { lists = true }
         }
     }
-    if (account) AccountSheet(online) { account = false }
+    if (account) AccountSheet(online, "asmr") { account = false }
     if (lists) ListsSheet(online, work) { lists = false }
 }
 

@@ -148,7 +148,7 @@ fun LibraryScreen(
     }
     val bottom = LocalBottomInset.current
 
-    if (account) AccountSheet(online) { account = false }
+    if (account) AccountSheet(online, "local") { account = false }
 
     val collapse = rememberCollapsingHeaderState()
     var gridRef by remember { mutableStateOf<LazyGridState?>(null) }

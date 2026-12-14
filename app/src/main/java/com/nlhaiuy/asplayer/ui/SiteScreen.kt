@@ -157,7 +157,7 @@ private fun SiteList(
         selectedIndex = siteTabsAll.indexOf(list.tab),
         enabled = (searching || browse.shelf == "home") && list.query !is SiteQuery.Term,
     ) { siteTabsAll.getOrNull(it)?.let { target -> list.selectTab(target) } }
-    if (account) AccountSheet(online) { account = false }
+    if (account) AccountSheet(online, browse.site.key) { account = false }
     CollapsingListPage(collapse, { list.grid }, header = {
         Header(
             sourceLabel(browse.site.key),
