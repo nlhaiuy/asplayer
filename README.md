@@ -33,7 +33,7 @@
 
 ## 构建
 
-需要 JDK 17 和 Android SDK 37.1。
+需要 JDK 21 和 Android SDK 37.1（歌词库字节码为 Java 21，单测需 JDK 21 运行；应用字节码目标仍为 17）。
 
 ```bash
 ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease
