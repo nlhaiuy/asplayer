@@ -13,18 +13,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.max
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import me.saket.telephoto.zoomable.OverzoomEffect
@@ -64,34 +57,22 @@ internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
     }
 }
 
-/**
- * Google Photos 双击目标倍数：放大到填满屏幕（裁切填满），以点击位置为中心；
- * 再双击还原。填满倍数由视口与图片宽高比之比决定（Fit 显示时留边越多倍数越大）；
- * 图片宽高比接近屏幕时填满倍数接近 1、双击几乎不动，下限取 2 倍保证可见放大，
- * 上限与捏合最大倍数一致为 5 倍（超宽/超高图填满倍数超过 5 时钳制）。
- */
-internal fun googlePhotosDoubleTapZoomFactor(viewportAspect: Float, contentAspect: Float): Float {
-    if (!viewportAspect.isFinite() || !contentAspect.isFinite() ||
-        viewportAspect <= 0f || contentAspect <= 0f
-    ) {
-        return 2f
-    }
-    val ratio = viewportAspect / contentAspect
-    val fillFactor = max(ratio, 1f / ratio)
-    return max(fillFactor, 2f).coerceAtMost(5f)
-}
+/** 双击目标倍数：固定 2.5 倍，以点击位置为中心；再双击还原。 */
+internal const val DOUBLE_TAP_ZOOM_FACTOR = 2.5f
+
+/** 已放大到双击目标倍数或以上（包括捏合放大的）时双击还原，否则放大到目标倍数。 */
+internal fun doubleTapShouldReset(currentZoomFactor: Float): Boolean =
+    currentZoomFactor.isFinite() && currentZoomFactor >= DOUBLE_TAP_ZOOM_FACTOR - 0.05f
 
 @Composable
 private fun ZoomableImage(url: String) {
     // 缩放/平移交给 Telephoto：捏合以手势中心缩放、平移带边界橡皮筋回弹，
     // 未放大时单指拖动让给 Pager 翻页（组件与嵌套滚动协作）。最大倍数沿用手写版的 5 倍。
-    // 双击按 Google Photos：放大到填满屏幕（见 googlePhotosDoubleTapZoomFactor），
-    // 以点击位置为中心；已达到或超过目标倍数（包括捏合放大的）再双击还原，
-    // 未达到时双击放大到目标倍数。动画用组件默认规格。
+    // 双击固定放大到 2.5 倍，以点击位置为中心；已达到或超过 2.5 倍
+    // （包括捏合放大的）再双击还原，未达到时双击放大到 2.5 倍。动画用组件默认规格。
     val zoomableState = rememberZoomableState(
         zoomSpec = ZoomSpec(maxZoomFactor = 5f, overzoomEffect = OverzoomEffect.RubberBanding),
     )
-    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     ZoomableAsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
             .data(url)
@@ -99,23 +80,14 @@ private fun ZoomableImage(url: String) {
             .build(),
         contentDescription = null,
         state = rememberZoomableImageState(zoomableState),
-        modifier = Modifier.fillMaxSize().onSizeChanged { viewportSize = it },
+        modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Fit,
         onDoubleClick = { state, centroid ->
-            val bounds = state.transformedContentBounds
-            val target = if (viewportSize.height > 0 && bounds.height > 0f) {
-                googlePhotosDoubleTapZoomFactor(
-                    viewportAspect = viewportSize.width.toFloat() / viewportSize.height,
-                    contentAspect = bounds.width / bounds.height,
-                )
-            } else {
-                2f
-            }
             val current = state.contentTransformation.scale.scaleX
-            if (current.isFinite() && current >= target - 0.05f) {
+            if (doubleTapShouldReset(current)) {
                 state.resetZoom()
             } else {
-                state.zoomTo(zoomFactor = target, centroid = centroid)
+                state.zoomTo(zoomFactor = DOUBLE_TAP_ZOOM_FACTOR, centroid = centroid)
             }
         },
     )
