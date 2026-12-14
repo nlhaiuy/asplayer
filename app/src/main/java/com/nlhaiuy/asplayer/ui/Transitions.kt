@@ -60,7 +60,7 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
 /**
  * 从播放器返回：进场与普通返回一致，退场淡出仍是前 140ms，但退场页的
  * 缩放拉长到 700ms 才结束转场——播放器页（歌词库、封面 pager 等）的销毁与
- * 下层页转场结束重组随之推迟到迷你栏 reveal spring 落底（约 600ms）之后，
+ * 下层页转场结束重组随之推迟到迷你栏 reveal spring 落底（约 500ms）之后，
  * 不与迷你栏快到底的下降段同帧抢主线程。淡出后退场页不可见，缩放不可见。
  */
 internal fun playerPopTransform() = ContentTransform(
