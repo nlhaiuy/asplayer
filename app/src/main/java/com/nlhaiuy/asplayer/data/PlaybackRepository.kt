@@ -237,6 +237,7 @@ class PlaybackRepository(
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = controller.moveQueueItem(fromIndex, toIndex)
 
     fun removeQueueItem(index: Int) = controller.removeQueueItem(index)
+    fun stopAndClearQueue() = controller.stopAndClearQueue()
     fun trackByUri(uri: String): Track? = library.find(uri)
     fun toggle() = controller.toggle()
     fun seekTo(ms: Long) = controller.seekTo(ms)

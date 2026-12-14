@@ -7,6 +7,9 @@ import android.view.animation.DecelerateInterpolator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -35,12 +38,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -48,7 +56,10 @@ import kotlin.math.sign
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -81,6 +92,9 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -105,6 +119,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
+import com.nlhaiuy.asplayer.core.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
@@ -112,6 +127,65 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 // Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
 private val MINI_PLAYER_HEIGHT = 86.dp
+
+// 迷你栏动画按 Sona BottomSheet 规格（只取数值/行为重写）：迷你与全屏是同一 sheet 的
+// 三个停靠点（隐藏 0 / 迷你 clearance=导航栏+4+70 / 全屏），这里以 sheet 高度 Animatable
+// 复刻进出与拖动；展开/收起交接见 AppRoot 的 reveal。
+private val MiniSheetSoftSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessLow)
+private val MiniSheetSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
+private val MiniRevealSoftSpec = spring<Float>(Spring.DampingRatioNoBouncy, Spring.StiffnessLow)
+
+/** 打开到这一比例时迷你栏已淡完、全屏内容才开始淡入（Sona COLLAPSED_HAND_OFF）。 */
+internal const val MINI_HAND_OFF = 0.25f
+
+internal enum class MiniSheetAnchor { DISMISSED, COLLAPSED, EXPANDED }
+
+/** sheet 在迷你停靠点以下的显露比例 0..1：scrim 与列表让位随它逐帧走。 */
+internal fun miniPresence(value: Dp, collapsed: Dp): Float =
+    if (collapsed <= 0.dp) 0f else (value / collapsed).coerceIn(0f, 1f)
+
+/** sheet 从迷你停靠点向全屏打开的比例 0..1。 */
+internal fun miniReveal(value: Dp, collapsed: Dp, expanded: Dp): Float =
+    if (expanded <= collapsed) 0f else ((value - collapsed) / (expanded - collapsed)).coerceIn(0f, 1f)
+
+/** 迷你栏在打开前 25% 内淡完（Sona collapsedContentAlpha）。 */
+internal fun miniCollapsedAlpha(reveal: Float): Float =
+    1f - (reveal / MINI_HAND_OFF).coerceAtMost(1f)
+
+/** 全屏内容在打开 25% 后才淡入（Sona contentAlpha）。 */
+internal fun miniContentAlpha(reveal: Float): Float =
+    ((reveal - MINI_HAND_OFF) / (1f - MINI_HAND_OFF)).coerceIn(0f, 1f)
+
+/**
+ * 松手落位判定（Sona performFling）：[velocity] 为向上速度 px/s，阈值 250；
+ * 速度不足时按位置中点判定，迷你停靠点一半以下 dismiss。
+ */
+internal fun miniSheetFlingTarget(value: Dp, collapsed: Dp, expanded: Dp, velocity: Float): MiniSheetAnchor =
+    when {
+        velocity > 250f -> MiniSheetAnchor.EXPANDED
+        velocity < -250f ->
+            if (value < collapsed) MiniSheetAnchor.DISMISSED else MiniSheetAnchor.COLLAPSED
+        value <= collapsed / 2 -> MiniSheetAnchor.DISMISSED
+        value <= collapsed + (expanded - collapsed) / 2 -> MiniSheetAnchor.COLLAPSED
+        else -> MiniSheetAnchor.EXPANDED
+    }
+
+/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的 derivedStateOf 做法）。 */
+@Composable
+private fun BottomInsetProvider(
+    sheet: Animatable<Dp, AnimationVector1D>,
+    clearance: Dp,
+    navigation: Dp,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val inset by remember(sheet, clearance, navigation, enabled) {
+        derivedStateOf {
+            navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
+        }
+    }
+    CompositionLocalProvider(LocalBottomInset provides inset, content = content)
+}
 
 @Composable
 internal fun Page(key: NavKey, content: @Composable () -> Unit) {
@@ -182,13 +256,66 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             navigator.closePicker()
         }
     }
-    val mini = playbackState.playerState.track != null && navigator.top != PickerKey && navigator.top != NowPlayingKey
+    val hasTrack = playbackState.playerState.track != null
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 迷你停靠高度：导航栏 + 底距 4 + 栏高 70（Sona collapsedBound）。
+    val clearance = navigation + 74.dp
+    // sheet 高度（0=隐藏、clearance=迷你栏、屏高=全屏）与展开交接进度；
+    // 进出/拖动/落位都动 sheet，点开/返回播放器动 reveal（见下方 effect）。
+    val sheet = remember { Animatable(0.dp, Dp.VectorConverter) }
+    val revealAnim = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
+    var sheetPlaced by remember { mutableStateOf(false) }
+    // 退场滑出期间曲目已清空，保留最后一首的栏内容滑完。
+    var lastTrack by remember { mutableStateOf<Track?>(null) }
+    LaunchedEffect(playbackState.playerState.track?.uri) {
+        playbackState.playerState.track?.let { lastTrack = it }
+    }
+    // 曲目到来滑入（柔和规格）、消失滑出（快一档）；首次解析直接落位不播
+    // （启动恢复已有曲目时迷你栏直接在位，Sona initialAnchor + snap）。
+    // 滑出途中新曲到来时 animateTo 反向滑回，不卡住。
+    LaunchedEffect(playbackState.resolved, hasTrack, clearance) {
+        if (!playbackState.resolved) return@LaunchedEffect
+        when {
+            !sheetPlaced -> {
+                sheet.snapTo(if (hasTrack) clearance else 0.dp)
+                sheetPlaced = true
+            }
+            hasTrack -> if (sheet.value < clearance) sheet.animateTo(clearance, MiniSheetSoftSpec)
+            else -> sheet.animateTo(0.dp, MiniSheetSpec)
+        }
+    }
+    // 展开/收起交接：进播放器 reveal 0→1（迷你栏前 25% 淡出并上移），
+    // 返回 1→0（迷你栏最后 25% 淡入落回）；纵拖展开的 sheet 一并收回停靠点。
+    var previousTop by remember { mutableStateOf<NavKey?>(null) }
+    LaunchedEffect(navigator.top) {
+        val previous = previousTop
+        previousTop = navigator.top
+        when {
+            navigator.top == NowPlayingKey && previous != null && previous != NowPlayingKey ->
+                revealAnim.animateTo(1f, MiniRevealSoftSpec)
+            previous == NowPlayingKey && navigator.top != NowPlayingKey -> {
+                if (sheet.value > clearance) {
+                    launch { sheet.animateTo(clearance, MiniSheetSoftSpec) }
+                }
+                revealAnim.animateTo(0f, MiniRevealSoftSpec)
+            }
+        }
+    }
+    val sheetVisible by remember(sheet) { derivedStateOf { sheet.value > 0.dp } }
+    val sheetAtRest by remember(sheet, clearance) { derivedStateOf { sheet.value <= clearance } }
+    val revealDone by remember(revealAnim) { derivedStateOf { revealAnim.value >= 1f } }
+    val showMini = navigator.top != PickerKey && lastTrack != null &&
+        (hasTrack || sheetVisible) &&
+        !(navigator.top == NowPlayingKey && revealDone && sheetAtRest)
+    val miniScope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-                CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+                val expandedBound = maxHeight
+                SideEffect { sheet.updateBounds(0.dp, expandedBound) }
+                BottomInsetProvider(sheet, clearance, navigation, enabled = navigator.top != PickerKey) {
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalSharedScope provides this,
@@ -293,21 +420,72 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     }
                 }
 
-                if (mini) {
-                    // Sona 栏下渐隐 scrim：高 clearance+32、surface alpha 0→0.85
+                if (showMini) {
+                    // Sona 栏下渐隐 scrim：高 clearance+32、surface alpha 0→0.85，
+                    // 随 presence 与展开交接逐帧（绘制期读取，不重组）。
+                    val scrimColor = MaterialTheme.colorScheme.surface
                     Box(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(106.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to MaterialTheme.colorScheme.surface.copy(alpha = 0f),
-                                    1f to MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                ),
-                            ),
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(clearance + 32.dp)
+                            .drawBehind {
+                                val reveal = maxOf(
+                                    revealAnim.value,
+                                    miniReveal(sheet.value, clearance, expandedBound),
+                                )
+                                val presence = miniPresence(sheet.value, clearance) * (1f - reveal)
+                                if (presence > 0f) {
+                                    drawRect(
+                                        Brush.verticalGradient(
+                                            0f to scrimColor.copy(alpha = 0f),
+                                            1f to scrimColor.copy(alpha = 0.85f * presence),
+                                        ),
+                                    )
+                                }
+                            },
                     )
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .graphicsLayer {
+                                // sheet 低于停靠点时栏随之下沉滑出；展开时随 sheet/reveal 上移，
+                                // 前 25% 淡完（Sona collapsedContentAlpha 交接）。
+                                val reveal = maxOf(
+                                    revealAnim.value,
+                                    miniReveal(sheet.value, clearance, expandedBound),
+                                )
+                                val below = (clearance - sheet.value).coerceAtLeast(0.dp)
+                                val above = maxOf(
+                                    (sheet.value - clearance).coerceAtLeast(0.dp),
+                                    (expandedBound - clearance) * revealAnim.value,
+                                )
+                                translationY = (below - above).toPx()
+                                alpha = miniCollapsedAlpha(reveal)
+                            }
                             .navigationBarsPadding().padding(bottom = 4.dp),
-                    ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
+                    ) {
+                        MiniPlayer(
+                            playback, library, lastTrack!!,
+                            onOpen = { navigator.openNowPlaying() },
+                            onSheetDrag = { deltaPx ->
+                                miniScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    val delta = with(density) { deltaPx.toDp() }
+                                    sheet.snapTo((sheet.value - delta).coerceIn(0.dp, expandedBound))
+                                }
+                            },
+                            onSheetFling = { velocity ->
+                                when (miniSheetFlingTarget(sheet.value, clearance, expandedBound, velocity)) {
+                                    MiniSheetAnchor.EXPANDED -> {
+                                        miniScope.launch { sheet.animateTo(expandedBound, MiniSheetSpec) }
+                                        if (navigator.top != NowPlayingKey) navigator.openNowPlaying()
+                                    }
+                                    MiniSheetAnchor.COLLAPSED ->
+                                        miniScope.launch { sheet.animateTo(clearance, MiniSheetSpec) }
+                                    MiniSheetAnchor.DISMISSED -> {
+                                        playback.stopAndClearQueue()
+                                        miniScope.launch { sheet.animateTo(0.dp, MiniSheetSpec) }
+                                    }
+                                }
+                            },
+                        )
+                    }
                 }
 
         }
@@ -343,12 +521,19 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
  * 以下 CLOCK_TICK；甩动切歌但未武装过时松手补 CLOCK_TICK，武装切歌不重复震；
  * 拖动开始/取消/回弹/点栏身打开不震。Sona 另有应用内震动开关（默认开），
  * asplayer 无此设置，走 View.performHapticFeedback 跟随系统触感设置。
+ * 进出/展开动画见 AppRoot 的 sheet 与 reveal（Sona BottomSheet 三停靠点规格）。
  */
 @Composable
-private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, onOpen: () -> Unit) {
+private fun MiniPlayer(
+    playback: PlaybackViewModel,
+    library: LibraryViewModel,
+    track: Track,
+    onOpen: () -> Unit,
+    onSheetDrag: (Float) -> Unit,
+    onSheetFling: (Float) -> Unit,
+) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
-    val track = state.track ?: return
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var playerWidth by remember { mutableIntStateOf(0) }
@@ -372,6 +557,52 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
     Box(
         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
             .onSizeChanged { playerWidth = it.width }
+            // 纵向拖 sheet（上拖展开、下拖 dismiss）：只认陡峭纵向（纵向分量 ≥ 横向 2 倍，
+            // 约 27° 内，Sona awaitSteepDragSlop），浅斜让给横向滑切歌；认领后全程消费，
+            // 松手按速度/中点落位（onSheetFling）。横向切歌与震动逻辑不变。
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var stretch = Offset.Zero
+                    var claimed = false
+                    while (!claimed) {
+                        val change = awaitPointerEvent().changes
+                            .firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                        if (change.changedToUpIgnoreConsumed() || change.isConsumed) {
+                            return@awaitEachGesture
+                        }
+                        stretch += change.positionChange()
+                        if (stretch.getDistance() >= viewConfiguration.touchSlop) {
+                            if (abs(stretch.y) >= abs(stretch.x) * 2f) {
+                                change.consume()
+                                claimed = true
+                            } else {
+                                stretch = Offset.Zero
+                            }
+                        }
+                        if (!claimed) {
+                            awaitPointerEvent(PointerEventPass.Final)
+                            if (change.isConsumed) return@awaitEachGesture
+                        }
+                    }
+                    val tracker = VelocityTracker()
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            if (change.changedToUpIgnoreConsumed()) {
+                                change.consume()
+                                break
+                            }
+                            tracker.addPointerInputChange(change)
+                            onSheetDrag(change.positionChange().y)
+                            change.consume()
+                        }
+                    } finally {
+                        onSheetFling(-tracker.calculateVelocity().y)
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 var dragPull = 0f
                 var dragOffset = 0f

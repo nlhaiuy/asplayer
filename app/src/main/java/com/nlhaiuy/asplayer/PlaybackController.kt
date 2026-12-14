@@ -52,6 +52,8 @@ import kotlinx.coroutines.withContext
 /** 播放界面的不可变状态：播放器、当前曲目状态、队列、歌词与音频头。 */
 data class PlaybackUiState(
     val player: Player? = null,
+    /** MediaController 已就绪且曲目状态已首次读出：迷你栏据此区分启动恢复（直接在位）与运行中曲目到来（滑入）。 */
+    val resolved: Boolean = false,
     val hasVideo: Boolean = false,
     val playerState: PlayerState = PlayerState(),
     val queue: List<String> = emptyList(),
@@ -160,7 +162,7 @@ class PlaybackController(
             speed = c.playbackParameters.speed,
             queueIndex = c.currentMediaItemIndex,
         )
-        _uiState.update { it.copy(playerState = newState) }
+        _uiState.update { it.copy(playerState = newState, resolved = true) }
         if (track?.uri != trackKey) {
             trackKey = track?.uri
             onTrackChanged(track)
@@ -276,6 +278,18 @@ class PlaybackController(
         if (index !in 0 until c.mediaItemCount) return
         c.removeMediaItem(index)
         saveQueue()
+    }
+
+    /** 停止并清空队列（迷你栏下拖 dismiss，Sona onStopAndClearQueue）：存位置后停播、清 Media3 队列与持久化队列/恢复记录。 */
+    fun stopAndClearQueue() {
+        val c = controller ?: return
+        c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
+        c.stop()
+        c.clearMediaItems()
+        store.queue = emptyList()
+        store.lastTrack = null
+        store.onlineResume = null
+        readQueue(c)
     }
 
     fun toggle() {

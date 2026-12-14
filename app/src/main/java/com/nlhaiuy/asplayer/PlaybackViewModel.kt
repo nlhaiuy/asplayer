@@ -68,6 +68,8 @@ class PlaybackViewModel(
 
     fun trackByUri(uri: String): Track? = playbackRepo.trackByUri(uri)
 
+    fun stopAndClearQueue() = playbackRepo.stopAndClearQueue()
+
     fun toggle() = playbackRepo.toggle()
 
     fun seekTo(ms: Long) = playbackRepo.seekTo(ms)
