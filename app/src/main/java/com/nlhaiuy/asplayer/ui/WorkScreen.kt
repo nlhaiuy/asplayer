@@ -105,7 +105,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     Page(
         entry.code ?: "作品",
         onBack = { navigator.closeWork() },
-        titleStyle = MaterialTheme.typography.titleLarge,
+        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
         actions = {
             val fav = entry.key in libraryState.localFavorites
             IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {

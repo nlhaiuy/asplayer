@@ -187,7 +187,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
                 track.title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

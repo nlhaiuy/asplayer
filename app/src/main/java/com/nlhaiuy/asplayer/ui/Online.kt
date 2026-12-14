@@ -600,7 +600,7 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
 private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters) -> Unit, onDismiss: () -> Unit) {
     // 筛选值由调用方按目的地传入：根部是共享状态，搜索下钻是目的地自己那份
     val f = filters
-    Sheet("筛选", onDismiss) {
+    Sheet("筛选", onDismiss, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
         FilterGroup(
             "评分",
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
@@ -854,7 +854,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     Page(
         work.code,
         onBack = { navigator.popTop() },
-        titleStyle = MaterialTheme.typography.titleLarge,
+        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
         listState = listState,
         actions = {
             Box {

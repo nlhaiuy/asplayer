@@ -498,7 +498,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
         }
         if (menu) {
@@ -872,6 +872,7 @@ internal fun ValueSlider(
 internal fun Sheet(
     title: String,
     onDismiss: () -> Unit,
+    titleStyle: androidx.compose.ui.text.TextStyle? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -890,7 +891,7 @@ internal fun Sheet(
                 .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(title, Modifier.weight(1f), style = titleStyle ?: MaterialTheme.typography.titleLarge)
                 headerActions()
             }
             Spacer(Modifier.height(8.dp))
