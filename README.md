@@ -36,7 +36,7 @@
 需要 JDK 17 和 Android SDK 37.1。
 
 ```bash
-./gradlew testDebugUnitTest assembleRelease
+./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease
 ```
 
 推送到 `main` 后 GitHub Actions 自动构建并发布 Release。
@@ -48,3 +48,9 @@
 注意：仓库是公开的，该密钥等同于公开，任何人都能用它签名。请只安装本仓库 Releases 中的安装包。
 
 支持 Android 8.0 及以上。
+
+## 正式版与测试版
+
+两个 flavor 共存：`stable` 为正式版 ASPlayer，`beta` 为 ASPlayer 测试版（包名加 `.test` 后缀，数据独立），各渠道的应用内更新只认自己的安装包。
+
+发布约定：只改测试版的提交在提交信息中带测试版标记，CI 只构建 beta 并发布为 pre-release（只含测试包），正式版更新检查跳过 pre-release，不受打扰；无标记的提交为正式发布，双 flavor 都构建，普通 Release 同时含正式包与测试包。
