@@ -85,8 +85,8 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
     val scope = LocalNavAnimatedContentScope.current
     val fades = fades(detail)
-    val enter = if (fades) fadeIn() else EnterTransition.None
-    val exit = if (fades) fadeOut() else ExitTransition.None
+    val enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None
+    val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     return with(shared) {
@@ -126,8 +126,8 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
         this@sharedTitle.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn() else EnterTransition.None,
-            exit = if (fades) fadeOut() else ExitTransition.None,
+            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
+            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
             boundsTransform = transform,
         )
     }
@@ -171,8 +171,8 @@ internal fun Modifier.fadesForDetail(): Modifier {
     }
     return with(scope) {
         overlaid.animateEnterExit(
-            enter = if (flight) fadeIn() else EnterTransition.None,
-            exit = if (flight) fadeOut() else ExitTransition.None,
+            enter = if (flight) fadeIn(fadeSpring()) else EnterTransition.None,
+            exit = if (flight) fadeOut(fadeSpring()) else ExitTransition.None,
         )
     }
 }

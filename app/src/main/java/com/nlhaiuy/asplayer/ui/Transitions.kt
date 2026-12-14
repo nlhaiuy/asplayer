@@ -22,7 +22,6 @@ private const val SMALL_SCALE = 0.9f
 private const val LARGE_SCALE = 1.1f
 
 internal const val TRANSITION_MS = 400
-private const val DETAIL_FADE_MS = 600
 
 /** 旧页面在前 35% 淡完，之后新页面才淡入。 */
 private const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
@@ -58,9 +57,12 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
     if (back) zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, EmphasizedEasing)
     else zoomFadeThrough(SMALL_SCALE, LARGE_SCALE, EmphasizedEasing)
 
-/** 进出详情页：两页交叉淡变（ContainerTransformDemo 的设置），展开与收回由共享边界承担（见 SharedCover.kt）。 */
+/** 进出详情页里的淡变：不回弹、比位移快。示例的 600ms 淡变会让两页长时间叠在一起，看着像残影。 */
+internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
+
+/** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。 */
 internal fun detailTransform() = ContentTransform(
-    fadeIn(tween(DETAIL_FADE_MS)),
-    fadeOut(tween(DETAIL_FADE_MS)),
+    fadeIn(fadeSpring()),
+    fadeOut(fadeSpring()),
     sizeTransform = SizeTransform { _, _ -> spring() },
 )
