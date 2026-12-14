@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
@@ -67,7 +68,8 @@ private fun Chips(content: @Composable () -> Unit) {
 
 /**
  * 播放器 … 更多菜单：Sona 版面放不下的 asplayer 功能全部收在这里——
- * 查看作品、后退/前进秒数、A-B 循环、倍速、音频信息、字幕与歌词偏移、声场。
+ * 查看作品、悬浮歌词、随机/循环（主控制行两端改快退/快进后移入，带状态）、
+ * 倍速、音频信息、字幕与歌词偏移、声场。
  */
 @Composable
 internal fun OptionsSheet(
@@ -85,6 +87,29 @@ internal fun OptionsSheet(
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
         // 两版一致：标题行只留更多，悬浮歌词开关收进这里
         SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
+        // 随机/循环从主控制行移入：开关显示当前状态，已开随机也能在这里关
+        val playerState = playbackState.playerState
+        SwitchRow("随机播放", playerState.shuffle, padding = 0.dp) { playback.toggleShuffle() }
+        SettingRow(
+            "循环模式",
+            padding = 0.dp,
+            detail = when (playerState.repeatMode) {
+                Player.REPEAT_MODE_ONE -> "单曲循环"
+                Player.REPEAT_MODE_ALL -> "列表循环"
+                else -> "不循环"
+            },
+            onClick = { playback.cycleRepeat() },
+        ) {
+            Icon(
+                if (playerState.repeatMode == Player.REPEAT_MODE_ONE) {
+                    Icons.Rounded.RepeatOne
+                } else Icons.Rounded.Repeat,
+                null,
+                tint = if (playerState.repeatMode != Player.REPEAT_MODE_OFF) {
+                    MaterialTheme.colorScheme.primary
+                } else MaterialTheme.colorScheme.outline,
+            )
+        }
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),
@@ -107,7 +132,10 @@ internal fun OptionsSheet(
                 Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
             }
         }
-        SettingRow("声场与音量", padding = 0.dp, onClick = onSound)
+        // 图标与顶栏右上一致：Sona 的 Equalizer
+        SettingRow("声场与音量", padding = 0.dp, onClick = onSound) {
+            Icon(Icons.Rounded.Equalizer, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

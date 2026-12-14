@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.SharedTransitionLayout
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -87,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -334,6 +337,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
  * 播放容器色 secondary、暂停切 secondaryContainer（defaultEffectsSpec 动画）。
  * 左右滑切歌：跟手 0.6、武装阈值宽 15%、橡皮筋上限宽 27%、回弹 240ms
  * DecelerateInterpolator(1.6)，侧边指示盘 40/图标 20/环宽 2.5。
+ * 震动按 Sona MiniPlayerComponents/RubberBand/Haptics 触发逻辑（只取逻辑重写）：
+ * 播放/下一曲点按 CONTEXT_CLICK（performPressTick）；滑动越过武装阈值双向都震，
+ * API 34+ 武装 GESTURE_THRESHOLD_ACTIVATE、解除 GESTURE_THRESHOLD_DEACTIVATE，
+ * 以下 CLOCK_TICK；甩动切歌但未武装过时松手补 CLOCK_TICK，武装切歌不重复震；
+ * 拖动开始/取消/回弹/点栏身打开不震。Sona 另有应用内震动开关（默认开），
+ * asplayer 无此设置，走 View.performHapticFeedback 跟随系统触感设置。
  */
 @Composable
 private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, onOpen: () -> Unit) {
@@ -347,6 +356,7 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
     val latestNext by rememberUpdatedState(playback::next)
     val settleSpec = tween<Float>(240, easing = Easing(DecelerateInterpolator(1.6f)::getInterpolation))
     val arm = playerWidth * 0.15f
+    val view = LocalView.current
 
     fun rubber(pull: Float, width: Float): Float {
         // Sona rubberBandOffset：arm 内线性跟手，arm 外按 limit 渐近
@@ -379,7 +389,20 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
                         tracker.addPosition(change.uptimeMillis, change.position)
                         dragPull += amount
                         dragOffset = rubber(dragPull, playerWidth.toFloat())
-                        armed = arm > 0f && abs(dragOffset) >= arm
+                        val armPx = playerWidth * 0.15f
+                        val reachedArm = armPx > 0f && abs(dragOffset) >= armPx
+                        // 越过武装阈值双向都震：武装/解除手感不同（API 34+），以下统一 CLOCK_TICK
+                        if (reachedArm != armed) {
+                            view.performHapticFeedback(
+                                when {
+                                    Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                                        HapticFeedbackConstants.CLOCK_TICK
+                                    reachedArm -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                                    else -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                                },
+                            )
+                        }
+                        armed = reachedArm
                         val target = dragOffset
                         scope.launch { offsetX.snapTo(target) }
                     },
@@ -388,6 +411,10 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
                         val velocityThreshold = 0.73f * -8.25f + 8.5f
                         val shouldSkip = (abs(dragOffset) > 50f && outward > velocityThreshold) || armed
                         if (shouldSkip) {
+                            // 武装切歌已在越阈时震过；甩动未武装的松手补一次 CLOCK_TICK
+                            if (!armed && dragOffset != 0f) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
                             if (dragOffset > 0) latestPrevious() else if (dragOffset < 0) latestNext()
                         }
                         scope.launch { offsetX.animateTo(0f, settleSpec) }
@@ -483,7 +510,10 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
                     item {
                         val source = remember { MutableInteractionSource() }
                         IconButton(
-                            onClick = playback::toggle,
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                playback.toggle()
+                            },
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(8.dp),
@@ -502,7 +532,10 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
                     item {
                         val source = remember { MutableInteractionSource() }
                         IconButton(
-                            onClick = playback::next,
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                playback.next()
+                            },
                             shapes = IconButtonDefaults.shapes(
                                 shape = CircleShape,
                                 pressedShape = RoundedCornerShape(8.dp),

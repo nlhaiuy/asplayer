@@ -43,18 +43,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward30
-import androidx.compose.material.icons.rounded.Loop
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay5
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ButtonGroup
@@ -101,7 +96,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
@@ -140,11 +134,12 @@ private val PressedCornerRadius = 8.dp      // SonaComponentStyle.PressedCornerR
 /**
  * 两版共用播放器：按 Sona 最新源码（v1.12.4）数值重置，正式版用户定制同步到测试版
  * （Keyline 24、栏钮 44/图标 22、封面 min(宽-48, 高-32) 圆角 20、标题 titleLarge
- * SemiBold 单行、进度条高 48 轨 4 拇指 4x20、主控制播放 72/跳曲 56/随机循环 44、
+ * SemiBold 单行、进度条高 48 轨 4 拇指 4x20、主控制播放 72/跳曲 56/两端 44、
  * 底部栏高 44），保证精确对齐，不靠截图目测。用户定制（两版一致）：标题行右侧
  * 只留更多（无曲目收藏，不放爱心；悬浮歌词开关移入更多菜单）；底部栏左端定时、
- * 右端依次 A-B 循环/播放列表/歌词；快退 5 秒/快进 30 秒在进度条与主控制行之间
- * 左右对齐 Keyline。深色模式同布局，颜色走主题令牌。
+ * 右端依次 AB/播放列表（歌词钮去掉，入口留点封面/点当前歌词预览）；主控制行
+ * 两端原随机/循环位放快退 5 秒/快进 30 秒，随机/循环移入更多菜单。
+ * 深色模式同布局，颜色走主题令牌。
  */
 @Composable
 fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit, onOpenOnline: () -> Unit) {
@@ -217,16 +212,13 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                 }
                 Spacer(Modifier.height(GapAboveSeekBar))
                 SeekBar(playback)
-                SeekRow(playback)
                 Spacer(Modifier.height(SectionGap - BarEdgeGap))
                 Transport(playback)
                 Spacer(Modifier.height(SectionGap - BarEdgeGap))
                 BottomBar(
                     playback,
-                    isLyricsOpen = lyrics,
                     onQueue = { panel = Panel.QUEUE },
                     onSleep = { panel = Panel.SLEEP },
-                    onLyrics = { lyrics = !lyrics },
                 )
             }
         }
@@ -290,7 +282,8 @@ private fun Header(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BarButton(Icons.Rounded.GraphicEq, "声场与音量", content, onClick = onEqualizer)
+        // Sona 顶栏右上同款：Icons.Rounded.Equalizer（三条竖滑杆），原为 GraphicEq（声波条）
+        BarButton(Icons.Rounded.Equalizer, "声场与音量", content, onClick = onEqualizer)
     }
 }
 
@@ -492,7 +485,8 @@ private fun SeekBar(playback: PlaybackViewModel) {
 /**
  * DefaultTransportControls + PlayerTransport：五钮同属 ButtonGroup（按压变宽 0.12、邻钮让位），
  * 间距 transportGap 公式；播放键 72/图标 32、secondary 底，暂停时转 secondaryContainer 并动画过渡；
- * 上一/下一 56/28 无底色；随机/循环 44/22，未激活 alpha 0.72，激活 secondaryContainer 方角 12。
+ * 上一/下一 56/28 无底色；两端原随机/循环位（44/22）按用户要求放快退/快进
+ * （官方带秒数图标 Replay5 / Forward30，行为 -5s/+30s），随机/循环移入更多菜单。
  */
 @Composable
 private fun Transport(playback: PlaybackViewModel) {
@@ -511,12 +505,9 @@ private fun Transport(playback: PlaybackViewModel) {
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            groupToggle(
-                checked = state.shuffle,
-                icon = Icons.Rounded.Shuffle,
-                label = if (state.shuffle) "关闭随机播放" else "随机播放",
-                size = BarButtonSize, iconSize = BarIconSize,
-            ) { playback.toggleShuffle() }
+            groupButton(Icons.Rounded.Replay5, "后退 $SKIP_BACK 秒", BarButtonSize, BarIconSize) {
+                playback.skip(-SKIP_BACK)
+            }
             groupButton(Icons.Rounded.SkipPrevious, "上一曲", SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.previous()
@@ -560,18 +551,9 @@ private fun Transport(playback: PlaybackViewModel) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.next()
             }
-            groupToggle(
-                checked = state.repeatMode != Player.REPEAT_MODE_OFF,
-                icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) {
-                    Icons.Rounded.RepeatOne
-                } else Icons.Rounded.Repeat,
-                label = when (state.repeatMode) {
-                    Player.REPEAT_MODE_ONE -> "单曲循环"
-                    Player.REPEAT_MODE_ALL -> "列表循环"
-                    else -> "不循环"
-                },
-                size = BarButtonSize, iconSize = BarIconSize,
-            ) { playback.cycleRepeat() }
+            groupButton(Icons.Rounded.Forward30, "前进 $SKIP_FORWARD 秒", BarButtonSize, BarIconSize) {
+                playback.skip(SKIP_FORWARD)
+            }
         }
     }
 }
@@ -600,14 +582,12 @@ private fun ButtonGroupScope.groupButton(
     menuContent = {},
 )
 
-/** ButtonGroup 内的开关钮：未激活透明底（图标 alpha 见 inactiveAlpha），激活 secondaryContainer 方角 12。 */
-private fun ButtonGroupScope.groupToggle(
+/** ButtonGroup 内的文字开关钮（AB）：与原开关钮同形状/激活色，内容为加粗文字。 */
+private fun ButtonGroupScope.groupTextToggle(
     checked: Boolean,
-    icon: ImageVector,
+    text: String,
     label: String,
     size: Dp,
-    iconSize: Dp,
-    inactiveAlpha: Float = SECONDARY_ALPHA,
     onClick: () -> Unit,
 ) = customItem(
     buttonGroupContent = {
@@ -623,15 +603,22 @@ private fun ButtonGroupScope.groupToggle(
             ),
             colors = IconToggleButtonColors(
                 containerColor = Color.Transparent,
-                contentColor = scheme.onBackground.copy(alpha = inactiveAlpha),
+                contentColor = scheme.onBackground,
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = scheme.onBackground.copy(alpha = 0.38f),
                 checkedContainerColor = scheme.secondaryContainer,
                 checkedContentColor = scheme.onSecondaryContainer,
             ),
             interactionSource = source,
-            modifier = Modifier.animateWidth(source).size(size),
-        ) { Icon(icon, label, Modifier.size(iconSize)) }
+            modifier = Modifier.animateWidth(source).size(size)
+                .semantics { contentDescription = label },
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+        }
     },
     menuContent = {},
 )
@@ -639,15 +626,13 @@ private fun ButtonGroupScope.groupToggle(
 /**
  * 底部栏：高 44、上下 10、左右 glyph 对齐 Keyline（行内边距 13 = 24-(44-22)/2）；
  * 左端定时（月亮图标，运行中显示剩余时间文字钮 13 SemiBold tnum、内边距 12、激活态），
- * 右端依次 A-B 循环、播放列表、歌词（组内间距 8）。
+ * 右端依次 AB、播放列表（组内间距 8；歌词钮已去掉，入口留点封面/点当前歌词预览）。
  */
 @Composable
 private fun BottomBar(
     playback: PlaybackViewModel,
-    isLyricsOpen: Boolean,
     onQueue: () -> Unit,
     onSleep: () -> Unit,
-    onLyrics: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
@@ -724,48 +709,21 @@ private fun BottomBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // A-B 循环：Material 无 A-B 专用图标，用 Loop（环形箭头）区别于主控制行的
-            // 列表循环 Repeat；设了起点即激活态，依次点按设起点、设终点、清除
-            groupToggle(
+            // AB 还原旧正式版文字钮（v2.0.368 前 stable：Text "AB"/设了起点未设终点 "A–"，
+            // titleSmall 14sp）；按用户「还原加粗」字重用 Bold。设了起点即激活态，
+            // 依次点按设起点、设终点、清除
+            groupTextToggle(
                 checked = loop.startMs != null,
-                icon = Icons.Rounded.Loop,
+                text = if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
                 label = when {
                     loop.startMs == null -> "A-B 循环：设置起点"
                     loop.endMs == null -> "A-B 循环：设置终点"
                     else -> "A-B 循环：清除"
                 },
-                size = BarButtonSize, iconSize = BarIconSize,
-                inactiveAlpha = 1f,
+                size = BarButtonSize,
             ) { playback.cycleAbLoop() }
             groupButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放列表", BarButtonSize, BarIconSize, onQueue)
-            groupToggle(
-                checked = isLyricsOpen,
-                icon = Icons.Rounded.Lyrics,
-                label = "歌词",
-                size = BarButtonSize, iconSize = BarIconSize,
-                inactiveAlpha = 1f,
-                onClick = onLyrics,
-            )
         }
-    }
-}
-
-/**
- * 快退/快进行：进度条与主控制行之间，左右两端 glyph 对齐 Keyline
- * （钮 44、图标 28，行内边距 24-(44-28)/2 = 16）。图标用官方带秒数档位
- * Replay5 / Forward30，与实际秒数一致，不再手写秒数叠加。
- */
-@Composable
-private fun SeekRow(playback: PlaybackViewModel) {
-    val content = MaterialTheme.colorScheme.onBackground
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Keyline - (BarButtonSize - SkipIconSize) / 2)
-            .height(BarButtonSize),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BarButton(Icons.Rounded.Replay5, "后退 $SKIP_BACK 秒", content, SkipIconSize) { playback.skip(-SKIP_BACK) }
-        Spacer(Modifier.weight(1f))
-        BarButton(Icons.Rounded.Forward30, "前进 $SKIP_FORWARD 秒", content, SkipIconSize) { playback.skip(SKIP_FORWARD) }
     }
 }
 
