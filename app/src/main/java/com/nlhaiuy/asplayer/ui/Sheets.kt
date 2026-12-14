@@ -5,12 +5,15 @@ import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,15 +42,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.DspSettings
-import com.nlhaiuy.asplayer.core.SKIP_BACK
-import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
@@ -74,28 +79,12 @@ internal fun OptionsSheet(
     onDismiss: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
     val setFloating = rememberFloatingToggle(playback)
     Sheet("更多", onDismiss) {
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
-        // 正式版标题行只留更多，悬浮歌词开关收进这里；测试版标题行有开关钮，不重复
-        if (!com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
-            SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
-        }
-        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
-        SettingRow("后退 $SKIP_BACK 秒", padding = 0.dp) { playback.skip(-SKIP_BACK) }
-        SettingRow("前进 $SKIP_FORWARD 秒", padding = 0.dp) { playback.skip(SKIP_FORWARD) }
-        SettingRow(
-            "A-B 循环",
-            padding = 0.dp,
-            detail = when {
-                loop.startMs == null -> "点按设置起点"
-                loop.endMs == null -> "已设起点，点按设置终点"
-                else -> "循环中，点按清除"
-            },
-        ) { playback.cycleAbLoop() }
-        }
+        // 两版一致：标题行只留更多，悬浮歌词开关收进这里
+        SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),
@@ -105,7 +94,6 @@ internal fun OptionsSheet(
         ) { playback.setSpeed(it) }
         // 音频信息两版都进菜单（正式版进度条已无格式摘要入口）
         SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
-        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
         SettingRow("更换字幕", padding = 0.dp, onClick = onSubtitle)
         SettingRow(
             "歌词偏移",
@@ -118,7 +106,6 @@ internal fun OptionsSheet(
             IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
             }
-        }
         }
         SettingRow("声场与音量", padding = 0.dp, onClick = onSound)
     }
@@ -222,11 +209,12 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
+internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
-    // 与其他底部弹窗共用 Sheet 壳（形状/底色/内边距/标题/关闭统一），列表自己滚动
+    // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 72、横向 inset 8、行距 4、
+    // 圆角 16、封面 48、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
     Sheet(
         title = "播放队列 ${queue.size}",
         onDismiss = onDismiss,
@@ -255,20 +243,43 @@ internal fun QueueSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
         },
     ) {
         LazyColumn(Modifier.weight(1f), state = list) {
-            itemsIndexed(queue) { index, uri ->
+            itemsIndexed(queue, key = { index, uri -> "$index:$uri" }) { index, uri ->
                 val current = index == playbackState.playerState.queueIndex
+                val track = playback.trackByUri(uri)
+                val work = library.workOf(uri)
                 Row(
-                    Modifier.fillMaxWidth().clickable { playback.playQueueItem(index) }
-                        .padding(end = 0.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (current) {
+                                Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                            } else Modifier,
+                        )
+                        .clickable { playback.playQueueItem(index) }
+                        .height(72.dp)
+                        .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        playback.trackByUri(uri)?.title ?: "未知曲目",
-                        Modifier.weight(1f).padding(vertical = 12.dp),
-                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Cover(library.coverOf(uri), Modifier.size(48.dp), corner = 12.dp)
+                    Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+                        Text(
+                            track?.title ?: "未知曲目",
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
+                                ?: work?.circle ?: track?.artist?.takeIf { it.isNotBlank() }
+                                ?: work?.title ?: track?.album.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     IconButton({ playback.removeQueueItem(index) }, IconButtonDefaults.shapes(), enabled = !current) {
                         Icon(Icons.Rounded.Close, "移出队列")
                     }

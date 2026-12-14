@@ -1,14 +1,54 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.SharedTransitionLayout
+import android.view.animation.DecelerateInterpolator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.WavyProgressIndicatorDefaults
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +65,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,20 +80,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -75,7 +106,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
-private val MINI_PLAYER_HEIGHT = 76.dp
+// Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
+private val MINI_PLAYER_HEIGHT = 86.dp
 
 @Composable
 internal fun Page(key: NavKey, content: @Composable () -> Unit) {
@@ -258,11 +290,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 }
 
                 if (mini) {
-                    val surface = MaterialTheme.colorScheme.surface
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to surface))
-                            .navigationBarsPadding(),
+                            .navigationBarsPadding().padding(bottom = 4.dp),
                     ) { MiniPlayer(playback, library) { navigator.openNowPlaying() } }
                 }
 
@@ -283,88 +313,255 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     }
 }
 
+/**
+ * 迷你播放器按 Sona 源码规格重置（MiniPlayer.kt / MiniPlayerComponents.kt /
+ * PlayerDimensions.kt / MiniPlayerBackground.kt，只取数值重写）：
+ * 高 70、横向边距 12、底距 4、圆角 28（extraLarge）、surfaceContainerHigh 底；
+ * 内容 padding 左 8 右 4 上下 8；封面区 52（42 圆形封面 + 1dp 边框 + 波浪进度环）；
+ * 标题 titleMedium SemiBold 跑马灯、副行 bodySmall，文字列横向 padding 10；
+ * 播放/下一曲 48 钮组间距 4、按压变宽 expandedRatio 0.12，播放图标 24、下一曲 20，
+ * 播放容器色 secondary、暂停切 secondaryContainer（defaultEffectsSpec 动画）。
+ * 左右滑切歌：跟手 0.6、武装阈值宽 15%、橡皮筋上限宽 27%、回弹 240ms
+ * DecelerateInterpolator(1.6)，侧边指示盘 40/图标 20/环宽 2.5。
+ */
 @Composable
 private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, onOpen: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val track = state.track ?: return
-    Surface(
-        onClick = onOpen,
-        // 下沿贴着导航栏区域：播放栏到小白条的间距，和小白条到屏幕底边的间距大致相等
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 3.dp,
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    var playerWidth by remember { mutableIntStateOf(0) }
+    val latestPrevious by rememberUpdatedState(playback::previous)
+    val latestNext by rememberUpdatedState(playback::next)
+    val settleSpec = tween<Float>(240, easing = Easing(DecelerateInterpolator(1.6f)::getInterpolation))
+    val arm = playerWidth * 0.15f
+
+    fun rubber(pull: Float, width: Float): Float {
+        // Sona rubberBandOffset：arm 内线性跟手，arm 外按 limit 渐近
+        val a = width * 0.15f
+        val limit = width * (0.27f - 0.15f)
+        val x = pull * 0.6f
+        val ax = abs(x)
+        val over = ax - a
+        val y = if (ax <= a) ax else a + limit * over / (over + limit)
+        return y * x.sign
+    }
+
+    Box(
+        Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
+            .onSizeChanged { playerWidth = it.width }
+            .pointerInput(Unit) {
+                var dragPull = 0f
+                var dragOffset = 0f
+                var armed = false
+                val tracker = VelocityTracker()
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragOffset = offsetX.value
+                        dragPull = if (playerWidth > 0) dragOffset / 0.6f else 0f
+                        armed = false
+                        tracker.resetTracking()
+                    },
+                    onDragCancel = { scope.launch { offsetX.animateTo(0f, settleSpec) } },
+                    onHorizontalDrag = { change, amount ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        dragPull += amount
+                        dragOffset = rubber(dragPull, playerWidth.toFloat())
+                        armed = arm > 0f && abs(dragOffset) >= arm
+                        val target = dragOffset
+                        scope.launch { offsetX.snapTo(target) }
+                    },
+                    onDragEnd = {
+                        val outward = tracker.calculateVelocity().x / 1000f * dragOffset.sign
+                        val velocityThreshold = 0.73f * -8.25f + 8.5f
+                        val shouldSkip = (abs(dragOffset) > 50f && outward > velocityThreshold) || armed
+                        if (shouldSkip) {
+                            if (dragOffset > 0) latestPrevious() else if (dragOffset < 0) latestNext()
+                        }
+                        scope.launch { offsetX.animateTo(0f, settleSpec) }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(library.coverOf(track.uri), Modifier.size(46.dp), corner = 23.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    (library.workOf(track.uri)?.title ?: track.album).orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 播放和下一曲是一组按钮：按下一个，另一个让位
-            val playSource = remember { MutableInteractionSource() }
-            val nextSource = remember { MutableInteractionSource() }
-            ButtonGroup(overflowIndicator = {}, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item {
-            // 播放按钮外圈兼作进度条：细线、淡色轨道，不抢眼
-            Box(Modifier.animateWidth(playSource).size(46.dp), Alignment.Center) {
-                // 进度环是一圈沿按钮外缘的轮廓：按钮变宽时一起变成胶囊形
-                ProgressOutline(
-                    if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
-                    Modifier.fillMaxSize(),
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
-                FilledTonalIconButton(playback::toggle, IconButtonDefaults.shapes(), Modifier.fillMaxSize().padding(4.dp), interactionSource = playSource) {
-                    Icon(
-                        if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (state.playing) "暂停" else "播放",
-                    )
-                }
-            }
-            }
-            item {
-            FilledTonalIconButton(
-                playback::next,
-                IconButtonDefaults.shapes(),
-                Modifier.animateWidth(nextSource).size(46.dp),
-                interactionSource = nextSource,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
+        if (arm > 0f && offsetX.value != 0f) {
+            MiniSkipIndicator(offset = { offsetX.value }, arm = arm)
+        }
+        Surface(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().height(70.dp)
+                .absoluteOffset { IntOffset(offsetX.value.roundToInt(), 0) },
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.SkipNext, "下一曲")
-            }
-            }
+                // 封面 + 波浪进度环
+                Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                    CircularWavyProgressIndicator(
+                        progress = {
+                            if (state.durationMs > 0) {
+                                (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                            } else 0f
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+                        amplitude = if (state.playing) {
+                            WavyProgressIndicatorDefaults.indicatorAmplitude
+                        } else {
+                            { 0f }
+                        },
+                    )
+                    Box(
+                        Modifier.size(42.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Cover(library.coverOf(track.uri), Modifier.fillMaxSize(), corner = 21.dp) }
+                }
+                val work = library.workOf(track.uri)
+                val subtitle = work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
+                    ?: work?.circle ?: track.artist?.takeIf { it.isNotBlank() }
+                    ?: work?.title ?: track.album.orEmpty()
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    AnimatedContent(
+                        targetState = track.title,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "miniTitle",
+                    ) { title ->
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(),
+                        )
+                    }
+                    AnimatedContent(
+                        targetState = subtitle,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "miniSubtitle",
+                    ) { text ->
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(),
+                        )
+                    }
+                }
+                val paused = !state.playing
+                val playContainer by animateColorAsState(
+                    if (paused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondary,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(), label = "miniPlayContainer",
+                )
+                val playContent by animateColorAsState(
+                    if (paused) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSecondary,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(), label = "miniPlayContent",
+                )
+                ButtonGroup(
+                    overflowIndicator = {},
+                    expandedRatio = 0.12f,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item {
+                        val source = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = playback::toggle,
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(8.dp),
+                            ),
+                            colors = IconButtonColors(playContainer, playContent, playContainer, playContent),
+                            interactionSource = source,
+                            modifier = Modifier.animateWidth(source).size(48.dp),
+                        ) {
+                            Icon(
+                                if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                if (state.playing) "暂停" else "播放",
+                                Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                    item {
+                        val source = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = playback::next,
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(8.dp),
+                            ),
+                            colors = IconButtonColors(
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                MaterialTheme.colorScheme.onSurface,
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                MaterialTheme.colorScheme.onSurface,
+                            ),
+                            interactionSource = source,
+                            modifier = Modifier.animateWidth(source).size(48.dp),
+                        ) { Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(20.dp)) }
+                    }
+                }
             }
         }
     }
 }
 
-/** 沿圆角矩形（高度的一半为圆角，即圆或胶囊）外缘画进度：淡色轨道加实色进度。 */
+/** 滑动切歌侧边指示盘：40 盘、20 图标、2.5 环宽，武装时填充 primary 并放大 1.1。 */
 @Composable
-private fun ProgressOutline(progress: Float, modifier: Modifier, color: Color, track: Color) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val stroke = 2.5.dp.toPx()
-        val rect = androidx.compose.ui.geometry.Rect(stroke / 2, stroke / 2, size.width - stroke / 2, size.height - stroke / 2)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            addRoundRect(androidx.compose.ui.geometry.RoundRect(rect, androidx.compose.ui.geometry.CornerRadius(rect.height / 2)))
-        }
-        drawPath(path, track, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-        if (progress > 0f) {
-            val measure = androidx.compose.ui.graphics.PathMeasure()
-            measure.setPath(path, false)
-            val part = androidx.compose.ui.graphics.Path()
-            measure.getSegment(0f, measure.length * progress, part, true)
-            drawPath(part, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-        }
+private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, arm: Float) {
+    val toPrevious = offset() > 0f
+    val armed = abs(offset()) >= arm
+    val disc by animateColorAsState(
+        if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.motionScheme.fastEffectsSpec(), label = "skipDisc",
+    )
+    val glyph by animateColorAsState(
+        if (armed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+        MaterialTheme.motionScheme.fastEffectsSpec(), label = "skipIcon",
+    )
+    val armedScale by animateFloatAsState(
+        if (armed) 1.1f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "skipScale",
+    )
+    val ring = MaterialTheme.colorScheme.primary
+    val ringTrack = ring.copy(alpha = 0.2f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .align(if (toPrevious) Alignment.CenterStart else Alignment.CenterEnd)
+            .absoluteOffset {
+                val room = abs(offset())
+                val inset = ((room - 40.dp.toPx()) / 2f).roundToInt()
+                IntOffset(if (toPrevious) inset else -inset, 0)
+            }
+            .graphicsLayer {
+                val shown = (abs(offset()) / arm).coerceIn(0f, 1f)
+                alpha = (shown * 2f).coerceAtMost(1f)
+                scaleX = lerp(0.6f, 1f, shown) * armedScale
+                scaleY = scaleX
+            }
+            .size(40.dp)
+            .drawBehind {
+                val stroke = 2.5.dp.toPx()
+                drawCircle(disc, radius = size.minDimension / 2f - stroke)
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                val topLeft = Offset(stroke / 2f, stroke / 2f)
+                val nearness = (abs(offset()) / arm).coerceIn(0f, 1f)
+                drawArc(ringTrack, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+                drawArc(
+                    ring, -90f, 360f * nearness, false, topLeft, arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
+                )
+            },
+    ) {
+        Icon(
+            if (toPrevious) Icons.Rounded.SkipPrevious else Icons.Rounded.SkipNext,
+            null, tint = glyph, modifier = Modifier.size(20.dp),
+        )
     }
 }
