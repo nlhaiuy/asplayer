@@ -14,6 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_NUMBER: ${{ github.run_number }}
+      # 提交信息带 [beta] = 只发测试版：只构建 beta、只含测试包、发布为 pre-release，
+      # 正式版的更新检查跳过 pre-release，不会被测试版更新打扰。
+      # 无标记 = 正式发布：双 flavor 都构建，普通 Release 同时含正式包与测试包。
+      BETA_ONLY: ${{ contains(github.event.head_commit.message, '[beta]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -22,16 +26,29 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       - name: Test and build
-        run: ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease --stacktrace
+        run: |
+          if [ "$BETA_ONLY" = "true" ]; then
+            ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace
+          else
+            ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease --stacktrace
+          fi
       - name: Rename APK
         run: |
           mkdir dist
-          for flavor in stable beta; do
+          if [ "$BETA_ONLY" = "true" ]; then
+            flavors="beta"
+          else
+            flavors="stable beta"
+          fi
+          for flavor in $flavors; do
             out=app/build/outputs/apk/$flavor/release
             code=$(jq -r '.elements[0].versionCode' "$out/output-metadata.json")
             name=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
             if [ "$flavor" = beta ]; then
               cp "$out/app-$flavor-release.apk" "dist/asplayer-test-$code.apk"
+              if [ "$BETA_ONLY" = "true" ]; then
+                echo "VERSION_NAME=${name%-test}" >> "$GITHUB_ENV"
+              fi
             else
               cp "$out/app-$flavor-release.apk" "dist/asplayer-$code.apk"
               echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
@@ -45,4 +62,9 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$VERSION_NAME" --generate-notes
+        run: |
+          if [ "$BETA_ONLY" = "true" ]; then
+            gh release create "v$VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$VERSION_NAME 测试版" --generate-notes --prerelease
+          else
+            gh release create "v$VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$VERSION_NAME" --generate-notes
+          fi

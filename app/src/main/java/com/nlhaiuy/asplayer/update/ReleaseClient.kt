@@ -18,6 +18,8 @@ data class Release(val versionCode: Int, val name: String, val url: String)
 @Serializable
 private data class GithubReleaseDto(
     @SerialName("tag_name") val tagName: String = "",
+    val prerelease: Boolean = false,
+    val draft: Boolean = false,
     val assets: List<AssetDto> = emptyList(),
 ) {
     @Serializable
@@ -27,10 +29,43 @@ private data class GithubReleaseDto(
     )
 }
 
+/** 一个 Release 的渠道选择所需信息（资产为文件名到下载地址）。 */
+internal data class ReleaseCandidate(
+    val tag: String,
+    val prerelease: Boolean,
+    val draft: Boolean,
+    val assets: List<Pair<String, String>>,
+)
+
+/**
+ * 按渠道从新到旧挑第一个可用的 Release：
+ * 正式版只认非 pre-release 里的 asplayer-<code>.apk，测试版的预发布不打扰正式版；
+ * 测试版认最新 Release（含 pre-release）里的 asplayer-test-<code>.apk，正式发布里也带测试包，可跟上。
+ */
+internal fun selectChannelRelease(candidates: List<ReleaseCandidate>, isBeta: Boolean): Release? {
+    for (candidate in candidates) {
+        if (candidate.draft) continue
+        if (!isBeta && candidate.prerelease) continue
+        for ((name, url) in candidate.assets) {
+            val code = channelVersionCode(name, isBeta) ?: continue
+            return Release(code, candidate.tag, url)
+        }
+    }
+    return null
+}
+
+internal fun channelVersionCode(fileName: String, isBeta: Boolean): Int? =
+    if (isBeta) {
+        Regex("""asplayer-test-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
+    } else {
+        Files.apkVersionCode(fileName)
+    }
+
 /** 阻塞式网络操作，须在后台线程调用。 */
 class ReleaseClient(private val http: Http) {
     private val SITE = "https://github.com/nlhaiuy/asplayer"
     private val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
+    private val RELEASES = "https://api.github.com/repos/nlhaiuy/asplayer/releases?per_page=10"
 
     private fun open(url: String, followRedirects: Boolean = true, configure: Request.Builder.() -> Unit = {}): Response {
         val request = Request.Builder().url(url).header("User-Agent", "ASPlayer").apply(configure).build()
@@ -46,36 +81,63 @@ class ReleaseClient(private val http: Http) {
     }
 
     private fun fromApi(): Release? {
-        open(LATEST).use { response ->
+        // /releases/latest 本身就跳过 pre-release，正式版用它不会被测试版预发布打扰；
+        // 测试版要看 pre-release，改走 releases 列表从新到旧挑。
+        val url = if (BuildConfig.IS_BETA) RELEASES else LATEST
+        open(url).use { response ->
             val code = response.code
             if (code == 404) return null
             if (code != 200) throw IOException(if (code == 403 || code == 429) "请求过于频繁（$code）" else "HTTP $code")
-            val release = runCatching {
-                AppJson.decodeFromString<GithubReleaseDto>(response.body?.string().orEmpty())
-            }.getOrNull() ?: return null
-            for (asset in release.assets) {
-                // 只认本渠道的安装包：正式版 asplayer-<code>.apk，测试版 asplayer-test-<code>.apk
-                val apk = channelVersionCode(asset.name) ?: continue
-                return Release(apk, release.tagName, asset.downloadUrl)
-            }
-            return null
+            val body = response.body?.string().orEmpty()
+            val releases = if (BuildConfig.IS_BETA) {
+                runCatching { AppJson.decodeFromString<List<GithubReleaseDto>>(body) }.getOrNull()
+            } else {
+                runCatching { listOf(AppJson.decodeFromString<GithubReleaseDto>(body)) }.getOrNull()
+            } ?: return null
+            return selectChannelRelease(
+                releases.map { dto ->
+                    ReleaseCandidate(
+                        tag = dto.tagName,
+                        prerelease = dto.prerelease,
+                        draft = dto.draft,
+                        assets = dto.assets.map { it.name to it.downloadUrl },
+                    )
+                },
+                BuildConfig.IS_BETA,
+            )
         }
     }
 
-    /** 不经过 API：/releases/latest 会跳转到 /tag/<版本>，再从资源列表里找安装包。 */
+    /**
+     * 不经过 API 的回退：正式版走 /releases/latest 跳转（跳过 pre-release）；
+     * 测试版从 /releases 列表页按顺序取最近几个 tag，逐个看资源列表找测试包。
+     */
     private fun fromRedirect(): Release? {
-        val tag = open("$SITE/releases/latest", followRedirects = false).use { response ->
-            response.header("Location")?.substringAfterLast("/tag/", "")?.takeIf { it.isNotEmpty() }
-        } ?: return null
-        val html = open("$SITE/releases/expanded_assets/$tag").use { response ->
-            if (response.code != 200) return null
-            response.body?.string().orEmpty()
+        val tags = if (BuildConfig.IS_BETA) {
+            val html = open("$SITE/releases").use { response ->
+                if (response.code != 200) return null
+                response.body?.string().orEmpty()
+            }
+            Regex("""/nlhaiuy/asplayer/releases/tag/([^"/]+)""").findAll(html)
+                .map { it.groupValues[1] }.distinct().take(6).toList()
+        } else {
+            val tag = open("$SITE/releases/latest", followRedirects = false).use { response ->
+                response.header("Location")?.substringAfterLast("/tag/", "")?.takeIf { it.isNotEmpty() }
+            } ?: return null
+            listOf(tag)
         }
         val namePattern = if (BuildConfig.IS_BETA) "asplayer-test-\\d+\\.apk" else "asplayer-\\d+\\.apk"
-        val match = Regex("""href="([^"]*/($namePattern))""").find(html) ?: return null
-        val code = channelVersionCode(match.groupValues[2]) ?: return null
-        val href = match.groupValues[1]
-        return Release(code, tag, if (href.startsWith("http")) href else "https://github.com$href")
+        for (tag in tags) {
+            val html = open("$SITE/releases/expanded_assets/$tag").use { response ->
+                if (response.code != 200) return@use null
+                response.body?.string().orEmpty()
+            } ?: continue
+            val match = Regex("""href="([^"]*/($namePattern))""").find(html) ?: continue
+            val code = channelVersionCode(match.groupValues[2]) ?: continue
+            val href = match.groupValues[1]
+            return Release(code, tag, if (href.startsWith("http")) href else "https://github.com$href")
+        }
+        return null
     }
 
     private fun updatesDir(context: Context) = File(context.cacheDir, "updates")
@@ -84,11 +146,7 @@ class ReleaseClient(private val http: Http) {
         if (BuildConfig.IS_BETA) "asplayer-test-$versionCode.apk" else "asplayer-$versionCode.apk"
 
     private fun channelVersionCode(fileName: String): Int? =
-        if (BuildConfig.IS_BETA) {
-            Regex("""asplayer-test-(\d+)\.apk""").matchEntire(fileName)?.groupValues?.get(1)?.toIntOrNull()
-        } else {
-            Files.apkVersionCode(fileName)
-        }
+        channelVersionCode(fileName, BuildConfig.IS_BETA)
 
     /** 缓存里比当前版本新的完整安装包：版本名与文件；过期的顺手删掉。 */
     fun pending(context: Context): Pair<String, File>? {
