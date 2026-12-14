@@ -46,18 +46,23 @@ private fun Typography.scaled(factor: Float): Typography {
 }
 
 /**
- * 正式版统一页标题档：分区名、作品页 RJ 号、筛选标题、播放器音频名共用。
- * 以 titleLarge（22/28）为基底按比例缩到 20/26，字重保持 titleLarge 的 Regular；
+ * 正式版统一页标题档：分区名、作品页 RJ 号、筛选标题共用 20/26，
+ * 播放器音频名再小一档用 18/24（与声优行 16sp 差 2sp，层级仍分明）。
+ * 以 titleLarge（22/28）为基底按比例缩放，字重保持 titleLarge 的 Regular；
  * 按比例派生而非写死 sp，字体大小设置的缩放继续生效。
  * 这是用户选定的自定义档，不是官方令牌。测试版保持各处原样式（播放器为 Sona 数值）。
  */
 @Composable
-internal fun unifiedTitleStyle(original: TextStyle): TextStyle {
+internal fun unifiedTitleStyle(
+    original: TextStyle,
+    fontSizeSp: Float = 20f,
+    lineHeightSp: Float = 26f,
+): TextStyle {
     if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) return original
     val base = MaterialTheme.typography.titleLarge
     return base.copy(
-        fontSize = base.fontSize * (20f / 22f),
-        lineHeight = base.lineHeight * (26f / 28f),
+        fontSize = base.fontSize * (fontSizeSp / 22f),
+        lineHeight = base.lineHeight * (lineHeightSp / 28f),
     )
 }
 
