@@ -8,6 +8,7 @@ import androidx.paging.PagingData
 import androidx.paging.filter
 import androidx.paging.map
 import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
@@ -286,7 +287,7 @@ class OnlineRepository(
                 val asmrOutcome = withTimeoutOrNull(SERIES_LOOKUP_TIMEOUT_MS) { asmrDeferred.await() }
                 val asmr = asmrOutcome?.getOrNull()
                 if (asmr != null) {
-                    return@async SeriesLookupResult.Found(SeriesHit(code, "asmr", "ASMRONE", work = asmr))
+                    return@async SeriesLookupResult.Found(SeriesHit(code, "asmr", PartitionNames.ASMR, work = asmr))
                 }
                 val priorityUnsure = when {
                     asmrOutcome == null -> true // 超时
@@ -295,7 +296,7 @@ class OnlineRepository(
                     else -> true // 成功返回 null：解析失败
                 }
                 val unsureSites = mutableListOf<String>()
-                if (priorityUnsure) unsureSites += "ASMRONE"
+                if (priorityUnsure) unsureSites += PartitionNames.ASMR
                 // 网页站竞速：查询放独立协程往 channel 汇结果，先找到就返回，另一站迟到结果进
                 // 缓冲 channel 后被忽略，不覆盖已跳转/已缓存状态。
                 val channel = Channel<SiteOutcome>(sites.all.size)
@@ -343,7 +344,7 @@ class OnlineRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SeriesLookupResult.Unsure(code, listOf("ASMRONE"))
+            SeriesLookupResult.Unsure(code, listOf(PartitionNames.ASMR))
         } finally {
             if (job.isCompleted) lookupJobs.remove(code)
         }

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Subtitles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -227,7 +228,7 @@ private fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDi
             Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
-            "ASMRONE 上的字幕",
+            "${PartitionNames.ASMR} 上的字幕",
             Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,

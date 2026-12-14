@@ -75,6 +75,7 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
@@ -116,7 +117,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         DropdownMenuItem(
-                            { Text("在 ASMRONE 打开") },
+                            { Text("在 ${PartitionNames.ASMR} 打开") },
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                         )
                         DropdownMenuItem(

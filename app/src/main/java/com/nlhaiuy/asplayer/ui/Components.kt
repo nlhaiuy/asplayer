@@ -365,10 +365,15 @@ internal fun WorkCard(
 }
 
 /** 音声库的来源：本地和三个在线站点。 */
-internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "ASMRONE", "jp" to "JPASMR", "a18" to "ASMR18")
+internal val SOURCES = listOf(
+    "local" to com.nlhaiuy.asplayer.core.PartitionNames.LOCAL,
+    "asmr" to com.nlhaiuy.asplayer.core.PartitionNames.ASMR,
+    "jp" to com.nlhaiuy.asplayer.core.PartitionNames.JP,
+    "a18" to com.nlhaiuy.asplayer.core.PartitionNames.A18,
+)
 
 /** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
-internal fun sourceLabel(key: String): String = SOURCES.firstOrNull { it.first == key }?.second ?: key
+internal fun sourceLabel(key: String): String = com.nlhaiuy.asplayer.core.PartitionNames.label(key)
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {

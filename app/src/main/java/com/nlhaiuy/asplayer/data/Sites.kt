@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.Asmr18
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Asmr18Parser
 import com.nlhaiuy.asplayer.core.Japanese
 import com.nlhaiuy.asplayer.core.JpPost
@@ -35,7 +36,7 @@ class Sites(client: JapaneseClient) {
 
 class JapaneseSite(private val client: JapaneseClient) : Site {
     override val key = "jp"
-    override val name = "JPASMR"
+    override val name = PartitionNames.JP
     override val searchHint = "标题、RJ 号、社团、声优、标签"
     override val tabs = JpSort.entries.map { SiteTab(it.name, it.label) }
 
@@ -86,7 +87,7 @@ class JapaneseSite(private val client: JapaneseClient) : Site {
 
 class Asmr18Site(private val client: JapaneseClient) : Site {
     override val key = "a18"
-    override val name = "ASMR18"
+    override val name = PartitionNames.A18
     override val searchHint = "标题、RJ 号、社团、声优"
     override val tabs = Asmr18.tabs.map { SiteTab(it.key, it.label) }
 

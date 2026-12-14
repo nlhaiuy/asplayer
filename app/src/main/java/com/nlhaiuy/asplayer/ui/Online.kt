@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
@@ -864,7 +865,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
-                        { Text("在 ASMRONE 打开") },
+                        { Text("在 ${PartitionNames.ASMR} 打开") },
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                     )
                     DropdownMenuItem(
@@ -882,7 +883,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(work.title, onlineCoverKey(work.id)) {
                     IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ASMRONE 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ${PartitionNames.ASMR} 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -1024,7 +1025,7 @@ internal fun AccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(state.onlineHost) }
 
-    Sheet(if (state.account == null) "登录 ASMRONE" else "账号", onDismiss) {
+    Sheet(if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号", onDismiss) {
         val user = state.account
         if (user != null) {
             Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
