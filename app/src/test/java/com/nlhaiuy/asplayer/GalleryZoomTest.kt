@@ -7,6 +7,7 @@ import com.nlhaiuy.asplayer.ui.doubleTapZoomByFactor
 import com.nlhaiuy.asplayer.ui.initialScaleFactor
 import com.nlhaiuy.asplayer.ui.maxZoomFactorForInitialScale
 import com.nlhaiuy.asplayer.ui.shouldResetZoomOnPageChange
+import com.nlhaiuy.asplayer.ui.zoomGesturesWhileResetting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,5 +82,15 @@ class GalleryZoomTest {
         assertTrue(shouldResetZoomOnPageChange(settledPage = 2, page = 1))
         assertTrue(shouldResetZoomOnPageChange(settledPage = 2, page = 3))
         assertTrue(shouldResetZoomOnPageChange(settledPage = 0, page = 1))
+    }
+
+    @Test
+    fun panDisabledWhileResetAnimationRuns() {
+        // 双击复原动画约 0.59 秒才落定，期间 userZoom 仍大于 1，
+        // 图片平移会消费横向拖动、Pager 翻不了页。复原期间关平移
+        // 让拖动归 Pager；平时平移开启，放大后拖动先平移图片。
+        assertFalse(zoomGesturesWhileResetting(isResetting = true).pan)
+        assertTrue(zoomGesturesWhileResetting(isResetting = true).zoom)
+        assertTrue(zoomGesturesWhileResetting(isResetting = false).pan)
     }
 }

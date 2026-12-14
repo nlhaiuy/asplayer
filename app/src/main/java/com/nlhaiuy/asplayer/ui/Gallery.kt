@@ -15,7 +15,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -24,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import me.saket.telephoto.zoomable.DynamicZoomSpec
+import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.OverzoomEffect
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
@@ -126,6 +130,20 @@ internal fun maxZoomFactorForInitialScale(initialScale: Float): Float {
 internal fun shouldResetZoomOnPageChange(settledPage: Int, page: Int): Boolean =
     settledPage != page
 
+/**
+ * 双击复原动画期间关掉图片平移，让横向拖动直接给 Pager 翻页。
+ *
+ * resetZoom 默认规格是 spring(StiffnessMediumLow)，userZoom 从 2.5 回到
+ * 1 要约 0.35 秒才降到 1.01、约 0.59 秒才完全落定；动画未结束前
+ * userZoom 仍大于 1，库的 canConsumePanChange 判定拖动可被图片平移
+ * 消费，Pager 收不到手势，表现为复原后立刻滑动不了、得等一下。
+ * 复原期间只保留捏合/快速缩放（捏合仍可打断动画），平移关闭后
+ * 拖动归 Pager，动画在后台继续落定；翻页后非当前页的无动画重置
+ * 会把旧页直接归位。
+ */
+internal fun zoomGesturesWhileResetting(isResetting: Boolean): EnabledZoomGestures =
+    if (isResetting) EnabledZoomGestures.ZoomOnly else EnabledZoomGestures.ZoomAndPan
+
 @Composable
 private fun ZoomableImage(url: String, isActivePage: Boolean) {
     // 缩放/平移交给 Telephoto：捏合以手势中心缩放、平移带边界橡皮筋回弹。
@@ -150,6 +168,10 @@ private fun ZoomableImage(url: String, isActivePage: Boolean) {
         }
     }
     val zoomableState = rememberZoomableState(zoomSpec = zoomSpec)
+    // 双击复原动画进行中：期间关平移，横向拖动直接翻页（见
+    // zoomGesturesWhileResetting）。动画被捏合打断或翻页取消时
+    // finally 都会恢复，不会把平移锁死。
+    var isResetting by remember { mutableStateOf(false) }
     if (!isActivePage) {
         // 官方接法：页离开当前位立即无动画重置，翻回时是未放大状态。
         LaunchedEffect(Unit) {
@@ -166,13 +188,19 @@ private fun ZoomableImage(url: String, isActivePage: Boolean) {
     ZoomableAsyncImage(
         model = request,
         contentDescription = null,
+        gestures = zoomGesturesWhileResetting(isResetting),
         state = rememberZoomableImageState(zoomableState),
         modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Fit,
         onDoubleClick = { state, centroid ->
             val userZoom = state.contentTransformation.scaleMetadata.userZoom
             if (doubleTapShouldReset(userZoom)) {
-                state.resetZoom()
+                isResetting = true
+                try {
+                    state.resetZoom()
+                } finally {
+                    isResetting = false
+                }
             } else {
                 state.zoomBy(zoomFactor = doubleTapZoomByFactor(userZoom), centroid = centroid)
             }
