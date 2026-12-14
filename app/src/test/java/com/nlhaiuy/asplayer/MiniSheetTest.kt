@@ -3,7 +3,6 @@ package com.nlhaiuy.asplayer
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.ui.MINI_REVEAL_VISIBILITY_THRESHOLD
 import com.nlhaiuy.asplayer.ui.MiniSheetAnchor
-import com.nlhaiuy.asplayer.ui.miniBottomInset
 import com.nlhaiuy.asplayer.ui.miniCollapsedAlpha
 import com.nlhaiuy.asplayer.ui.miniContentAlpha
 import com.nlhaiuy.asplayer.ui.miniPresence
@@ -41,19 +40,6 @@ class MiniSheetTest {
         assertEquals(1f, miniPresence(300.dp, collapsed), 0.001f)
         assertEquals(0f, miniReveal(collapsed, collapsed, expanded), 0.001f)
         assertEquals(1f, miniReveal(expanded, collapsed, expanded), 0.001f)
-    }
-
-    @Test
-    fun bottomInsetQuantized() {
-        // 停靠点处整值无误差；尾段 presence 微变时让位不变，列表不逐帧失效
-        assertEquals(110.dp, miniBottomInset(24.dp, 1f, enabled = true))
-        assertEquals(24.dp, miniBottomInset(24.dp, 0f, enabled = true))
-        assertEquals(24.dp, miniBottomInset(24.dp, 1f, enabled = false))
-        assertEquals(
-            miniBottomInset(24.dp, 0.995f, enabled = true),
-            miniBottomInset(24.dp, 1f, enabled = true),
-        )
-        assertEquals(67.dp, miniBottomInset(24.dp, 0.5f, enabled = true))
     }
 
     @Test

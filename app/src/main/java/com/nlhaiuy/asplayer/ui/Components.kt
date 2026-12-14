@@ -620,32 +620,6 @@ internal fun Header(
 }
 
 
-/**
- * 底部避让迷你栏的列表：让位值只在这个叶子组件里读，迷你栏进出动画逐帧变化时
- * 只失效列表本身，不连带整屏重组（落底卡顿修复）。
- */
-@Composable
-internal fun InsetLazyColumn(
-    modifier: Modifier = Modifier,
-    state: androidx.compose.foundation.lazy.LazyListState =
-        androidx.compose.foundation.lazy.rememberLazyListState(),
-    start: Dp = 0.dp,
-    end: Dp = 0.dp,
-    top: Dp = 0.dp,
-    extraBottom: Dp = 0.dp,
-    content: LazyListScope.() -> Unit,
-) {
-    LazyColumn(
-        modifier,
-        state = state,
-        contentPadding = PaddingValues(
-            start = start, end = end, top = top,
-            bottom = LocalBottomInset.current.value + extraBottom,
-        ),
-        content = content,
-    )
-}
-
 /** 可滚动页面：固定顶栏加列表，底部自动避让悬浮播放条。 */
 @Composable
 internal fun Page(
@@ -661,10 +635,10 @@ internal fun Page(
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, titleStyle, actions)
         val list: @Composable () -> Unit = {
-            InsetLazyColumn(
+            LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                start = 16.dp, end = 16.dp, top = 4.dp, extraBottom = 16.dp,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
                 content = content,
             )
         }
@@ -1147,7 +1121,7 @@ private fun WorkGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current.value + 16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,

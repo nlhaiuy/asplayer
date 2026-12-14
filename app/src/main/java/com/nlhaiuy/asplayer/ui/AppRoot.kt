@@ -98,7 +98,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -125,12 +124,8 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/**
- * 列表底部需要让出的高度（导航条与悬浮播放条）。以稳定的 State 持有（同 Sona
- * PlayerSheetHeight 的持有方式）：动画逐帧变化只失效真正读 value 的列表叶子，
- * 不经 CompositionLocal 逐帧失效整屏。
- */
-internal val LocalBottomInset = compositionLocalOf<State<Dp>> { mutableStateOf(0.dp) }
+/** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
+internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 
 // Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
 private val MINI_PLAYER_HEIGHT = 86.dp
@@ -189,16 +184,7 @@ internal fun miniSheetFlingTarget(value: Dp, collapsed: Dp, expanded: Dp, veloci
         else -> MiniSheetAnchor.EXPANDED
     }
 
-/**
- * 列表底部让位：导航条 + 迷你栏让位随显露比例涨缩（Sona LocalBottomContentPadding
- * 的 presence 公式）。让位部分按 1dp 量化：spring 尾段每帧位移不足 1dp 时让位值
- * 不变，列表不被逐帧失效重组/重排（落底卡顿的来源）；栏本身仍是浮点 translationY
- * 平滑滑动，1dp 台阶的让位在视觉上不可见，停靠点处恰为整值无误差。
- */
-internal fun miniBottomInset(navigation: Dp, presence: Float, enabled: Boolean): Dp =
-    if (!enabled) navigation
-    else navigation + (MINI_PLAYER_HEIGHT.value * presence.coerceIn(0f, 1f)).roundToInt().dp
-
+/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的 derivedStateOf 做法）。 */
 @Composable
 private fun BottomInsetProvider(
     sheet: Animatable<Dp, AnimationVector1D>,
@@ -207,9 +193,9 @@ private fun BottomInsetProvider(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val inset = remember(sheet, clearance, navigation, enabled) {
+    val inset by remember(sheet, clearance, navigation, enabled) {
         derivedStateOf {
-            miniBottomInset(navigation, miniPresence(sheet.value, clearance), enabled)
+            navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
         }
     }
     CompositionLocalProvider(LocalBottomInset provides inset, content = content)
