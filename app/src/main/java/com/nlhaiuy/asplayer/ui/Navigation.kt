@@ -17,14 +17,9 @@ import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
 
 /**
- * 页面级返回由 NavDisplay 直接接系统手势弹栈，progress 自动 seek
- * predictivePopTransitionSpec（轻划预览、松手取消弹回）。
- * 页内回退（目录上级/歌词关闭等真覆盖层）才用 NavigationBackHandler，
- * 且仅确需拦截时才注册：禁用状态的 handler 仍留在
- * NavigationEventDispatcher 上会截断 NavDisplay 的手势进度
- * （日志实证：进度恒 0%、详情页不跟手、松手后才弹栈），
- * 所以 enabled=false 时直接不组合、不注册。
- * 四分区根部与小分区不注册任何返回拦截：系统返回直接退出。
+ * 页内回退（目录上级/歌词关闭等真覆盖层）用的返回拦截，仅确需拦截时才注册，
+ * enabled=false 时不组合、不注册。页面级返回在 AppRoot 统一弹栈。
+ * 四分区根部与小分区不拦截：系统返回直接退出。
  */
 @Composable
 internal fun Nav3Back(

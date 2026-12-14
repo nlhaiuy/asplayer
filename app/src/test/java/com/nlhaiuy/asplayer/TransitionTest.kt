@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 返回手势统一 Navigation 3 内置机制：页面返回 NavDisplay 弹栈、
+ * 返回键统一弹 Navigation 3 返回栈：页面返回在 AppRoot、
  * 页内回退 NavigationBackHandler 完成才执行；同级四分区切换无转场，
  * 下钻进出保留缩放转场。
  */

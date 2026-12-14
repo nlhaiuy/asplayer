@@ -57,16 +57,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
-import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
@@ -78,7 +78,7 @@ internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
 private val MINI_PLAYER_HEIGHT = 76.dp
 
 @Composable
-private fun Page(key: NavKey, content: @Composable () -> Unit) {
+internal fun Page(key: NavKey, content: @Composable () -> Unit) {
     val coverKey = when (key) {
         is WorkKey -> localCoverKey(key.key)
         is OnlineWorkKey -> onlineCoverKey(key.id)
@@ -153,15 +153,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBottomInset provides navigation + if (mini) MINI_PLAYER_HEIGHT else 0.dp) {
-                    // 详情页单独的转场；同级分区切换到停在详情页的分区时仍然无转场
-                    fun detailMetadata() = NavDisplay.transitionSpec {
-                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
-                    } + NavDisplay.popTransitionSpec {
-                        if (navigator.instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                        else detailTransform()
-                    } + NavDisplay.predictivePopTransitionSpec { detailTransform() }
-
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalSharedScope provides this,
@@ -169,27 +160,16 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                     ) {
-                    NavDisplay(
+                    // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
+                    // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
+                    NavigationBackHandler(
+                        state = rememberNavigationEventState(NavigationEventInfo.None),
+                        isBackEnabled = !navigator.atRoot,
+                        onBackCompleted = { navigator.popTop() },
+                    )
+                    // 返回栈、页面状态与 ViewModel 仍由 Navigation 3 管理
+                    val entries = rememberDecoratedNavEntries(
                         backStack = backStack,
-                        onBack = {
-                            // 页面级返回一律弹栈。下钻目的地自带参数、根部小分区是页内状态，
-                            // 弹栈不需状态回滚。详情/搜索数据不在这里清：退场动画还没播完，
-                            // 立刻清会让正在缩小的页面变空白。清理延后到 onPop（页面离开组合后）。
-                            navigator.popTop()
-                        },
-                        // 转场定义见 Transitions.kt
-                        transitionSpec = {
-                            // 同级四分区切换：无转场
-                            if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(back = false)
-                        },
-                        popTransitionSpec = {
-                            // 弹回分区根会被 NavDisplay 判定为返回（新栈是旧栈前缀），
-                            // 走的是这里而不是 transitionSpec，同样要按无转场处理
-                            if (instantTransition) ContentTransform(EnterTransition.None, ExitTransition.None)
-                            else unifiedContentTransform(back = true)
-                        },
-                        predictivePopTransitionSpec = { predictiveBackTransform() },
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),
@@ -230,18 +210,18 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }, searchQuery = key.query) { navigator.openPicker() } }
                             }
                             entry<OnlineRootKey> { key -> Page(key) { OnlineHost(online, playback, navigator) { navigator.openSettings() } } }
-                            entry<OnlineSearchKey>(clazzContentKey = { "onlineSearch:${it.id}" }, metadata = emptyMap()) { key ->
+                            entry<OnlineSearchKey>(clazzContentKey = { "onlineSearch:${it.id}" }) { key ->
                                 Page(key) { OnlineSearchHost(online, navigator, key) { navigator.openSettings() } }
                             }
                             entry<OnlinePlaylistKey> { key -> Page(key) { OnlinePlaylistHost(online, navigator, key) { navigator.openSettings() } } }
                             entry<OnlineKey> { key -> Page(key) { OnlineLegacyHost(online, navigator, key) { navigator.openSettings() } } }
                             entry<SiteKey> { key -> Page(key) { online.browse(key.site)?.let { browse -> SiteHost(online, browse, navigator) { navigator.openSettings() } } } }
-                            entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }, metadata = emptyMap()) { key ->
+                            entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }) { key ->
                                 Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
                             }
-                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }, metadata = detailMetadata()) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }, metadata = detailMetadata()) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
-                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }, metadata = detailMetadata()) { key ->
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }
                                         ?: LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }) { navigator.openPicker() }
@@ -272,6 +252,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                         },
                     )
+                    NavContent(backStack, entries, instantTransition)
                     }
                     }
                 }

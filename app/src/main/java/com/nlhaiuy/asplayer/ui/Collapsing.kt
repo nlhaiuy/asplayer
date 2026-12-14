@@ -515,7 +515,7 @@ internal fun CollapsingListPage(
         Modifier.fillMaxSize()
             .nestedScroll(collapse.connection),
     ) {
-        Box(Modifier.slidesAwayForDetail()) { header() }
+        Box(Modifier.fadesForDetail()) { header() }
         Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)) { content() }
     }
 }

@@ -1,37 +1,33 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
 /*
- * 列表卡片到详情页的容器展开，结构与参数照 Google 官方示例 Jetsnack（android/compose-samples）：
- * 整张卡片与整个详情页是同一个 sharedBounds，封面和标题是里面的共享元素，内容交叉淡变，
- * 位置与大小用空间弹簧，圆角随进度过渡；列表顶栏画在覆盖层里向上滑出。
- * 迷你播放条在覆盖层之上，两页共用，保持不动。
+ * 列表卡片到详情页的容器变换，设置照 AndroidX 官方示例 ContainerTransformDemo：
+ * 整张卡片与整个详情页是同一个 sharedBounds，详情端按 Crop 缩放、圆角 20dp；
+ * 封面是 sharedElement，标题是 sharedBounds；位置与大小用默认弹簧；列表顶栏画在覆盖层里淡出。
+ * 页面切换本身由 NavContent 的 AnimatedContent 完成。
  */
 
 internal val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
@@ -55,8 +51,8 @@ internal fun localCoverKey(workKey: String) = "cover_local_$workKey"
 internal fun onlineCoverKey(id: Long) = "cover_asmr_$id"
 internal fun siteCoverKey(site: String, postKey: String) = "cover_${site}_$postKey"
 
-private val CARD_CORNER = 12.dp
-private val DETAIL_COVER_CORNER = 20.dp
+private val DETAIL_CORNER = 20.dp
+private val CARD_COVER_SHAPE = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
 
 private enum class SharedPart { Bounds, Image, Title }
 
@@ -68,24 +64,14 @@ private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKe
     return SharedKey(work, origin, part)
 }
 
+/** 示例用的就是默认弹簧；同级分区切换时直接到位。 */
 @Composable
 private fun boundsTransform(): BoundsTransform {
     val instant = LocalInstantTransition.current
-    return BoundsTransform { _, _ -> if (instant) snap<Rect>() else boundsSpring(Rect.VisibilityThreshold) }
-}
-
-/** 随进出过渡的圆角：[resting] 是本页完全显示时的值。 */
-@Composable
-private fun flightCorner(entering: Dp, resting: Dp, leaving: Dp): Dp {
-    val corner by LocalNavAnimatedContentScope.current.transition.animateDp(label = "corner") {
-        when (it) {
-            EnterExitState.PreEnter -> entering
-            EnterExitState.Visible -> resting
-            EnterExitState.PostExit -> leaving
-        }
+    return BoundsTransform { _, _ ->
+        if (instant) snap<Rect>()
+        else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = Rect.VisibilityThreshold)
     }
-    // 弹簧会过冲，圆角不能为负
-    return corner.coerceAtLeast(0.dp)
 }
 
 /** 淡变是否参与：列表端只在进出详情时淡，其它页面切换由页面自身的转场负责。 */
@@ -98,20 +84,32 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     val shared = LocalSharedScope.current
     if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
     val scope = LocalNavAnimatedContentScope.current
-    val corner = if (detail) flightCorner(CARD_CORNER, 0.dp, CARD_CORNER) else flightCorner(0.dp, CARD_CORNER, CARD_CORNER)
-    val shape = RoundedCornerShape(corner)
     val fades = fades(detail)
+    val enter = if (fades) fadeIn() else EnterTransition.None
+    val exit = if (fades) fadeOut() else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     return with(shared) {
-        (if (detail) this@sharedContainer.clip(shape) else this@sharedContainer).sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
-            boundsTransform = transform,
-            clipInOverlayDuringTransition = OverlayClip(shape),
-        )
+        val state = rememberSharedContentState(key)
+        if (detail) {
+            this@sharedContainer.sharedBounds(
+                sharedContentState = state,
+                animatedVisibilityScope = scope,
+                enter = enter,
+                exit = exit,
+                boundsTransform = transform,
+                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center),
+                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(DETAIL_CORNER)),
+            )
+        } else {
+            this@sharedContainer.sharedBounds(
+                sharedContentState = state,
+                animatedVisibilityScope = scope,
+                enter = enter,
+                exit = exit,
+                boundsTransform = transform,
+            )
+        }
     }
 }
 
@@ -128,71 +126,53 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
         this@sharedTitle.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
+            enter = if (fades) fadeIn() else EnterTransition.None,
+            exit = if (fades) fadeOut() else ExitTransition.None,
             boundsTransform = transform,
         )
     }
 }
 
-/**
- * 封面容器。列表端上圆角 12dp、下边直角（与卡片一致），详情端四角 20dp，飞行中连续过渡。
- * [work] 为空时只做静态圆角。
- */
+/** 封面。列表端上圆角 12dp（与卡片一致），详情端四角 20dp。[work] 为空时只做静态圆角。 */
 @Composable
 internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val shape = if (detail) RoundedCornerShape(DETAIL_CORNER) else CARD_COVER_SHAPE
     val shared = LocalSharedScope.current
     if (shared == null || work == null || !LocalSharedCoverEnabled.current) {
         // 列表端由 Card 自己裁圆角
-        Box(if (detail) modifier.clip(RoundedCornerShape(DETAIL_COVER_CORNER)) else modifier, propagateMinConstraints = true) { content() }
+        Box(if (detail) modifier.clip(shape) else modifier, propagateMinConstraints = true) { content() }
         return
     }
     val scope = LocalNavAnimatedContentScope.current
-    val shape: Shape = if (detail) {
-        RoundedCornerShape(
-            topStart = flightCorner(CARD_CORNER, DETAIL_COVER_CORNER, CARD_CORNER),
-            topEnd = flightCorner(CARD_CORNER, DETAIL_COVER_CORNER, CARD_CORNER),
-            bottomEnd = flightCorner(0.dp, DETAIL_COVER_CORNER, 0.dp),
-            bottomStart = flightCorner(0.dp, DETAIL_COVER_CORNER, 0.dp),
-        )
-    } else {
-        val top = flightCorner(DETAIL_COVER_CORNER, CARD_CORNER, DETAIL_COVER_CORNER)
-        val bottom = flightCorner(DETAIL_COVER_CORNER, 0.dp, DETAIL_COVER_CORNER)
-        RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
-    }
-    val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Image)
     val transform = boundsTransform()
     val element = with(shared) {
-        modifier.sharedBounds(
+        Modifier.sharedElement(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
             boundsTransform = transform,
-            clipInOverlayDuringTransition = OverlayClip(shape),
+            placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
         )
     }
-    Box(element.clip(shape), propagateMinConstraints = true) { content() }
+    Box(element.then(modifier).clip(shape), propagateMinConstraints = true) { content() }
 }
 
-/** 列表顶栏：进出详情时画在展开的容器之上并向上滑出（Jetsnack 的 DestinationBar）。 */
+/** 列表顶栏：进出详情时画在展开的容器之上并淡出（示例里搜索栏的做法）。 */
 @Composable
-internal fun Modifier.slidesAwayForDetail(): Modifier {
+internal fun Modifier.fadesForDetail(): Modifier {
     val shared = LocalSharedScope.current ?: return this
     val scope = LocalNavAnimatedContentScope.current
     val flight = LocalDetailFlight.current && !LocalInstantTransition.current
     val overlaid = with(shared) {
-        this@slidesAwayForDetail.renderInSharedTransitionScopeOverlay(
-            zIndexInOverlay = 1f,
+        this@fadesForDetail.renderInSharedTransitionScopeOverlay(
+            zIndexInOverlay = 2f,
             renderInOverlay = { flight && isTransitionActive },
         )
     }
     return with(scope) {
         overlaid.animateEnterExit(
-            enter = if (flight) slideInVertically(boundsSpring(IntOffset.VisibilityThreshold)) { -it * 2 } else EnterTransition.None,
-            exit = if (flight) slideOutVertically(boundsSpring(IntOffset.VisibilityThreshold)) { -it * 2 } else ExitTransition.None,
+            enter = if (flight) fadeIn() else EnterTransition.None,
+            exit = if (flight) fadeOut() else ExitTransition.None,
         )
     }
 }

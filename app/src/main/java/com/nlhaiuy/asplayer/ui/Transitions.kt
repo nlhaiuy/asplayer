@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -13,7 +14,7 @@ import androidx.compose.animation.scaleOut
 
 /*
  * 缩放加 fade through：400ms，缩放用 Material 3 的 Emphasized 缓动。
- * 缩放值与淡变分界取 Android 预测性返回设计规范（整屏页面 90% / 110%，35% 分界），
+ * 缩放值与淡变分界取 Android 返回设计规范（整屏页面 90% / 110%，35% 分界），
  * 进入下级是返回的镜像。
  */
 
@@ -21,13 +22,11 @@ private const val SMALL_SCALE = 0.9f
 private const val LARGE_SCALE = 1.1f
 
 internal const val TRANSITION_MS = 400
+private const val DETAIL_FADE_MS = 600
 
 /** 旧页面在前 35% 淡完，之后新页面才淡入。 */
 private const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
 private const val FADE_IN_MS = TRANSITION_MS - FADE_OUT_MS
-
-/** 手势返回的缩放缓动，取自同一规范。 */
-private val PredictiveEasing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
 private const val EMPHASIZED_SPLIT_TIME = 0.166666f
 private const val EMPHASIZED_SPLIT_VALUE = 0.4f
@@ -59,18 +58,9 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
     if (back) zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, EmphasizedEasing)
     else zoomFadeThrough(SMALL_SCALE, LARGE_SCALE, EmphasizedEasing)
 
-/** 手势返回：NavDisplay 按手势进度 seek，松手取消沿原路弹回。 */
-internal fun predictiveBackTransform(): ContentTransform =
-    zoomFadeThrough(LARGE_SCALE, SMALL_SCALE, PredictiveEasing)
-
-/**
- * 详情页容器展开的位置与大小：Jetsnack 的空间弹簧，略带回弹。
- * [threshold] 传 1 像素：默认要算到差 0.01 像素才结束，退场页面会在看不见之后仍停留很久。
- */
-internal fun <T> boundsSpring(threshold: T) = spring(dampingRatio = 0.8f, stiffness = 380f, visibilityThreshold = threshold)
-
-/** 详情页容器展开里的淡变：Jetsnack 的非空间弹簧，不回弹、比位移快。 */
-internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
-
-/** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。手势返回同此。 */
-internal fun detailTransform() = ContentTransform(fadeIn(fadeSpring()), fadeOut(fadeSpring()))
+/** 进出详情页：两页交叉淡变（ContainerTransformDemo 的设置），展开与收回由共享边界承担（见 SharedCover.kt）。 */
+internal fun detailTransform() = ContentTransform(
+    fadeIn(tween(DETAIL_FADE_MS)),
+    fadeOut(tween(DETAIL_FADE_MS)),
+    sizeTransform = SizeTransform { _, _ -> spring() },
+)
