@@ -85,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -290,6 +291,16 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 }
 
                 if (mini) {
+                    // Sona 栏下渐隐 scrim：高 clearance+32、surface alpha 0→0.85
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(106.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to MaterialTheme.colorScheme.surface.copy(alpha = 0f),
+                                    1f to MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                ),
+                            ),
+                    )
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .navigationBarsPadding().padding(bottom = 4.dp),
@@ -318,7 +329,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
  * PlayerDimensions.kt / MiniPlayerBackground.kt，只取数值重写）：
  * 高 70、横向边距 12、底距 4、圆角 28（extraLarge）、surfaceContainerHigh 底；
  * 内容 padding 左 8 右 4 上下 8；封面区 52（42 圆形封面 + 1dp 边框 + 波浪进度环）；
- * 标题 titleMedium SemiBold 跑马灯、副行 bodySmall，文字列横向 padding 10；
+ * 标题 titleMedium Bold 跑马灯、副行 bodySmall，文字列横向 padding 10；
  * 播放/下一曲 48 钮组间距 4、按压变宽 expandedRatio 0.12，播放图标 24、下一曲 20，
  * 播放容器色 secondary、暂停切 secondaryContainer（defaultEffectsSpec 动画）。
  * 左右滑切歌：跟手 0.6、武装阈值宽 15%、橡皮筋上限宽 27%、回弹 240ms
@@ -435,7 +446,7 @@ private fun MiniPlayer(playback: PlaybackViewModel, library: LibraryViewModel, o
                     ) { title ->
                         Text(
                             title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             modifier = Modifier.basicMarquee(),

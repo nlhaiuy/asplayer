@@ -769,7 +769,7 @@ private fun SeekRow(playback: PlaybackViewModel) {
     }
 }
 
-/** LyricsHeader 规格：收起 + 40dp 封面（圆角 8）+ 标题 15/20 SemiBold / 声优 12/16 Medium alpha 0.72 + 更多。 */
+/** LyricsHeader 规格：收起 + 40dp 封面（圆角 12）+ 标题 15/20 SemiBold / 声优 12/16 Medium alpha 0.72 + 更多。 */
 @Composable
 private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () -> Unit, onMore: () -> Unit) {
     val work = library.workOf(track.uri)
@@ -783,7 +783,7 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarButton(Icons.Rounded.KeyboardArrowDown, "关闭歌词", content, onClick = onClose)
-        Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 8.dp)
+        Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp)
         Column(
             Modifier.weight(1f).padding(start = 12.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),

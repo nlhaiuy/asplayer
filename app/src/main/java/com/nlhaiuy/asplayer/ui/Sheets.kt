@@ -213,7 +213,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
-    // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 72、横向 inset 8、行距 4、
+    // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 64、横向 inset 8、行距 4、
     // 圆角 16、封面 48、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
     Sheet(
         title = "播放队列 ${queue.size}",
@@ -257,7 +257,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             } else Modifier,
                         )
                         .clickable { playback.playQueueItem(index) }
-                        .height(72.dp)
+                        .height(64.dp)
                         .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
