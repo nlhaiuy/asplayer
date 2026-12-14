@@ -6,7 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-/** asmr.one 上的作品。 */
+/** ASMRONE 上的作品。 */
 data class OnlineWork(
     val id: Long,
     val title: String,

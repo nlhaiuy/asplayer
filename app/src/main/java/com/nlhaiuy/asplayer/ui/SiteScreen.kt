@@ -79,7 +79,7 @@ import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 在线页里按网页抓取的站点（japaneseasmr、asmr18.fans…）：分区根，快捷小分区页内切换。 */
+/** 在线页里按网页抓取的站点（JPASMR、ASMR18…）：分区根，快捷小分区页内切换。 */
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }

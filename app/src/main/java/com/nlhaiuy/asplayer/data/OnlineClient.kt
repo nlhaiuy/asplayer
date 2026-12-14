@@ -24,10 +24,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** 请求失败的原因，可直接显示给用户。 */
-class OnlineException(message: String) : Exception(message)
+class OnlineException(message: String, val httpCode: Int? = null) : Exception(message)
 
 /**
- * asmr.one 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
+ * ASMRONE 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
  * 成功的那个记作首选。须在后台线程调用。请求/响应均为 @Serializable 类型化模型。
  */
 class OnlineClient(private val http: Http) {
@@ -59,13 +59,13 @@ class OnlineClient(private val http: Http) {
                 http.client(8, 20).newCall(request).execute().use { response ->
                     val code = response.code
                     if (code >= 500) {
-                        failure = OnlineException("服务器暂时不可用（$code）")
+                        failure = OnlineException("服务器暂时不可用（$code）", code)
                         continue
                     }
                     val text = response.body?.string().orEmpty()
                     preferred = base
-                    if (code == 401) throw OnlineException("登录状态已失效，请重新登录")
-                    if (code !in 200..299) throw OnlineException(errorMessage(text) ?: "请求失败（$code）")
+                    if (code == 401) throw OnlineException("登录状态已失效，请重新登录", code)
+                    if (code !in 200..299) throw OnlineException(errorMessage(text) ?: "请求失败（$code）", code)
                     return text
                 }
             } catch (e: OnlineException) {

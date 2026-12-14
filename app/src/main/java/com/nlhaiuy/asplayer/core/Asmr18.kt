@@ -3,7 +3,7 @@ package com.nlhaiuy.asplayer.core
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
-/** asmr18.fans：服务器渲染的网页，列表是卡片，作品页的播放器脚本经过打包混淆，这里还原出 m3u8 地址。 */
+/** ASMR18：服务器渲染的网页，列表是卡片，作品页的播放器脚本经过打包混淆，这里还原出 m3u8 地址。 */
 object Asmr18 {
     const val BASE = "https://asmr18.fans"
 

@@ -115,7 +115,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         DropdownMenuItem(
-                            { Text("在 asmr.one 打开") },
+                            { Text("在 ASMRONE 打开") },
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                         )
                         DropdownMenuItem(
@@ -169,7 +169,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                             }
                         }
                         // 同一作品的其他语言版本：已在资料库里就直接打开，否则去 DLsite
-                        // 其他语言版本：资料库里有就直接打开，否则去 asmr.one
+                        // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
                         info?.editions?.forEach { (label, other) ->
                             Pill("$label $other") {
                                 val owned = libraryState.works.firstOrNull { it.code == other }
@@ -188,7 +188,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 })
                 info?.let { i ->
                     SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
-                        // 资料库里有就直接打开，否则找 asmr.one，站内没有再让人选别的站点
+                        // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
                         val owned = libraryState.works.firstOrNull { it.code == other }
                         ifResumed {
                             if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
@@ -326,19 +326,26 @@ internal fun SeriesSection(
     }
     if (works.size < 2) return
     val uriHandler = LocalUriHandler.current
-    state.seriesHits?.let { hits ->
+    state.seriesUnsure?.let { unsure ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { online.dismissSeriesHits() },
-            title = { Text("${hits.first().code} 在这些站点都有") },
-            text = { Text("选一个站点打开。") },
+            onDismissRequest = { online.dismissSeriesUnsure() },
+            title = { Text("查询未完成") },
+            text = {
+                Text("${unsure.unsureSites.joinToString("、")} 查询超时或失败，${unsure.code} 是否收录还没查准。可以重试，或在 DLsite 打开。")
+            },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    hits.forEach { hit ->
-                        androidx.compose.material3.TextButton({ openSeriesHit(online, navigator, hit) }) { Text("在 ${hit.siteName} 打开") }
-                    }
+                    androidx.compose.material3.TextButton({
+                        online.dismissSeriesUnsure()
+                        openSeries(online, navigator, unsure.code)
+                    }) { Text("重试") }
+                    androidx.compose.material3.TextButton({
+                        online.dismissSeriesUnsure()
+                        runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(unsure.code)) }
+                    }) { Text("在 DLsite 打开") }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesHits() }) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesUnsure() }) { Text("取消") } },
         )
     }
     state.seriesNotFound?.let { code ->

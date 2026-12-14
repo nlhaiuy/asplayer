@@ -21,8 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +37,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
-/** 系列里的一部在某个站点找到了：asmr.one 的是 [work]，网页站点的是 [post]。 */
+/** 系列里的一部在某个站点找到了：ASMRONE 的是 [work]，网页站点的是 [post]。 */
 class SeriesHit(
     val code: String,
     val siteKey: String,
@@ -47,12 +46,49 @@ class SeriesHit(
     val post: SitePost? = null,
 )
 
+/** 三站统一的系列查找超时，不各站不同。 */
+internal const val SERIES_LOOKUP_TIMEOUT_MS = 5_000L
+
+/**
+ * 系列查找结果三分类：找到（直接跳）、三站都确定没有、没查准（超时/网络错误/解析失败）。
+ * ASMRONE 优先：查到直接跳；没有或没查准时 JPASMR 与 ASMR18 竞速，先查找到的直接跳，不弹选站框。
+ * 没查准不能当作没有：全部没找到且任一站没查准时提示查询未完成可重试，不缓存。
+ */
+sealed interface SeriesLookupResult {
+    /** 找到一部，直接跳。[cacheable] 为 false 表示 ASMRONE 没查准时网页站先找到：跳可以跳，
+     *  但不缓存这个结果，下次仍先查 ASMRONE，不把没查准锁成“ASMRONE 没有”。 */
+    data class Found(val hit: SeriesHit, val cacheable: Boolean = true) : SeriesLookupResult
+    /** 三站都确定没有。 */
+    data object NotFound : SeriesLookupResult
+    /** 全部没找到且任一站没查准；[unsureSites] 是没查准的分区名。 */
+    data class Unsure(val code: String, val unsureSites: List<String>) : SeriesLookupResult
+}
+
+/** 纯分类：竞速先找到的直接跳；都没找到时有没查准的站就是查询未完成，否则确定没有。 */
+internal fun classifySeriesRace(
+    code: String,
+    firstFound: SeriesHit?,
+    unsureSites: List<String>,
+    priorityUnsure: Boolean = false,
+): SeriesLookupResult = when {
+    firstFound != null -> SeriesLookupResult.Found(firstFound, cacheable = !priorityUnsure)
+    unsureSites.isNotEmpty() -> SeriesLookupResult.Unsure(code, unsureSites)
+    else -> SeriesLookupResult.NotFound
+}
+
+/** 只有查准的结果（找到且 ASMRONE 已查准、或确定没有）才缓存；没查准不缓存，下次重查。 */
+internal fun seriesLookupCacheable(result: SeriesLookupResult): Boolean = when (result) {
+    is SeriesLookupResult.Found -> result.cacheable
+    SeriesLookupResult.NotFound -> true
+    is SeriesLookupResult.Unsure -> false
+}
+
 /** 上次在线播放的存档：作品与所在目录。 */
 @Serializable
 private data class OnlineResumeDto(val work: OnlineWorkDto, val group: String = "")
 
 /**
- * 在线浏览的单一数据源：asmr.one 客户端、Room 列表缓存、网页站点浏览状态、
+ * 在线浏览的单一数据源：ASMRONE 客户端、Room 列表缓存、网页站点浏览状态、
  * 历史、快捷卡片封面、系列跨站查找。ViewModel 只持有界面状态并转发事件。
  */
 class OnlineRepository(
@@ -66,7 +102,7 @@ class OnlineRepository(
     private val workInfo: WorkInfoRepository,
     private val scope: CoroutineScope,
 ) {
-    /** 网页站点的浏览状态（jp、a18）；asmr.one 没有。黑白名单从设置实时读。 */
+    /** 网页站点的浏览状态（jp、a18）；ASMRONE 没有。黑白名单从设置实时读。 */
     private val browses: Map<String, SiteBrowse> =
         sites.all.associate { it.key to SiteBrowse(it, scope, store, db, hide = ::isHidden) }
 
@@ -93,7 +129,7 @@ class OnlineRepository(
         set(value) { store.onlineMode = value }
 
     var onlineSite: String
-        // 旧存档站点值异常时回退 asmr.one，避免启动恢复到不存在的站点
+        // 旧存档站点值异常时回退 ASMRONE，避免启动恢复到不存在的站点
         get() = store.onlineSite.takeIf { it == "asmr" || browses.containsKey(it) } ?: "asmr"
         set(value) { store.onlineSite = value }
 
@@ -204,13 +240,12 @@ class OnlineRepository(
 
     // ---- 系列跨站查找 ----
 
-    /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（asmr.one 有就只记它；都没有是空列表）。封面上的标记读这个。 */
+    /** 系列里每一部的“哪里能看”：RJ 号 → 收录它的站点（ASMRONE 有就只记它；都没有是空列表）。封面上的标记读这个。 */
     private val _seriesLookup = MutableStateFlow<Map<String, List<SeriesHit>>>(emptyMap())
     val seriesLookup: StateFlow<Map<String, List<SeriesHit>>> = _seriesLookup.asStateFlow()
 
     private val lookupAt = mutableMapOf<String, Long>()
-    /** 结果为 null 表示这次没查准（站点出错或超时），不缓存。 */
-    private val lookupJobs = mutableMapOf<String, Deferred<List<SeriesHit>?>>()
+    private val lookupJobs = mutableMapOf<String, Deferred<SeriesLookupResult>>()
 
 
     /** 提前查的并发上限：系列一栏只在后台查看得到的几部，不一口气全发出去。 */
@@ -219,52 +254,96 @@ class OnlineRepository(
     private companion object {
         const val FOUND_TTL_MS = 24 * 60 * 60 * 1000L
         const val MISSING_TTL_MS = 60 * 60 * 1000L
-        const val SITE_TIMEOUT_MS = 4_000L
-        const val ASMR_TIMEOUT_MS = 6_000L
     }
 
-    /** 查一部作品在哪些站点有：先 asmr.one，有就不再往下；没有才并发查各网页站点，每个站点有超时。结果缓存。 */
-    suspend fun lookupSeries(code: String): List<SeriesHit> {
-        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return emptyList()
+    private sealed interface SiteOutcome {
+        val siteName: String
+        data class Found(val hit: SeriesHit) : SiteOutcome { override val siteName = hit.siteName }
+        data class Missing(override val siteName: String) : SiteOutcome
+        data class Unsure(override val siteName: String) : SiteOutcome
+    }
+
+    /**
+     * 查一部作品先在哪个站点找到：ASMRONE 查到直接跳；确定没有或没查准时 JPASMR 与 ASMR18
+     * 并发竞速，先查找到的直接跳，不等另一站、不弹选站框，迟到结果忽略、不覆盖已缓存状态。
+     * 三站统一超时 [SERIES_LOOKUP_TIMEOUT_MS]。只有 404 算 ASMRONE 确定没有，超时/其他错误/
+     * 解析失败算没查准。缓存：找到 24 小时、确定没有 1 小时；没查准不缓存，预查同样。
+     */
+    suspend fun lookupSeries(code: String): SeriesLookupResult {
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return SeriesLookupResult.NotFound
         val now = System.currentTimeMillis()
         _seriesLookup.value[code]?.let { cached ->
             val ttl = if (cached.isEmpty()) MISSING_TTL_MS else FOUND_TTL_MS
-            if (now - (lookupAt[code] ?: 0L) < ttl) return cached
+            if (now - (lookupAt[code] ?: 0L) < ttl) {
+                return cached.firstOrNull()?.let { SeriesLookupResult.Found(it) }
+                    ?: SeriesLookupResult.NotFound
+            }
         }
         val job = lookupJobs.getOrPut(code) {
             scope.async {
-                val asmr = withContext(Dispatchers.IO) {
-                    withTimeoutOrNull(ASMR_TIMEOUT_MS) { runCatching { client.work(id) }.getOrNull() }
+                // ASMRONE 优先。阻塞式 HTTP 取消不掉：查询放独立协程，超时只放弃等待、忽略迟到结果。
+                val asmrDeferred = scope.async(Dispatchers.IO) { runCatching { client.work(id) } }
+                val asmrOutcome = withTimeoutOrNull(SERIES_LOOKUP_TIMEOUT_MS) { asmrDeferred.await() }
+                val asmr = asmrOutcome?.getOrNull()
+                if (asmr != null) {
+                    return@async SeriesLookupResult.Found(SeriesHit(code, "asmr", "ASMRONE", work = asmr))
                 }
-                if (asmr != null) return@async listOf(SeriesHit(code, "asmr", "asmr.one", work = asmr))
-                // 各站点的错误和超时只当作“这次没查到”，不缓存成“没有”，下次还会再查
-                var unsure = false
-                val found = coroutineScope {
-                    sites.all.map { site ->
-                        async {
-                            val result = withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                                runCatching { site.list(SiteQuery.Search(code), site.tabs.first(), 1).items }
-                            }
-                            if (result == null || result.isFailure) unsure = true
-                            result?.getOrNull()?.firstOrNull { it.code.equals(code, true) }
-                                ?.let { SeriesHit(code, site.key, site.name, post = it) }
+                val priorityUnsure = when {
+                    asmrOutcome == null -> true // 超时
+                    asmrOutcome.isFailure ->
+                        (asmrOutcome.exceptionOrNull() as? OnlineException)?.httpCode != 404
+                    else -> true // 成功返回 null：解析失败
+                }
+                val unsureSites = mutableListOf<String>()
+                if (priorityUnsure) unsureSites += "ASMRONE"
+                // 网页站竞速：查询放独立协程往 channel 汇结果，先找到就返回，另一站迟到结果进
+                // 缓冲 channel 后被忽略，不覆盖已跳转/已缓存状态。
+                val channel = Channel<SiteOutcome>(sites.all.size)
+                sites.all.forEach { site ->
+                    scope.launch {
+                        val outcome = try {
+                            val items = site.list(SiteQuery.Search(code), site.tabs.first(), 1).items
+                            items.firstOrNull { it.code.equals(code, true) }
+                                ?.let { SiteOutcome.Found(SeriesHit(code, site.key, site.name, post = it)) }
+                                ?: SiteOutcome.Missing(site.name)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            SiteOutcome.Unsure(site.name)
                         }
-                    }.awaitAll().filterNotNull()
+                        channel.trySend(outcome)
+                    }
                 }
-                if (found.isEmpty() && unsure) null else found
+                var firstFound: SeriesHit? = null
+                val reported = mutableSetOf<String>()
+                withTimeoutOrNull(SERIES_LOOKUP_TIMEOUT_MS) {
+                    while (reported.size < sites.all.size && firstFound == null) {
+                        when (val outcome = channel.receive()) {
+                            is SiteOutcome.Found -> { firstFound = outcome.hit; reported += outcome.siteName }
+                            is SiteOutcome.Missing -> reported += outcome.siteName
+                            is SiteOutcome.Unsure -> { unsureSites += outcome.siteName; reported += outcome.siteName }
+                        }
+                    }
+                }
+                if (firstFound == null) {
+                    // 竞速超时还没回报的站按没查准算
+                    sites.all.forEach { if (it.name !in reported) unsureSites += it.name }
+                }
+                classifySeriesRace(code, firstFound, unsureSites.toList(), priorityUnsure)
             }
         }
         return try {
             val result = job.await()
-            if (result != null) {
-                _seriesLookup.update { it + (code to result) }
+            if (seriesLookupCacheable(result)) {
+                val hits = (result as? SeriesLookupResult.Found)?.let { listOf(it.hit) }.orEmpty()
+                _seriesLookup.update { it + (code to hits) }
                 lookupAt[code] = System.currentTimeMillis()
             }
-            result.orEmpty()
+            result
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emptyList()
+            SeriesLookupResult.Unsure(code, listOf("ASMRONE"))
         } finally {
             if (job.isCompleted) lookupJobs.remove(code)
         }

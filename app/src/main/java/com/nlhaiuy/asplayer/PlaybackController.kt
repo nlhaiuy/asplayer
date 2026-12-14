@@ -58,7 +58,7 @@ data class PlaybackUiState(
     val cues: List<Cue> = emptyList(),
     val lyricOffset: Long = 0L,
     val header: AudioHeader? = null,
-    /** 当前作品在 asmr.one 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
+    /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
     val onlineSubtitles: List<Pair<String, String>>? = null,
     val message: String? = null,
 )

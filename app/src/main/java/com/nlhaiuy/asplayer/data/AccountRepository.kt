@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
- * asmr.one 账号的单一数据源：登录状态、令牌与站点地址。
+ * ASMRONE 账号的单一数据源：登录状态、令牌与站点地址。
  * 登录/退出引发的列表清理、收藏同步等副作用由 OnlineViewModel 在事件里编排。
  */
 class AccountRepository(

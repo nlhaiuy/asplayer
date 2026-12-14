@@ -212,7 +212,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
 }
 
-/** 选择字幕：本机文件，或当前作品在 asmr.one 上的字幕。 */
+/** 选择字幕：本机文件，或当前作品在 ASMRONE 上的字幕。 */
 @Composable
 private fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
@@ -227,7 +227,7 @@ private fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDi
             Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
         }
         Text(
-            "asmr.one 上的字幕",
+            "ASMRONE 上的字幕",
             Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,

@@ -158,7 +158,7 @@ private val ORDERS = listOf(
 )
 
 /**
- * asmr.one 列表页的三种形态：分区根（小分区页内切换）、搜索下钻（自带搜索词）、
+ * ASMRONE 列表页的三种形态：分区根（小分区页内切换）、搜索下钻（自带搜索词）、
  * 播放列表下钻（自带列表 id）。下钻形态不读共享的根部小分区状态，
  * 上下层同时组合时各显示各的，返回不靠状态回滚。
  */
@@ -172,19 +172,19 @@ private data class OnlineListMode(
     val isRoot: Boolean get() = sourceOverride == null
 }
 
-/** asmr.one 分区根：发现/进度/列表/历史是页内小分区。 */
+/** ASMRONE 分区根：发现/进度/列表/历史是页内小分区。 */
 @Composable
 internal fun OnlineHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, onSettings: () -> Unit) {
     OnlineScreen(online, navigator, OnlineListMode(), onSettings)
 }
 
-/** asmr.one 搜索下钻目的地。 */
+/** ASMRONE 搜索下钻目的地。 */
 @Composable
 internal fun OnlineSearchHost(online: OnlineViewModel, navigator: Navigator, key: OnlineSearchKey, onSettings: () -> Unit) {
     OnlineScreen(online, navigator, OnlineListMode("discover", key.id, key.query), onSettings)
 }
 
-/** asmr.one 播放列表下钻目的地。 */
+/** ASMRONE 播放列表下钻目的地。 */
 @Composable
 internal fun OnlinePlaylistHost(online: OnlineViewModel, navigator: Navigator, key: OnlinePlaylistKey, onSettings: () -> Unit) {
     OnlineScreen(online, navigator, OnlineListMode("playlist", playlistId = key.id, playlistLabel = key.label), onSettings)
@@ -208,7 +208,7 @@ internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key
     }
 }
 
-/** asmr.one 作品详情目的地：按 id 加载，数据不匹配才请求。 */
+/** ASMRONE 作品详情目的地：按 id 加载，数据不匹配才请求。 */
 @Composable
 internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, id: Long) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -380,7 +380,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     Box(Modifier.fillMaxSize()) {
     CollapsingListPage(collapse, { listRef }, header = {
         Header(
-            "asmr.one",
+            "ASMRONE",
             sources = online,
             navigator = navigator,
             actions = {
@@ -863,7 +863,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
-                        { Text("在 asmr.one 打开") },
+                        { Text("在 ASMRONE 打开") },
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                     )
                     DropdownMenuItem(
@@ -881,7 +881,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(work.title, onlineCoverKey(work.id)) {
                     IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 asmr.one 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ASMRONE 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -1023,7 +1023,7 @@ internal fun AccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(state.onlineHost) }
 
-    Sheet(if (state.account == null) "登录 asmr.one" else "账号", onDismiss) {
+    Sheet(if (state.account == null) "登录 ASMRONE" else "账号", onDismiss) {
         val user = state.account
         if (user != null) {
             Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))

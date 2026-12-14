@@ -38,7 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * asmr.one 作品列表的本地缓存（Room）：一个“查询键”对应一份已加载的列表，按加载顺序保存。
+ * ASMRONE 作品列表的本地缓存（Room）：一个“查询键”对应一份已加载的列表，按加载顺序保存。
  * 页面从这里读（Paging 的 PagingSource），网络只负责补数据（[OnlineMediator]），所以切回已看过的列表是即时的。
  */
 @Entity(tableName = "work", primaryKeys = ["queryKey", "workId"], indices = [Index("queryKey", "pos")])
@@ -126,7 +126,7 @@ interface WorkInfoDao {
 @Dao
 interface OnlineDao {
     // 旧缓存里同一作品可能有多行（两套数据并存期写入）：只取最早一行，
-    // 否则网格出现重复 key 直接闪退，且只在进 asmr.one 时触发
+    // 否则网格出现重复 key 直接闪退，且只在进 ASMRONE 时触发
     @Query(
         "SELECT * FROM work WHERE queryKey = :key AND pos = " +
             "(SELECT MIN(pos) FROM work AS w2 WHERE w2.queryKey = work.queryKey AND w2.workId = work.workId) ORDER BY pos"

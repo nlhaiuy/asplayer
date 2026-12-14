@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * 三套详情页（本地 WorkScreen、asmr.one OnlineWorkHost、站点 SiteWorkHost）
+ * 三套详情页（本地 WorkScreen、ASMRONE OnlineWorkHost、站点 SiteWorkHost）
  * 共用的组件：头部标题行、信息行、播放按钮、标签 chips、目录组头/目录行、
  * 空/错状态。数据源与加载逻辑保留各自；目录样式保持原散列 ListItem 风格，
  * 不容器化、无目录进度条。
@@ -141,7 +141,7 @@ internal fun DetailMetaText(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** 详情播放按钮：本地/asmr.one 整宽，站点自适应宽，样式一致。 */
+/** 详情播放按钮：本地/ASMRONE 整宽，站点自适应宽，样式一致。 */
 @Composable
 internal fun DetailPlayButton(enabled: Boolean = true, fillWidth: Boolean = true, onClick: () -> Unit) {
     Button(
@@ -197,7 +197,7 @@ internal fun DetailErrorRetry(message: String, onRetry: () -> Unit) {
 @Composable
 internal fun DetailEmptyHint(text: String) = Hint(text)
 
-/** 目录组头：组名 + 曲目数 + 折叠箭头（本地文件夹、asmr.one 文件组共用）。 */
+/** 目录组头：组名 + 曲目数 + 折叠箭头（本地文件夹、ASMRONE 文件组共用）。 */
 @Composable
 internal fun DirectoryGroupHeader(title: String, open: Boolean, onToggle: () -> Unit) {
     Row(

@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 同级，
+ * 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 同级，
  * 各自独立栈；小分区页内切换不进栈；搜索/详情/播放列表下钻压栈；
  * 四分区根部返回不弹根、不回本地（界面不注册拦截，系统直接退出）。
  */
@@ -179,7 +179,7 @@ class NavigationTest {
 
     @Test
     fun crossPartitionSeriesReturnsToOriginDetail() {
-        // 本地详情 -> asmr.one 系列作品：压当前历史栈，返回原详情，不落 asmr.one 根部
+        // 本地详情 -> ASMRONE 系列作品：压当前历史栈，返回原详情，不落 ASMRONE 根部
         val nav = navigator()
         nav.openWork("localA")
         nav.openOnlineWork(42)
@@ -189,7 +189,7 @@ class NavigationTest {
         assertEquals(WorkKey("localA"), nav.top)
         assertEquals("local", nav.topLevel)
 
-        // asmr.one 详情 -> jp 系列作品：返回 asmr.one 原详情
+        // ASMRONE 详情 -> jp 系列作品：返回 ASMRONE 原详情
         val asmr = navigator("asmr")
         asmr.openOnlineWork(7)
         asmr.openSiteWork("jp", "post9")
@@ -200,7 +200,7 @@ class NavigationTest {
 
     @Test
     fun continuousCrossPartitionPopsLayerByLayer() {
-        // 本地 -> asmr.one -> jp -> a18：逐层弹回每一层原详情
+        // 本地 -> ASMRONE -> jp -> a18：逐层弹回每一层原详情
         val nav = navigator()
         nav.openWork("localA")
         nav.openOnlineWork(42)
@@ -214,7 +214,7 @@ class NavigationTest {
         assertEquals(SiteWorkKey("jp", "post9"), nav.top)
         assertEquals(SiteWorkKey("jp", "post9"), nav.popTop())
         assertEquals(OnlineWorkKey(42), nav.top)
-        // 跨分区 asmr.one 详情内点标签同理
+        // 跨分区 ASMRONE 详情内点标签同理
         val tagSearch = nav.pushOnlineSearch("\$tag:y\$")
         assertEquals(tagSearch, nav.popTop())
         assertEquals(OnlineWorkKey(42), nav.top)

@@ -102,7 +102,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
-    // 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 同级，
+    // 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 同级，
     // 各自独立返回栈；同级切换只换显示的栈、无转场，各栈与页面保存状态保留。
     // 分区内小分区是页内状态；搜索/详情/播放列表是下钻目的地。
     // 四分区根部与小分区不注册返回拦截，系统返回直接退出。

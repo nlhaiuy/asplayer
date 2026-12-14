@@ -331,7 +331,7 @@ class Store(context: Context) {
         get() = prefs.getString("localFavorites", "[]") ?: "[]"
         set(value) = edit { it[stringPreferencesKey("localFavorites")] = value; }
 
-    /** 在线页当前的站点：asmr、jp（japaneseasmr）或 a18（asmr18.fans）。 */
+    /** 在线页当前的站点：asmr、jp（JPASMR）或 a18（ASMR18）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
         set(value) = edit { it[stringPreferencesKey("onlineSite")] = value; }
@@ -355,7 +355,7 @@ class Store(context: Context) {
         get() = prefs.getBoolean("autoUpdate", true)
         set(value) = edit { it[booleanPreferencesKey("autoUpdate")] = value; }
 
-    /** 是否停留在在线（asmr.one）模式。 */
+    /** 是否停留在在线（ASMRONE）模式。 */
     var onlineMode: Boolean
         get() = prefs.getBoolean("online", false)
         set(value) = edit { it[booleanPreferencesKey("online")] = value; }

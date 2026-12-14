@@ -42,7 +42,7 @@ internal fun Nav3Back(
 }
 
 /**
- * 四分区模型：本地音声库、asmr.one、japaneseasmr、asmr18.fans 是同级四分区，
+ * 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 是同级四分区，
  * 各自独立返回栈。分区内快捷小分区是页内状态，不进导航栈；
  * 搜索、详情、播放列表是分区内下钻目的地，压栈、逐层返回所属分区。
  * 四分区根部和小分区返回直接退出，不拦截、不回本地、不回默认小分区。
@@ -56,15 +56,15 @@ data object LibraryKey : NavKey
 @Serializable
 data class LibrarySearchKey(val query: String) : NavKey
 
-/** asmr.one 分区根：发现/进度/列表/历史小分区是页内状态，不换目的地。 */
+/** ASMRONE 分区根：发现/进度/列表/历史小分区是页内状态，不换目的地。 */
 @Serializable
 data object OnlineRootKey : NavKey
 
-/** asmr.one 搜索下钻目的地，自带搜索词；[id] 区分嵌套搜索各自的当前词。 */
+/** ASMRONE 搜索下钻目的地，自带搜索词；[id] 区分嵌套搜索各自的当前词。 */
 @Serializable
 data class OnlineSearchKey(val id: Long, val query: String) : NavKey
 
-/** asmr.one 某个播放列表下钻目的地，叠在全部列表（分区根的列表小分区）上。 */
+/** ASMRONE 某个播放列表下钻目的地，叠在全部列表（分区根的列表小分区）上。 */
 @Serializable
 data class OnlinePlaylistKey(val id: String, val label: String) : NavKey
 
@@ -80,7 +80,7 @@ data class OnlineKey(
     val search: Boolean = false,
 ) : NavKey
 
-/** 网页站点分区根（japaneseasmr / asmr18.fans 各自底栈的根）。 */
+/** 网页站点分区根（JPASMR / ASMR18 各自底栈的根）。 */
 @Serializable
 data class SiteKey(val site: String) : NavKey
 
@@ -97,7 +97,7 @@ data class SiteSearchKey(
     val termLabel: String? = null,
 ) : NavKey
 
-/** asmr.one 作品详情目的地。 */
+/** ASMRONE 作品详情目的地。 */
 @Serializable
 data class OnlineWorkKey(val id: Long) : NavKey
 
@@ -175,7 +175,7 @@ class Navigator(
 
     fun showLocal() = showTop("local")
 
-    /** 兼容旧调用：切到 asmr.one 分区。 */
+    /** 兼容旧调用：切到 ASMRONE 分区。 */
     fun showOnline() = showTop("asmr")
 
     /**
@@ -223,9 +223,9 @@ class Navigator(
         logNav("openLibrarySearch")
     }
 
-    /** asmr.one 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
+    /** ASMRONE 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
     fun pushOnlineSearch(query: String): OnlineSearchKey {
-        // 跨分区详情（本地栈里的 asmr.one 详情）点标签也压当前栈，返回弹回该详情。
+        // 跨分区详情（本地栈里的 ASMRONE 详情）点标签也压当前栈，返回弹回该详情。
         val key = OnlineSearchKey(nextSearchId++, query)
         backStack.add(key)
         logNav("pushOnlineSearch")
@@ -253,7 +253,7 @@ class Navigator(
 
     fun openOnlineWork(id: Long) {
         // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
-        // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 asmr.one 栈）。
+        // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 ASMRONE 栈）。
         backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
         backStack.add(OnlineWorkKey(id))
         logNav("openOnlineWork")

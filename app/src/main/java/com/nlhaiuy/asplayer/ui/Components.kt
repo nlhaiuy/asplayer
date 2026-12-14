@@ -220,7 +220,7 @@ internal fun RemoteImage(
  */
 @Composable
 internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri) {
-    // 详情封面常与列表封面是不同地址（asmr18 列表 img、详情 video poster），
+    // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
     var shown by remember { mutableStateOf<String?>(null) }
@@ -292,7 +292,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
 /**
  * 作品卡片（Material 3 filled card（Card）官方做法）：封面贴顶 4:3，标签叠在封面上，
  * 文字区水平 16dp、垂直 12dp；标题 titleMedium 两行、副标题 bodyMedium 一行，
- * minLines 固定行数使同排卡片等高。本地、asmr.one、网页站点三处列表共用。
+ * minLines 固定行数使同排卡片等高。本地、ASMRONE、网页站点三处列表共用。
  */
 @Composable
 internal fun WorkCard(
@@ -365,7 +365,7 @@ internal fun WorkCard(
 }
 
 /** 音声库的来源：本地和三个在线站点。 */
-internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "asmr.one", "jp" to "japaneseasmr", "a18" to "asmr18.fans")
+internal val SOURCES = listOf("local" to "本地音声库", "asmr" to "ASMRONE", "jp" to "JPASMR", "a18" to "ASMR18")
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {

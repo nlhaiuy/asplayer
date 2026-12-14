@@ -31,6 +31,7 @@ import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.data.OnlineRepository
 import com.nlhaiuy.asplayer.data.PlaybackRepository
 import com.nlhaiuy.asplayer.data.SeriesHit
+import com.nlhaiuy.asplayer.data.SeriesLookupResult
 import com.nlhaiuy.asplayer.data.Settings
 import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.SiteBrowse
@@ -54,9 +55,9 @@ import kotlinx.coroutines.withContext
  */
 data class OnlineUiState(
     val settings: Settings = Settings(),
-    /** 是否停留在在线（asmr.one/网页站点）模式。 */
+    /** 是否停留在在线（ASMRONE/网页站点）模式。 */
     val online: Boolean = false,
-    /** 在线页的站点：asmr（asmr.one）或 jp、a18。 */
+    /** 在线页的站点：asmr（ASMRONE）或 jp、a18。 */
     val site: String = "asmr",
     val account: String? = null,
     val favorites: List<Favorite> = emptyList(),
@@ -91,10 +92,10 @@ data class OnlineUiState(
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
     /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
     val seriesLoading: Set<String> = emptySet(),
-    /** 系列里的一部在多个站点都找到了：弹窗让人选去哪个。 */
-    val seriesHits: List<SeriesHit>? = null,
-    /** 系列里的一部在其他站点没找到：弹窗提示，可跳转 DLsite 作品页。 */
+    /** 系列里的一部三站都确定没有：弹窗提示，可跳转 DLsite 作品页。 */
     val seriesNotFound: String? = null,
+    /** 系列查找全部没找到且任一站没查准：弹窗说明查询未完成，可重试或去 DLsite。 */
+    val seriesUnsure: SeriesLookupResult.Unsure? = null,
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
     val pagerEpoch: Int = 0,
     val message: String? = null,
@@ -134,7 +135,7 @@ data class OnlineWorkDetail(
 
 data class OnlineTarget(val site: String, val workId: Long? = null, val postKey: String? = null)
 
-/** 一个 asmr.one 搜索下钻目的地的排序/字幕/筛选：与发现根部、其他搜索目的地互不覆盖。 */
+/** 一个 ASMRONE 搜索下钻目的地的排序/字幕/筛选：与发现根部、其他搜索目的地互不覆盖。 */
 data class OnlineSearchState(
     val order: String = "release",
     val subtitleOnly: Boolean = false,
@@ -263,7 +264,7 @@ class OnlineViewModel(
 
     // ---- 站点与来源切换 ----
 
-    /** 网页抓取站点的浏览状态；asmr.one 没有。 */
+    /** 网页抓取站点的浏览状态；ASMRONE 没有。 */
     fun browse(key: String): SiteBrowse? = onlineRepo.browse(key)
 
     fun cover(id: Long): String = onlineRepo.cover(id)
@@ -765,8 +766,9 @@ class OnlineViewModel(
     // ---- 系列跨站跳转 ----
 
     /**
-     * 打开系列里的一部：asmr.one 有就直接打开；没有才看别的站点——只有一个就直接跳过去，
-     * 有多个弹窗让人选，一个都没有就提示。查过的有缓存，提前查过的点了就是现成的。
+     * 打开系列里的一部：ASMRONE 查到直接跳；没有或没查准时 JPASMR 与 ASMR18 竞速，
+     * 先查找到的直接跳，不弹选站框；三站都确定没有才提示没有站点收录，
+     * 全部没找到且任一站没查准提示查询未完成可重试。查过的有缓存，提前查过的点了就是现成的。
      * 跳转是自然入栈：[onHit] 由界面层把详情目的地叠到当前页面上，返回逐层弹回。
      */
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
@@ -776,19 +778,19 @@ class OnlineViewModel(
         workJob?.cancel()
         workJob = viewModelScope.launch {
             if (state.seriesLookup[code] == null) setMessage("正在查找 $code …")
-            val hits = onlineRepo.lookupSeries(code)
+            val result = onlineRepo.lookupSeries(code)
             setMessage(null)
-            when (hits.size) {
-                0 -> update { it.copy(seriesNotFound = code) }
-                1 -> openSeriesHit(hits.first(), onHit)
-                else -> update { it.copy(seriesHits = hits) }
+            when (result) {
+                is SeriesLookupResult.Found -> openSeriesHit(result.hit, onHit)
+                SeriesLookupResult.NotFound -> update { it.copy(seriesNotFound = code) }
+                is SeriesLookupResult.Unsure -> update { it.copy(seriesUnsure = result) }
             }
         }
     }
 
     fun openSeriesHit(hit: SeriesHit, onHit: (SeriesHit) -> Unit) {
         if (hit.work == null && hit.post == null) return
-        update { it.copy(seriesHits = null, message = null) }
+        update { it.copy(seriesUnsure = null, message = null) }
         // 详情按 id / site+postKey 加载，不切 source：selectSource 会持久化在线站点，
         // 返回原分区后列表状态与下次启动分区都会被污染。
         if (hit.work != null) {
@@ -799,9 +801,9 @@ class OnlineViewModel(
         onHit(hit)
     }
 
-    fun dismissSeriesHits() = update { it.copy(seriesHits = null) }
-
     fun dismissSeriesNotFound() = update { it.copy(seriesNotFound = null) }
+
+    fun dismissSeriesUnsure() = update { it.copy(seriesUnsure = null) }
 
     /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
     fun openOnlineFromTrack(uri: String): OnlineTarget? {

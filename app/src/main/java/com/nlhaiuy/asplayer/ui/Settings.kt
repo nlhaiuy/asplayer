@@ -151,7 +151,7 @@ private fun FilterWordsRows(online: OnlineViewModel) {
                     "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团匹配，普通关键词匹配标题、编号、社团、声优和标签。" +
                         (if (isBlock) "命中黑名单的作品不出现在各在线站点的发现和搜索列表里（自己收藏、看过的不受影响）。"
                         else "命中白名单的作品一律保留，比如黑名单里有 \$tag:A\$，白名单里有 \$tag:B\$，同时带 A、B 的作品仍会显示。") +
-                        "\n黑白名单会同步到登录的 asmr.one 账号。",
+                        "\n黑白名单会同步到登录的 ASMRONE 账号。",
                     Modifier.padding(top = 8.dp),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
