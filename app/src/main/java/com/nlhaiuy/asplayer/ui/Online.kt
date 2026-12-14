@@ -857,6 +857,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     Page(
         work.code,
         onBack = { navigator.popTop() },
+        titleStyle = MaterialTheme.typography.titleLarge,
         listState = listState,
         actions = {
             Box {

@@ -579,6 +579,7 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
 internal fun Header(
     title: String,
     onBack: (() -> Unit)? = null,
+    titleStyle: androidx.compose.ui.text.TextStyle? = null,
     actions: @Composable RowScope.() -> Unit = {},
     sources: com.nlhaiuy.asplayer.OnlineViewModel? = null,
     navigator: Navigator? = null,
@@ -596,7 +597,7 @@ internal fun Header(
                     Text(
                         title,
                         Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = titleStyle ?: MaterialTheme.typography.headlineSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -616,6 +617,7 @@ internal fun Header(
 internal fun Page(
     title: String,
     onBack: (() -> Unit)? = null,
+    titleStyle: androidx.compose.ui.text.TextStyle? = null,
     actions: @Composable RowScope.() -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
@@ -623,7 +625,7 @@ internal fun Page(
     content: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Header(title, onBack, actions)
+        Header(title, onBack, titleStyle, actions)
         val list: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize(),

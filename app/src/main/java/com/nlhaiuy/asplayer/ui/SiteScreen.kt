@@ -377,6 +377,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     Page(
         post.code ?: browse.site.name,
         onBack = { navigator.popTop() },
+        titleStyle = MaterialTheme.typography.titleLarge,
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
