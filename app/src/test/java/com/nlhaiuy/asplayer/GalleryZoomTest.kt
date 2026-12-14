@@ -6,6 +6,7 @@ import com.nlhaiuy.asplayer.ui.doubleTapShouldReset
 import com.nlhaiuy.asplayer.ui.doubleTapZoomByFactor
 import com.nlhaiuy.asplayer.ui.initialScaleFactor
 import com.nlhaiuy.asplayer.ui.maxZoomFactorForInitialScale
+import com.nlhaiuy.asplayer.ui.shouldResetZoomOnPageChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,5 +71,15 @@ class GalleryZoomTest {
         assertEquals(1f, initialScaleFactor(0f, 0f), 0.001f)
         assertEquals(5f, maxZoomFactorForInitialScale(0f), 0.001f)
         assertEquals(5f, maxZoomFactorForInitialScale(Float.NaN), 0.001f)
+    }
+
+    @Test
+    fun nonSettledPageResetsZoom() {
+        // Telephoto 状态是 rememberSaveable，不重置的话翻走再翻回仍是
+        // 放大状态，平移锁住翻页。当前页不重置，相邻/离开的页重置。
+        assertFalse(shouldResetZoomOnPageChange(settledPage = 2, page = 2))
+        assertTrue(shouldResetZoomOnPageChange(settledPage = 2, page = 1))
+        assertTrue(shouldResetZoomOnPageChange(settledPage = 2, page = 3))
+        assertTrue(shouldResetZoomOnPageChange(settledPage = 0, page = 1))
     }
 }

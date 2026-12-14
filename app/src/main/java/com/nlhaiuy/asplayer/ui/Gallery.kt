@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -52,8 +55,18 @@ internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
         title = "${pager.currentPage + 1} / ${urls.size}",
         titleStyle = MaterialTheme.typography.labelLarge,
     ) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { page ->
-            ZoomableImage(urls[page.coerceIn(0, urls.lastIndex)])
+        // beyondViewportPageCount = 1 与 Telephoto 官方示例一致：相邻页保持
+        // 组合，翻页时图片已就绪，非当前页的缩放重置也能及时执行。
+        HorizontalPager(
+            pager,
+            Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+            key = { it },
+        ) { page ->
+            ZoomableImage(
+                urls[page.coerceIn(0, urls.lastIndex)],
+                isActivePage = !shouldResetZoomOnPageChange(pager.settledPage, page),
+            )
         }
     }
 }
@@ -104,16 +117,28 @@ internal fun maxZoomFactorForInitialScale(initialScale: Float): Float {
     return MAX_ZOOM_FACTOR * scale
 }
 
+/**
+ * 非当前页是否应重置缩放。Telephoto 的 rememberZoomableState 是
+ * rememberSaveable，页面离开组合时缩放/平移会被保存、翻回时恢复；
+ * 官方 Recipes 明确要求 Pager 里对非当前页 resetZoom，否则翻回的图
+ * 仍是放大状态、平移手势锁住翻页，左右滑动异常。
+ */
+internal fun shouldResetZoomOnPageChange(settledPage: Int, page: Int): Boolean =
+    settledPage != page
+
 @Composable
-private fun ZoomableImage(url: String) {
-    // 缩放/平移交给 Telephoto：捏合以手势中心缩放、平移带边界橡皮筋回弹，
-    // 未放大时单指拖动让给 Pager 翻页（组件与嵌套滚动协作）。
+private fun ZoomableImage(url: String, isActivePage: Boolean) {
+    // 缩放/平移交给 Telephoto：捏合以手势中心缩放、平移带边界橡皮筋回弹。
+    // 与 Pager 的手势仲裁在库内：能平移时图片消费拖动，到边缘后让给
+    // Pager 翻页，未放大时单指拖动直接翻页，不需要开关 userScrollEnabled。
     // 倍数都以适配后大小为基准（见 DOUBLE_TAP_ZOOM_FACTOR 注释）：捏合上限
     // 用 DynamicZoomSpec 按初始适配倍数换算成库的绝对倍数，双击用 zoomBy
     // 按当前 userZoom 换算，已放大判定读 scaleMetadata.userZoom。
     // 动画用组件默认规格。
-    val zoomableState = rememberZoomableState(
-        zoomSpec = DynamicZoomSpec { inputs ->
+    // DynamicZoomSpec 与 ImageRequest 必须 remember 住：每次重组新建实例会
+    // 让库的 dynamicZoomSpec 状态逐次失效、图片请求逐次重建。
+    val zoomSpec = remember {
+        DynamicZoomSpec { inputs ->
             val initialScale = initialScaleFactor(
                 scaledMaxDimension = inputs.scaledContentBounds.size.maxDimension,
                 unscaledMaxDimension = inputs.unscaledContentSize.maxDimension,
@@ -122,13 +147,24 @@ private fun ZoomableImage(url: String) {
                 maxZoomFactor = maxZoomFactorForInitialScale(initialScale),
                 overzoomEffect = OverzoomEffect.RubberBanding,
             )
-        },
-    )
-    ZoomableAsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+        }
+    }
+    val zoomableState = rememberZoomableState(zoomSpec = zoomSpec)
+    if (!isActivePage) {
+        // 官方接法：页离开当前位立即无动画重置，翻回时是未放大状态。
+        LaunchedEffect(Unit) {
+            zoomableState.resetZoom(animationSpec = SnapSpec())
+        }
+    }
+    val context = LocalContext.current
+    val request = remember(url, context) {
+        ImageRequest.Builder(context)
             .data(url)
             .crossfade(true)
-            .build(),
+            .build()
+    }
+    ZoomableAsyncImage(
+        model = request,
         contentDescription = null,
         state = rememberZoomableImageState(zoomableState),
         modifier = Modifier.fillMaxSize(),
