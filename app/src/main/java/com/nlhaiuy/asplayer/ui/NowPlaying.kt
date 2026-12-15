@@ -46,11 +46,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.layout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -126,6 +127,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -212,6 +214,7 @@ private val PressedCornerRadius = 8.dp      // SonaComponentStyle.PressedCornerR
 @Composable
 fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit, onOpenWork: (String) -> Unit, onOpenOnline: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val track = state.track ?: return
     val work = library.workOf(track.uri)
@@ -246,7 +249,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             // 栏内按钮即自身触摸目标，不让 Material 再撑出 keyline（Sona 同做法）
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides BarButtonSize) {
                 Column(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).navigationBarsPadding()
                         .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
                 ) {
                     val header: @Composable (Modifier) -> Unit = { modifier ->
@@ -291,10 +294,12 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         Spacer(Modifier.height(SectionGap))
                         // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）；
                         // 预览行恢复默认最小触摸目标，不用栏按钮的 44（Sona 同做法）
-                        CompositionLocalProvider(
-                            LocalMinimumInteractiveComponentSize provides defaultTouchTarget,
-                        ) {
-                            LyricsPreview(playback, track.uri, scrubProvider = { scrubMs }) { lyrics = true }
+                        if (libraryState.settings.showsLyricsPreview) {
+                            CompositionLocalProvider(
+                                LocalMinimumInteractiveComponentSize provides defaultTouchTarget,
+                            ) {
+                                LyricsPreview(playback, track.uri, scrubProvider = { scrubMs }) { lyrics = true }
+                            }
                         }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
@@ -315,7 +320,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         LyricsSheetTransition(isOpen = lyrics) {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides BarButtonSize) {
                 Column(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).navigationBarsPadding()
                         .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                         .padding(bottom = LyricsSheetFootMargin),
                 ) {
@@ -353,6 +358,9 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         Panel.NONE -> Unit
         Panel.OPTIONS -> OptionsSheet(
             playback,
+            trackUri = track.uri,
+            onQueue = { lyrics = false; panel = Panel.QUEUE },
+            onSleep = { panel = Panel.SLEEP },
             onOpenWork = if (isOnline) { { close(); onOpenOnline() } }
             else work?.let { item -> { close(); onOpenWork(item.key) } },
             onSound = { panel = Panel.SOUND },
@@ -384,13 +392,25 @@ private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable () -> Un
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "lyricsSheetTransition",
     )
-    if (!isOpen && progress <= 0.001f) return
+    // keepsReady（Sona 同机制）：关闭时内容常驻组合、只测量不放置，
+    // 打开即在当前句、无首帧布局，手动浏览位置跨开关保留
+    val shown = isOpen || progress > 0.001f
     Box(
         Modifier.fillMaxSize()
             .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
             .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progress.coerceIn(0f, 1f))) }
-            // 不让点按穿透到下层播放器
-            .pointerInput(Unit) { detectTapGestures { } },
+            // 不让点按穿透到下层播放器；未处理指针在 Final pass 全部消费（Sona 同）
+            .pointerInput(shown) {
+                if (shown) awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .then(if (shown) Modifier else Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {}
+            }),
     ) {
         Box(
             Modifier.fillMaxSize()
@@ -552,7 +572,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             Crossfade(targetState = track.title, label = "title") { title ->
                 FadingMarquee(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = PlayerFontFamily, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = content,
                     modifier = Modifier.fillMaxWidth().copyable(title),
                 )
@@ -561,7 +581,6 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             FadingMarquee(
                 text = voices,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = PlayerFontFamily,
                     fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
                 ),
                 color = content.copy(alpha = SECONDARY_ALPHA),
@@ -756,7 +775,22 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, scrubPr
             }
             SubtitleState.NONE -> Text(
                 "暂无歌词",
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = PlayerFontFamily),
+                style = MaterialTheme.typography.bodyLarge,
+                color = content.copy(alpha = PREVIEW_ALPHA),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset),
+            )
+            SubtitleState.PLAIN -> Text(
+                // 纯文本：第一行静态显示、alpha 0.56、单行省略（Sona LyricsPreview 纯文本分支）
+                playbackState.plainLines.firstOrNull { it.isNotBlank() }.orEmpty(),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = PREVIEW_TEXT_SIZE.sp,
+                    lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.Bold,
+                    textMotion = TextMotion.Animated,
+                ),
                 color = content.copy(alpha = PREVIEW_ALPHA),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -848,7 +882,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
         // 字幕全为空行时与无歌词同表现，不留空白槽位（Sona entries 空走 not found）
         Text(
             "暂无歌词",
-            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = PlayerFontFamily),
+            style = MaterialTheme.typography.bodyLarge,
             color = content.copy(alpha = PREVIEW_ALPHA),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -885,7 +919,6 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     }
     val lineHeightPx = with(LocalDensity.current) { lineHeight.toPx() }
     val textStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontFamily = PlayerFontFamily,
         fontSize = PREVIEW_TEXT_SIZE.sp,
         lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
         letterSpacing = 0.sp,
@@ -1083,9 +1116,19 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onSc
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // seek 落定保持（Sona 同机制）：松手后保留目标位置，直到播放位置追上（容差 1500ms）
+    var settling by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(settling, state.positionMs) {
+        val target = settling
+        if (target != null && abs(state.positionMs - target) <= 1500L) {
+            settling = null
+            onScrub(null)
+        }
+    }
     val showsTotal = libraryState.settings.showsTotalDuration
     val duration = state.durationMs.coerceAtLeast(1)
-    val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val fraction = dragging ?: settling?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
+        ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
     val content = MaterialTheme.colorScheme.onBackground
     val timeStyle = MaterialTheme.typography.labelMedium.copy(
@@ -1100,15 +1143,19 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onSc
             wavy = state.playing && dragging == null,
             sona = true,
             activeColor = MaterialTheme.colorScheme.secondary,
-            onChange = { dragging = it; onDragging(true); onScrub((it * duration).toLong()) },
+            onChange = { dragging = it; settling = null; onDragging(true); onScrub((it * duration).toLong()) },
             onFinished = {
                 onDragging(false)
-                onScrub(null)
                 dragging?.let {
                     if (playbackState.playerState.durationMs > 0) {
-                        playback.seekTo((it * playbackState.playerState.durationMs).toLong())
+                        val target = (it * playbackState.playerState.durationMs).toLong()
+                        settling = target
+                        onScrub(target)
+                        playback.seekTo(target)
+                    } else {
+                        onScrub(null)
                     }
-                }
+                } ?: onScrub(null)
                 dragging = null
             },
         )
@@ -1119,16 +1166,35 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onSc
         ) {
             Text(TextRules.time(shown), style = timeStyle, color = content, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            Text(
-                if (showsTotal) TextRules.time(state.durationMs)
-                else "−" + TextRules.time(state.durationMs - shown),
-                style = timeStyle,
-                color = content.copy(alpha = SECONDARY_ALPHA),
-                maxLines = 1,
-                modifier = Modifier.clickable(
-                    onClickLabel = if (showsTotal) "显示剩余时间" else "显示总时长",
-                ) { library.updateSettings { it.copy(showsTotalDuration = !showsTotal) } },
-            )
+            if (state.durationMs > 0) {
+                // 按压区外扩 6dp 不占位、8dp 圆角裁剪涟漪（Sona PlayerTimes 同规格）
+                Text(
+                    if (showsTotal) TextRules.time(state.durationMs)
+                    else "−" + TextRules.time(state.durationMs - shown),
+                    style = timeStyle,
+                    color = content.copy(alpha = SECONDARY_ALPHA),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .layout { measurable, constraints ->
+                            val outset = 6.dp.roundToPx()
+                            val placeable = measurable.measure(
+                                constraints.copy(
+                                    maxWidth = constraints.maxWidth + outset * 2,
+                                    maxHeight = constraints.maxHeight + outset * 2,
+                                ),
+                            )
+                            layout(
+                                (placeable.width - outset * 2).coerceAtLeast(0),
+                                (placeable.height - outset * 2).coerceAtLeast(0),
+                            ) { placeable.place(-outset, -outset) }
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            onClickLabel = if (showsTotal) "显示剩余时间" else "显示总时长",
+                        ) { library.updateSettings { it.copy(showsTotalDuration = !showsTotal) } }
+                        .padding(6.dp),
+                )
+            }
         }
     }
 }
@@ -1406,7 +1472,7 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarButton(Icons.Rounded.KeyboardArrowDown, "关闭歌词", content, onClick = onClose)
-        Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp)
+        Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp, sonaPlaceholder = true)
         Column(
             Modifier.weight(1f).padding(start = 12.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp),

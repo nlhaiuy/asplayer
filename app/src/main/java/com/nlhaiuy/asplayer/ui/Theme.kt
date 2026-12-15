@@ -26,15 +26,44 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nlhaiuy.asplayer.data.ThemeMode
 
-/** 官方默认 type scale：字号/字重/行高/字距全部用 Material 3 令牌，不做自定义收紧。 */
-private val typography = Typography()
+/**
+ * 全应用字体（Sona typographyFor 同构）：官方默认 type scale 为基底，
+ * 15 个基础令牌 + 15 个 emphasized 令牌逐个只换 fontFamily，
+ * 字号/行高/字距/字重全部保持 Material 3 默认。汉字不在 Bricolage 内，
+ * 走系统回退，与 Sona 相同。
+ */
+private fun typographyFor(fontFamily: FontFamily): Typography {
+    val base = Typography()
+    fun TextStyle.f() = copy(fontFamily = fontFamily)
+    return Typography(
+        displayLarge = base.displayLarge.f(), displayMedium = base.displayMedium.f(), displaySmall = base.displaySmall.f(),
+        headlineLarge = base.headlineLarge.f(), headlineMedium = base.headlineMedium.f(), headlineSmall = base.headlineSmall.f(),
+        titleLarge = base.titleLarge.f(), titleMedium = base.titleMedium.f(), titleSmall = base.titleSmall.f(),
+        bodyLarge = base.bodyLarge.f(), bodyMedium = base.bodyMedium.f(), bodySmall = base.bodySmall.f(),
+        labelLarge = base.labelLarge.f(), labelMedium = base.labelMedium.f(), labelSmall = base.labelSmall.f(),
+        displayLargeEmphasized = base.displayLargeEmphasized.f(),
+        displayMediumEmphasized = base.displayMediumEmphasized.f(),
+        displaySmallEmphasized = base.displaySmallEmphasized.f(),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.f(),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.f(),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.f(),
+        titleLargeEmphasized = base.titleLargeEmphasized.f(),
+        titleMediumEmphasized = base.titleMediumEmphasized.f(),
+        titleSmallEmphasized = base.titleSmallEmphasized.f(),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.f(),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.f(),
+        bodySmallEmphasized = base.bodySmallEmphasized.f(),
+        labelLargeEmphasized = base.labelLargeEmphasized.f(),
+        labelMediumEmphasized = base.labelMediumEmphasized.f(),
+        labelSmallEmphasized = base.labelSmallEmphasized.f(),
+    )
+}
 
 /**
- * 播放器标题/声优/歌词字体（Sona 默认字体 Bricolage Grotesque，OFL-1.1，
+ * 全应用字体（Sona 默认字体 Bricolage Grotesque，OFL-1.1，
  * 取自官方仓库 ateliertriay/bricolage 的静态字重，与 Sona 打包文件哈希一致）。
- * Sona 全应用 typography 都换此字体；asplayer 只用于播放器标题区与歌词，
- * 其余界面保持系统字体。汉字不在此字体内，走系统回退——回退链与 Sona 相同，
- * 标题与歌手名的视觉间距因此与 Sona 一致。
+ * Sona 全应用 typography 都换此字体，asplayer 同此；汉字不在此字体内，
+ * 走系统回退——回退链与 Sona 相同。
  */
 internal val PlayerFontFamily = FontFamily(
     Font(R.font.bricolage_grotesque_regular, FontWeight.Normal),
@@ -60,6 +89,21 @@ private fun Typography.scaled(factor: Float): Typography {
         titleLarge = titleLarge.s(), titleMedium = titleMedium.s(), titleSmall = titleSmall.s(),
         bodyLarge = bodyLarge.s(), bodyMedium = bodyMedium.s(), bodySmall = bodySmall.s(),
         labelLarge = labelLarge.s(), labelMedium = labelMedium.s(), labelSmall = labelSmall.s(),
+        displayLargeEmphasized = displayLargeEmphasized.s(),
+        displayMediumEmphasized = displayMediumEmphasized.s(),
+        displaySmallEmphasized = displaySmallEmphasized.s(),
+        headlineLargeEmphasized = headlineLargeEmphasized.s(),
+        headlineMediumEmphasized = headlineMediumEmphasized.s(),
+        headlineSmallEmphasized = headlineSmallEmphasized.s(),
+        titleLargeEmphasized = titleLargeEmphasized.s(),
+        titleMediumEmphasized = titleMediumEmphasized.s(),
+        titleSmallEmphasized = titleSmallEmphasized.s(),
+        bodyLargeEmphasized = bodyLargeEmphasized.s(),
+        bodyMediumEmphasized = bodyMediumEmphasized.s(),
+        bodySmallEmphasized = bodySmallEmphasized.s(),
+        labelLargeEmphasized = labelLargeEmphasized.s(),
+        labelMediumEmphasized = labelMediumEmphasized.s(),
+        labelSmallEmphasized = labelSmallEmphasized.s(),
     )
 }
 
@@ -128,7 +172,7 @@ fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> 
     MaterialExpressiveTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
-        typography = typography.scaled(fontScale),
+        typography = typographyFor(PlayerFontFamily).scaled(fontScale),
         content = content,
     )
 }

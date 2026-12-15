@@ -81,6 +81,9 @@ private fun Chips(content: @Composable () -> Unit) {
 @Composable
 internal fun OptionsSheet(
     playback: PlaybackViewModel,
+    trackUri: String? = null,
+    onQueue: () -> Unit = {},
+    onSleep: () -> Unit = {},
     onOpenWork: (() -> Unit)?,
     onSound: () -> Unit,
     onInfo: () -> Unit = {},
@@ -90,7 +93,15 @@ internal fun OptionsSheet(
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
     val setFloating = rememberFloatingToggle(playback)
+    // 菜单绑定打开时的曲目，换曲自动关闭（Sona 歌词菜单同机制）
+    LaunchedEffect(playbackState.playerState.track?.uri) {
+        val current = playbackState.playerState.track?.uri
+        if (trackUri != null && current != null && current != trackUri) onDismiss()
+    }
     Sheet("更多", onDismiss) {
+        // 歌词页盖住底栏，队列/定时入口补进菜单（Sona 歌词菜单同两行）
+        SettingRow("播放列表", padding = 0.dp, onClick = onQueue)
+        SettingRow("定时关闭", padding = 0.dp, onClick = onSleep)
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
         // 两版一致：标题行只留更多，悬浮歌词开关收进这里
         SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
@@ -226,6 +237,7 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
                 is SleepMode.After ->
                     "剩余 ${TextRules.time(current.deadlineElapsedMs - SystemClock.elapsedRealtime())}"
             },
+            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.primary,
         )
         Chips {

@@ -59,6 +59,8 @@ data class PlaybackUiState(
     val playerState: PlayerState = PlayerState(),
     val queue: List<String> = emptyList(),
     val cues: List<Cue> = emptyList(),
+    /** 纯文本歌词行（无时间轴，与 cues 互斥；Sona plain lyrics）。 */
+    val plainLines: List<String> = emptyList(),
     /** 字幕状态：读取中（预览行微光占位）/ 无字幕（显示「暂无歌词」）/ 已就绪。 */
     val subtitleState: SubtitleState = SubtitleState.LOADING,
     val lyricOffset: Long = 0L,
@@ -68,7 +70,7 @@ data class PlaybackUiState(
     val message: String? = null,
 )
 /** 当前曲目字幕的加载状态，区分「还在读」与「确认没有」，预览行与歌词页据此显示。 */
-enum class SubtitleState { LOADING, NONE, READY }
+enum class SubtitleState { LOADING, NONE, READY, PLAIN }
 
 class PlaybackController(
     private val app: Application,
@@ -234,6 +236,7 @@ class PlaybackController(
         _uiState.update {
             it.copy(
                 cues = emptyList(),
+                plainLines = emptyList(),
                 subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
                 lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
             )
@@ -241,13 +244,24 @@ class PlaybackController(
         if (source == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
+                scanner.readText(app, source.first)?.let { Subtitles.parseContent(source.second, it) }
+                    ?: Subtitles.Content.Empty
             }
             if (key == subtitleKey) _uiState.update {
-                it.copy(
-                    cues = loaded,
-                    subtitleState = if (loaded.isEmpty()) SubtitleState.NONE else SubtitleState.READY,
-                )
+                when (loaded) {
+                    is Subtitles.Content.Synced -> it.copy(
+                        cues = loaded.cues, plainLines = emptyList(),
+                        subtitleState = SubtitleState.READY,
+                    )
+                    is Subtitles.Content.Plain -> it.copy(
+                        cues = emptyList(), plainLines = loaded.lines,
+                        subtitleState = SubtitleState.PLAIN,
+                    )
+                    Subtitles.Content.Empty -> it.copy(
+                        cues = emptyList(), plainLines = emptyList(),
+                        subtitleState = SubtitleState.NONE,
+                    )
+                }
             }
         }
     }

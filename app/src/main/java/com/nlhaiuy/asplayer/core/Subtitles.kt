@@ -33,6 +33,61 @@ object Subtitles {
         else -> parseTimed(content)
     }
 
+    /** 字幕内容形态：同步（含逐字）/ 纯文本（无时间轴，Sona plain lyrics）/ 空。 */
+    sealed interface Content {
+        data class Synced(val cues: List<Cue>) : Content
+        data class Plain(val lines: List<String>) : Content
+        data object Empty : Content
+    }
+
+    /**
+     * 按内容判定形态（Sona 同机制）：同步解析非空即同步（混合文件无时间戳行丢弃）；
+     * 为空且有可展示文本行即纯文本。ASS 不回退纯文本（结构行会泄漏）；
+     * LRC 过滤信息标签，VTT/SRT 过滤头/块/序号行。
+     */
+    fun parseContent(fileName: String, content: String): Content {
+        val cues = parse(fileName, content)
+        if (cues.isNotEmpty()) return Content.Synced(cues)
+        val lower = fileName.lowercase()
+        if (lower.endsWith(".ass") || lower.endsWith(".ssa") || isAss(content)) return Content.Empty
+        val plain = plainLines(fileName, content)
+        return if (plain.isEmpty()) Content.Empty else Content.Plain(plain)
+    }
+
+    private val lrcInfoTag = Regex(
+        """^\[(ti|ar|al|by|offset|length|re|ve|au|id|hash|sign|qq|total|language)\s*:.*\]$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun plainLines(fileName: String, content: String): List<String> {
+        val lower = fileName.lowercase()
+        val raw = lines(content).map { it.trim() }
+        val filtered = when {
+            lower.endsWith(".lrc") ->
+                raw.filterNot { lrcInfoTag.matches(it) || lrcStamp.containsMatchIn(it) }
+            lower.endsWith(".vtt") || lower.endsWith(".srt") -> {
+                val out = mutableListOf<String>()
+                var inBlock = false
+                for (line in raw) {
+                    when {
+                        line.startsWith("WEBVTT", ignoreCase = true) -> Unit
+                        line.isEmpty() -> inBlock = false
+                        line.startsWith("NOTE", ignoreCase = true) ||
+                            line.startsWith("STYLE", ignoreCase = true) ||
+                            line.startsWith("REGION", ignoreCase = true) -> inBlock = true
+                        inBlock -> Unit
+                        line.all { it.isDigit() } -> Unit
+                        timing.containsMatchIn(line) -> Unit
+                        else -> out += unescape(line.replace(tag, "")).trim()
+                    }
+                }
+                out
+            }
+            else -> raw
+        }
+        return filtered.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
     private fun lines(content: String) =
         content.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n').split('\n')
 

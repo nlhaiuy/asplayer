@@ -84,6 +84,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
@@ -270,16 +271,25 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
+fun Cover(
+    uri: String?,
+    modifier: Modifier,
+    corner: Dp = 16.dp,
+    scale: ContentScale = ContentScale.Crop,
+    sonaPlaceholder: Boolean = false,
+) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
+        modifier.clip(RoundedCornerShape(corner)).background(
+            if (sonaPlaceholder) MaterialTheme.colorScheme.surfaceContainer
+            else MaterialTheme.colorScheme.secondaryContainer,
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.Headphones,
+            if (sonaPlaceholder) Icons.Rounded.Album else Icons.Rounded.Headphones,
             null,
-            Modifier.fillMaxSize(0.42f),
+            Modifier.fillMaxSize(if (sonaPlaceholder) 0.5f else 0.42f),
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {
@@ -809,10 +819,10 @@ internal fun ValueSlider(
         label = "wave",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    // 只在播放时逐帧推进，暂停后不占用刷新
-    LaunchedEffect(wavy) {
+    // Sona 相位常转（暂停/拖动只压平振幅）；非 Sona 滑块只在播放时推进
+    LaunchedEffect(wavy, sona) {
         var last = 0L
-        while (wavy) {
+        while (wavy || sona) {
             withFrameNanos { now ->
                 if (last != 0L) phase = (phase + (now - last) / ((if (sona) SONA_WAVE_PERIOD_SECONDS else WAVE_PERIOD_SECONDS) * 1_000_000_000f)) % 1f
                 last = now
@@ -838,25 +848,53 @@ internal fun ValueSlider(
         track = {
             Canvas(Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp)) {
                 val stroke = 4.dp.toPx()
-                val gap = if (sona) 6.dp.toPx() else 9.dp.toPx()  // Sona PlayerSeekThumbGap=6
                 val middle = size.height / 2
-                val x = size.width * value.coerceIn(0f, 1f)
-                val end = x - gap
-                if (end > 0f) {
-                    val height = 3.dp.toPx() * amplitude
-                    val length = 28.dp.toPx()
-                    val path = Path()
-                    var at = 0f
-                    while (true) {
-                        val y = middle + height * sin((at / length - phase) * 2f * PI.toFloat())
-                        if (at == 0f) path.moveTo(at, y) else path.lineTo(at, y)
-                        if (at >= end) break
-                        at = (at + 2f).coerceAtMost(end)
+                if (sona) {
+                    // Sona SquigglySlider 几何：拇指中心 2+(W-4)×fraction（拇指宽内缩），
+                    // 轨道与拇指边缘留 6（中心净空 8），已播 0→中心-8、未播 中心+10→W-2，波浪起于 x=2
+                    val inset = 2.dp.toPx()
+                    val center = inset + (size.width - inset * 2) * value.coerceIn(0f, 1f)
+                    val end = center - 8.dp.toPx()
+                    if (end > inset) {
+                        val height = 3.dp.toPx() * amplitude
+                        val length = 28.dp.toPx()
+                        val path = Path()
+                        var at = inset
+                        while (true) {
+                            val y = middle + height * sin(((at - inset) / length - phase) * 2f * PI.toFloat())
+                            if (at == inset) path.moveTo(at, y) else path.lineTo(at, y)
+                            if (at >= end) break
+                            at = (at + 2f).coerceAtMost(end)
+                        }
+                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
                     }
-                    drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
-                }
-                if (x + gap < size.width) {
-                    drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
+                    val restStart = center + 10.dp.toPx()
+                    if (restStart < size.width - inset) {
+                        drawLine(
+                            inactive, Offset(restStart, middle),
+                            Offset(size.width - inset, middle), stroke, StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    val gap = 9.dp.toPx()
+                    val x = size.width * value.coerceIn(0f, 1f)
+                    val end = x - gap
+                    if (end > 0f) {
+                        val height = 3.dp.toPx() * amplitude
+                        val length = 28.dp.toPx()
+                        val path = Path()
+                        var at = 0f
+                        while (true) {
+                            val y = middle + height * sin((at / length - phase) * 2f * PI.toFloat())
+                            if (at == 0f) path.moveTo(at, y) else path.lineTo(at, y)
+                            if (at >= end) break
+                            at = (at + 2f).coerceAtMost(end)
+                        }
+                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                    }
+                    if (x + gap < size.width) {
+                        drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
+                    }
                 }
             }
         },

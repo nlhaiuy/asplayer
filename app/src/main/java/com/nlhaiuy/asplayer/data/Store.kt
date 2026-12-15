@@ -55,8 +55,10 @@ data class Settings(
     val hiRes: Boolean = true,
     val resume: Boolean = true,
     val rewindSeconds: Int = 3,
-    val keepScreenOn: Boolean = false,
-    val lyricSize: Int = 22,
+    val keepScreenOn: Boolean = true,
+    val lyricSize: Int = 26,
+    /** 播放器标题下歌词预览行（Sona showsLyricsPreview，默认开）。 */
+    val showsLyricsPreview: Boolean = true,
     val autoScan: Boolean = true,
     val onlineInfo: Boolean = true,
     val infoLocale: String = "zh_CN",
@@ -159,7 +161,8 @@ class Store(context: Context) {
                 resume = d.resume,
                 rewindSeconds = d.rewindSeconds,
                 keepScreenOn = prefs.getBoolean("screenOn", d.keepScreenOn),
-                lyricSize = prefs.getInt("lyricSize", d.lyricSize),
+                lyricSize = prefs.getInt("lyricSizeV2", d.lyricSize).coerceIn(16, 36),
+                showsLyricsPreview = prefs.getBoolean("showsLyricsPreview", d.showsLyricsPreview),
                 autoScan = d.autoScan,
                 onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
@@ -178,7 +181,8 @@ class Store(context: Context) {
             it[booleanPreferencesKey("resume")] = v.resume
             it[intPreferencesKey("rewind")] = v.rewindSeconds
             it[booleanPreferencesKey("screenOn")] = v.keepScreenOn
-            it[intPreferencesKey("lyricSize")] = v.lyricSize
+            it[intPreferencesKey("lyricSizeV2")] = v.lyricSize
+            it[booleanPreferencesKey("showsLyricsPreview")] = v.showsLyricsPreview
             it[booleanPreferencesKey("autoScan")] = v.autoScan
             it[booleanPreferencesKey("onlineCovers")] = v.onlineInfo
             it[stringPreferencesKey("infoLocale")] = v.infoLocale

@@ -461,7 +461,7 @@ private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
         leading = {
             Text(
                 TextRules.time(chapter.startSeconds * 1000L),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.primary,
             )
         },

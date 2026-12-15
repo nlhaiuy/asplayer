@@ -8,6 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -89,12 +92,24 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
                     library.updateSettings { it.copy(fontScale = v) }
                 }
-                PickRow(
-                    "歌词字号",
-                    listOf(18, 22, 28),
-                    settings.lyricSize,
-                    { if (it == 18) "小" else if (it == 22) "中" else "大" },
-                ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
+                // 歌词字号滑杆 16–36sp、1sp 步进、默认 26（Sona LyricsSettings 同规格）
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("歌词字号", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Text("${settings.lyricSize} sp", color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = settings.lyricSize.toFloat(),
+                        onValueChange = { v ->
+                            library.updateSettings { it.copy(lyricSize = v.toInt().coerceIn(16, 36)) }
+                        },
+                        valueRange = 16f..36f,
+                        steps = 19,
+                    )
+                }
+                SwitchRow("歌词预览", settings.showsLyricsPreview, detail = "在标题下方显示当前歌词行") { v ->
+                    library.updateSettings { it.copy(showsLyricsPreview = v) }
+                }
                 SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
                     library.updateSettings { it.copy(keepScreenOn = v) }
                 }

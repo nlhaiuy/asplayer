@@ -11,17 +11,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +45,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.tan
+import kotlin.random.Random
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.luminance
@@ -85,7 +113,8 @@ internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
     val lines = cues.mapNotNull { cue ->
         val parts = cue.text.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         val content = parts.firstOrNull() ?: return@mapNotNull null
-        val translation = parts.drop(1).joinToString(" ").takeIf {
+        val translation = parts.drop(1).joinToString(" ")
+            .replace(Regex("\\s+"), " ").trim().takeIf {
             it.isNotEmpty() && !it.equals(content, ignoreCase = true)
         }
         val start = cue.startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
@@ -101,7 +130,7 @@ internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
                         .coerceAtLeast(syllableStart + 1),
                 )
             }
-        if (syllables.size >= 2) {
+        if (syllables.isNotEmpty()) {
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
                 translation = translation,
@@ -184,23 +213,52 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
 
     val cues = playbackState.cues
     if (playbackState.subtitleState == SubtitleState.LOADING) {
-        // Sona 歌词页读取中：六行微光占位（TextPlaceholder ×6），文本左缘对齐 keyline
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            repeat(6) { ShimmerPlaceholder(it) }
+        LyricsShimmer()
+        return
+    }
+    if (playbackState.subtitleState == SubtitleState.PLAIN) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
+            PlainLyrics(playback, library)
         }
         return
     }
     if (cues.isEmpty()) {
-        Column(
-            Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ choosing = true }, ButtonDefaults.shapes()) { Text("选择字幕文件") }
+        // 无歌词形态按 Sona 数值：120dp 图标 alpha 0.12、24 间隔、titleMedium alpha 0.6；
+        // 底部 64dp 圆钮距底 64，功能保留 asplayer 的选择字幕入口
+        Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    Icons.Rounded.Lyrics, null,
+                    Modifier.size(120.dp),
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f),
+                )
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    "暂无歌词",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                )
+            }
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                FilledIconButton(
+                    onClick = { choosing = true },
+                    modifier = Modifier.size(64.dp),
+                    shapes = IconButtonDefaults.shapes(),
+                ) { Icon(Icons.Rounded.FolderOpen, "选择字幕文件", Modifier.size(28.dp)) }
+                Text(
+                    "选择字幕文件",
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                )
+            }
         }
         return
     }
@@ -237,20 +295,25 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
     val textSize = libraryState.settings.lyricSize.toFloat()
     val textColor = MaterialTheme.colorScheme.onBackground
     val normalStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontFamily = PlayerFontFamily,
         fontSize = textSize.sp,
         lineHeight = TextUnit.Unspecified,
         letterSpacing = 0.sp,
         fontWeight = FontWeight.Bold,
         textMotion = TextMotion.Animated,
     )
+    val layoutDirection = if (synced.lines.firstOrNull()?.let { isRtlText(it.lineText()) } == true) {
+        LayoutDirection.Rtl
+    } else {
+        LocalLayoutDirection.current
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
     key(state.track?.uri) {
         val listState = rememberLyricsLazyListState(initialFirstVisibleItemIndex = initialIndex)
         KaraokeLyricsView(
             listState = listState,
             lyrics = synced,
             currentPosition = { (positionMs + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
-            onLineClicked = { line -> playback.seekTo(line.start - offset) },
+            onLineClicked = { line -> if (line.start > 0) playback.seekTo((line.start - offset).coerceAtLeast(0L)) },
             onLinePressed = {},
             modifier = Modifier.fillMaxSize(),
             normalLineTextStyle = normalStyle,
@@ -277,6 +340,104 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
             scrollAnimationSpec = tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
             scrollChain = null,
         )
+    }
+    }
+}
+
+/**
+ * 纯文本歌词页（Sona PlainLyricsView 同规格）：行距 4、行高至少 48、
+ * 内边距横 12 纵 8、contentPadding 左/右 4 上 16 下 96，文字落 24 keyline；
+ * 全文色、不跟随、无锚点无模糊，手动滚动，长行换行。字号跟随歌词字号设置。
+ */
+@Composable
+private fun PlainLyrics(playback: PlaybackViewModel, library: LibraryViewModel) {
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val lines = playbackState.plainLines
+    val textSize = libraryState.settings.lyricSize.toFloat()
+    val style = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = textSize.sp,
+        lineHeight = TextUnit.Unspecified,
+        letterSpacing = 0.sp,
+        fontWeight = FontWeight.Bold,
+        textMotion = TextMotion.Animated,
+    )
+    key(playbackState.playerState.track?.uri) {
+        val listState = rememberLazyListState()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(lines) { line ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(line, style = style, color = MaterialTheme.colorScheme.onBackground)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 歌词页读取中微光（Sona LyricsPlaceholder + ShimmerHost 列级遮罩）：
+ * 容器横 8 底 12，六条占位条高 16、纵 padding 4、无行距（pitch 24、总高 144），
+ * 左缘 x=8、宽随机 25%–75%；纵向渐隐与微光扫掠作用于整列。
+ */
+@Composable
+private fun LyricsShimmer() {
+    val animates = ValueAnimator.areAnimatorsEnabled()
+    val transition = rememberInfiniteTransition(label = "lyricsShimmer")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Restart),
+        label = "lyricsShimmerProgress",
+    )
+    val widths = remember { List(6) { 0.25f + Random.nextFloat() * 0.5f } }
+    Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
+        Column(
+            Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent)),
+                        blendMode = BlendMode.DstIn,
+                    )
+                    val p = if (animates) progress else 0f
+                    val tiltTan = tan(Math.toRadians(20.0)).toFloat()
+                    val travel = size.width + tiltTan * size.height
+                    val base = Color.White.copy(alpha = 0x4C / 255f)
+                    rotate(degrees = 20f, pivot = center) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colorStops = arrayOf(
+                                    0.25f to base,
+                                    0.4995f to Color.White,
+                                    0.5005f to Color.White,
+                                    0.75f to base,
+                                ),
+                                startX = -travel + 2f * travel * p,
+                                endX = -travel + 2f * travel * p + size.width,
+                            ),
+                            topLeft = Offset(-travel, -size.height),
+                            size = Size(size.width + travel * 2, size.height * 3),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                },
+        ) {
+            widths.forEach { fraction ->
+                Box(
+                    Modifier.padding(vertical = 4.dp).height(16.dp).fillMaxWidth(fraction)
+                        .background(MaterialTheme.colorScheme.onSurface),
+                )
+            }
+        }
     }
 }
 
