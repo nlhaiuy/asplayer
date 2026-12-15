@@ -293,13 +293,8 @@ private fun SiteGrid(
                 }
             },
         ),
-        refreshing = page.loading,
-        // 页签页与词条/搜索单页都可下拉刷新（含空/错误）；收藏/历史本地列表只橡皮筋
-        onRefresh = when {
-            tab != null -> ({ list.refresh(tab) })
-            !list.localMode -> ({ list.refresh(list.tab) })
-            else -> null
-        },
+        refreshing = page.loading && page.items.isNotEmpty(),
+        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
     ) {
         items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
@@ -320,7 +315,7 @@ private fun SiteGrid(
                 when {
                     list.challenge != null -> ChallengeHint(onVerify)
                     page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
-                    page.loading && page.items.isNotEmpty() -> LoadingIndicator(Modifier.size(40.dp))
+                    page.loading -> LoadingIndicator(Modifier.size(40.dp))
                     page.items.isEmpty() -> Text(
                         emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     !page.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

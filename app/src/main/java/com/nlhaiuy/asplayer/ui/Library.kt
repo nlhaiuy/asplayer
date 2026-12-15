@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.Box
@@ -234,11 +233,11 @@ fun LibraryScreen(
                 }
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 Box(Modifier.fillMaxSize()) {
-                    // 网格常驻：没作品时同样能下拉重新扫描，空提示只做覆盖层
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                        WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList(), collapse, state.scanning, works.isEmpty()) { gridRef = it }
-                    }
-                    if (works.isEmpty() && !state.loading) {
+                    if (works.isNotEmpty()) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
+                            WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
+                        }
+                    } else if (!state.loading) {
                         when (shelf) {
                             "favorites" -> EmptyOverlay("还没有收藏，在作品页点爱心就会出现在这里")
                             "history" -> EmptyOverlay("还没有播放过的作品")
@@ -260,18 +259,15 @@ fun LibraryScreen(
                     }
                 }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                RubberBandPullToRefreshBox(state.scanning, library::rescan, Modifier.fillMaxSize()) { overscroll ->
-                    LazyColumn(Modifier.fillMaxSize(), state = list, overscrollEffect = overscroll, contentPadding = listPadding) {
-                        if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
-                        tracks(library, playback, matched)
-                    }
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
+                    if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
+                    tracks(library, playback, matched)
                 }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                RubberBandPullToRefreshBox(state.scanning, library::rescan, Modifier.fillMaxSize()) { overscroll ->
-                LazyColumn(Modifier.fillMaxSize(), state = list, overscrollEffect = overscroll, contentPadding = listPadding) {
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
                     if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
                     items(groups) { (name, count) ->
                         SettingRow(
@@ -280,7 +276,6 @@ fun LibraryScreen(
                             onClick = { navigator.openLibrarySearch(name) },
                         ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                }
                 }
                 }
             }
@@ -396,23 +391,11 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .sortedByDescending { it.second }
 
 @Composable
-private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>, collapse: CollapsingHeaderState, scanning: Boolean, shelfEmpty: Boolean, onGrid: (LazyGridState) -> Unit = {}) {
+private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>, onGrid: (LazyGridState) -> Unit = {}) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     LaunchedEffect(gridState) { onGrid(gridState) }
-    WorkLazyGrid(
-        state = gridState,
-        // 下拉先展开快捷卡片，展开完才拉开橡皮筋重新扫描（同在线/站点）
-        modifier = Modifier.fillMaxSize().nestedScroll(
-            remember(collapse, gridState) {
-                collapse.expandFirstConnection {
-                    gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
-                }
-            },
-        ),
-        refreshing = scanning,
-        onRefresh = library::rescan,
-    ) {
+    WorkLazyGrid(state = gridState) {
         if (recent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                 Column {
@@ -435,7 +418,7 @@ private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, nav
                 }
             }
         }
-        if (works.isEmpty() && !shelfEmpty) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") { Hint("没有匹配的作品") }
+        if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") { Hint("没有匹配的作品") }
         items(works, key = { it.key }, contentType = { "work" }) { item ->
             WorkCard(
                 cover = item.cover,
