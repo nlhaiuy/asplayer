@@ -4,8 +4,10 @@ import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.ui.PreviewStep
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.nlhaiuy.asplayer.ui.cuesToSyncedLyrics
+import com.nlhaiuy.asplayer.ui.isRtlText
 import com.nlhaiuy.asplayer.ui.previewSteps
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,5 +61,15 @@ class LyricsPreviewTest {
         assertEquals(7_000, lines[1].end)
         // 翻译与正文相同则不带翻译
         assertNull(lines[2].translation)
+    }
+
+    @Test
+    fun rtlLineGetsRightAlignedPauseDots() {
+        val steps = previewSteps(listOf(Cue(8_000, 10_000, "مرحبا بالعالم")))
+        assertTrue(steps[0] is PreviewStep.Pause)
+        assertTrue((steps[0] as PreviewStep.Pause).isRightAligned)
+        assertTrue(isRtlText("مرحبا"))
+        assertFalse(isRtlText("こんにちは"))
+        assertFalse(isRtlText("123 一句"))
     }
 }

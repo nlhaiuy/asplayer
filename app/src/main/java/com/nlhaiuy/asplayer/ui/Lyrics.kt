@@ -91,7 +91,7 @@ internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
 }
 
 @Composable
-internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit) {
+internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, scrubProvider: () -> Long? = { null }, onClose: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -133,7 +133,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
     // 歌词偏移与更换字幕在播放器 … 更多菜单里（Sona 歌词页版面无此行）
     // 外框横向内缩 8（keyline 24 − 歌词库文本内缩 16）、底部留白 12（Sona Lyrics 容器）
     Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-        Lines(playback, library)
+        Lines(playback, library, scrubProvider)
     }
 }
 
@@ -146,7 +146,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
  * 点行跳转（减歌词偏移）；长按无现有行为，回调留空。
  */
 @Composable
-private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
+private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubProvider: () -> Long?) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val cues = playbackState.cues
@@ -182,7 +182,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
         KaraokeLyricsView(
             listState = listState,
             lyrics = synced,
-            currentPosition = { (positionMs + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
+            currentPosition = { ((scrubProvider() ?: positionMs) + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
             onLineClicked = { line -> playback.seekTo(line.start - offset) },
             onLinePressed = {},
             modifier = Modifier.fillMaxSize(),

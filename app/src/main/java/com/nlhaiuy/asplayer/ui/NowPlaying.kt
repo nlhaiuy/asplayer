@@ -5,6 +5,7 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -121,6 +122,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -128,11 +130,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -164,6 +168,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlin.math.tan
 import kotlin.random.Random
 import kotlinx.coroutines.flow.collectLatest
 
@@ -216,6 +221,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
     var drag by remember { mutableFloatStateOf(0f) }
     // 拖动进度条时播放键显示波浪转圈（Sona isLoading = 缓冲 || 拖动中）
     var seekDragging by remember { mutableStateOf(false) }
+    // 拖动进度条时歌词行跟随手指位置（Sona sliderPositionProvider）
+    var scrubMs by remember { mutableStateOf<Long?>(null) }
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) playback.loadManualSubtitle(it)
     }
@@ -254,7 +261,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                     }
                     val seekAndTransport: @Composable () -> Unit = {
                         Column {
-                            SeekBar(playback, library) { seekDragging = it }
+                            SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
                             Spacer(Modifier.height(SectionGap))
                             Transport(playback, isLoading = state.buffering || seekDragging)
                         }
@@ -281,7 +288,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
                         // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
-                        LyricsPreview(playback, track.uri) { lyrics = true }
+                        LyricsPreview(playback, track.uri, scrubProvider = { scrubMs }) { lyrics = true }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
                         Spacer(Modifier.height(SectionGap - BarEdgeGap))
@@ -313,19 +320,19 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             Modifier.weight(1f).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library) { lyrics = false } }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library, scrubProvider = { scrubMs }) { lyrics = false } }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 Column {
-                                    SeekBar(playback, library) { seekDragging = it }
+                                    SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
                                     Spacer(Modifier.height(SectionGap))
                                     Transport(playback, isLoading = state.buffering || seekDragging)
                                 }
                             }
                         }
                     } else {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library) { lyrics = false } }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library, scrubProvider = { scrubMs }) { lyrics = false } }
                         Spacer(Modifier.height(16.dp))
-                        SeekBar(playback, library) { seekDragging = it }
+                        SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
                         Spacer(Modifier.height(SectionGap))
                         Transport(playback, isLoading = state.buffering || seekDragging)
                     }
@@ -673,7 +680,23 @@ internal sealed interface PreviewStep {
     data class Line(val line: SyncedLine) : PreviewStep {
         override val startMs: Long get() = line.start.toLong()
     }
-    data class Pause(override val startMs: Long, val endMs: Long) : PreviewStep
+    data class Pause(override val startMs: Long, val endMs: Long, val isRightAligned: Boolean = false) : PreviewStep
+}
+
+/** 文本阅读方向（Sona readingDirectionOf）：首个强方向字符决定，RTL 文本右对齐。 */
+internal fun isRtlText(text: String): Boolean {
+    for (ch in text) {
+        when (Character.getDirectionality(ch)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> return false
+        }
+    }
+    return false
 }
 
 /** Sona SyncedLyrics.steps()：首行前/句间间隔 >5s 插入呼吸点步，其余每行一步。 */
@@ -681,7 +704,7 @@ internal fun previewSteps(cues: List<Cue>): List<PreviewStep> = buildList {
     var previousEnd = 0L
     for (line in cuesToSyncedLyrics(cues).lines.filterIsInstance<SyncedLine>()) {
         if (line.start - previousEnd > LYRICS_PAUSE_MIN_MS) {
-            add(PreviewStep.Pause(previousEnd, line.start.toLong()))
+            add(PreviewStep.Pause(previousEnd, line.start.toLong(), isRightAligned = isRtlText(line.content)))
         }
         add(PreviewStep.Line(line))
         previousEnd = maxOf(previousEnd, line.end.toLong())
@@ -697,7 +720,7 @@ internal fun previewSteps(cues: List<Cue>): List<PreviewStep> = buildList {
  * 字幕无逐字时间，整行点亮（Sona 整行计时同此）；翻译行不显示（同 Sona 预览）。
  */
 @Composable
-private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen: () -> Unit) {
+private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, scrubProvider: () -> Long?, onOpen: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val lineHeight = with(LocalDensity.current) { (PREVIEW_TEXT_SIZE * PREVIEW_LINE_HEIGHT).sp.toDp() }
     val fadeHeight = lineHeight / 2
@@ -728,7 +751,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen:
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset),
             )
-            SubtitleState.READY -> PreviewLines(playback, lineHeight, fadeHeight, content)
+            SubtitleState.READY -> PreviewLines(playback, lineHeight, fadeHeight, content, scrubProvider)
         }
     }
 }
@@ -737,7 +760,11 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen:
 @Composable
 private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): Modifier {
     val pressed by interaction.collectIsPressedAsState()
-    val fraction by animateFloatAsState(if (pressed) 1f else 0f, label = "pressMorph")
+    val fraction by animateFloatAsState(
+        if (pressed) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "pressMorph",
+    )
     return clip(object : Shape {
         override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
             val radius = lerp(size.minDimension / 2f, with(density) { PressedCornerRadius.toPx() }, fraction)
@@ -746,50 +773,79 @@ private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): M
     })
 }
 
-/** 读取中微光占位（Sona TextPlaceholder + ShimmerHost）：高 16、宽随机 25%–75%、纵向渐隐、微光扫过。 */
+/**
+ * 读取中微光占位（Sona TextPlaceholder + ShimmerHost + shimmer 遮罩）：占位条
+ * 高 16、纵向 padding 4、宽随机 25%–75%、onSurface 不透明，纵向渐隐遮罩；
+ * 微光是遮罩而非叠色：底 alpha 0x4C/255、高光不透明，1000ms 一扫、倾斜 20°，
+ * 系统关动画时静止在边缘（内容保持变暗）。歌词页六行占位共用。
+ */
 @Composable
 internal fun ShimmerPlaceholder(key: Any) {
     val widthFraction = remember(key) { 0.25f + Random.nextFloat() * 0.5f }
+    val animates = ValueAnimator.areAnimatorsEnabled()
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val sweep by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
-        label = "shimmerSweep",
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Restart),
+        label = "shimmerProgress",
     )
-    val base = MaterialTheme.colorScheme.onSurface
     Box(
         Modifier.padding(vertical = 4.dp).height(16.dp).fillMaxWidth(widthFraction)
             .graphicsLayer { alpha = 0.99f }
             .drawWithContent {
                 drawContent()
+                // ShimmerHost 纵向渐隐
                 drawRect(
                     brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent)),
                     blendMode = BlendMode.DstIn,
                 )
+                // shimmer 遮罩：倾斜高光带扫过，静止时停在边缘
+                val p = if (animates) progress else 0f
+                val tiltTan = tan(Math.toRadians(20.0)).toFloat()
+                val travel = size.width + tiltTan * size.height
+                val base = Color.White.copy(alpha = 0x4C / 255f)
+                rotate(degrees = 20f, pivot = center) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.25f to base,
+                                0.4995f to Color.White,
+                                0.5005f to Color.White,
+                                0.75f to base,
+                            ),
+                            startX = -travel + 2f * travel * p,
+                            endX = -travel + 2f * travel * p + size.width,
+                        ),
+                        topLeft = Offset(-travel, -size.height),
+                        size = Size(size.width + travel * 2, size.height * 3),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
             }
-            .background(base.copy(alpha = 0.18f))
-            .drawWithContent {
-                drawContent()
-                val w = size.width
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, base.copy(alpha = 0.25f), Color.Transparent),
-                        startX = w * sweep - w,
-                        endX = w * sweep,
-                    ),
-                )
-            },
+            .clip(RoundedCornerShape(0.dp))
+            .background(MaterialTheme.colorScheme.onSurface),
     )
 }
 
 /** 预览行三行窗口：当前步与前后步，700ms 滑动、alpha 随距离衰减、上下半行渐隐。 */
 @Composable
-private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight: Dp, content: Color) {
+private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight: Dp, content: Color, scrubProvider: () -> Long?) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val steps = remember(playbackState.cues) { previewSteps(playbackState.cues) }
-    if (steps.isEmpty()) return
+    if (steps.isEmpty()) {
+        // 字幕全为空行时与无歌词同表现，不留空白槽位（Sona entries 空走 not found）
+        Text(
+            "暂无歌词",
+            style = MaterialTheme.typography.bodyLarge,
+            color = content.copy(alpha = PREVIEW_ALPHA),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset),
+        )
+        return
+    }
     // 逐帧插值位置，长句横滑/呼吸点不随 200ms 状态刷新跳步
     var positionMs by remember { mutableLongStateOf(state.positionMs) }
     LaunchedEffect(state.positionMs, state.playing) {
@@ -801,15 +857,17 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
             withFrameMillis { positionMs = base + (SystemClock.elapsedRealtime() - start) }
         }
     }
-    val syncMs = positionMs + playbackState.lyricOffset
+    val syncMs = (scrubProvider() ?: positionMs) + playbackState.lyricOffset
     // 给歌词库组件的位置提供者：直接读逐帧位置状态，点亮/呼吸不跳步
-    val syncProvider = { (positionMs + playbackState.lyricOffset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
+    val syncProvider = { ((scrubProvider() ?: positionMs) + playbackState.lyricOffset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
     val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
     LaunchedEffect(scrolled) {
         snapshotFlow { stepIndex }.collectLatest { target ->
             val distance = target - scrolled.value
             when {
+                // 系统关动画时直接落位（Sona SonaEffects.shouldAnimate）
+                !ValueAnimator.areAnimatorsEnabled() -> scrolled.snapTo(target.toFloat())
                 // 跳远了（seek）：先落到目标旁一格，只滑一行（Sona 同做法）
                 abs(distance) > 1.5f -> {
                     scrolled.snapTo(target - sign(distance))
@@ -825,7 +883,14 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
         lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
         letterSpacing = 0.sp,
         fontWeight = FontWeight.Bold,
+        textMotion = TextMotion.Animated,
     )
+    val layoutDirection = if (steps.filterIsInstance<PreviewStep.Line>().firstOrNull()?.let { isRtlText(it.line.content) } == true) {
+        LayoutDirection.Rtl
+    } else {
+        LocalLayoutDirection.current
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
     Box(Modifier.fillMaxSize().clipToBounds().smoothFadingEdge(fadeHeight)) {
         for (index in (stepIndex - 1).coerceAtLeast(0)..(stepIndex + 1).coerceAtMost(steps.lastIndex)) {
             key(index) {
@@ -838,11 +903,11 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                     }
                 when (val step = steps[index]) {
                     is PreviewStep.Pause -> Box(
-                        contentAlignment = Alignment.CenterStart,
+                        contentAlignment = if (step.isRightAligned) Alignment.CenterEnd else Alignment.CenterStart,
                         modifier = rowModifier.padding(horizontal = LyricsTextInset),
                     ) {
                         KaraokeBreathingDots(
-                            alignment = KaraokeAlignment.Start,
+                            alignment = if (step.isRightAligned) KaraokeAlignment.End else KaraokeAlignment.Start,
                             startTimeMs = step.startMs.toInt(),
                             endTimeMs = step.endMs.toInt(),
                             currentTimeProvider = syncProvider,
@@ -856,6 +921,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                 }
             }
         }
+    }
     }
 }
 
@@ -877,7 +943,7 @@ private fun PreviewLine(
         KaraokeLine.MainKaraokeLine(
             syllables = listOf(KaraokeSyllable(content = line.content, start = line.start, end = line.start + 1)),
             translation = null,
-            alignment = KaraokeAlignment.Start,
+            alignment = if (isRtlText(line.content)) KaraokeAlignment.End else KaraokeAlignment.Start,
             start = line.start,
             end = line.end,
         )
@@ -913,7 +979,7 @@ private fun PreviewLine(
                         .wrapContentWidth(Alignment.Start, unbounded = true)
                         .requiredWidth(with(density) { (rowWidthPx + overflowPx).toDp() })
                         .wrapContentHeight(unbounded = true)
-                        .graphicsLayer { if (overflowPx > 0) translationX = -slidPx },
+                        .graphicsLayer { if (overflowPx > 0) translationX = if (isRtlText(line.content)) slidPx else -slidPx },
                 )
             }
         }
@@ -929,13 +995,14 @@ private fun Modifier.withinKeylines(slidPx: Float, overflowPx: Float): Modifier 
             val fadePx = PreviewEdgeFade.toPx()
             val before = (minOf(fadePx, slidPx) / width).coerceIn(0f, 0.5f)
             val after = (minOf(fadePx, overflowPx - slidPx) / width).coerceIn(0f, 0.5f)
+            val (leftFade, rightFade) = if (layoutDirection == LayoutDirection.Rtl) after to before else before to after
             clipRect(left = insetPx, right = size.width - insetPx) { this@drawWithContent.drawContent() }
             drawRect(
                 brush = Brush.horizontalGradient(
-                    0f to (if (before > 0f) Color.Transparent else Color.Black),
-                    before to Color.Black,
-                    1f - after to Color.Black,
-                    1f to (if (after > 0f) Color.Transparent else Color.Black),
+                    0f to (if (leftFade > 0f) Color.Transparent else Color.Black),
+                    leftFade to Color.Black,
+                    1f - rightFade to Color.Black,
+                    1f to (if (rightFade > 0f) Color.Transparent else Color.Black),
                     startX = insetPx,
                     endX = size.width - insetPx,
                 ),
@@ -988,7 +1055,7 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
  * 模式持久化到设置（Sona showsTotalDuration 同为持久化设置）。
  */
 @Composable
-private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDragging: (Boolean) -> Unit) {
+private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onScrub: (Long?) -> Unit = {}, onDragging: (Boolean) -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
@@ -1010,9 +1077,10 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
             wavy = state.playing && dragging == null,
             sona = true,
             activeColor = MaterialTheme.colorScheme.secondary,
-            onChange = { dragging = it; onDragging(true) },
+            onChange = { dragging = it; onDragging(true); onScrub((it * duration).toLong()) },
             onFinished = {
                 onDragging(false)
+                onScrub(null)
                 dragging?.let {
                     if (playbackState.playerState.durationMs > 0) {
                         playback.seekTo((it * playbackState.playerState.durationMs).toLong())
