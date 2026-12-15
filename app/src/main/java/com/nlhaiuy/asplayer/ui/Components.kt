@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
