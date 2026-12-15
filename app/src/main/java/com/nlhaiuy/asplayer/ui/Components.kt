@@ -978,10 +978,17 @@ internal fun Sheet(
         androidx.navigationevent.NavigationEventInfo.None,
     )
     val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
+    // 与页面路径对照系统给的进度；只记录、不改行为。
+    val backLogger = remember { PredictiveBackLogger() }
     LaunchedEffect(backState) {
         androidx.compose.runtime.snapshotFlow { backState.transitionState }.collect { state ->
             if (state is androidx.navigationevent.NavigationEventTransitionState.InProgress) {
-                backProgress.snapTo(sheetBackEasing.transform(state.latestEvent.progress))
+                val event = state.latestEvent
+                backLogger.onProgress(
+                    "表单 $title", event.progress, event.touchX, event.touchY, event.swipeEdge,
+                )
+                backProgress.snapTo(sheetBackEasing.transform(event.progress))
             }
         }
     }
@@ -1017,8 +1024,12 @@ internal fun Sheet(
         androidx.navigationevent.compose.NavigationBackHandler(
             state = backState,
             isBackEnabled = true,
-            onBackCancelled = { scope.launch { backProgress.animateTo(0f) } },
+            onBackCancelled = {
+                backLogger.onFinished("表单 $title", completed = false)
+                scope.launch { backProgress.animateTo(0f) }
+            },
             onBackCompleted = {
+                backLogger.onFinished("表单 $title", completed = true)
                 scope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) onDismiss()
                 }

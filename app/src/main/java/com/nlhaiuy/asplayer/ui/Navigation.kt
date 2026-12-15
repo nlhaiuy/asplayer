@@ -15,6 +15,72 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * 预测返回进度诊断（测试版排查用）：把 NavigationEvent 手势的
+ * progress/touchX/touchY/swipeEdge 采样写进调试日志，完成/取消时汇总
+ * 事件数与最大进度。页面级返回（AppRoot）与模态底部表单（Sheet）各一份，
+ * 对照两条路径系统给的进度。只记录、不改行为；调试日志关闭时零开销
+ * （[DebugLog.log] 先判开关）。采样：首个事件必记，其后 progress 变化
+ * ≥0.02 或 touchX 变化 ≥24px 才记，避免逐帧刷屏；进度恒 0 时只记首个
+ * 事件与汇总，汇总里 maxProgress=0 即系统未给进度。
+ */
+internal class PredictiveBackLogger {
+    private var active = false
+    private var events = 0
+    private var maxProgress = 0f
+    private var lastLoggedProgress = -1f
+    private var lastLoggedTouchX = Float.NaN
+
+    /** 收到一个手势进度事件；返回是否实际采样记录（供单测）。 */
+    fun onProgress(label: String, progress: Float, touchX: Float, touchY: Float, swipeEdge: Int): Boolean {
+        if (!active) {
+            active = true
+            events = 0
+            maxProgress = 0f
+            lastLoggedProgress = -1f
+            lastLoggedTouchX = Float.NaN
+        }
+        events++
+        if (progress > maxProgress) maxProgress = progress
+        val sampled = lastLoggedProgress < 0f ||
+            abs(progress - lastLoggedProgress) >= 0.02f ||
+            lastLoggedTouchX.isNaN() || abs(touchX - lastLoggedTouchX) >= 24f
+        if (sampled) {
+            lastLoggedProgress = progress
+            lastLoggedTouchX = touchX
+            DebugLog.log("back") {
+                String.format(
+                    Locale.US,
+                    "%s 手势 progress=%.3f touchX=%.0f touchY=%.0f edge=%d",
+                    label, progress, touchX, touchY, swipeEdge,
+                )
+            }
+        }
+        return sampled
+    }
+
+    /** 手势完成/取消（或按钮返回）汇总；无手势事件时也记一行区分。 */
+    fun onFinished(label: String, completed: Boolean) {
+        val result = if (completed) "完成" else "取消"
+        if (active) {
+            DebugLog.log("back") {
+                String.format(
+                    Locale.US,
+                    "%s %s events=%d maxProgress=%.3f",
+                    label, result, events, maxProgress,
+                )
+            }
+        } else {
+            DebugLog.log("back") { "$label $result（无手势进度事件）" }
+        }
+        active = false
+        events = 0
+        maxProgress = 0f
+    }
+}
 
 /**
  * 页内回退（目录上级/歌词关闭等真覆盖层）用的返回拦截，仅确需拦截时才注册，

@@ -115,7 +115,9 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.compose.runtime.snapshotFlow
 import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.LibraryViewModel
@@ -338,10 +340,31 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
+                    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
+                    // 与表单路径对照系统给的进度；只记录、不改行为。
+                    val pageBackState = rememberNavigationEventState(NavigationEventInfo.None)
+                    val pageBackLogger = remember { PredictiveBackLogger() }
+                    LaunchedEffect(pageBackState) {
+                        snapshotFlow { pageBackState.transitionState }.collect { state ->
+                            if (state is NavigationEventTransitionState.InProgress) {
+                                val event = state.latestEvent
+                                pageBackLogger.onProgress(
+                                    "页面 ${describeKey(navigator.top)}",
+                                    event.progress, event.touchX, event.touchY, event.swipeEdge,
+                                )
+                            }
+                        }
+                    }
                     NavigationBackHandler(
-                        state = rememberNavigationEventState(NavigationEventInfo.None),
+                        state = pageBackState,
                         isBackEnabled = !navigator.atRoot,
-                        onBackCompleted = { navigator.popTop() },
+                        onBackCancelled = {
+                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = false)
+                        },
+                        onBackCompleted = {
+                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = true)
+                            navigator.popTop()
+                        },
                     )
                     // 返回栈、页面状态与 ViewModel 仍由 Navigation 3 管理
                     val entries = rememberDecoratedNavEntries(
