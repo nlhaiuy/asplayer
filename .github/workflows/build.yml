@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'beta/**']
   pull_request:
   workflow_dispatch:
 
@@ -14,10 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BUILD_NUMBER: ${{ github.run_number }}
-      # 提交信息带 [beta] = 按需发测试版：只构建 beta、只含测试包、发布为 pre-release，
-      # 内容为当时最新正式版代码加该次改动；正式版更新检查跳过 pre-release，不受打扰。
-      # 无标记 = 正式发布（默认）：只构建 stable，普通 Release 只含正式包。
-      BETA_ONLY: ${{ contains(github.event.head_commit.message, '[beta]') }}
+      # 按分支决定渠道，与提交信息无关：
+      #   推 main        = 正式发布：只构建 stable，普通 Release 只含正式包；
+      #   推 beta/**     = 测试版：只构建 beta、只含测试包、发布为 pre-release，
+      #                    内容为该分支代码（从 main 开出来就是 main 加新功能），不改动 main；
+      #   其它分支、PR   = 只构建验证，不发布。
+      # 正式版更新检查跳过 pre-release，测试版不会打扰正式版。
+      BETA_ONLY: ${{ startsWith(github.ref, 'refs/heads/beta/') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -59,7 +62,7 @@ jobs:
           name: asplayer-apk
           path: dist/*.apk
       - name: Publish release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
