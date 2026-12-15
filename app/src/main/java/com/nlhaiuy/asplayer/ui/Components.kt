@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import kotlinx.coroutines.launch
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.util.Locale
@@ -830,7 +829,7 @@ internal fun RubberBandPullToRefreshBox(
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (change.changedToUpOrCanceled()) {
+                    if (!change.pressed) {
                         if (dragging) {
                             change.consume()
                             logEnd("结束")
