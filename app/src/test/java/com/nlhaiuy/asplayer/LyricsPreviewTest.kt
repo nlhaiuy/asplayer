@@ -3,7 +3,7 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.CueSyllable
 import com.nlhaiuy.asplayer.core.Subtitles
-import com.nlhaiuy.asplayer.ui.PreviewStep
+import com.nlhaiuy.asplayer.ui.LyricStep
 import com.nlhaiuy.asplayer.ui.breathingDotLit
 import com.nlhaiuy.asplayer.ui.breathingDotsEnter
 import com.nlhaiuy.asplayer.ui.currentStepIndex
@@ -29,21 +29,21 @@ class LyricsPreviewTest {
             ),
         )
         assertEquals(5, steps.size)
-        assertTrue(steps[0] is PreviewStep.Pause)
+        assertTrue(steps[0] is LyricStep.Pause)
         assertEquals(0L, steps[0].startMs)
-        assertTrue(steps[1] is PreviewStep.Line)
+        assertTrue(steps[1] is LyricStep.Line)
         // 句间 2s 不插呼吸点，上一句转暗留在原地
-        assertTrue(steps[2] is PreviewStep.Line)
-        assertTrue(steps[3] is PreviewStep.Pause)
+        assertTrue(steps[2] is LyricStep.Line)
+        assertTrue(steps[3] is LyricStep.Pause)
         assertEquals(14_000L, steps[3].startMs)
-        assertTrue(steps[4] is PreviewStep.Line)
+        assertTrue(steps[4] is LyricStep.Line)
     }
 
     @Test
     fun shortIntroStartsWithLineAndBlankCuesSkipped() {
         val steps = previewSteps(listOf(Cue(3_000, 5_000, " "), Cue(4_000, 6_000, "一句")))
         assertEquals(1, steps.size)
-        assertTrue(steps[0] is PreviewStep.Line)
+        assertTrue(steps[0] is LyricStep.Line)
     }
 
     @Test
@@ -179,14 +179,14 @@ class LyricsPreviewTest {
             ),
         )
         assertEquals(1, steps.size)
-        assertTrue((steps[0] as PreviewStep.Line).line.syllables.isNotEmpty())
+        assertTrue((steps[0] as LyricStep.Line).line.syllables.isNotEmpty())
     }
 
     @Test
     fun rtlLineGetsRightAlignedPauseDots() {
         val steps = previewSteps(listOf(Cue(8_000, 10_000, "مرحبا بالعالم")))
-        assertTrue(steps[0] is PreviewStep.Pause)
-        assertTrue((steps[0] as PreviewStep.Pause).isRightAligned)
+        assertTrue(steps[0] is LyricStep.Pause)
+        assertTrue((steps[0] as LyricStep.Pause).isRightAligned)
         assertTrue(isRtlText("مرحبا"))
         assertFalse(isRtlText("こんにちは"))
         assertFalse(isRtlText("123 一句"))
@@ -201,7 +201,7 @@ class LyricsPreviewTest {
         assertEquals(listOf(2_999L, 7_000L, 31_999L, 36_000L), cues.map { it.endMs })
         assertEquals("原文\n译文", cues[2].text)
         // 长间奏：第二句 4 秒后结束，离下一句超过 5 秒，中间出呼吸点
-        assertTrue(previewSteps(cues).any { it is PreviewStep.Pause && it.startMs == 7_000L })
+        assertTrue(previewSteps(cues).any { it is LyricStep.Pause && it.startMs == 7_000L })
     }
 
     @Test

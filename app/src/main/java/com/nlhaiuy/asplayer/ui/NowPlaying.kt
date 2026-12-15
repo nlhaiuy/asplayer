@@ -696,11 +696,8 @@ private val PreviewEdgeFade = 16.dp
 /** 预览换行滑动（Sona LyricsScrollAnimationSpec）：700ms CubicBezier(0.2,0,0,1)。 */
 private val PreviewScrollSpec = tween<Float>(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
-/** 预览行的一步：唱一行，或停顿呼吸点（与歌词页共用手写步进模型）。 */
-internal typealias PreviewStep = LyricStep
-
-/** 首行前/句间间隔 >5s 插入呼吸点步，其余每行一步。 */
-internal fun previewSteps(cues: List<Cue>): List<PreviewStep> = lyricSteps(cuesToLyricLines(cues))
+/** 首行前/句间间隔 >5s 插入呼吸点步，其余每行一步（与歌词页共用手写步进模型）。 */
+internal fun previewSteps(cues: List<Cue>): List<LyricStep> = lyricSteps(cuesToLyricLines(cues))
 
 /**
  * 标题下歌词预览行（Sona LyricsPreview 同规格重写）：槽位固定高 40.5
@@ -886,7 +883,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
         fontWeight = FontWeight.Bold,
         textMotion = TextMotion.Animated,
     )
-    val layoutDirection = if (steps.filterIsInstance<PreviewStep.Line>().firstOrNull()?.let { isRtlText(it.line.content) } == true) {
+    val layoutDirection = if (steps.filterIsInstance<LyricStep.Line>().firstOrNull()?.let { isRtlText(it.line.content) } == true) {
         LayoutDirection.Rtl
     } else {
         LocalLayoutDirection.current
@@ -903,7 +900,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                         alpha = (1f - abs(distance)).coerceIn(0f, 1f)
                     }
                 when (val step = steps[index]) {
-                    is PreviewStep.Pause -> Box(
+                    is LyricStep.Pause -> Box(
                         contentAlignment = if (step.isRightAligned) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft,
                         modifier = rowModifier.padding(horizontal = LyricsTextInset),
                     ) {
@@ -915,7 +912,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                             isRightAligned = step.isRightAligned,
                         )
                     }
-                    is PreviewStep.Line -> PreviewLine(step.line, syncProvider, textStyle, content, rowModifier)
+                    is LyricStep.Line -> PreviewLine(step.line, syncProvider, textStyle, content, rowModifier)
                 }
             }
         }

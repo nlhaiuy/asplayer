@@ -97,7 +97,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawText
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -121,6 +121,22 @@ internal const val LYRICS_PAUSE_MIN_MS = 5_000L
 
 /** 手动滑动后恢复跟随的延迟（原歌词库默认值 2500ms，手写实现同值）。 */
 internal const val LYRICS_RESUME_FOLLOW_MS = 2_500L
+
+/** 文本阅读方向（Sona readingDirectionOf）：首个强方向字符决定，RTL 文本右对齐。 */
+internal fun isRtlText(text: String): Boolean {
+    for (ch in text) {
+        when (Character.getDirectionality(ch)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> return false
+        }
+    }
+    return false
+}
 
 /**
  * 一行同步歌词（手写模型，替代原歌词库的 SyncedLine/KaraokeLine）：
@@ -302,7 +318,14 @@ internal fun LyricLineText(
                         val rangeEnd = (charOffset + syllable.text.length).coerceAtMost(line.content.length)
                         charOffset += syllable.text.length
                         if (fill <= 0f || rangeStart >= rangeEnd) continue
-                        val box = layout.getBoundingBox(rangeStart, rangeEnd)
+                        val firstBox = layout.getBoundingBox(rangeStart)
+                        val lastBox = layout.getBoundingBox(rangeEnd - 1)
+                        val box = Rect(
+                            minOf(firstBox.left, lastBox.left),
+                            minOf(firstBox.top, lastBox.top),
+                            maxOf(firstBox.right, lastBox.right),
+                            maxOf(firstBox.bottom, lastBox.bottom),
+                        )
                         val clip: Rect = if (isRtlText(syllable.text)) {
                             Rect(box.right - box.width * fill, box.top, box.right, box.bottom)
                         } else {
