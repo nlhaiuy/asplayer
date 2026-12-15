@@ -33,7 +33,7 @@
 
 ## 构建
 
-需要 JDK 21 和 Android SDK 37.1（歌词库字节码为 Java 21，单测需 JDK 21 运行；应用字节码目标仍为 17）。
+需要 JDK 17 和 Android SDK 37.1（应用字节码目标为 17）。
 
 ```bash
 ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease
@@ -57,4 +57,4 @@
 
 ## 第三方组件
 
-歌词渲染使用 accompanist-lyrics、队列拖拽排序使用 Reorderable，均为 Apache License 2.0，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+歌词渲染为自有实现；队列拖拽排序使用 Reorderable（Apache License 2.0），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -110,7 +110,7 @@ object Subtitles {
             }
             val start = toMs(match.groupValues[1])
             val end = toMs(match.groupValues[2])
-            // 逐字时间只认首行正文的内联时间戳；其余行作翻译整行显示（同 cuesToSyncedLyrics）
+            // 逐字时间只认首行正文的内联时间戳；其余行作翻译整行显示（同 cuesToLyricLines）
             val syllables = raw.firstOrNull()?.let { inlineSyllables(it, start, end) }.orEmpty()
             val text = raw.map { unescape(it.replace(tag, "")).trim() }
                 .filter { it.isNotEmpty() }

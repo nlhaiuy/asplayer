@@ -3,10 +3,8 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,17 +84,29 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
-import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.copy
-import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeBreathingDotsDefaults
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawText
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import com.nlhaiuy.asplayer.core.CueSyllable
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlin.math.sin
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.SubtitleState
@@ -106,71 +116,205 @@ import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Playhead
 import kotlinx.coroutines.isActive
 
-/** 停顿超过此值显示呼吸点（Sona LYRICS_PAUSE_MIN_MS，歌词库同值）。 */
+/** 停顿超过此值显示呼吸点（Sona LYRICS_PAUSE_MIN_MS）。 */
 internal const val LYRICS_PAUSE_MIN_MS = 5_000L
 
+/** 手动滑动后恢复跟随的延迟（原歌词库默认值 2500ms，手写实现同值）。 */
+internal const val LYRICS_RESUME_FOLLOW_MS = 2_500L
+
 /**
- * 字幕 cues 转歌词库模型：首行正文、其余行作翻译（与正文相同或为空则不带）。
- * 带逐字时间的行产出 KaraokeLine 逐字填充；无逐字时间的行整行点亮
- * （Sona 同此：word-synced 才逐字，否则 SyncedLine，不均分冒充逐字）。
- * 句间停顿不超过 5 秒时把上一句的结束延到下一句开始（Sona heldUntilNext）：
- * 歌词库按行结束切行，不延会提前点亮下一句；逐字时间不变，唱完保持点亮。
- * 超过 5 秒保持原结束，中间显示呼吸点。
+ * 一行同步歌词（手写模型，替代原歌词库的 SyncedLine/KaraokeLine）：
+ * [syllables] 非空为逐字行、逐字填充；为空整行计时、开始即点亮（不均分冒充逐字）。
  */
-internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
+internal data class LyricLine(
+    val content: String,
+    val translation: String?,
+    val startMs: Long,
+    val endMs: Long,
+    val syllables: List<CueSyllable> = emptyList(),
+)
+
+/**
+ * 字幕 cues 转歌词行：首行正文、其余行作翻译（与正文相同或为空则不带）。
+ * 句间停顿不超过 5 秒时把上一句的结束延到下一句开始（Sona heldUntilNext）：
+ * 不延会提前切行；逐字时间不变，唱完保持点亮。超过 5 秒保持原结束，中间呼吸点。
+ */
+internal fun cuesToLyricLines(cues: List<Cue>): List<LyricLine> {
     val lines = cues.mapNotNull { cue ->
         val parts = cue.text.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-        val content = parts.firstOrNull() ?: return@mapNotNull null
+        val first = parts.firstOrNull() ?: return@mapNotNull null
         val translation = parts.drop(1).joinToString(" ")
             .replace(Regex("\\s+"), " ").trim().takeIf {
-            it.isNotEmpty() && !it.equals(content, ignoreCase = true)
-        }
-        val start = cue.startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-        val end = cue.endMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(start + 1)
-        val syllables = cue.syllables
-            .filter { it.text.isNotEmpty() }
-            .map { syllable ->
-                val syllableStart = syllable.startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-                KaraokeSyllable(
-                    content = syllable.text,
-                    start = syllableStart,
-                    end = syllable.endMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-                        .coerceAtLeast(syllableStart + 1),
-                )
+                it.isNotEmpty() && !it.equals(first, ignoreCase = true)
             }
-        if (syllables.isNotEmpty()) {
-            KaraokeLine.MainKaraokeLine(
-                syllables = syllables,
-                translation = translation,
-                alignment = KaraokeAlignment.Start,
-                start = start,
-                end = end.coerceAtLeast(syllables.maxOf { it.end }),
-            )
+        val syllables = cue.syllables.filter { it.text.isNotEmpty() }
+        val content = if (syllables.isNotEmpty()) syllables.joinToString("") { it.text } else first
+        val start = cue.startMs.coerceAtLeast(0L)
+        var end = cue.endMs.coerceAtLeast(start + 1)
+        if (syllables.isNotEmpty()) end = maxOf(end, syllables.maxOf { it.endMs })
+        LyricLine(content, translation, start, end, syllables)
+    }
+    return lines.mapIndexed { index, line ->
+        val nextStart = lines.getOrNull(index + 1)?.startMs ?: return@mapIndexed line
+        if (line.endMs < nextStart && nextStart - line.endMs <= LYRICS_PAUSE_MIN_MS) {
+            line.copy(endMs = nextStart)
         } else {
-            SyncedLine(content = content, translation = translation, start = start, end = end)
+            line
         }
     }
-    return SyncedLyrics(
-        lines.mapIndexed { index, line ->
-            val nextStart = lines.getOrNull(index + 1)?.start ?: return@mapIndexed line
-            if (line.end < nextStart && nextStart - line.end <= LYRICS_PAUSE_MIN_MS) {
-                when (line) {
-                    is KaraokeLine -> line.copy(end = nextStart)
-                    is SyncedLine -> line.copy(end = nextStart)
-                    else -> line
-                }
-            } else {
-                line
-            }
-        },
-    )
 }
 
-/** 一行歌词的正文（逐字行拼回音节）。 */
-internal fun ISyncedLine.lineText(): String = when (this) {
-    is SyncedLine -> content
-    is KaraokeLine -> syllables.joinToString("") { it.content }
-    else -> ""
+/** 歌词页/预览共用的一步：唱一行，或停顿呼吸点。 */
+internal sealed interface LyricStep {
+    val startMs: Long
+    data class Line(val line: LyricLine) : LyricStep {
+        override val startMs: Long get() = line.startMs
+    }
+    data class Pause(override val startMs: Long, val endMs: Long, val isRightAligned: Boolean = false) : LyricStep
+}
+
+/** 首行前/句间间隔 >5s 插入呼吸点步，其余每行一步（Sona steps 同规则）。 */
+internal fun lyricSteps(lines: List<LyricLine>): List<LyricStep> = buildList {
+    var previousEnd = 0L
+    for (line in lines) {
+        if (line.startMs - previousEnd > LYRICS_PAUSE_MIN_MS) {
+            add(LyricStep.Pause(previousEnd, line.startMs, isRightAligned = isRtlText(line.content)))
+        }
+        add(LyricStep.Line(line))
+        previousEnd = maxOf(previousEnd, line.endMs)
+    }
+}
+
+/** 当前步下标：最后一条已开始的步，未开始时 0（首行未唱时先落在首行）。 */
+internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int =
+    steps.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
+
+/** 一个音节在 [positionMs] 的填充比例 0..1。 */
+internal fun syllableFill(syllable: CueSyllable, positionMs: Long): Float =
+    ((positionMs - syllable.startMs).toFloat() / (syllable.endMs - syllable.startMs).coerceAtLeast(1))
+        .coerceIn(0f, 1f)
+
+/**
+ * 呼吸点整体显形比例：停顿开始时 0（0:00 暂停长前奏槽位空白，同原库公式结论），
+ * 随后平滑淡入放大；停顿 ≥6.4s 时淡入段 3000ms，短停顿按比例缩短。
+ */
+internal fun breathingDotsEnter(startMs: Long, endMs: Long, positionMs: Long): Float {
+    val duration = (endMs - startMs).coerceAtLeast(1)
+    val enterMs = minOf(3_000f, duration * 3_000f / 6_400f)
+    val t = ((positionMs - startMs) / enterMs).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** 第 [index] 个呼吸点的点亮比例：随停顿进度依次点亮。 */
+internal fun breathingDotLit(startMs: Long, endMs: Long, positionMs: Long, index: Int): Float {
+    val progress = ((positionMs - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+    return (progress * 3f - index).coerceIn(0f, 1f)
+}
+
+/**
+ * 呼吸点（手写，替代原库 KaraokeBreathingDots）：8dp 点、6dp 间距，
+ * 左缘在文本内缩外再进 16dp（与原库内 padding 相同，预览左缘距屏 40dp）。
+ * 位置在绘制阶段读，不逐帧重组。
+ */
+@Composable
+internal fun BreathingDots(
+    startMs: Long,
+    endMs: Long,
+    positionProvider: () -> Long,
+    color: Color,
+    isRightAligned: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.padding(start = if (isRightAligned) 0.dp else 16.dp, end = if (isRightAligned) 16.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { index ->
+            Box(
+                Modifier.size(8.dp)
+                    .graphicsLayer {
+                        val positionMs = positionProvider()
+                        val enter = breathingDotsEnter(startMs, endMs, positionMs)
+                        val lit = breathingDotLit(startMs, endMs, positionMs, index)
+                        val breath = 0.75f + 0.25f * sin((positionMs / 600f + index * 0.9f).toDouble()).toFloat()
+                        val scale = enter * (0.7f + 0.3f * lit) * breath
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = enter * (0.2f + 0.8f * lit)
+                    }
+                    .background(color, CircleShape),
+            )
+        }
+    }
+}
+
+/**
+ * 一行歌词文本（手写，替代原库 KaraokeLineText）：逐字行按音节填充
+ * （未唱 alpha 0.2、唱过全色、当前音节按比例裁剪填充），整行计时行开始即全色、
+ * 未开始 alpha 0.2。位置在绘制阶段读，不逐帧重组。文本内缩由调用方 padding 给。
+ */
+@Composable
+internal fun LyricLineText(
+    line: LyricLine,
+    positionProvider: () -> Long,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val maxWidthPx = if (singleLine || constraints.maxWidth == Constraints.Infinity) {
+            Constraints.Infinity
+        } else {
+            constraints.maxWidth
+        }
+        val layout = remember(line, style, maxWidthPx, singleLine) {
+            measurer.measure(
+                AnnotatedString(line.content),
+                style,
+                constraints = Constraints(maxWidth = maxWidthPx),
+                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                softWrap = !singleLine,
+            )
+        }
+        val density = LocalDensity.current
+        Box(
+            Modifier
+                .size(
+                    width = with(density) { layout.size.width.toDp() },
+                    height = with(density) { layout.size.height.toDp() },
+                )
+                .drawWithContent {
+                    val positionMs = positionProvider()
+                    val blend = if (color.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver
+                    if (line.syllables.isEmpty()) {
+                        val alpha = if (positionMs >= line.startMs) 1f else 0.2f
+                        drawText(layout, color = color.copy(alpha = alpha), blendMode = blend)
+                        return@drawWithContent
+                    }
+                    drawText(layout, color = color.copy(alpha = 0.2f), blendMode = blend)
+                    var charOffset = 0
+                    for (syllable in line.syllables) {
+                        val fill = syllableFill(syllable, positionMs)
+                        val rangeStart = charOffset
+                        val rangeEnd = (charOffset + syllable.text.length).coerceAtMost(line.content.length)
+                        charOffset += syllable.text.length
+                        if (fill <= 0f || rangeStart >= rangeEnd) continue
+                        val box = layout.getBoundingBox(rangeStart, rangeEnd)
+                        val clip: Rect = if (isRtlText(syllable.text)) {
+                            Rect(box.right - box.width * fill, box.top, box.right, box.bottom)
+                        } else {
+                            Rect(box.left, box.top, box.left + box.width * fill, box.bottom)
+                        }
+                        clipRect(clip.left, clip.top, clip.right, clip.bottom) {
+                            drawText(layout, color = color, blendMode = blend)
+                        }
+                    }
+                },
+        )
+    }
 }
 
 /**
@@ -211,14 +355,6 @@ internal fun rememberLyricsPlaybackPosition(
 
 private const val HIDDEN_READ_INTERVAL_MS = 250L
 
-/** [positionMs] 处正在唱的行（最后一句已开始的），第一句之前算第一句（Sona lineIndexAt）。 */
-internal fun SyncedLyrics.lineIndexAt(positionMs: Int): Int =
-    lines.indexOfLast { it.start <= positionMs }.coerceAtLeast(0)
-
-/** 歌词时间 = 播放位置 + 偏移（Sona syncPositionMs）。 */
-private fun syncPositionMs(positionMs: Long, offsetMs: Long): Int =
-    (positionMs + offsetMs).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-
 /**
  * 歌词页本体（Sona feature/player/lyrics/Lyrics.kt）。关闭时也可以保持排版（[isShown] 为假）：
  * 停在当前句，打开即见；此时不逐帧跟随，也不让屏幕常亮。
@@ -246,8 +382,8 @@ internal fun LyricsView(
     if (choosing) SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
 
     val cues = playbackState.cues
-    val synced = remember(cues) { cuesToSyncedLyrics(cues) }
-    // 外框横向内缩 8（keyline 24 − 歌词库文本内缩 16）、底部留白 12（Sona Lyrics 容器）
+    val lines = remember(cues) { cuesToLyricLines(cues) }
+    // 外框横向内缩 8（keyline 24 − 文本内缩 16）、底部留白 12（Sona Lyrics 容器）
     Box(
         Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp),
         contentAlignment = Alignment.TopCenter,
@@ -255,95 +391,201 @@ internal fun LyricsView(
         when {
             playbackState.subtitleState == SubtitleState.LOADING -> LyricsShimmer()
             playbackState.subtitleState == SubtitleState.PLAIN -> PlainLyrics(playback, library)
-            synced.lines.isEmpty() -> LyricsNotFound(
+            lines.isEmpty() -> LyricsNotFound(
                 onPickFile = { pickSubtitle.launch(arrayOf("*/*")) },
                 onSearch = { choosing = true },
             )
-            else -> Lines(playback, library, synced, scrubProvider, isShown)
+            else -> Lines(playback, library, lines, scrubProvider, isShown)
         }
     }
 }
 
 /**
- * accompanist-lyrics 的 KaraokeLyricsView，版本与参数同 Sona：锚点 35%、keepAliveZone 72、行距 16、
- * 滚动 700ms CubicBezier(0.2,0,0,1)、翻译 0.55 倍字号、伴唱 0.6 倍。点击跳转、行模糊、错峰滚动跟随设置。
+ * 歌词本体手写列表（恢复 v2.0.374 手写实现并对齐删库前观感与设置）：
+ * 当前行锚点 35% 高度、行距 16（行内纵 padding 8）、滚动 700ms CubicBezier(0.2,0,0,1)、
+ * 非当前行距离 alpha 0.55/0.38/0.25 + 模糊至多 10dp（模糊开关）、翻译 0.55 倍字号、
+ * 逐字行逐字填充、>5s 停顿呼吸点行、点行跳转（点击开关，减偏移，start>0 才跳）、
+ * 手动滑动后 2500ms 恢复跟随、错峰滚动开关（各行延迟跟上，近似原库 scrollChain）。
+ * 文本左缘落 24 keyline（外框 8 + 内缩 16）。关闭时不逐帧跟随、停在当前句（isShown）。
+ * 与原库的差异：keepAliveZone 72dp 预组合改为 LazyColumn 默认预取；
+ * 跳远 seek 时直接落位；错峰为延迟位移近似，非原库逐行滚动链。
  */
 @Composable
 private fun Lines(
     playback: PlaybackViewModel,
     library: LibraryViewModel,
-    synced: SyncedLyrics,
+    lines: List<LyricLine>,
     scrubProvider: () -> Long?,
     isShown: Boolean,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
-    val position = rememberLyricsPlaybackPosition(playback::playhead, scrubProvider, isShown = isShown)
+    val steps = remember(lines) { lyricSteps(lines) }
+    val positionMs = rememberLyricsPlaybackPosition(playback::playhead, scrubProvider, isShown = isShown)
     val latestOffset = rememberUpdatedState(playbackState.lyricOffset)
-    val currentPosition: () -> Int = remember(position) {
-        { syncPositionMs(position.value, latestOffset.value) }
+    val syncProvider: () -> Long = remember(positionMs) {
+        { positionMs.value + latestOffset.value }
     }
-
+    val currentStep by remember(steps) {
+        derivedStateOf { currentStepIndex(steps, syncProvider()) }
+    }
     val textSize = settings.lyricSize.toFloat()
     val textColor = MaterialTheme.colorScheme.onBackground
     val normalStyle = lyricsLineTextStyle(textSize)
+    val translationStyle = normalStyle.copy(fontSize = (textSize * 0.55f).sp)
     val baseDirection = LocalLayoutDirection.current
-    val layoutDirection = remember(synced, baseDirection) {
-        if (synced.lines.firstOrNull { it.lineText().isNotBlank() }?.let { isRtlText(it.lineText()) } == true) {
+    val layoutDirection = remember(lines, baseDirection) {
+        if (lines.firstOrNull { it.content.isNotBlank() }?.let { isRtlText(it.content) } == true) {
             LayoutDirection.Rtl
         } else {
             baseDirection
         }
     }
-    val showsTranslation = remember(synced) {
-        synced.lines.any { ((it as? SyncedLine)?.translation ?: (it as? KaraokeLine)?.translation) != null }
-    }
-
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-        // 以曲目为界重建：换字幕、时长读到等不丢滚动位置
-        key(playbackState.playerState.track?.uri) {
-            // 打开时直接落在当前句，不从头滚过去
-            val listState = rememberLyricsLazyListState(
-                initialFirstVisibleItemIndex =
-                    Snapshot.withoutReadObservation { synced.lineIndexAt(currentPosition()) },
-            )
-            KaraokeLyricsView(
-                listState = listState,
-                lyrics = synced,
-                currentPosition = currentPosition,
-                onLineClicked = { line ->
-                    if (settings.lyricsClick && line.start > 0) {
-                        playback.seekTo((line.start - latestOffset.value).coerceAtLeast(0L))
-                    }
-                },
-                onLinePressed = {},
-                textColor = textColor,
-                normalLineTextStyle = normalStyle,
-                accompanimentLineTextStyle = normalStyle.copy(fontSize = (textSize * 0.6f).sp),
-                translationTextStyle = normalStyle.copy(fontSize = (textSize * 0.55f).sp),
-                phoneticTextStyle = normalStyle.copy(
-                    fontSize = (textSize * 0.55f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textMotion = TextMotion.Static,
-                ),
-                breathingDotsDefaults = remember(textColor) {
-                    KaraokeBreathingDotsDefaults(breathingDotsColor = textColor)
-                },
-                blendMode = if (textColor.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver,
-                useBlurEffect = settings.lyricsLineBlur,
-                showTranslation = showsTranslation,
-                showPhonetic = false,
-                anchor = LyricsAnchor.Fraction(0.35f),
-                keepAliveZone = 72.dp,
-                itemSpacing = 16.dp,
-                scrollAnimationSpec = tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                scrollChain = remember(settings.staggeredLyricsScroll) {
-                    if (settings.staggeredLyricsScroll) LyricsScrollChain() else null
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+    key(playbackState.playerState.track?.uri) {
+        // 打开时直接落在当前句，不从头滚过去；换曲重建列表状态
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = currentStepIndex(steps, syncProvider()),
+        )
+        val dragged by listState.interactionSource.collectIsDraggedAsState()
+        var browsing by remember(lines) { mutableStateOf(false) }
+        LaunchedEffect(dragged) {
+            if (dragged) {
+                browsing = true
+            } else if (browsing) {
+                snapshotFlow { listState.isScrollInProgress }.first { !it }
+                delay(LYRICS_RESUME_FOLLOW_MS)
+                browsing = false
+            }
         }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val anchorPx = with(LocalDensity.current) { (maxHeight * 0.35f).roundToPx() }
+            LaunchedEffect(currentStep, browsing, steps, isShown) {
+                if (browsing || steps.isEmpty()) return@LaunchedEffect
+                val visible = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == currentStep }
+                when {
+                    visible == null -> listState.scrollToItem(currentStep, -anchorPx)
+                    !isShown && visible.offset != anchorPx ->
+                        listState.scrollToItem(currentStep, -anchorPx)
+                    visible.offset != anchorPx -> listState.animateScrollBy(
+                        (visible.offset - anchorPx).toFloat(),
+                        tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                    )
+                }
+            }
+            LazyColumn(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                state = listState,
+                contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.55f),
+            ) {
+                itemsIndexed(steps) { index, step ->
+                    val distance = abs(index - currentStep)
+                    val active = index == currentStep
+                    val alpha by animateFloatAsState(
+                        when {
+                            active || browsing -> 1f
+                            distance == 1 -> 0.55f
+                            distance == 2 -> 0.38f
+                            else -> 0.25f
+                        },
+                        label = "lyricAlpha",
+                    )
+                    val blurRadius by animateFloatAsState(
+                        if (active || browsing || !settings.lyricsLineBlur) 0f
+                        else (distance * 2.5f).coerceAtMost(10f),
+                        label = "lyricBlur",
+                    )
+                    // 错峰滚动近似：切行时各行按距离延迟位移跟上
+                    val stagger = remember { Animatable(0f) }
+                    var lastStep by remember { mutableIntStateOf(currentStep) }
+                    val staggerPx = with(LocalDensity.current) { 24.dp.toPx() }
+                    LaunchedEffect(currentStep, settings.staggeredLyricsScroll) {
+                        if (currentStep != lastStep) {
+                            val direction = sign((currentStep - lastStep).toFloat())
+                            lastStep = currentStep
+                            if (settings.staggeredLyricsScroll && !browsing && isShown) {
+                                stagger.snapTo(direction * staggerPx)
+                                delay(minOf(distance, 6) * 40L)
+                                stagger.animateTo(
+                                    0f,
+                                    tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                                )
+                            } else {
+                                stagger.snapTo(0f)
+                            }
+                        }
+                    }
+                    val rowModifier = Modifier.graphicsLayer { translationY = stagger.value }
+                    when (step) {
+                        is LyricStep.Pause -> Box(
+                            rowModifier.fillMaxWidth()
+                                .height((textSize * 1.35f).dp)
+                                .padding(vertical = 8.dp)
+                                .graphicsLayer { this.alpha = alpha },
+                            contentAlignment = if (step.isRightAligned) {
+                                Alignment.CenterEnd
+                            } else {
+                                Alignment.CenterStart
+                            },
+                        ) {
+                            BreathingDots(
+                                startMs = step.startMs,
+                                endMs = step.endMs,
+                                positionProvider = syncProvider,
+                                color = textColor,
+                                isRightAligned = step.isRightAligned,
+                            )
+                        }
+                        is LyricStep.Line -> {
+                            val line = step.line
+                            Column(
+                                rowModifier.fillMaxWidth()
+                                    .clickable {
+                                        if (settings.lyricsClick && line.startMs > 0) {
+                                            browsing = false
+                                            playback.seekTo(
+                                                (line.startMs - latestOffset.value)
+                                                    .coerceAtLeast(0L),
+                                            )
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp)
+                                    .then(
+                                        if (blurRadius > 0.1f) Modifier.blur(blurRadius.dp)
+                                        else Modifier,
+                                    ),
+                            ) {
+                                if (active && !browsing) {
+                                    LyricLineText(
+                                        line = line,
+                                        positionProvider = syncProvider,
+                                        style = normalStyle,
+                                        color = textColor,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    Text(
+                                        line.content,
+                                        color = textColor.copy(alpha = alpha),
+                                        style = normalStyle,
+                                    )
+                                }
+                                line.translation?.let { translation ->
+                                    Text(
+                                        translation,
+                                        color = textColor.copy(alpha = alpha * 0.8f),
+                                        style = translationStyle,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }
 }
 

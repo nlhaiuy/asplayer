@@ -130,8 +130,6 @@ dependencies {
     implementation(libs.profileinstaller)
     implementation(libs.metrics.performance)
     implementation(libs.navigationevent.compose)
-    implementation(libs.lyrics.ui)
-    implementation(libs.lyrics.core)
     implementation(libs.reorderable)
     testImplementation(libs.junit)
 }

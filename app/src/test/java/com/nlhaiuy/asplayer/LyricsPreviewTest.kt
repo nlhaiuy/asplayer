@@ -1,12 +1,14 @@
 package com.nlhaiuy.asplayer
 
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
-import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.CueSyllable
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.ui.PreviewStep
-import com.nlhaiuy.asplayer.ui.cuesToSyncedLyrics
+import com.nlhaiuy.asplayer.ui.breathingDotLit
+import com.nlhaiuy.asplayer.ui.breathingDotsEnter
+import com.nlhaiuy.asplayer.ui.currentStepIndex
+import com.nlhaiuy.asplayer.ui.cuesToLyricLines
+import com.nlhaiuy.asplayer.ui.syllableFill
 import com.nlhaiuy.asplayer.ui.isRtlText
 import com.nlhaiuy.asplayer.ui.previewSteps
 import org.junit.Assert.assertEquals
@@ -45,23 +47,23 @@ class LyricsPreviewTest {
     }
 
     @Test
-    fun cuesConvertToSyncedLinesWithTranslationAndHeldEnd() {
-        val lines = cuesToSyncedLyrics(
+    fun cuesConvertToLyricLinesWithTranslationAndHeldEnd() {
+        val lines = cuesToLyricLines(
             listOf(
                 Cue(1_000, 3_000, "第一句\n译文"),
                 Cue(5_000, 7_000, "第二句"),
                 Cue(20_000, 22_000, "第三句\n第三句"),
                 Cue(23_000, 24_000, " "),
             ),
-        ).lines.filterIsInstance<SyncedLine>()
+        )
         assertEquals(3, lines.size)
         assertEquals("第一句", lines[0].content)
         assertEquals("译文", lines[0].translation)
         // 句间 2s：结束延到下一句开始，不提前切行
-        assertEquals(5_000, lines[0].end)
+        assertEquals(5_000L, lines[0].endMs)
         assertNull(lines[1].translation)
         // 句间 13s：保持原结束，中间呼吸点
-        assertEquals(7_000, lines[1].end)
+        assertEquals(7_000L, lines[1].endMs)
         // 翻译与正文相同则不带翻译
         assertNull(lines[2].translation)
     }
@@ -144,8 +146,8 @@ class LyricsPreviewTest {
     }
 
     @Test
-    fun wordTimedCuesConvertToKaraokeLines() {
-        val lines = cuesToSyncedLyrics(
+    fun wordTimedCuesConvertToSyllableLines() {
+        val lines = cuesToLyricLines(
             listOf(
                 Cue(
                     1_000, 3_000, "あいう\n译文",
@@ -157,15 +159,16 @@ class LyricsPreviewTest {
                 ),
                 Cue(5_000, 7_000, "整行"),
             ),
-        ).lines
-        val karaoke = lines[0] as KaraokeLine.MainKaraokeLine
+        )
+        val karaoke = lines[0]
         assertEquals(3, karaoke.syllables.size)
+        assertEquals("あいう", karaoke.content)
         assertEquals("译文", karaoke.translation)
         // heldUntilNext：行结束延到下一句，逐字时间不变
-        assertEquals(5_000, karaoke.end)
-        assertEquals(3_000, karaoke.syllables.last().end)
+        assertEquals(5_000L, karaoke.endMs)
+        assertEquals(3_000L, karaoke.syllables.last().endMs)
         // 无逐字时间的行整行计时，不均分冒充逐字
-        assertTrue(lines[1] is SyncedLine)
+        assertTrue(lines[1].syllables.isEmpty())
         // 预览步进包含逐字行
         val steps = previewSteps(
             listOf(
@@ -176,7 +179,7 @@ class LyricsPreviewTest {
             ),
         )
         assertEquals(1, steps.size)
-        assertTrue((steps[0] as PreviewStep.Line).line is KaraokeLine)
+        assertTrue((steps[0] as PreviewStep.Line).line.syllables.isNotEmpty())
     }
 
     @Test
@@ -206,5 +209,44 @@ class LyricsPreviewTest {
         val cues = Subtitles.parse("a.lrc", "[00:01.00][00:11.00]<00:01.00>la <00:01.40>la<00:02.50>")
         assertEquals(listOf(2_500L, 12_500L), cues.map { it.endMs })
         assertEquals(CueSyllable(11_400, 12_500, "la"), cues[1].syllables.last())
+    }
+
+    @Test
+    fun syllableFillProgress() {
+        val syllable = CueSyllable(1_000, 2_000, "あ")
+        assertEquals(0f, syllableFill(syllable, 500), 0.001f)
+        assertEquals(0.5f, syllableFill(syllable, 1_500), 0.001f)
+        assertEquals(1f, syllableFill(syllable, 2_500), 0.001f)
+    }
+
+    @Test
+    fun breathingDotsInvisibleAtPauseStartThenLightInOrder() {
+        // 0:00 长前奏：整体显形为 0，槽位空白（同原库公式）
+        assertEquals(0f, breathingDotsEnter(0, 8_000, 0), 0.001f)
+        assertTrue(breathingDotsEnter(0, 8_000, 3_000) > 0.99f)
+        // 三点依次点亮
+        assertEquals(1f, breathingDotLit(0, 9_000, 3_000, 0), 0.001f)
+        assertEquals(0f, breathingDotLit(0, 9_000, 3_000, 1), 0.001f)
+        assertEquals(0.5f, breathingDotLit(0, 9_000, 4_500, 1), 0.001f)
+        assertEquals(1f, breathingDotLit(0, 9_000, 9_000, 2), 0.001f)
+    }
+
+    @Test
+    fun currentStepFollowsPosition() {
+        val steps = previewSteps(
+            listOf(
+                Cue(8_000, 10_000, "第一句"),
+                Cue(12_000, 14_000, "第二句"),
+                Cue(25_000, 27_000, "第三句"),
+            ),
+        )
+        // 步序：呼吸点、第一句、第二句、呼吸点、第三句
+        assertEquals(0, currentStepIndex(steps, 0))
+        assertEquals(1, currentStepIndex(steps, 8_000))
+        // 短停顿延尾：11s 仍是第一句
+        assertEquals(1, currentStepIndex(steps, 11_000))
+        assertEquals(2, currentStepIndex(steps, 12_000))
+        assertEquals(3, currentStepIndex(steps, 20_000))
+        assertEquals(4, currentStepIndex(steps, 99_000))
     }
 }
