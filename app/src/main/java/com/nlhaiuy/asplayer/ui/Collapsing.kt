@@ -88,6 +88,10 @@ internal fun collapsingHeaderConsumed(delta: Float, offsetPx: Float, heightPx: I
     return offsetPx - newOffset
 }
 
+/** 折叠头布局高度（纯函数，可测）：全高减收起偏移，钳在 [0, 全高]，随偏移单调变化。 */
+internal fun collapsingHeaderLayoutHeight(fullHeightPx: Int, offsetPx: Float): Int =
+    (fullHeightPx - offsetPx.roundToInt()).coerceIn(0, fullHeightPx.coerceAtLeast(0))
+
 /**
  * 头部随列表滚动收起，顺序照 Material 3 exitUntilCollapsed：
  * 上滑先收头部再滚列表，下滑先把列表滚回顶再展开头部，松手停在一半时吸附。
@@ -116,6 +120,23 @@ internal class CollapsingHeaderState(
         if (px == heightPx) return
         heightPx = px
         offsetState = offsetState.coerceIn(0f, px.toFloat())
+    }
+
+    // 空状态下拉闪烁诊断（tag pull）：布局采样，偏移变化 ≥8px 记一行，
+    // 判读头偏移/布局高度是否逐帧振荡（非状态字段，不触发重组）
+    private var diagLastOffset = Float.NaN
+
+    fun diagLayout(layoutHeightPx: Int) {
+        if (!DebugLog.enabled) return
+        val offset = offsetPx
+        if (!diagLastOffset.isNaN() && kotlin.math.abs(offset - diagLastOffset) < 8f) return
+        diagLastOffset = offset
+        DebugLog.log("pull") {
+            String.format(
+                Locale.US, "折叠头布局 offset=%.0f height=%d layoutHeight=%d fraction=%.2f",
+                offset, heightPx, layoutHeightPx, fraction,
+            )
+        }
     }
 
     /** 恢复保存的折叠偏移（测高后调用）。 */
@@ -213,17 +234,23 @@ internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     return state
 }
 
-/** 头部随 [state] 收起：高度缩小、内容在剩下的高度里被裁掉，前半程淡出。 */
+/**
+ * 头部随 [state] 收起：布局高度缩小、内容被裁掉，前半程淡出。
+ * 内容永远按全高恒定约束测量，只变布局高度：此前偏移非零时用逐帧变化的
+ * 固定高度约束重测内容（快捷行 ButtonGroup/卡片每帧重排），偏移过零还切换
+ * 约束分支，单写修复后空状态下拉页签/重试仍闪。恒定约束下内容排版不变，
+ * 下方页签与列表只随布局高度单调移动，不再有重测反馈。
+ */
 internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
     clipToBounds()
         .layout { measurable, constraints ->
-            val placeable = if (state.offsetPx == 0f) {
-                measurable.measure(constraints.copy(maxHeight = Constraints.Infinity)).also { state.measured(it.height) }
-            } else {
-                val height = (state.heightPx - state.offsetPx.roundToInt()).coerceAtLeast(0)
-                measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-            }
-            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            val placeable = measurable.measure(
+                constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+            )
+            state.measured(placeable.height)
+            val height = collapsingHeaderLayoutHeight(placeable.height, state.offsetPx)
+            state.diagLayout(height)
+            layout(placeable.width, height) { placeable.place(0, 0) }
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
@@ -579,12 +606,28 @@ internal fun CollapsingListPage(
     header: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // 空状态下拉闪烁诊断（tag pull）：内容区 y/高度采样，判读页签/重试位置是否振荡
+    val diag = remember { floatArrayOf(Float.NaN) }
     Column(
         Modifier.fillMaxSize()
             .nestedScroll(collapse.connection),
     ) {
         Box(Modifier.fadesForDetail()) { header() }
-        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)) { content() }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)
+                .onPlaced { coords ->
+                    if (!DebugLog.enabled) return@onPlaced
+                    val y = coords.positionInRoot().y
+                    if (!diag[0].isNaN() && kotlin.math.abs(y - diag[0]) < 8f) return@onPlaced
+                    diag[0] = y
+                    DebugLog.log("pull") {
+                        String.format(
+                            Locale.US, "内容区布局 y=%.0f height=%d 头偏移=%.0f/%d",
+                            y, coords.size.height, collapse.offsetPx, collapse.heightPx,
+                        )
+                    }
+                },
+        ) { content() }
     }
 }
 

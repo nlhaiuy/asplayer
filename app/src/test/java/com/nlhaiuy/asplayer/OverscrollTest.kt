@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.ui.EmptyPullDecision
 import com.nlhaiuy.asplayer.ui.collapsingHeaderConsumed
+import com.nlhaiuy.asplayer.ui.collapsingHeaderLayoutHeight
 import com.nlhaiuy.asplayer.ui.emptyPullConsumed
 import com.nlhaiuy.asplayer.ui.emptyPullDecision
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
@@ -84,6 +85,25 @@ class OverscrollTest {
         assertEquals(0f, collapsingHeaderConsumed(-50f, offsetPx = 220f, height), 0.001f)
         // 未测高不接管
         assertEquals(0f, collapsingHeaderConsumed(100f, offsetPx = 0f, heightPx = 0), 0.001f)
+    }
+
+    @Test
+    fun collapsingHeaderLayoutHeightMonotonicAndClamped() {
+        val full = 220
+        assertEquals(220, collapsingHeaderLayoutHeight(full, 0f))
+        assertEquals(110, collapsingHeaderLayoutHeight(full, 110f))
+        assertEquals(0, collapsingHeaderLayoutHeight(full, 220f))
+        // 偏移越界钳制，布局高度不负、不超全高
+        assertEquals(220, collapsingHeaderLayoutHeight(full, -30f))
+        assertEquals(0, collapsingHeaderLayoutHeight(full, 300f))
+        assertEquals(0, collapsingHeaderLayoutHeight(0, 0f))
+        // 偏移单调增大时布局高度单调不增（下方页签只朝一个方向移动）
+        var previous = Int.MAX_VALUE
+        for (offset in 0..220 step 10) {
+            val height = collapsingHeaderLayoutHeight(full, offset.toFloat())
+            assertTrue(height <= previous)
+            previous = height
+        }
     }
 
     @Test
