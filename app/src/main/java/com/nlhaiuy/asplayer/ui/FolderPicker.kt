@@ -388,9 +388,17 @@ internal fun SubtitleFilePicker(
     onPick: (File) -> Unit,
 ) {
     val access = rememberStorageAccess(library, playback)
+    // 无权限兜底（与文件夹选择统一）：改用系统文件选择器选字幕，选用立即生效；
+    // 有权限时仍走下方应用内选择。
+    val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            playback.loadManualSubtitle(uri)
+            onClose()
+        }
+    }
     if (!access.granted) {
         AccessRequest(
-            playback, access, onClose, onSystemPicker = null,
+            playback, access, onClose, onSystemPicker = { systemPicker.launch(arrayOf("*/*")) },
             title = "选择字幕文件",
             message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
         )
