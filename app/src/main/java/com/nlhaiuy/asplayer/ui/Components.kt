@@ -893,6 +893,32 @@ internal fun ValueSlider(
 }
 
 /**
+ * 预测返回收缩参数，照 Material3 1.5.0 BottomSheet 内置实现复刻：
+ * 进度先经 CubicBezier(0.1, 0.1, 0, 1) 缓动（internal PredictiveBack），
+ * 容器横向最多缩 48dp、纵向最多缩 24dp（PredictiveBackMaxScaleX/YDistance），
+ * 缩放量按进度线性插值且不超过容器自身尺寸
+ * （calculateSheetPredictiveBackScaleX/Y）。
+ */
+internal val sheetBackEasing =
+    androidx.compose.animation.core.CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+
+internal fun sheetBackScale(progress: Float, sizePx: Float, maxDistancePx: Float): Float =
+    if (sizePx.isNaN() || sizePx == 0f) {
+        1f
+    } else {
+        1f - (minOf(maxDistancePx, sizePx) * progress.coerceIn(0f, 1f)) / sizePx
+    }
+
+/**
+ * 容器收缩变换原点 Y（分数）。M3 内置层在位移层内侧，原点为
+ * (offset + height) / height；我们的变换层经 ModalBottomSheet modifier
+ * 位于位移层外侧，要渲染到同一窗口坐标需再加一份 offset：
+ * (2 * offset + height) / height。全展开 offset≈0 时为 1（底部中心）。
+ */
+internal fun sheetBackTransformOriginY(offsetPx: Float, heightPx: Float): Float =
+    if (heightPx.isNaN() || heightPx == 0f) 1f else (2f * offsetPx + heightPx) / heightPx
+
+/**
  * 底部弹窗共用壳（全应用所有 ModalBottomSheet 都走这里）：形状、底色、
  * 内边距、标题样式、拖拽/点外/返回关闭行为统一。
  * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满）。
@@ -905,15 +931,44 @@ internal fun Sheet(
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
     // 官方默认半展开：打开先半展开、上滑全展开；下滑/点遮罩关闭。
-    // 返回直接关闭整个表单（见下方 Nav3Back），不走 M3 全展开先缩回半展开的默认行为。
+    // 返回直接关闭整个表单（见下方返回处理器），不走 M3 全展开先缩回半展开的默认行为。
     skipPartiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     val scope = rememberCoroutineScope()
+    // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
+    // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
+    val backState = androidx.navigationevent.compose.rememberNavigationEventState(
+        androidx.navigationevent.NavigationEventInfo.None,
+    )
+    val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(backState) {
+        androidx.compose.runtime.snapshotFlow { backState.transitionState }.collect { state ->
+            if (state is androidx.navigationevent.NavigationEventTransitionState.InProgress) {
+                backProgress.snapTo(sheetBackEasing.transform(state.latestEvent.progress))
+            }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 容器收缩变换：modifier 位于 M3 位移层外侧，原点公式换算见
+        // sheetBackTransformOriginY，与 M3 内置层渲染到同一窗口坐标。
+        modifier = Modifier.graphicsLayer {
+            val progress = backProgress.value
+            if (progress > 0f && size.width > 0f && size.height > 0f) {
+                val offset = runCatching { sheetState.requireOffset() }.getOrNull()
+                if (offset != null && !offset.isNaN()) {
+                    scaleX = sheetBackScale(progress, size.width, 48.dp.toPx())
+                    scaleY = sheetBackScale(progress, size.height, 24.dp.toPx())
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                        0.5f,
+                        sheetBackTransformOriginY(offset, size.height),
+                    )
+                }
+            }
+        },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -922,14 +977,33 @@ internal fun Sheet(
         // ComponentDialog 的；内容后于 M3 内置 PredictiveBackHandler 组合，
         // 按 navigationevent「最后组合的启用处理器优先」胜出。
         // M3 默认 settleToDismiss 在全展开时先 partialExpand 缩回半屏，
-        // 这里改为 hide 直接关闭；预测性返回手势完成同样走这里。
-        Nav3Back {
-            scope.launch { sheetState.hide() }.invokeOnCompletion {
-                if (!sheetState.isVisible) onDismiss()
-            }
-        }
+        // 这里改为 hide 直接关闭；手势取消时收缩进度弹回 0（同 M3），
+        // 完成时保留收缩状态随 hide 动画滑下（同 M3 直接关闭分支）。
+        androidx.navigationevent.compose.NavigationBackHandler(
+            state = backState,
+            isBackEnabled = true,
+            onBackCancelled = { scope.launch { backProgress.animateTo(0f) } },
+            onBackCompleted = {
+                scope.launch { sheetState.hide() }.invokeOnCompletion {
+                    if (!sheetState.isVisible) onDismiss()
+                }
+            },
+        )
         Column(
             Modifier.fillMaxWidth()
+                // 内容纵向反缩放（同 M3 contentPredictiveBackScaling）：
+                // 容器纵向缩得比横向少时，内容按 scaleX/scaleY 补齐，
+                // 原点顶部中心，文字不变形。
+                .graphicsLayer {
+                    val progress = backProgress.value
+                    if (progress > 0f && size.width > 0f && size.height > 0f) {
+                        val scaleX = sheetBackScale(progress, size.width, 48.dp.toPx())
+                        val scaleY = sheetBackScale(progress, size.height, 24.dp.toPx())
+                        this.scaleY = if (scaleY != 0f) scaleX / scaleY else 1f
+                        transformOrigin =
+                            androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    }
+                }
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
