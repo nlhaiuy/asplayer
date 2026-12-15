@@ -1025,7 +1025,23 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
     var busy by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(state.onlineHost) }
 
-    Sheet(if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号", onDismiss) {
+    val uriHandler = LocalUriHandler.current
+    Sheet(
+        if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号",
+        onDismiss,
+        headerActions = {
+            if (partitionKey != "local") {
+                val webUrl = when (partitionKey) {
+                    "jp" -> Japanese.BASE
+                    "a18" -> Asmr18.BASE
+                    else -> ASMR_SITE.removeSuffix("work/")
+                }
+                IconButton({ runCatching { uriHandler.openUri(webUrl) } }, IconButtonDefaults.shapes()) {
+                    Icon(Icons.Outlined.Public, "在浏览器打开 ${PartitionNames.label(partitionKey)} 网页")
+                }
+            }
+        },
+    ) {
         val user = state.account
         if (user != null) {
             Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
@@ -1059,23 +1075,6 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
                 enabled = !busy && name.isNotBlank() && password.isNotEmpty()) { Text(if (busy) "登录中…" else "登录") }
-        }
-        if (partitionKey != "local") {
-            val webUrl = when (partitionKey) {
-                "jp" -> Japanese.BASE
-                "a18" -> Asmr18.BASE
-                else -> ASMR_SITE.removeSuffix("work/")
-            }
-            val uriHandler = LocalUriHandler.current
-            OutlinedButton(
-                { runCatching { uriHandler.openUri(webUrl) } },
-                ButtonDefaults.shapes(),
-                Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-            ) {
-                Icon(Icons.Outlined.Public, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("在浏览器打开 ${PartitionNames.label(partitionKey)} 网页")
-            }
         }
         Text(
             "接口地址",
