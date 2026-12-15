@@ -660,7 +660,7 @@ internal fun ExpressivePullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
     PullToRefreshBox(
