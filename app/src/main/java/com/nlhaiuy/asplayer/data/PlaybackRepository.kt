@@ -58,6 +58,9 @@ class PlaybackRepository(
     val uiState: StateFlow<PlaybackUiState> = controller.uiState
     val state: PlayerState get() = controller.state
 
+    /** 歌词时钟输入：逐帧直读播放器位置/速度/跳变计数。 */
+    fun playhead() = controller.playhead()
+
     val updates = UpdateManager(releaseClient, app, scope, store) { state.playing }
 
     /** 文件换地址后待搬的队列：扫描完成、新快照就绪后再搬一次。 */

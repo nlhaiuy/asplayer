@@ -18,6 +18,7 @@ import com.nlhaiuy.asplayer.core.AudioHeader
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.Playhead
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -100,6 +101,36 @@ class PlaybackController(
     fun setMessage(value: String?) = _uiState.update { it.copy(message = value) }
     val queue: List<String> get() = _uiState.value.queue
 
+    /** seek/切歌/循环等位置跳变计数（Sona Playhead.jumps），歌词时钟据此立即跟跳。 */
+    @Volatile
+    private var jumps = 0
+
+    /**
+     * 歌词时钟的输入：逐帧直读 MediaController（Sona 直读服务播放器同机制；
+     * asplayer 界面经 MediaController，此为最接近的读法），不走 200ms 状态刷新。
+     * 控制器未就绪时退回最近一次状态采样。
+     */
+    fun playhead(): Playhead {
+        val c = controller
+        if (c == null) {
+            val s = state
+            return Playhead(
+                positionMs = s.positionMs,
+                isAdvancing = s.playing && !s.buffering && !s.ended,
+                speed = s.speed,
+                durationMs = s.durationMs,
+                jumps = jumps,
+            )
+        }
+        return Playhead(
+            positionMs = c.currentPosition.coerceAtLeast(0),
+            isAdvancing = c.isPlaying,
+            speed = c.playbackParameters.speed,
+            durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
+            jumps = jumps,
+        )
+    }
+
     private var trackKey: String? = null
     private var subtitleKey: String? = null
 
@@ -109,6 +140,18 @@ class PlaybackController(
             controller = c
             _uiState.update { it.copy(player = c, hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
             c.addListener(object : Player.Listener {
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    jumps++
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    jumps++
+                }
+
                 override fun onTracksChanged(tracks: Tracks) {
                     _uiState.update { it.copy(hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
                 }

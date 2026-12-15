@@ -4,7 +4,7 @@ package com.nlhaiuy.asplayer.core
 object Files {
     private val audio = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "mka", "mp4")
     private val image = setOf("jpg", "jpeg", "png", "webp")
-    private val subtitle = listOf("vtt", "lrc", "srt")
+    private val subtitle = listOf("vtt", "lrc", "srt", "ass", "ssa")
     private val coverNames = listOf("cover", "folder", "front", "jacket", "main")
 
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()
@@ -30,7 +30,7 @@ object Files {
             ?: images.minWithOrNull(Text.naturalOrder)
 
     /**
-     * 支持 `曲目.vtt` 与 `曲目.mp3.vtt`；同名字幕按 vtt、lrc、srt 优先。
+     * 支持 `曲目.vtt` 与 `曲目.mp3.vtt`；同名字幕按 vtt、lrc、srt、ass、ssa 优先。
      * 也接受 `曲目.wav.vtt` 配 `曲目.mp3`（同一作品的多格式版本共用字幕）。
      */
     fun matchSubtitle(audioName: String, subtitles: Collection<String>): String? {

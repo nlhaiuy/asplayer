@@ -70,6 +70,9 @@ class PlaybackViewModel(
 
     fun stopAndClearQueue() = playbackRepo.stopAndClearQueue()
 
+    /** 歌词时钟输入：逐帧直读播放器位置/速度/跳变计数（Sona Playhead）。 */
+    fun playhead() = playbackRepo.playhead()
+
     fun toggle() = playbackRepo.toggle()
 
     fun seekTo(ms: Long) = playbackRepo.seekTo(ms)

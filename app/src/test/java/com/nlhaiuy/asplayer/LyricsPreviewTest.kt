@@ -1,8 +1,11 @@
 package com.nlhaiuy.asplayer
 
-import com.nlhaiuy.asplayer.core.Cue
-import com.nlhaiuy.asplayer.ui.PreviewStep
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
+import com.nlhaiuy.asplayer.core.Cue
+import com.nlhaiuy.asplayer.core.CueSyllable
+import com.nlhaiuy.asplayer.core.Subtitles
+import com.nlhaiuy.asplayer.ui.PreviewStep
 import com.nlhaiuy.asplayer.ui.cuesToSyncedLyrics
 import com.nlhaiuy.asplayer.ui.isRtlText
 import com.nlhaiuy.asplayer.ui.previewSteps
@@ -61,6 +64,119 @@ class LyricsPreviewTest {
         assertEquals(7_000, lines[1].end)
         // 翻译与正文相同则不带翻译
         assertNull(lines[2].translation)
+    }
+
+    @Test
+    fun enhancedLrcParsesWordTiming() {
+        val cues = Subtitles.parse(
+            "song.lrc",
+            "[00:01.00]<00:01.00>あ<00:01.50>い<00:02.00>う\n[00:04.00]次の行",
+        )
+        assertEquals(2, cues.size)
+        assertEquals("あいう", cues[0].text)
+        assertEquals(
+            listOf(
+                CueSyllable(1_000, 1_500, "あ"),
+                CueSyllable(1_500, 2_000, "い"),
+                // 末段结束补到行结束（下一行开始）
+                CueSyllable(2_000, 4_000, "う"),
+            ),
+            cues[0].syllables,
+        )
+        assertTrue(cues[1].syllables.isEmpty())
+    }
+
+    @Test
+    fun vttInlineTimestampsParseWordTiming() {
+        val cues = Subtitles.parse(
+            "song.vtt",
+            """
+            WEBVTT
+
+            00:00:01.000 --> 00:00:03.000
+            <00:00:01.000>あ<00:00:01.500>い<00:00:02.000>う
+            译文
+
+            00:00:05.000 --> 00:00:06.000
+            <v 声优>整行
+            """.trimIndent(),
+        )
+        assertEquals(2, cues.size)
+        assertEquals("あいう\n译文", cues[0].text)
+        assertEquals(
+            listOf(
+                CueSyllable(1_000, 1_500, "あ"),
+                CueSyllable(1_500, 2_000, "い"),
+                CueSyllable(2_000, 3_000, "う"),
+            ),
+            cues[0].syllables,
+        )
+        assertEquals("整行", cues[1].text)
+        assertTrue(cues[1].syllables.isEmpty())
+    }
+
+    @Test
+    fun assKaraokeTagsParseWordTiming() {
+        val cues = Subtitles.parse(
+            "song.ass",
+            """
+            [Script Info]
+            Title: test
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\k50}あ{\kf50}い{\ko100}う\N译文
+            Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,{\pos(10,10)}整行,含逗号
+            """.trimIndent(),
+        )
+        assertEquals(2, cues.size)
+        assertEquals("あいう\n译文", cues[0].text)
+        assertEquals(
+            listOf(
+                CueSyllable(1_000, 1_500, "あ"),
+                CueSyllable(1_500, 2_000, "い"),
+                CueSyllable(2_000, 3_000, "う"),
+            ),
+            cues[0].syllables,
+        )
+        assertEquals("整行,含逗号", cues[1].text)
+        assertTrue(cues[1].syllables.isEmpty())
+    }
+
+    @Test
+    fun wordTimedCuesConvertToKaraokeLines() {
+        val lines = cuesToSyncedLyrics(
+            listOf(
+                Cue(
+                    1_000, 3_000, "あいう\n译文",
+                    listOf(
+                        CueSyllable(1_000, 1_500, "あ"),
+                        CueSyllable(1_500, 2_000, "い"),
+                        CueSyllable(2_000, 3_000, "う"),
+                    ),
+                ),
+                Cue(5_000, 7_000, "整行"),
+            ),
+        ).lines
+        val karaoke = lines[0] as KaraokeLine.MainKaraokeLine
+        assertEquals(3, karaoke.syllables.size)
+        assertEquals("译文", karaoke.translation)
+        // heldUntilNext：行结束延到下一句，逐字时间不变
+        assertEquals(5_000, karaoke.end)
+        assertEquals(3_000, karaoke.syllables.last().end)
+        // 无逐字时间的行整行计时，不均分冒充逐字
+        assertTrue(lines[1] is SyncedLine)
+        // 预览步进包含逐字行
+        val steps = previewSteps(
+            listOf(
+                Cue(
+                    1_000, 3_000, "あいう",
+                    listOf(CueSyllable(1_000, 2_000, "あい"), CueSyllable(2_000, 3_000, "う")),
+                ),
+            ),
+        )
+        assertEquals(1, steps.size)
+        assertTrue((steps[0] as PreviewStep.Line).line is KaraokeLine)
     }
 
     @Test

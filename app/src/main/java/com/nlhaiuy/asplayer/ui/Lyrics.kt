@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
@@ -26,13 +25,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,8 +46,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.copy
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeBreathingDotsDefaults
@@ -56,16 +65,21 @@ import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.SubtitleState
 import com.nlhaiuy.asplayer.core.Cue
+import com.nlhaiuy.asplayer.core.LyricsPlaybackClock
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.Playhead
+import kotlinx.coroutines.isActive
 
 /** 停顿超过此值显示呼吸点（Sona LYRICS_PAUSE_MIN_MS，歌词库同值）。 */
 internal const val LYRICS_PAUSE_MIN_MS = 5_000L
 
 /**
- * 字幕 cues 转歌词库模型：首行正文、其余行作翻译（与正文相同或为空则不带）；
- * 无逐字时间，整行点亮（Sona 整行计时同此）。
+ * 字幕 cues 转歌词库模型：首行正文、其余行作翻译（与正文相同或为空则不带）。
+ * 带逐字时间的行产出 KaraokeLine 逐字填充；无逐字时间的行整行点亮
+ * （Sona 同此：word-synced 才逐字，否则 SyncedLine，不均分冒充逐字）。
  * 句间停顿不超过 5 秒时把上一句的结束延到下一句开始（Sona heldUntilNext）：
- * 歌词库按行结束切行，不延会提前点亮下一句；超过 5 秒保持原结束，中间显示呼吸点。
+ * 歌词库按行结束切行，不延会提前点亮下一句；逐字时间不变，唱完保持点亮。
+ * 超过 5 秒保持原结束，中间显示呼吸点。
  */
 internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
     val lines = cues.mapNotNull { cue ->
@@ -76,18 +90,79 @@ internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
         }
         val start = cue.startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
         val end = cue.endMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(start + 1)
-        SyncedLine(content = content, translation = translation, start = start, end = end)
+        val syllables = cue.syllables
+            .filter { it.text.isNotEmpty() }
+            .map { syllable ->
+                val syllableStart = syllable.startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                KaraokeSyllable(
+                    content = syllable.text,
+                    start = syllableStart,
+                    end = syllable.endMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                        .coerceAtLeast(syllableStart + 1),
+                )
+            }
+        if (syllables.size >= 2) {
+            KaraokeLine.MainKaraokeLine(
+                syllables = syllables,
+                translation = translation,
+                alignment = if (isRtlText(content)) KaraokeAlignment.End else KaraokeAlignment.Start,
+                start = start,
+                end = end.coerceAtLeast(syllables.maxOf { it.end }),
+            )
+        } else {
+            SyncedLine(content = content, translation = translation, start = start, end = end)
+        }
     }
     return SyncedLyrics(
         lines.mapIndexed { index, line ->
             val nextStart = lines.getOrNull(index + 1)?.start ?: return@mapIndexed line
             if (line.end < nextStart && nextStart - line.end <= LYRICS_PAUSE_MIN_MS) {
-                line.copy(end = nextStart)
+                when (line) {
+                    is KaraokeLine -> line.copy(end = nextStart)
+                    is SyncedLine -> line.copy(end = nextStart)
+                    else -> line
+                }
             } else {
                 line
             }
         },
     )
+}
+
+/** 一行歌词的正文（逐字行拼回音节）。 */
+internal fun ISyncedLine.lineText(): String = when (this) {
+    is SyncedLine -> content
+    is KaraokeLine -> syllables.joinToString("") { it.content }
+    else -> ""
+}
+
+/**
+ * 歌词位置逐帧读数（Sona rememberLyricsPlaybackPosition 同机制）：
+ * 界面 STARTED 期间每帧经 [LyricsPlaybackClock] 推进，拖进度时跟随手指。
+ * 预览行与歌词页各一份，与 Sona 相同。
+ */
+@Composable
+internal fun rememberLyricsPlaybackPosition(
+    playhead: () -> Playhead,
+    scrubProvider: () -> Long?,
+): State<Long> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val clock = remember { LyricsPlaybackClock() }
+    val position = remember { mutableLongStateOf(clock.reset(playhead(), scrubProvider())) }
+    val latestPlayhead = rememberUpdatedState(playhead)
+    val latestScrubProvider = rememberUpdatedState(scrubProvider)
+    LaunchedEffect(lifecycleOwner, clock) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            position.longValue = clock.reset(latestPlayhead.value(), latestScrubProvider.value())
+            while (isActive) {
+                withFrameNanos { frameTimeNanos ->
+                    position.longValue =
+                        clock.update(latestPlayhead.value(), frameTimeNanos, latestScrubProvider.value())
+                }
+            }
+        }
+    }
+    return position
 }
 
 @Composable
@@ -152,17 +227,8 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
     val cues = playbackState.cues
     val synced = remember(cues) { cuesToSyncedLyrics(cues) }
     val state = playbackState.playerState
-    // 逐帧插值位置，歌词库的点亮/呼吸点不随 200ms 状态刷新跳步
-    var positionMs by remember { mutableLongStateOf(state.positionMs) }
-    LaunchedEffect(state.positionMs, state.playing) {
-        positionMs = state.positionMs
-        if (!state.playing) return@LaunchedEffect
-        val base = state.positionMs
-        val started = SystemClock.elapsedRealtime()
-        while (true) {
-            withFrameMillis { positionMs = base + (SystemClock.elapsedRealtime() - started) }
-        }
-    }
+    // 歌词位置时钟逐帧推进（Sona LyricsPlaybackClock）：逐字填充不随读数跳步
+    val positionMs by rememberLyricsPlaybackPosition(playback::playhead, scrubProvider)
     val offset = playbackState.lyricOffset
     // 打开时落在当前句（Sona initialFirstVisibleItemIndex），不从头滚过去；换曲重建列表状态
     val initialIndex = remember(cues) {
@@ -182,7 +248,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
         KaraokeLyricsView(
             listState = listState,
             lyrics = synced,
-            currentPosition = { ((scrubProvider() ?: positionMs) + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
+            currentPosition = { (positionMs + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
             onLineClicked = { line -> playback.seekTo(line.start - offset) },
             onLinePressed = {},
             modifier = Modifier.fillMaxSize(),
@@ -200,7 +266,9 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
             ),
             blendMode = if (textColor.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver,
             useBlurEffect = true,
-            showTranslation = synced.lines.any { (it as? SyncedLine)?.translation != null },
+            showTranslation = synced.lines.any {
+                ((it as? SyncedLine)?.translation ?: (it as? KaraokeLine)?.translation) != null
+            },
             showPhonetic = false,
             anchor = LyricsAnchor.Fraction(0.35f),
             keepAliveZone = 72.dp,
