@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
@@ -161,20 +162,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
             onBack = up,
             actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "关闭") } },
         ) {
-            if (volumes.size in 2..4) {
-                ConnectedTabs(
-                    volumes.map { it to it.name },
-                    { it == volume },
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                ) { path = it.dir.path }
-            } else if (volumes.size > 4) {
-                LazyRow(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(volumes) { SonaTab(it.name, it == volume) { path = it.dir.path } }
-                }
-            }
+            VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
         }
 
@@ -350,8 +338,196 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
     }
 }
 
+/** 存储卷切换：2–4 个卷用连接式标签，更多用横向滚动标签（文件夹/字幕选择共用）。 */
 @Composable
-private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, onClose: () -> Unit, onSystemPicker: () -> Unit) {
+private fun VolumeTabs(volumes: List<Storage.Volume>, volume: Storage.Volume, onSelect: (Storage.Volume) -> Unit) {
+    if (volumes.size in 2..4) {
+        ConnectedTabs(
+            volumes.map { it to it.name },
+            { it == volume },
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        ) { onSelect(it) }
+    } else if (volumes.size > 4) {
+        LazyRow(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(volumes) { SonaTab(it.name, it == volume) { onSelect(it) } }
+        }
+    }
+}
+
+private data class SubtitleListing(val folders: List<Folder>, val subtitles: List<String>, val readable: Boolean)
+
+private fun listSubtitles(dir: File): SubtitleListing {
+    val files = dir.listFiles() ?: return SubtitleListing(emptyList(), emptyList(), false)
+    val visible = files.filterNot { it.name.startsWith(".") }
+    val folders = visible.filter { it.isDirectory }
+        .sortedWith { a, b -> TextTools.naturalOrder.compare(a.name, b.name) }
+        .map { folder ->
+            val inner = folder.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
+            val directories = inner.count { it.isDirectory }
+            Folder(folder, inner.count { !it.isDirectory && Files.isSubtitle(it.name) }, directories)
+        }
+    val subtitles = visible.filter { !it.isDirectory && Files.isSubtitle(it.name) }
+        .map { it.name }
+        .sortedWith(TextTools.naturalOrder)
+    return SubtitleListing(folders, subtitles, true)
+}
+
+/**
+ * 应用内字幕文件选择器：与文件夹选择同一浏览骨架（卷切换、面包屑、逐级下钻、
+ * 返回回上级、卷根返回关闭），只列文件夹与字幕文件（vtt/lrc/srt，与解析口径一致），
+ * 点文件即选用。记住上次停留目录。
+ */
+@Composable
+internal fun SubtitleFilePicker(
+    library: LibraryViewModel,
+    playback: PlaybackViewModel,
+    onClose: () -> Unit,
+    onPick: (File) -> Unit,
+) {
+    val access = rememberStorageAccess(library, playback)
+    if (!access.granted) {
+        AccessRequest(
+            playback, access, onClose, onSystemPicker = null,
+            title = "选择字幕文件",
+            message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
+        )
+        return
+    }
+    val context = LocalContext.current
+    val volumes = remember { Storage.volumes(context) }
+    var path by rememberSaveable {
+        val last = (library.subtitlePickerDir ?: library.pickerDir)?.let(::File)?.takeIf { it.isDirectory }
+        val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
+        mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
+    }
+    val dir = File(path)
+    val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
+    val atVolumeRoot = path == volume.dir.path
+    val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
+    // 覆盖层形态：卷根返回也要拦截关闭，不落到播放器/歌词页返回
+    Nav3Back(enabled = true, onBack = up)
+    LaunchedEffect(path) { library.subtitlePickerDir = path }
+
+    val listing by produceState<Pair<String, SubtitleListing>?>(null, path) {
+        value = path to withContext(Dispatchers.IO) { listSubtitles(File(path)) }
+    }
+    val states = rememberSaveableStateHolder()
+
+    Column(Modifier.fillMaxSize()) {
+        Header(
+            title = if (atVolumeRoot) volume.name else dir.name,
+            onBack = up,
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "关闭") } },
+        ) {
+            VolumeTabs(volumes, volume) { path = it.dir.path }
+            Breadcrumbs(volume, path) { path = it }
+        }
+
+        AnimatedContent(
+            targetState = listing,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val from = initialState?.first?.count { it == '/' } ?: 0
+                val to = targetState?.first?.count { it == '/' } ?: 0
+                unifiedContentTransform(back = to < from).apply { targetContentZIndex = to.toFloat() }
+            },
+            contentKey = { it?.first },
+            label = "subtitleFolder",
+        ) { shown ->
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                if (shown != null) {
+                    states.SaveableStateProvider(shown.first) {
+                        SubtitleFileList(
+                            shown.second,
+                            onOpen = { path = it.absolutePath },
+                            onPick = { onPick(File(shown.first, it)) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleFileList(listing: SubtitleListing, onOpen: (File) -> Unit, onPick: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
+        if (!listing.readable) {
+            item { Hint("系统不允许读取这个文件夹") }
+        } else if (listing.folders.isEmpty() && listing.subtitles.isEmpty()) {
+            item { Hint("这里没有文件夹或字幕文件") }
+        }
+        items(listing.folders, key = { it.dir.path }) { folder ->
+            val work = WorkCode.find(folder.dir.name) != null
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpen(folder.dir) }
+                    .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(
+                        if (work) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                    Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        null,
+                        tint = if (work) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val parts = listOfNotNull(
+                        folder.audio.takeIf { it > 0 }?.let { "$it 个字幕" },
+                        folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
+                    )
+                    if (parts.isNotEmpty()) {
+                        Text(
+                            parts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
+            }
+        }
+        items(listing.subtitles) { name ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onPick(name) }
+                    .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
+                    Icon(Icons.Rounded.Subtitles, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text(
+                    name,
+                    Modifier.padding(start = 14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessRequest(
+    playback: PlaybackViewModel,
+    access: StorageAccess,
+    onClose: () -> Unit,
+    onSystemPicker: (() -> Unit)?,
+    title: String = "添加文件夹",
+    message: String = "授权后直接在应用里选择音声文件夹。\n只扫描你添加的文件夹，不会改动任何文件。",
+) {
     val updates = playback.updates
     var waiting by remember { mutableStateOf(false) }
     // 先申请 Shizuku 授权时，拿到后接着完成文件权限
@@ -363,7 +539,7 @@ private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, on
     }
     val name = if (Build.VERSION.SDK_INT >= 30) "所有文件访问权限" else "读取存储权限"
     Column(Modifier.fillMaxSize()) {
-        Header("添加文件夹", onClose)
+        Header(title, onClose)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 32.dp, vertical = 24.dp),
@@ -381,7 +557,7 @@ private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, on
             Text("需要$name", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Text(
-                "授权后直接在应用里选择音声文件夹。\n只扫描你添加的文件夹，不会改动任何文件。",
+                message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -407,8 +583,10 @@ private fun AccessRequest(playback: PlaybackViewModel, access: StorageAccess, on
             updates.grantResult?.takeIf { it != "已授权" }?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
-            Spacer(Modifier.height(8.dp))
-            TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
+            if (onSystemPicker != null) {
+                Spacer(Modifier.height(8.dp))
+                TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
+            }
         }
     }
 }

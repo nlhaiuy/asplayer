@@ -394,6 +394,10 @@ class LibraryViewModel(
         get() = library.pickerDir
         set(value) { library.pickerDir = value }
 
+    var subtitlePickerDir: String?
+        get() = library.subtitlePickerDir
+        set(value) { library.subtitlePickerDir = value }
+
     /** 应用内选择器添加的目录。同一位置原先经系统选择器添加的记录会被它替换。 */
     fun addFolder(dir: File) {
         val path = dir.absolutePath

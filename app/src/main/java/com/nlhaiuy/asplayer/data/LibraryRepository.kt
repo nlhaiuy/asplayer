@@ -127,6 +127,11 @@ class LibraryRepository(
         get() = store.pickerDir
         set(value) { store.pickerDir = value }
 
+    /** 字幕文件选择器上次停留的位置。 */
+    var subtitlePickerDir: String?
+        get() = store.subtitlePickerDir
+        set(value) { store.subtitlePickerDir = value }
+
     /** 同一批文件换了地址（旧地址 → 新地址）：播放队列据此搬家。 */
     private val _queueRelocations = MutableSharedFlow<Map<String, String>>(extraBufferCapacity = 1)
     val queueRelocations: SharedFlow<Map<String, String>> = _queueRelocations.asSharedFlow()

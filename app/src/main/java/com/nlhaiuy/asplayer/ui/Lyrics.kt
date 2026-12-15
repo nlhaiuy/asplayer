@@ -1,8 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.scrollBy
@@ -216,12 +214,9 @@ internal fun LyricLineText(
 }
 
 @Composable
-internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit) {
+internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, onClose: () -> Unit, onPickLocalSubtitle: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
-    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) playback.loadManualSubtitle(it)
-    }
     val view = LocalView.current
     val keepOn = libraryState.settings.keepScreenOn
     DisposableEffect(keepOn) {
@@ -230,7 +225,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
     }
 
     var choosing by remember { mutableStateOf(false) }
-    if (choosing) SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
+    if (choosing) SubtitleSheet(playback, { choosing = false; onPickLocalSubtitle() }) { choosing = false }
 
     val cues = playbackState.cues
     if (playbackState.subtitleState == SubtitleState.LOADING) {

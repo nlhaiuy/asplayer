@@ -415,6 +415,7 @@ class PlaybackController(
         }.getOrNull() ?: "subtitle.vtt"
         store.saveManualSubtitle(track.uri, uri.toString(), name)
         subtitleKey = null
+        loadSubtitle(track)
     }
 
     /** 正值表示字幕提前显示。 */

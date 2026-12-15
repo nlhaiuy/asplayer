@@ -7,8 +7,7 @@ package com.nlhaiuy.asplayer.ui
 
 import android.content.res.Configuration
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -205,12 +204,10 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
     val isOnline = track.uri.startsWith("http")
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
+    var pickingSubtitle by rememberSaveable { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(0f) }
     // 拖动进度条时播放键显示波浪转圈（Sona isLoading = 缓冲 || 拖动中）
     var seekDragging by remember { mutableStateOf(false) }
-    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) playback.loadManualSubtitle(it)
-    }
     val closeDistance = with(LocalDensity.current) { 120.dp.toPx() }
     // 下滑收起只挂在顶部和封面区域，避免与歌词滚动冲突
     val dismiss = Modifier.pointerInput(Unit) {
@@ -305,7 +302,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             Modifier.weight(1f).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library) { lyrics = false } }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library, onClose = { lyrics = false }, onPickLocalSubtitle = { pickingSubtitle = true }) }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 Column {
                                     SeekBar(playback, library) { seekDragging = it }
@@ -315,7 +312,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             }
                         }
                     } else {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library) { lyrics = false } }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library, onClose = { lyrics = false }, onPickLocalSubtitle = { pickingSubtitle = true }) }
                         Spacer(Modifier.height(16.dp))
                         SeekBar(playback, library) { seekDragging = it }
                         Spacer(Modifier.height(SectionGap))
@@ -332,11 +329,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         Panel.OPTIONS -> OptionsSheet(
             playback,
             trackUri = track.uri,
-            onQueue = { lyrics = false; panel = Panel.QUEUE },
-            onSleep = { panel = Panel.SLEEP },
             onOpenWork = if (isOnline) { { close(); onOpenOnline() } }
             else work?.let { item -> { close(); onOpenWork(item.key) } },
-            onSound = { panel = Panel.SOUND },
             onInfo = { panel = Panel.INFO },
             onSubtitle = { panel = Panel.SUBTITLE },
             onDismiss = close,
@@ -345,7 +339,21 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         Panel.SLEEP -> SleepSheet(playback, close)
         Panel.QUEUE -> QueueSheet(playback, library, close)
         Panel.INFO -> AudioInfoSheet(playback, library, close)
-        Panel.SUBTITLE -> SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }, close)
+        Panel.SUBTITLE -> SubtitleSheet(playback, { panel = Panel.NONE; pickingSubtitle = true }, close)
+    }
+
+    // 字幕本机文件应用内选择（与文件夹选择统一）：全屏覆盖播放器/歌词页
+    if (pickingSubtitle) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            SubtitleFilePicker(
+                library, playback,
+                onClose = { pickingSubtitle = false },
+                onPick = { file ->
+                    playback.loadManualSubtitle(Uri.fromFile(file))
+                    pickingSubtitle = false
+                },
+            )
+        }
     }
 }
 

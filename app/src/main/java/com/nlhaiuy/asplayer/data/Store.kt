@@ -280,6 +280,11 @@ class Store(context: Context) {
         get() = prefs.getString("pickerDir", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("pickerDir")) else it[stringPreferencesKey("pickerDir")] = value; }
 
+    /** 字幕文件选择器上次停留的位置。 */
+    var subtitlePickerDir: String?
+        get() = prefs.getString("subtitlePickerDir", null)
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("subtitlePickerDir")) else it[stringPreferencesKey("subtitlePickerDir")] = value; }
+
     private fun putOrRemove(prefix: String, key: String, value: String?) =
         edit { if (value == null) it.remove(stringPreferencesKey("$prefix$key")) else it[stringPreferencesKey("$prefix$key")] = value }
 
