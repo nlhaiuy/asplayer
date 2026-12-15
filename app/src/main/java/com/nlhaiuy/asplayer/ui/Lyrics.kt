@@ -62,10 +62,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +83,22 @@ internal const val LYRICS_PAUSE_MIN_MS = 5_000L
 
 /** 手动滑动后恢复跟随的延迟（v2.0.385 歌词库默认值 2500ms，手写实现同值）。 */
 internal const val LYRICS_RESUME_FOLLOW_MS = 2_500L
+
+/** 相邻歌词条目之间的视觉间隔（dp）：文本盒上下内缩裁掉后即墨迹间距，单行/多行/带翻译恒定。 */
+internal const val LYRICS_ITEM_SPACING_DP = 16f
+
+/** 条目内正文与翻译之间的视觉间隔（dp）。 */
+internal const val LYRICS_TRANSLATION_GAP_DP = 8f
+
+/** 歌词行高倍率（与预览行 PREVIEW_LINE_HEIGHT 同值）：显式行高，不再随字体默认行高漂移。 */
+internal const val LYRICS_LINE_HEIGHT_FACTOR = 1.35f
+
+/** 正文行高（sp）。 */
+internal fun lyricLineHeightSp(textSize: Float): Float = textSize * LYRICS_LINE_HEIGHT_FACTOR
+
+/** 翻译行高（sp）：字号 0.55 倍，行高倍率与正文相同。 */
+internal fun lyricTranslationLineHeightSp(textSize: Float): Float =
+    textSize * 0.55f * LYRICS_LINE_HEIGHT_FACTOR
 
 /** 一行同步歌词（自有模型，替代 v2.0.385 歌词库行模型）：无逐字时间，整行点亮。 */
 internal data class LyricLine(
@@ -241,7 +257,8 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
  * 歌词本体手写 LazyColumn，参数与 v2.0.385 歌词库列表调用处等值：
  * 焦点行顶边落视口 35%（contentPadding top=视口高×0.35，animateScrollToItem(index, 0)
  * 即落锚点——LazyListItemInfo.offset 以 contentPadding 边缘为原点，不再叠加 35% offset；
- * bottom=视口高×0.65 使末行可达锚点）、行距 16、滚动 700ms CubicBezier(0.2,0,0,1)、
+ * bottom=视口高×0.65 使末行可达锚点）、条目间隔 16（文本盒内缩裁掉后为恒定墨迹间距，
+ * 单行/多行换行/带翻译一致）、滚动 700ms CubicBezier(0.2,0,0,1)、
  * 非当前行距离 alpha 衰减、
  * 翻译 0.55 倍字号、>5s 停顿空白行、顶部渐隐至锚点下 16dp、
  * 底部下半视口渐隐、手动滑动暂停跟随、停止 2500ms 后恢复并滚回锚点。
@@ -281,14 +298,25 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
     val textSize = libraryState.settings.lyricSize.toFloat()
     val textColor = MaterialTheme.colorScheme.onBackground
+    // 显式行高 + Trim.Both 裁掉首行上/末行下超出 ascent/descent 的内缩：
+    // 此前 lineHeight 未指定，文本盒上下各带字体行高内缩，条目盒间距虽恒定 16dp，
+    // 墨迹间距却随条目形态变化（多行换行、带翻译时底部内缩不同，视觉间隔被吃掉）。
+    // 裁掉内缩后 spacedBy(16dp) 即恒定墨迹间距，单行/多行/带翻译一致。
     val normalStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = textSize.sp,
-        lineHeight = TextUnit.Unspecified,
+        lineHeight = lyricLineHeightSp(textSize).sp,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both,
+        ),
         letterSpacing = 0.sp,
         fontWeight = FontWeight.Bold,
         textMotion = TextMotion.Animated,
     )
-    val translationStyle = normalStyle.copy(fontSize = (textSize * 0.55f).sp)
+    val translationStyle = normalStyle.copy(
+        fontSize = (textSize * 0.55f).sp,
+        lineHeight = lyricTranslationLineHeightSp(textSize).sp,
+    )
     key(state.track?.uri) {
         val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
         val dragged by listState.interactionSource.collectIsDraggedAsState()
@@ -365,7 +393,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                     },
                 state = listState,
                 contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(LYRICS_ITEM_SPACING_DP.dp),
             ) {
                 itemsIndexed(steps) { index, step ->
                     val distance = abs(index - currentStep)
@@ -389,6 +417,8 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                             Column(
                                 Modifier.fillMaxWidth()
                                     .clickable { playback.seekTo(line.startMs - offset) },
+                                // 内缩裁掉后正文与翻译的间隔显式给，不再靠文本盒内缩凑
+                                verticalArrangement = Arrangement.spacedBy(LYRICS_TRANSLATION_GAP_DP.dp),
                             ) {
                                 if (active && !browsing) {
                                     LyricLineText(

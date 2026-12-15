@@ -1,9 +1,13 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Cue
+import com.nlhaiuy.asplayer.ui.LYRICS_ITEM_SPACING_DP
+import com.nlhaiuy.asplayer.ui.LYRICS_TRANSLATION_GAP_DP
 import com.nlhaiuy.asplayer.ui.LyricStep
 import com.nlhaiuy.asplayer.ui.currentStepIndex
 import com.nlhaiuy.asplayer.ui.cuesToLyricLines
+import com.nlhaiuy.asplayer.ui.lyricLineHeightSp
+import com.nlhaiuy.asplayer.ui.lyricTranslationLineHeightSp
 import com.nlhaiuy.asplayer.ui.previewSteps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,6 +63,18 @@ class LyricsPreviewTest {
         assertEquals(7_000L, lines[1].endMs)
         // 翻译与正文相同则不带翻译
         assertNull(lines[2].translation)
+    }
+
+    @Test
+    fun lyricSpacingAndLineHeightsAreConstantAcrossSizes() {
+        // 条目间隔恒定 16dp（文本盒内缩裁掉后即墨迹间距），不随字号/条目形态变
+        assertEquals(16f, LYRICS_ITEM_SPACING_DP, 0f)
+        assertEquals(8f, LYRICS_TRANSLATION_GAP_DP, 0f)
+        // 行高显式 1.35 倍字号，三档字号同倍率；翻译 0.55 倍字号同行高倍率
+        for (size in listOf(18f, 22f, 28f)) {
+            assertEquals(size * 1.35f, lyricLineHeightSp(size), 0.001f)
+            assertEquals(size * 0.55f * 1.35f, lyricTranslationLineHeightSp(size), 0.001f)
+        }
     }
 
     @Test
