@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.ui.emptyPullConsumed
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
+import com.nlhaiuy.asplayer.ui.pullDiagSampled
 import com.nlhaiuy.asplayer.ui.pullRefreshFraction
 import com.nlhaiuy.asplayer.ui.rubberBandPullFor
 import com.nlhaiuy.asplayer.ui.rubberBandStretch
@@ -45,6 +46,14 @@ class OverscrollTest {
         assertEquals(0f, emptyPullConsumed(-50f, pull = 0f, limit), 0.001f)
         // 未测量（limit=0）不接管
         assertEquals(0f, emptyPullConsumed(120f, pull = 0f, limit = 0f), 0.001f)
+    }
+
+    @Test
+    fun pullDiagSamplesFirstThenEvery80px() {
+        assertTrue(pullDiagSampled(0f, Float.NaN))
+        assertFalse(pullDiagSampled(79f, 0f))
+        assertTrue(pullDiagSampled(80f, 0f))
+        assertTrue(pullDiagSampled(-80f, 0f))
     }
 
     @Test

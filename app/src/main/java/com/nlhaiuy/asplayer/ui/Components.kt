@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import java.util.Locale
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
@@ -751,27 +753,82 @@ internal fun RubberBandPullToRefreshBox(
     val latestHeaderDrag by androidx.compose.runtime.rememberUpdatedState(headerDrag)
     val latestHeaderDragEnd by androidx.compose.runtime.rememberUpdatedState(headerDragEnd)
     val pullScope = rememberCoroutineScope()
+    // 空状态下拉诊断（tag pull）：壳层启用条件与兜底拖拽是否拿到手势、量喂到哪
+    val hasRefresh = onRefresh != null
+    androidx.compose.runtime.LaunchedEffect(fallbackPull, hasRefresh) {
+        DebugLog.log("pull") {
+            String.format(
+                Locale.US,
+                "壳层 fallbackPull=%s onRefresh=%s refreshing=%s stretch=%.0f limit=%.0f height=%d threshold=%.0f",
+                fallbackPull, hasRefresh, latestRefreshing,
+                overscroll.stretch, overscroll.debugStretchLimit, overscroll.debugHeightPx, thresholdPx,
+            )
+        }
+    }
     val fallbackModifier = if (!fallbackPull) Modifier else Modifier.pointerInput(overscroll) {
+        var totalDy = 0f
+        var headerTotal = 0f
+        var fedTotal = 0f
+        var lastLogged = Float.NaN
+        fun logEnd(kind: String) {
+            DebugLog.log("pull") {
+                String.format(
+                    Locale.US,
+                    "兜底拖拽%s 累计dy=%.0f 头消费=%.0f 喂橡皮筋=%.0f pull=%.0f stretch=%.0f fraction=%.2f limit=%.0f height=%d",
+                    kind, totalDy, headerTotal, fedTotal, overscroll.debugPull, overscroll.stretch,
+                    pullRefreshFraction(overscroll.stretch, thresholdPx),
+                    overscroll.debugStretchLimit, overscroll.debugHeightPx,
+                )
+            }
+        }
         detectVerticalDragGestures(
+            onDragStart = {
+                totalDy = 0f; headerTotal = 0f; fedTotal = 0f; lastLogged = Float.NaN
+                DebugLog.log("pull") {
+                    String.format(
+                        Locale.US,
+                        "兜底拖拽开始 stretch=%.0f limit=%.0f height=%d",
+                        overscroll.stretch, overscroll.debugStretchLimit, overscroll.debugHeightPx,
+                    )
+                }
+            },
             onDragEnd = {
+                logEnd("结束")
                 latestHeaderDragEnd()
                 pullScope.launch { overscroll.releasePull() }
             },
             onDragCancel = {
+                logEnd("取消")
                 latestHeaderDragEnd()
                 pullScope.launch { overscroll.releasePull() }
             },
         ) { change, dragAmount ->
             change.consume()
+            totalDy += dragAmount
             var remaining = dragAmount
             if (remaining > 0f) {
                 // 下拉先展开折叠头，展开完余量才拉开橡皮筋（同 expandFirstConnection 顺序）
-                remaining -= latestHeaderDrag(remaining)
-                if (remaining > 0f) overscroll.dragPull(remaining)
+                val headerConsumed = latestHeaderDrag(remaining)
+                headerTotal += headerConsumed
+                remaining -= headerConsumed
+                if (remaining > 0f) fedTotal += overscroll.dragPull(remaining)
             } else if (remaining < 0f) {
                 // 上推先收回橡皮筋，余量收起折叠头
-                remaining -= overscroll.dragPull(remaining)
-                if (remaining < 0f) latestHeaderDrag(remaining)
+                val fed = overscroll.dragPull(remaining)
+                fedTotal += fed
+                remaining -= fed
+                if (remaining < 0f) headerTotal += latestHeaderDrag(remaining)
+            }
+            if (pullDiagSampled(totalDy, lastLogged)) {
+                lastLogged = totalDy
+                DebugLog.log("pull") {
+                    String.format(
+                        Locale.US,
+                        "兜底拖拽 dy=%.0f 累计=%.0f 头消费=%.0f 喂橡皮筋=%.0f pull=%.0f stretch=%.0f fraction=%.2f limit=%.0f",
+                        dragAmount, totalDy, headerTotal, fedTotal, overscroll.debugPull, overscroll.stretch,
+                        pullRefreshFraction(overscroll.stretch, thresholdPx), overscroll.debugStretchLimit,
+                    )
+                }
             }
         }
     }

@@ -34,6 +34,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import java.util.Locale
 
 /**
  * 橡皮筋 overscroll（照 Sona 的数值与结构自写实现，GPL 只借参数不抄代码）：
@@ -67,6 +69,10 @@ internal fun pullRefreshFraction(stretch: Float, thresholdPx: Float): Float =
 /** 空状态兜底拖拽的量分配：下拉全喂橡皮筋，上推只收回到静止点，余量留给折叠头。 */
 internal fun emptyPullConsumed(delta: Float, pull: Float, limit: Float): Float =
     if (limit <= 0f) 0f else (pull + delta).coerceAtLeast(0f) - pull
+
+/** 空状态下拉诊断采样：首个必记，其后累计量变化 ≥80px 才记，避免逐帧刷屏。 */
+internal fun pullDiagSampled(total: Float, lastLogged: Float): Boolean =
+    lastLogged.isNaN() || abs(total - lastLogged) >= 80f
 
 /** 松手是否触发刷新：拉过阈值且当前不在刷新中。 */
 internal fun pullRefreshArmed(stretch: Float, thresholdPx: Float, isRefreshing: Boolean, isDragged: Boolean): Boolean =
@@ -114,6 +120,12 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     var isDragged by mutableStateOf(false)
         private set
 
+    // 空状态下拉诊断（tag pull）读数：区分兜底没拿到手势 / 拿到但 limit=0 喂不进
+    internal val debugPull: Float get() = pull
+    internal val debugStretchLimit: Float get() = stretchLimit
+    internal val debugHeightPx: Int get() = heightPx
+    private var lastLoggedPull = Float.NaN
+
     private val stretchLimit: Float
         get() = (if (isHorizontal) widthPx else heightPx) * RUBBER_BAND_REACH
 
@@ -152,6 +164,16 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         val leftover = scroll - released - consumed.along()
         if (source == NestedScrollSource.UserInput && abs(leftover) > MOVEMENT_THRESHOLD && stretchLimit > 0f) {
             pull += leftover
+            if (pullDiagSampled(pull, lastLoggedPull)) {
+                lastLoggedPull = pull
+                DebugLog.log("pull") {
+                    String.format(
+                        Locale.US,
+                        "overscroll 喂入 leftover=%.0f pull=%.0f stretch=%.0f limit=%.0f height=%d",
+                        leftover, pull, stretch, stretchLimit, heightPx,
+                    )
+                }
+            }
         }
         return axisOffset(released) + consumed
     }

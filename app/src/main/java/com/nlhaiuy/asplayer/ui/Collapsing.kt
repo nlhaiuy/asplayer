@@ -79,6 +79,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import java.util.Locale
 
 /**
  * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
@@ -193,21 +195,45 @@ internal class Tile(
 /** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
 @Composable
 internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: () -> androidx.compose.foundation.gestures.ScrollableState?): Modifier {
+    // 空状态下拉诊断（tag pull）：记录外层折叠拖拽是否 claim 了手势、量去哪了
+    val diag = remember { floatArrayOf(0f, Float.NaN) } // [累计, 上次采样]，非状态不触发重组
     val drag = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
         fun scrollList(amount: Float) = if (amount == 0f) 0f else -(list()?.dispatchRawDelta(-amount) ?: 0f)
+        var scrolled = 0f
+        var collapsed = 0f
         if (delta < 0f) {
-            val collapsed = state.collapseBy(delta)
-            scrollList(delta - collapsed)
+            collapsed = state.collapseBy(delta)
+            scrolled = scrollList(delta - collapsed)
         } else {
-            val scrolled = scrollList(delta)
-            state.collapseBy(delta - scrolled)
+            scrolled = scrollList(delta)
+            collapsed = state.collapseBy(delta - scrolled)
+        }
+        diag[0] += delta
+        if (pullDiagSampled(diag[0], diag[1])) {
+            diag[1] = diag[0]
+            DebugLog.log("pull") {
+                String.format(
+                    Locale.US,
+                    "折叠头拖拽 delta=%.0f 累计=%.0f 列表滚动=%.0f 头消费=%.0f 头偏移=%.0f/%.0f",
+                    delta, diag[0], scrolled, collapsed, state.offsetPx, state.heightPx.toFloat(),
+                )
+            }
         }
     }
     // 用 draggable 而不是 scrollable：scrollable 会让里面的按下反馈延迟，卡片的按钮组效果就看不到了
     return this.draggable(
         state = drag,
         orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
-        onDragStopped = { state.settle() },
+        onDragStopped = {
+            if (diag[0] != 0f) {
+                DebugLog.log("pull") {
+                    String.format(Locale.US, "折叠头拖拽结束 累计=%.0f 头偏移=%.0f", diag[0], state.offsetPx)
+                }
+            }
+            diag[0] = 0f
+            diag[1] = Float.NaN
+            state.settle()
+        },
     )
 }
 
