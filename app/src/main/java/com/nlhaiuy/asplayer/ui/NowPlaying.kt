@@ -92,6 +92,7 @@ import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -101,6 +102,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -233,6 +235,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         ) { _, amount -> drag = (drag + amount).coerceAtLeast(0f) }
     }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // 默认最小触摸目标（栏按钮改 44 之前读，歌词预览行恢复用，Sona defaultTouchTarget）
+    val defaultTouchTarget = LocalMinimumInteractiveComponentSize.current
 
     Box(Modifier.offset { IntOffset(0, drag.roundToInt()) }.fillMaxSize()) {
         Surface(
@@ -285,8 +289,13 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         CoverArea(playback, library, track, Modifier.weight(1f).then(dismiss)) { lyrics = true }
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
-                        // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
-                        LyricsPreview(playback, track.uri, scrubProvider = { scrubMs }) { lyrics = true }
+                        // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）；
+                        // 预览行恢复默认最小触摸目标，不用栏按钮的 44（Sona 同做法）
+                        CompositionLocalProvider(
+                            LocalMinimumInteractiveComponentSize provides defaultTouchTarget,
+                        ) {
+                            LyricsPreview(playback, track.uri, scrubProvider = { scrubMs }) { lyrics = true }
+                        }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
                         Spacer(Modifier.height(SectionGap - BarEdgeGap))
@@ -543,7 +552,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             Crossfade(targetState = track.title, label = "title") { title ->
                 FadingMarquee(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = PlayerFontFamily, fontWeight = FontWeight.SemiBold),
                     color = content,
                     modifier = Modifier.fillMaxWidth().copyable(title),
                 )
@@ -552,6 +561,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             FadingMarquee(
                 text = voices,
                 style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = PlayerFontFamily,
                     fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
                 ),
                 color = content.copy(alpha = SECONDARY_ALPHA),
@@ -702,7 +712,10 @@ internal fun previewSteps(cues: List<Cue>): List<PreviewStep> = buildList {
     var previousEnd = 0L
     for (line in cuesToSyncedLyrics(cues).lines) {
         if (line.start - previousEnd > LYRICS_PAUSE_MIN_MS) {
-            add(PreviewStep.Pause(previousEnd, line.start.toLong(), isRightAligned = isRtlText(line.lineText())))
+            // Sona isRightAligned：RTL 文本靠右，行本身设为 End 时反过来
+            val rtl = isRtlText(line.lineText())
+            val rightAligned = if ((line as? KaraokeLine)?.alignment == KaraokeAlignment.End) !rtl else rtl
+            add(PreviewStep.Pause(previousEnd, line.start.toLong(), isRightAligned = rightAligned))
         }
         add(PreviewStep.Line(line))
         previousEnd = maxOf(previousEnd, line.end.toLong())
@@ -743,7 +756,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, scrubPr
             }
             SubtitleState.NONE -> Text(
                 "暂无歌词",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = PlayerFontFamily),
                 color = content.copy(alpha = PREVIEW_ALPHA),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -835,7 +848,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
         // 字幕全为空行时与无歌词同表现，不留空白槽位（Sona entries 空走 not found）
         Text(
             "暂无歌词",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = PlayerFontFamily),
             color = content.copy(alpha = PREVIEW_ALPHA),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -845,11 +858,15 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     }
     // 歌词位置时钟逐帧推进（Sona LyricsPlaybackClock）：逐字填充/长句横滑/呼吸点不跳步，
     // 拖进度时时钟跟随手指位置
-    val positionMs by rememberLyricsPlaybackPosition(playback::playhead, scrubProvider)
-    val syncMs = positionMs + playbackState.lyricOffset
-    // 给歌词库组件的位置提供者：直接读时钟位置状态
-    val syncProvider = { (positionMs + playbackState.lyricOffset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
-    val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
+    val positionMs = rememberLyricsPlaybackPosition(playback::playhead, scrubProvider)
+    val latestOffset = rememberUpdatedState(playbackState.lyricOffset)
+    // 给歌词库组件的位置提供者：延迟读时钟位置，不逐帧重组整行（Sona syncPositionMs 同结构）
+    val syncProvider: () -> Int = remember(positionMs) {
+        { (positionMs.value + latestOffset.value).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() }
+    }
+    val stepIndex by remember(steps) {
+        derivedStateOf { steps.indexOfLast { it.startMs <= syncProvider() }.coerceAtLeast(0) }
+    }
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
     LaunchedEffect(scrolled) {
         snapshotFlow { stepIndex }.collectLatest { target ->
@@ -868,6 +885,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     }
     val lineHeightPx = with(LocalDensity.current) { lineHeight.toPx() }
     val textStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontFamily = PlayerFontFamily,
         fontSize = PREVIEW_TEXT_SIZE.sp,
         lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
         letterSpacing = 0.sp,
@@ -892,7 +910,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                     }
                 when (val step = steps[index]) {
                     is PreviewStep.Pause -> Box(
-                        contentAlignment = if (step.isRightAligned) Alignment.CenterEnd else Alignment.CenterStart,
+                        contentAlignment = if (step.isRightAligned) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft,
                         modifier = rowModifier.padding(horizontal = LyricsTextInset),
                     ) {
                         KaraokeBreathingDots(
@@ -906,7 +924,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                             lineHeight = lineHeight,
                         )
                     }
-                    is PreviewStep.Line -> PreviewLine(step.line, syncMs, syncProvider, textStyle, content, rowModifier)
+                    is PreviewStep.Line -> PreviewLine(step.line, syncProvider, textStyle, content, rowModifier)
                 }
             }
         }
@@ -923,7 +941,6 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
 @Composable
 private fun PreviewLine(
     line: ISyncedLine,
-    syncMs: Long,
     syncProvider: () -> Int,
     style: TextStyle,
     content: Color,
@@ -944,7 +961,8 @@ private fun PreviewLine(
             else -> KaraokeLine.MainKaraokeLine(
                 syllables = listOf(KaraokeSyllable(content = text, start = line.start, end = line.start + 1)),
                 translation = null,
-                alignment = if (isRtlText(text)) KaraokeAlignment.End else KaraokeAlignment.Start,
+                // Sona asPreviewLine：整行计时行恒 Start，RTL 靠外层 layoutDirection 翻转
+                alignment = KaraokeAlignment.Start,
                 start = line.start,
                 end = line.end,
             )
@@ -959,10 +977,12 @@ private fun PreviewLine(
         val rowWidthPx = constraints.maxWidth
         val overflowPx = (with(density) { (LyricsTextInset * 2 + 8.dp).roundToPx() } + textWidthPx - rowWidthPx)
             .coerceAtLeast(0)
-        val progress = ((syncMs - line.start).toFloat() / (line.end - line.start).coerceAtLeast(1))
-            .coerceIn(0f, 1f)
-        val slidPx = overflowPx * progress
-        val isOver = syncMs >= line.end
+        // 长句横滑与唱完判定延迟读位置（Sona slidPx lambda + derivedStateOf），不逐帧重组
+        val slidPx = {
+            val duration = (line.end - line.start).coerceAtLeast(1)
+            overflowPx * ((syncProvider() - line.start).toFloat() / duration).coerceIn(0f, 1f)
+        }
+        val isOver by remember(line) { derivedStateOf { syncProvider() >= line.end } }
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier.fillMaxSize()
@@ -981,7 +1001,7 @@ private fun PreviewLine(
                         .wrapContentWidth(Alignment.Start, unbounded = true)
                         .requiredWidth(with(density) { (rowWidthPx + overflowPx).toDp() })
                         .wrapContentHeight(unbounded = true)
-                        .graphicsLayer { if (overflowPx > 0) translationX = if (isRtlText(text)) slidPx else -slidPx },
+                        .graphicsLayer { if (overflowPx > 0) translationX = if (isRtlText(text)) slidPx() else -slidPx() },
                 )
             }
         }
@@ -989,14 +1009,15 @@ private fun PreviewLine(
 }
 
 /** 只在 keyline 内绘制，文本越过哪端哪端渐隐 16（Sona withinKeylines，左到右文本）。 */
-private fun Modifier.withinKeylines(slidPx: Float, overflowPx: Float): Modifier =
+private fun Modifier.withinKeylines(slidPx: () -> Float, overflowPx: Float): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             val insetPx = LyricsTextInset.toPx()
             val width = (size.width - insetPx * 2).coerceAtLeast(1f)
             val fadePx = PreviewEdgeFade.toPx()
-            val before = (minOf(fadePx, slidPx) / width).coerceIn(0f, 0.5f)
-            val after = (minOf(fadePx, overflowPx - slidPx) / width).coerceIn(0f, 0.5f)
+            val slid = slidPx()
+            val before = (minOf(fadePx, slid) / width).coerceIn(0f, 0.5f)
+            val after = (minOf(fadePx, overflowPx - slid) / width).coerceIn(0f, 0.5f)
             val (leftFade, rightFade) = if (layoutDirection == LayoutDirection.Rtl) after to before else before to after
             clipRect(left = insetPx, right = size.width - insetPx) { this@drawWithContent.drawContent() }
             drawRect(

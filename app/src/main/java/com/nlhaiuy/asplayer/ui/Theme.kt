@@ -16,7 +16,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
+import com.nlhaiuy.asplayer.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -24,6 +28,20 @@ import com.nlhaiuy.asplayer.data.ThemeMode
 
 /** 官方默认 type scale：字号/字重/行高/字距全部用 Material 3 令牌，不做自定义收紧。 */
 private val typography = Typography()
+
+/**
+ * 播放器标题/声优/歌词字体（Sona 默认字体 Bricolage Grotesque，OFL-1.1，
+ * 取自官方仓库 ateliertriay/bricolage 的静态字重，与 Sona 打包文件哈希一致）。
+ * Sona 全应用 typography 都换此字体；asplayer 只用于播放器标题区与歌词，
+ * 其余界面保持系统字体。汉字不在此字体内，走系统回退——回退链与 Sona 相同，
+ * 标题与歌手名的视觉间距因此与 Sona 一致。
+ */
+internal val PlayerFontFamily = FontFamily(
+    Font(R.font.bricolage_grotesque_regular, FontWeight.Normal),
+    Font(R.font.bricolage_grotesque_medium, FontWeight.Medium),
+    Font(R.font.bricolage_grotesque_semibold, FontWeight.SemiBold),
+    Font(R.font.bricolage_grotesque_bold, FontWeight.Bold),
+)
 
 /**
  * 字体大小档位缩放全部 typography 令牌。不能只靠 LocalDensity fontScale：

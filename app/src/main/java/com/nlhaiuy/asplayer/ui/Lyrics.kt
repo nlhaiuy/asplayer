@@ -237,6 +237,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubP
     val textSize = libraryState.settings.lyricSize.toFloat()
     val textColor = MaterialTheme.colorScheme.onBackground
     val normalStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontFamily = PlayerFontFamily,
         fontSize = textSize.sp,
         lineHeight = TextUnit.Unspecified,
         letterSpacing = 0.sp,

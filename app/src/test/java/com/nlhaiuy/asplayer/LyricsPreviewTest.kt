@@ -180,6 +180,21 @@ class LyricsPreviewTest {
     }
 
     @Test
+    fun rtlKaraokeLineFlipsPauseDotsAlignment() {
+        // Sona isRightAligned：行 alignment=End 时呼吸点靠边反过来
+        val steps = previewSteps(
+            listOf(
+                Cue(
+                    8_000, 10_000, "مرحبا بالعالم",
+                    listOf(CueSyllable(8_000, 9_000, "مرحبا "), CueSyllable(9_000, 10_000, "بالعالم")),
+                ),
+            ),
+        )
+        assertTrue(steps[0] is PreviewStep.Pause)
+        assertFalse((steps[0] as PreviewStep.Pause).isRightAligned)
+    }
+
+    @Test
     fun rtlLineGetsRightAlignedPauseDots() {
         val steps = previewSteps(listOf(Cue(8_000, 10_000, "مرحبا بالعالم")))
         assertTrue(steps[0] is PreviewStep.Pause)

@@ -16,3 +16,10 @@
 - 许可证：Apache License 2.0
 
 Apache License 2.0 全文见 https://www.apache.org/licenses/LICENSE-2.0
+
+## Bricolage Grotesque
+
+- 播放器标题/声优/歌词字体：Regular / Medium / SemiBold / Bold 静态字重
+- 项目：https://github.com/ateliertriay/bricolage
+- 版权：Copyright 2022 The Bricolage Grotesque Project Authors
+- 许可证：SIL Open Font License 1.1（https://openfontlicense.org）

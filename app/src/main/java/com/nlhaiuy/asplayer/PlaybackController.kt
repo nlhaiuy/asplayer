@@ -60,7 +60,7 @@ data class PlaybackUiState(
     val queue: List<String> = emptyList(),
     val cues: List<Cue> = emptyList(),
     /** 字幕状态：读取中（预览行微光占位）/ 无字幕（显示「暂无歌词」）/ 已就绪。 */
-    val subtitleState: SubtitleState = SubtitleState.NONE,
+    val subtitleState: SubtitleState = SubtitleState.LOADING,
     val lyricOffset: Long = 0L,
     val header: AudioHeader? = null,
     /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
