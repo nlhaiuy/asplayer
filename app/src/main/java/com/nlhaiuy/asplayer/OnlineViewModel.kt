@@ -572,11 +572,11 @@ class OnlineViewModel(
         }
     }
 
-    fun loadPlaylists(force: Boolean = false) {
+    fun loadPlaylists() {
         // 在途合并 + 5 分钟缓存：进列表页的多个入口不再重复发 get-playlists；
-        // 增删改后 playlists 置 null，缓存自然失效。下拉刷新 force 绕过缓存。
+        // 增删改后 playlists 置 null，缓存自然失效
         if (playlistsJob?.isActive == true) return
-        if (!force && state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
+        if (state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
         update { it.copy(playlistsError = null) }
         playlistsJob = viewModelScope.launch {
             try {
@@ -623,11 +623,6 @@ class OnlineViewModel(
             it.copy(onlineLoading = false, onlineError = null, onlineWorks = list, onlineTotal = list.size)
         }
         onlineRepo.noteTileCover("history", list.firstOrNull()?.id)
-    }
-
-    /** 历史下拉刷新：重读本地历史列表。 */
-    fun refreshHistory() {
-        if (state.onlineSource == "history") showHistory()
     }
 
     fun clearOnlineHistory() {

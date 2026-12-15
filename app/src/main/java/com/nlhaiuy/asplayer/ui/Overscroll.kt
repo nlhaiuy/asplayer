@@ -34,8 +34,6 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import com.nlhaiuy.asplayer.diagnostics.DebugLog
-import java.util.Locale
 
 /**
  * 橡皮筋 overscroll（照 Sona 的数值与结构自写实现，GPL 只借参数不抄代码）：
@@ -65,23 +63,6 @@ internal fun rubberBandPullFor(stretch: Float, limit: Float): Float {
 /** 下拉刷新进度：0 静止，1 到达触发阈值，超过 1 继续拉。 */
 internal fun pullRefreshFraction(stretch: Float, thresholdPx: Float): Float =
     if (thresholdPx <= 0f) 0f else stretch / thresholdPx
-
-/** 空状态兜底拖拽的量分配：下拉全喂橡皮筋，上推只收回到静止点，余量留给折叠头。 */
-internal fun emptyPullConsumed(delta: Float, pull: Float, limit: Float): Float =
-    if (limit <= 0f) 0f else (pull + delta).coerceAtLeast(0f) - pull
-
-/** 空状态兜底手势方向判定：未过 slop 不定，纵向占优抢下拉，横向占优放行给 Pager 切页签。 */
-internal enum class EmptyPullDecision { Undecided, Vertical, Horizontal }
-
-internal fun emptyPullDecision(totalX: Float, totalY: Float, touchSlop: Float): EmptyPullDecision = when {
-    abs(totalY) > touchSlop && abs(totalY) > abs(totalX) -> EmptyPullDecision.Vertical
-    abs(totalX) > touchSlop && abs(totalX) >= abs(totalY) -> EmptyPullDecision.Horizontal
-    else -> EmptyPullDecision.Undecided
-}
-
-/** 空状态下拉诊断采样：首个必记，其后累计量变化 ≥80px 才记，避免逐帧刷屏。 */
-internal fun pullDiagSampled(total: Float, lastLogged: Float): Boolean =
-    lastLogged.isNaN() || abs(total - lastLogged) >= 80f
 
 /** 松手是否触发刷新：拉过阈值且当前不在刷新中。 */
 internal fun pullRefreshArmed(stretch: Float, thresholdPx: Float, isRefreshing: Boolean, isDragged: Boolean): Boolean =
@@ -129,12 +110,6 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     var isDragged by mutableStateOf(false)
         private set
 
-    // 空状态下拉诊断（tag pull）读数：区分兜底没拿到手势 / 拿到但 limit=0 喂不进
-    internal val debugPull: Float get() = pull
-    internal val debugStretchLimit: Float get() = stretchLimit
-    internal val debugHeightPx: Int get() = heightPx
-    private var lastLoggedPull = Float.NaN
-
     private val stretchLimit: Float
         get() = (if (isHorizontal) widthPx else heightPx) * RUBBER_BAND_REACH
 
@@ -173,16 +148,6 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         val leftover = scroll - released - consumed.along()
         if (source == NestedScrollSource.UserInput && abs(leftover) > MOVEMENT_THRESHOLD && stretchLimit > 0f) {
             pull += leftover
-            if (pullDiagSampled(pull, lastLoggedPull)) {
-                lastLoggedPull = pull
-                DebugLog.log("pull") {
-                    String.format(
-                        Locale.US,
-                        "overscroll 喂入 leftover=%.0f pull=%.0f stretch=%.0f limit=%.0f height=%d",
-                        leftover, pull, stretch, stretchLimit, heightPx,
-                    )
-                }
-            }
         }
         return axisOffset(released) + consumed
     }
@@ -203,28 +168,6 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     private suspend fun release(animation: suspend () -> Unit) = coroutineScope {
         releaseJob?.cancel()
         releaseJob = launch { animation() }
-    }
-
-    /**
-     * 空状态兜底拖拽：内容为空/太短时列表自身不产生 overscroll 下拉量
-     * （canScroll 两向皆假，scrollable 不接管拖拽），且外层折叠头拖拽先 claim 手势、
-     * 展开头部后余量被丢弃。壳层自己接纵向拖拽时用这个把下拉量喂给橡皮筋：
-     * 正为下拉拉开，负为上推收回（不越过静止点），返回实际用掉的量。
-     */
-    fun dragPull(delta: Float): Float {
-        if (stretchLimit <= 0f) return 0f
-        isHorizontal = false
-        isDragged = true
-        isRestingOpen = false
-        releaseJob?.cancel()
-        val consumed = emptyPullConsumed(delta, pull, stretchLimit)
-        pull += consumed
-        return consumed
-    }
-
-    /** 兜底拖拽松手：同列表松手，通知 hold 判定触发并 settle。 */
-    suspend fun releasePull() {
-        applyToFling(Velocity.Zero) { Velocity.Zero }
     }
 
     /** 刷新结束等外部时机：从撑开处弹回（手指正拖着时不动，松手时自然 settle）。 */

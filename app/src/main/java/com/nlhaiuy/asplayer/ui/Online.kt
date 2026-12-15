@@ -511,29 +511,21 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     }
                 }
             }
-        } else if (source == "lists") {
-            PlaylistList(online, navigator, collapse)
-        } else {
-            // 空/错误状态网格常驻、提示居中覆盖（同发现/进度页）：没作品也能下拉刷新，
-            // 只剩提示文字时没有可滚动列表，橡皮筋无从触发
-            Box(Modifier.fillMaxSize()) {
-                WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
-                when {
-                    count == 0 && refresh is LoadState.Error ->
-                        ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.align(Alignment.Center))
-                    count == 0 && busy -> Unit
-                    count == 0 -> EmptyOverlay(
-                        when (source) {
-                            "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
-                            "marks" -> "这个状态下还没有作品"
-                            "playlist" -> "这个列表还是空的"
-                            "history" -> "还没有看过的作品，打开过的作品会记在这里"
-                            else -> "没有找到作品"
-                        },
-                    )
-                    else -> Unit
-                }
-            }
+        } else when {
+            source == "lists" -> PlaylistList(online, navigator)
+            count == 0 && refresh is LoadState.Error ->
+                ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.fillMaxWidth().padding(top = 24.dp))
+            count == 0 && busy -> Unit
+            count == 0 -> Hint(
+                when (source) {
+                    "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
+                    "marks" -> "这个状态下还没有作品"
+                    "playlist" -> "这个列表还是空的"
+                    "history" -> "还没有看过的作品，打开过的作品会记在这里"
+                    else -> "没有找到作品"
+                },
+            )
+            else -> WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
         }
     })
     }
@@ -760,9 +752,10 @@ private fun WorkGrid(
             grid.scrollToItem(savedIndex, savedOffset)
         }
     }
-    // 空状态/刷新中网格也常驻：卸载会连下拉刷新壳一起消失，空列表拉不动、指示器也断。
-    // 空网格把 firstVisibleItemIndex 钳到 0 的问题由上面 savedIndex 恢复逻辑兜底
-    // （snapshotFlow 在刷新中不覆盖 saved，数据回来 count > savedIndex 时 scrollToItem 恢复）。
+    // 数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
+    if (paging != null && paging.itemCount == 0 && paging.loadState.refresh is LoadState.Loading) {
+        return
+    }
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
     LaunchedEffect(active, grid) { if (active) onList(grid) }
     androidx.compose.runtime.DisposableEffect(grid) {
@@ -775,13 +768,8 @@ private fun WorkGrid(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     RubberBandPullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
-        // 历史是本地列表没有分页，下拉重读历史（此前 paging 为 null，拉了也没反应）
-        onRefresh = { if (paging != null) paging.refresh() else online.refreshHistory() },
+        onRefresh = { paging?.refresh() },
         modifier = Modifier.fillMaxSize(),
-        // 空状态网格两向不能滚、拿不到下拉量：壳层兜底接拖拽，先展开折叠头再拉橡皮筋
-        fallbackPull = (local?.size ?: paging?.itemCount ?: 0) == 0,
-        headerDrag = { collapse.collapseBy(it) },
-        headerDragEnd = { collapse.settle() },
     ) { overscroll ->
     WorkLazyGrid(
         state = grid,
@@ -1211,28 +1199,26 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
 }
 
 @Composable
-private fun PlaylistList(online: OnlineViewModel, navigator: Navigator, collapse: CollapsingHeaderState) {
+private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     val lists = state.playlists
-    // 列表常驻 + 下拉刷新壳：空/错误/加载中也能下拉重新加载（空状态壳层兜底拖拽）
-    Box(Modifier.fillMaxSize()) {
-    RubberBandPullToRefreshBox(
-        isRefreshing = lists == null && state.playlistsError == null && state.account != null,
-        onRefresh = { online.loadPlaylists(force = true) },
-        modifier = Modifier.fillMaxSize(),
-        fallbackPull = lists.isNullOrEmpty(),
-        headerDrag = { collapse.collapseBy(it) },
-        headerDragEnd = { collapse.settle() },
-    ) { overscroll ->
-        LazyColumn(
+    when {
+        lists == null && state.playlistsError != null -> Column(
+            Modifier.fillMaxWidth().padding(top = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Hint(state.playlistsError.orEmpty())
+            RetryButton(online::loadPlaylists)
+        }
+        lists == null -> Unit
+        else -> LazyColumn(
             Modifier.fillMaxSize(),
-            overscrollEffect = overscroll,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
         ) {
-            items(lists.orEmpty(), key = { it.id }) { list ->
+            items(lists, key = { it.id }) { list ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                         .clickable { online.selectPlaylist(list); navigator.pushOnlinePlaylist(list.id, list.label) }
@@ -1263,7 +1249,7 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator, collapse
                     if (!list.system) IconButton({ delete = list }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, "删除列表") }
                 }
             }
-            if (lists != null) item {
+            item {
                 OutlinedTextField(
                     name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
                     label = { Text("新建播放列表") },
@@ -1275,14 +1261,6 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator, collapse
                 )
             }
         }
-    }
-    if (lists == null && state.playlistsError != null) Column(
-        Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Hint(state.playlistsError.orEmpty())
-        RetryButton { online.loadPlaylists() }
-    }
     }
     delete?.let { list ->
         AlertDialog(

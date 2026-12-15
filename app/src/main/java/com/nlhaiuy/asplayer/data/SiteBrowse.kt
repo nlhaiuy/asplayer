@@ -148,14 +148,6 @@ class SiteBrowse(
         rootList.showLocal(if (name == "favorites") favorites else history)
     }
 
-    /** 收藏/历史小分区下拉刷新：本地列表不请求网站，重读 Flow 镜像到当前页。 */
-    fun refreshShelf() {
-        when (shelf) {
-            "favorites" -> rootList.updateLocal(favorites)
-            "history" -> rootList.updateLocal(history)
-        }
-    }
-
     /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */
     var post by mutableStateOf<SitePost?>(null)
         private set

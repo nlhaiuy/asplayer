@@ -293,15 +293,8 @@ private fun SiteGrid(
                 }
             },
         ),
-        refreshing = page.loading,
-        // 收藏/历史（tab 为空的本地页）此前没挂刷新壳，空状态更拉不动：
-        // 本地页下拉重读镜像，词条/搜索单页刷新当前页签页，发现页刷新本页
-        onRefresh = {
-            if (list.localMode) browse.refreshShelf() else list.refresh(tab ?: list.tab)
-        },
-        fallbackPull = page.items.isEmpty(),
-        headerDrag = { collapse.collapseBy(it) },
-        headerDragEnd = { collapse.settle() },
+        refreshing = page.loading && page.items.isNotEmpty(),
+        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
     ) {
         items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
