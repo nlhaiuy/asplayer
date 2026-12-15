@@ -27,7 +27,6 @@ navigationevent = "1.2.0"
 lyrics-ui = "2.0.1"
 lyrics-core = "0.5.1"
 reorderable = "3.1.0"
-telephoto = "0.19.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -70,7 +69,6 @@ profileinstaller = { module = "androidx.profileinstaller:profileinstaller", vers
 lyrics-ui = { module = "com.mocharealm.accompanist:lyrics-ui", version.ref = "lyrics-ui" }
 lyrics-core = { module = "com.mocharealm.accompanist:lyrics-core", version.ref = "lyrics-core" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
-telephoto-zoomable-image-coil3 = { module = "me.saket.telephoto:zoomable-image-coil3", version.ref = "telephoto" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
