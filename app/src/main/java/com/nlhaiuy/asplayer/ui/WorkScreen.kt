@@ -1,7 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -88,12 +86,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     var binding by remember { mutableStateOf(false) }
+    var pickingCover by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<Int?>(null) }
     var document by remember { mutableStateOf<Extra?>(null) }
     var fullIntro by remember(entry.key) { mutableStateOf(false) }
-    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) library.setCover(entry, it)
-    }
     val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
     // 目录默认折叠
@@ -125,7 +121,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         )
                     }
-                    DropdownMenuItem({ Text("更换封面") }, { menu = false; pickCover.launch(arrayOf("image/*")) })
+                    DropdownMenuItem({ Text("更换封面") }, { menu = false; pickingCover = true })
                     if (entry.customCover) {
                         DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; library.setCover(entry, null) })
                     }
@@ -266,6 +262,16 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             confirmButton = { TextButton({ library.bindCode(entry, input); binding = false }, ButtonDefaults.shapes()) { Text("确定") } },
             dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
+    }
+    // 封面应用内选择（与文件夹/字幕统一）：全屏覆盖，无权限时系统选择器兜底
+    if (pickingCover) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            CoverFilePicker(
+                library, playback,
+                onClose = { pickingCover = false },
+                onPick = { uri -> library.setCover(entry, uri); pickingCover = false },
+            )
+        }
     }
     image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
     document?.let { extra -> DocumentViewer(library, extra) { document = null } }

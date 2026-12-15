@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -357,28 +358,27 @@ private fun VolumeTabs(volumes: List<Storage.Volume>, volume: Storage.Volume, on
     }
 }
 
-private data class SubtitleListing(val folders: List<Folder>, val subtitles: List<String>, val readable: Boolean)
+private data class FileListing(val folders: List<Folder>, val files: List<String>, val readable: Boolean)
 
-private fun listSubtitles(dir: File): SubtitleListing {
-    val files = dir.listFiles() ?: return SubtitleListing(emptyList(), emptyList(), false)
+private fun listFiles(dir: File, isFile: (String) -> Boolean): FileListing {
+    val files = dir.listFiles() ?: return FileListing(emptyList(), emptyList(), false)
     val visible = files.filterNot { it.name.startsWith(".") }
     val folders = visible.filter { it.isDirectory }
         .sortedWith { a, b -> TextTools.naturalOrder.compare(a.name, b.name) }
         .map { folder ->
             val inner = folder.listFiles().orEmpty().filterNot { it.name.startsWith(".") }
             val directories = inner.count { it.isDirectory }
-            Folder(folder, inner.count { !it.isDirectory && Files.isSubtitle(it.name) }, directories)
+            Folder(folder, inner.count { !it.isDirectory && isFile(it.name) }, directories)
         }
-    val subtitles = visible.filter { !it.isDirectory && Files.isSubtitle(it.name) }
+    val matched = visible.filter { !it.isDirectory && isFile(it.name) }
         .map { it.name }
         .sortedWith(TextTools.naturalOrder)
-    return SubtitleListing(folders, subtitles, true)
+    return FileListing(folders, matched, true)
 }
 
 /**
- * 应用内字幕文件选择器：与文件夹选择同一浏览骨架（卷切换、面包屑、逐级下钻、
- * 返回回上级、卷根返回关闭），只列文件夹与字幕文件（vtt/lrc/srt，与解析口径一致），
- * 点文件即选用。记住上次停留目录。
+ * 应用内字幕文件选择器：与文件夹选择同一浏览骨架，只列文件夹与字幕文件
+ * （vtt/lrc/srt，与解析口径一致），点文件即选用。无权限时改用系统选择器兜底。
  */
 @Composable
 internal fun SubtitleFilePicker(
@@ -386,21 +386,63 @@ internal fun SubtitleFilePicker(
     playback: PlaybackViewModel,
     onClose: () -> Unit,
     onPick: (File) -> Unit,
+) = AppFilePicker(
+    library, playback, onClose,
+    title = "选择字幕文件",
+    message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
+    systemMime = "*/*", emptyHint = "这里没有文件夹或字幕文件", countNoun = "字幕",
+    fileIcon = Icons.Rounded.Subtitles, isFile = Files::isSubtitle,
+    onPick = onPick,
+    onPickUri = { uri -> playback.loadManualSubtitle(uri); onClose() },
+)
+
+/**
+ * 应用内封面图片选择器：同一浏览骨架，只列文件夹与图片文件
+ * （jpg/jpeg/png/webp，与 Files.isImage 口径一致），无权限时系统选择器兜底。
+ */
+@Composable
+internal fun CoverFilePicker(
+    library: LibraryViewModel,
+    playback: PlaybackViewModel,
+    onClose: () -> Unit,
+    onPick: (android.net.Uri) -> Unit,
+) = AppFilePicker(
+    library, playback, onClose,
+    title = "选择封面图片",
+    message = "授权后直接在应用里选择封面图片。\n只读取你选中的图片，不会改动任何文件。",
+    systemMime = "image/*", emptyHint = "这里没有文件夹或图片文件", countNoun = "图片",
+    fileIcon = Icons.Rounded.Image, isFile = Files::isImage,
+    onPick = { file -> onPick(android.net.Uri.fromFile(file)) },
+    onPickUri = { uri -> onPick(uri); onClose() },
+)
+
+/** 应用内文件选择共用骨架：卷切换、面包屑、逐级下钻、返回回上级、卷根返回关闭。 */
+@Composable
+private fun AppFilePicker(
+    library: LibraryViewModel,
+    playback: PlaybackViewModel,
+    onClose: () -> Unit,
+    title: String,
+    message: String,
+    systemMime: String,
+    emptyHint: String,
+    countNoun: String,
+    fileIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    isFile: (String) -> Boolean,
+    onPick: (File) -> Unit,
+    onPickUri: (android.net.Uri) -> Unit,
 ) {
     val access = rememberStorageAccess(library, playback)
-    // 无权限兜底（与文件夹选择统一）：改用系统文件选择器选字幕，选用立即生效；
+    // 无权限兜底（与文件夹选择统一）：改用系统文件选择器，选用立即生效；
     // 有权限时仍走下方应用内选择。
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            playback.loadManualSubtitle(uri)
-            onClose()
-        }
+        if (uri != null) onPickUri(uri)
     }
     if (!access.granted) {
         AccessRequest(
-            playback, access, onClose, onSystemPicker = { systemPicker.launch(arrayOf("*/*")) },
-            title = "选择字幕文件",
-            message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
+            playback, access, onClose, onSystemPicker = { systemPicker.launch(arrayOf(systemMime)) },
+            title = title,
+            message = message,
         )
         return
     }
@@ -419,8 +461,8 @@ internal fun SubtitleFilePicker(
     Nav3Back(enabled = true, onBack = up)
     LaunchedEffect(path) { library.subtitlePickerDir = path }
 
-    val listing by produceState<Pair<String, SubtitleListing>?>(null, path) {
-        value = path to withContext(Dispatchers.IO) { listSubtitles(File(path)) }
+    val listing by produceState<Pair<String, FileListing>?>(null, path) {
+        value = path to withContext(Dispatchers.IO) { listFiles(File(path), isFile) }
     }
     val states = rememberSaveableStateHolder()
 
@@ -443,13 +485,13 @@ internal fun SubtitleFilePicker(
                 unifiedContentTransform(back = to < from).apply { targetContentZIndex = to.toFloat() }
             },
             contentKey = { it?.first },
-            label = "subtitleFolder",
+            label = "fileFolder",
         ) { shown ->
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 if (shown != null) {
                     states.SaveableStateProvider(shown.first) {
-                        SubtitleFileList(
-                            shown.second,
+                        AppFileList(
+                            shown.second, emptyHint, countNoun, fileIcon,
                             onOpen = { path = it.absolutePath },
                             onPick = { onPick(File(shown.first, it)) },
                         )
@@ -461,12 +503,19 @@ internal fun SubtitleFilePicker(
 }
 
 @Composable
-private fun SubtitleFileList(listing: SubtitleListing, onOpen: (File) -> Unit, onPick: (String) -> Unit) {
+private fun AppFileList(
+    listing: FileListing,
+    emptyHint: String,
+    countNoun: String,
+    fileIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onOpen: (File) -> Unit,
+    onPick: (String) -> Unit,
+) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
             item { Hint("系统不允许读取这个文件夹") }
-        } else if (listing.folders.isEmpty() && listing.subtitles.isEmpty()) {
-            item { Hint("这里没有文件夹或字幕文件") }
+        } else if (listing.folders.isEmpty() && listing.files.isEmpty()) {
+            item { Hint(emptyHint) }
         }
         items(listing.folders, key = { it.dir.path }) { folder ->
             val work = WorkCode.find(folder.dir.name) != null
@@ -492,7 +541,7 @@ private fun SubtitleFileList(listing: SubtitleListing, onOpen: (File) -> Unit, o
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val parts = listOfNotNull(
-                        folder.audio.takeIf { it > 0 }?.let { "$it 个字幕" },
+                        folder.audio.takeIf { it > 0 }?.let { "$it 个$countNoun" },
                         folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
                     )
                     if (parts.isNotEmpty()) {
@@ -506,14 +555,14 @@ private fun SubtitleFileList(listing: SubtitleListing, onOpen: (File) -> Unit, o
                 Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
             }
         }
-        items(listing.subtitles) { name ->
+        items(listing.files) { name ->
             Row(
                 Modifier.fillMaxWidth().clickable { onPick(name) }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
-                    Icon(Icons.Rounded.Subtitles, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(fileIcon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     name,
