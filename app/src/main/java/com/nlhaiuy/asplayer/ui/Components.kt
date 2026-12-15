@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.boundsInWindow
@@ -903,17 +904,30 @@ internal fun Sheet(
     titleStyle: androidx.compose.ui.text.TextStyle? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
-    // 官方默认半展开：打开先半展开、上滑全展开、返回/下滑/点遮罩关闭
+    // 官方默认半展开：打开先半展开、上滑全展开；下滑/点遮罩关闭。
+    // 返回直接关闭整个表单（见下方 Nav3Back），不走 M3 全展开先缩回半展开的默认行为。
     skipPartiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded),
+        sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        // 返回拦截必须在弹窗内容里注册：弹窗是独立窗口，返回分发器是
+        // ComponentDialog 的；内容后于 M3 内置 PredictiveBackHandler 组合，
+        // 按 navigationevent「最后组合的启用处理器优先」胜出。
+        // M3 默认 settleToDismiss 在全展开时先 partialExpand 缩回半屏，
+        // 这里改为 hide 直接关闭；预测性返回手势完成同样走这里。
+        Nav3Back {
+            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                if (!sheetState.isVisible) onDismiss()
+            }
+        }
         Column(
             Modifier.fillMaxWidth()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
