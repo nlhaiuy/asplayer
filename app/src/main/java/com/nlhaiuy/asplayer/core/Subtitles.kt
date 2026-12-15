@@ -144,6 +144,12 @@ object Subtitles {
         }
     }
 
+    /**
+     * LRC 的时间规则照 Sona（LyricsUtils.parseLyrics 与 buildSyncedLyrics）：
+     * 整行计时的行，距下一个时间戳超过 3 秒只保持 4 秒（长间奏因此出呼吸点），否则到下一个时间戳前 1ms；
+     * 逐字行到最后一个字唱完为止，没有收尾时间的末字最多唱 1 秒。
+     * 空行不显示，但仍作为上一行的结束点。同一时间戳的多行合并，后面的行作翻译（Sona 会丢弃，这里保留）。
+     */
     fun parseLrc(content: String): List<Cue> {
         val entries = mutableListOf<Triple<Long, String, List<CueSyllable>>>()
         for (line in lines(content)) {
@@ -152,58 +158,92 @@ object Subtitles {
             while (true) {
                 val m = lrcStamp.find(rest)
                 if (m == null || m.range.first != 0) break
-                val (min, sec, fraction) = m.destructured
-                stamps += min.toLong() * 60_000 + sec.toLong() * 1000 + fraction.padEnd(3, '0').toLong()
+                stamps += lrcTime(m)
                 rest = rest.substring(m.range.last + 1)
             }
             if (stamps.isEmpty()) continue
             // 增强 LRC：<mm:ss.xx>字<mm:ss.xx>字，逐字时间与正文一起取出
             val syllables = lrcSyllables(rest)
-            val text = rest.replace(lrcWordStamp, "").trim()
-            stamps.forEach { entries += Triple(it, text, syllables) }
-        }
-        val sorted = entries.sortedBy { it.first }
-        return sorted.mapIndexedNotNull { index, (start, text, syllables) ->
-            if (text.isEmpty()) {
-                null
-            } else {
-                val end = sorted.getOrNull(index + 1)?.first ?: (start + 10_000)
-                // 末段逐字结束补到行结束（多时间戳展开的同一行共用逐字时间，原样保留）
-                val filled = syllables.mapIndexed { i, syllable ->
-                    if (i == syllables.lastIndex && syllable.endMs <= syllable.startMs) {
-                        syllable.copy(endMs = end.coerceAtLeast(syllable.startMs + 1))
-                    } else {
-                        syllable
-                    }
-                }
-                Cue(start, end, text, filled)
+            val text = rest.replace(lrcWordStamp, "").replace(whitespace, " ").trim()
+            // 一行多个时间戳：逐字时间属于第一个，其余整体平移
+            stamps.forEach { time ->
+                val shift = time - stamps.first()
+                entries += Triple(
+                    time,
+                    text,
+                    syllables.map {
+                        it.copy(
+                            startMs = it.startMs + shift,
+                            endMs = if (it.endMs == OPEN_END) OPEN_END else it.endMs + shift,
+                        )
+                    },
+                )
             }
+        }
+        val groups = entries.groupBy { it.first }.toSortedMap().entries.toList()
+        return groups.mapIndexedNotNull { index, (start, group) ->
+            val sung = group.filter { it.second.isNotEmpty() }
+            if (sung.isEmpty()) return@mapIndexedNotNull null
+            val text = sung.map { it.second }.distinct().joinToString("\n")
+            val next = groups.getOrNull(index + 1)?.key
+            val syllables = sung.first().third.map { syllable ->
+                if (syllable.endMs != OPEN_END) {
+                    syllable
+                } else {
+                    val limit = syllable.startMs + OPEN_WORD_MAX_MS
+                    val end = minOf(next ?: limit, limit).coerceAtLeast(syllable.startMs + 1)
+                    syllable.copy(endMs = end)
+                }
+            }
+            val end = when {
+                syllables.isNotEmpty() -> syllables.maxOf { it.endMs }
+                next == null -> start + LRC_LINE_HOLD_MS
+                next - start > LRC_GAP_MS -> minOf(next - 1, start + LRC_LINE_HOLD_MS)
+                else -> (next - 1).coerceAtLeast(start + 1)
+            }
+            Cue(start, end.coerceAtLeast(start + 1), text, syllables)
         }
     }
 
-    /** 增强 LRC 逐字标签切分；无标签返回空。标签前文本从首个标签时间往前无从得知，按首标签计。 */
+    private fun lrcTime(match: MatchResult): Long {
+        val (min, sec, fraction) = match.destructured
+        return min.toLong() * 60_000 + sec.toLong() * 1000 + fraction.padEnd(3, '0').toLong()
+    }
+
+    /**
+     * 增强 LRC 逐字标签切分；无标签返回空。每个字唱到下一个标签（空标签即收尾时间），
+     * 没有后续标签的末字记为 [OPEN_END]。首个标签前的文字并入第一个字。
+     */
     private fun lrcSyllables(rest: String): List<CueSyllable> {
         val stamps = lrcWordStamp.findAll(rest).toList()
         if (stamps.isEmpty()) return emptyList()
-        fun stampMs(match: MatchResult): Long {
-            val (min, sec, fraction) = match.destructured
-            return min.toLong() * 60_000 + sec.toLong() * 1000 + fraction.padEnd(3, '0').toLong()
-        }
-        val segments = mutableListOf<Pair<Long, String>>()
-        val head = rest.substring(0, stamps.first().range.first)
-        if (head.isNotEmpty()) segments += stampMs(stamps.first()) to head
+        var head = rest.substring(0, stamps.first().range.first).trimStart()
+        val words = mutableListOf<CueSyllable>()
         stamps.forEachIndexed { index, match ->
-            val from = match.range.last + 1
             val to = stamps.getOrNull(index + 1)?.range?.first ?: rest.length
-            val text = rest.substring(from, to)
-            if (text.isNotEmpty()) segments += stampMs(match) to text
+            val text = rest.substring(match.range.last + 1, to).replace(whitespace, " ")
+            if (text.isBlank()) {
+                // 只有空格的一段不单独计时，空格并到前一个字上，避免两个词粘在一起
+                val last = words.lastOrNull()
+                if (text.isNotEmpty() && last != null && !last.text.endsWith(" ")) {
+                    words[words.lastIndex] = last.copy(text = last.text + " ")
+                }
+                return@forEachIndexed
+            }
+            val start = lrcTime(match)
+            val end = stamps.getOrNull(index + 1)?.let { lrcTime(it).coerceAtLeast(start + 1) } ?: OPEN_END
+            words += CueSyllable(start, end, head + text.trimStart())
+            head = ""
         }
-        return segments.mapIndexed { index, (start, text) ->
-            // 末段结束暂记为开始，parseLrc 知道行结束后再补齐
-            val end = segments.getOrNull(index + 1)?.first?.coerceAtLeast(start + 1) ?: start
-            CueSyllable(start, end, text)
-        }
+        if (words.isNotEmpty()) words[words.lastIndex] = words.last().let { it.copy(text = it.text.trimEnd()) }
+        return words
     }
+
+    private const val OPEN_END = -1L
+    private const val OPEN_WORD_MAX_MS = 1_000L
+    private const val LRC_GAP_MS = 3_000L
+    private const val LRC_LINE_HOLD_MS = 4_000L
+    private val whitespace = Regex("""\s+""")
 
     /**
      * ASS/SSA：[Events] 的 Format 定列序，Dialogue 行取 Start/End/Text；

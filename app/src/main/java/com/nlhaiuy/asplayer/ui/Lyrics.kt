@@ -1,5 +1,13 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
+import kotlinx.coroutines.delay
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
@@ -134,7 +142,7 @@ internal fun cuesToSyncedLyrics(cues: List<Cue>): SyncedLyrics {
             KaraokeLine.MainKaraokeLine(
                 syllables = syllables,
                 translation = translation,
-                alignment = if (isRtlText(content)) KaraokeAlignment.End else KaraokeAlignment.Start,
+                alignment = KaraokeAlignment.Start,
                 start = start,
                 end = end.coerceAtLeast(syllables.maxOf { it.end }),
             )
@@ -166,23 +174,30 @@ internal fun ISyncedLine.lineText(): String = when (this) {
 }
 
 /**
- * 歌词位置逐帧读数（Sona rememberLyricsPlaybackPosition 同机制）：
- * 界面 STARTED 期间每帧经 [LyricsPlaybackClock] 推进，拖进度时跟随手指。
- * 预览行与歌词页各一份，与 Sona 相同。
+ * 歌词位置读数（Sona rememberLyricsPlaybackPosition）：界面 STARTED 且 [isFollowing] 时经
+ * [LyricsPlaybackClock] 逐帧推进，拖进度时跟随手指。歌词已排好版但没有显示（[isShown] 为假）时
+ * 只需停在当前句，每秒读几次即可。
  */
 @Composable
 internal fun rememberLyricsPlaybackPosition(
     playhead: () -> Playhead,
     scrubProvider: () -> Long?,
+    isFollowing: Boolean = true,
+    isShown: Boolean = true,
 ): State<Long> {
     val lifecycleOwner = LocalLifecycleOwner.current
     val clock = remember { LyricsPlaybackClock() }
     val position = remember { mutableLongStateOf(clock.reset(playhead(), scrubProvider())) }
     val latestPlayhead = rememberUpdatedState(playhead)
     val latestScrubProvider = rememberUpdatedState(scrubProvider)
-    LaunchedEffect(lifecycleOwner, clock) {
+    LaunchedEffect(lifecycleOwner, clock, isFollowing, isShown) {
+        if (!isFollowing) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             position.longValue = clock.reset(latestPlayhead.value(), latestScrubProvider.value())
+            while (isActive && !isShown) {
+                delay(HIDDEN_READ_INTERVAL_MS)
+                position.longValue = clock.reset(latestPlayhead.value(), latestScrubProvider.value())
+            }
             while (isActive) {
                 withFrameNanos { frameTimeNanos ->
                     position.longValue =
@@ -194,153 +209,194 @@ internal fun rememberLyricsPlaybackPosition(
     return position
 }
 
+private const val HIDDEN_READ_INTERVAL_MS = 250L
+
+/** [positionMs] 处正在唱的行（最后一句已开始的），第一句之前算第一句（Sona lineIndexAt）。 */
+internal fun SyncedLyrics.lineIndexAt(positionMs: Int): Int =
+    lines.indexOfLast { it.start <= positionMs }.coerceAtLeast(0)
+
+/** 歌词时间 = 播放位置 + 偏移（Sona syncPositionMs）。 */
+private fun syncPositionMs(positionMs: Long, offsetMs: Long): Int =
+    (positionMs + offsetMs).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+
+/**
+ * 歌词页本体（Sona feature/player/lyrics/Lyrics.kt）。关闭时也可以保持排版（[isShown] 为假）：
+ * 停在当前句，打开即见；此时不逐帧跟随，也不让屏幕常亮。
+ */
 @Composable
-internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, scrubProvider: () -> Long? = { null }, onClose: () -> Unit) {
+internal fun LyricsView(
+    playback: PlaybackViewModel,
+    library: LibraryViewModel,
+    scrubProvider: () -> Long? = { null },
+    isShown: Boolean = true,
+) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) playback.loadManualSubtitle(it)
     }
     val view = LocalView.current
-    val keepOn = libraryState.settings.keepScreenOn
-    DisposableEffect(keepOn) {
-        view.keepScreenOn = keepOn
-        onDispose { view.keepScreenOn = false }
+    val keepsScreenOn = isShown && libraryState.settings.keepScreenOn
+    DisposableEffect(keepsScreenOn) {
+        if (keepsScreenOn) view.keepScreenOn = true
+        onDispose { if (keepsScreenOn) view.keepScreenOn = false }
     }
 
     var choosing by remember { mutableStateOf(false) }
     if (choosing) SubtitleSheet(playback, { pickSubtitle.launch(arrayOf("*/*")) }) { choosing = false }
 
     val cues = playbackState.cues
-    if (playbackState.subtitleState == SubtitleState.LOADING) {
-        LyricsShimmer()
-        return
-    }
-    if (playbackState.subtitleState == SubtitleState.PLAIN) {
-        Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-            PlainLyrics(playback, library)
-        }
-        return
-    }
-    if (cues.isEmpty()) {
-        // 无歌词形态按 Sona 数值：120dp 图标 alpha 0.12、24 间隔、titleMedium alpha 0.6；
-        // 底部 64dp 圆钮距底 64，功能保留 asplayer 的选择字幕入口
-        Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-            Column(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    Icons.Rounded.Lyrics, null,
-                    Modifier.size(120.dp),
-                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f),
-                )
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    "暂无歌词",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                )
-            }
-            Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                FilledIconButton(
-                    onClick = { choosing = true },
-                    modifier = Modifier.size(64.dp),
-                    shapes = IconButtonDefaults.shapes(),
-                ) { Icon(Icons.Rounded.FolderOpen, "选择字幕文件", Modifier.size(28.dp)) }
-                Text(
-                    "选择字幕文件",
-                    Modifier.padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                )
-            }
-        }
-        return
-    }
-
-    // 歌词偏移与更换字幕在播放器 … 更多菜单里（Sona 歌词页版面无此行）
+    val synced = remember(cues) { cuesToSyncedLyrics(cues) }
     // 外框横向内缩 8（keyline 24 − 歌词库文本内缩 16）、底部留白 12（Sona Lyrics 容器）
-    Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-        Lines(playback, library, scrubProvider)
+    Box(
+        Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        when {
+            playbackState.subtitleState == SubtitleState.LOADING -> LyricsShimmer()
+            playbackState.subtitleState == SubtitleState.PLAIN -> PlainLyrics(playback, library)
+            synced.lines.isEmpty() -> LyricsNotFound(
+                onPickFile = { pickSubtitle.launch(arrayOf("*/*")) },
+                onSearch = { choosing = true },
+            )
+            else -> Lines(playback, library, synced, scrubProvider, isShown)
+        }
     }
 }
 
 /**
- * 歌词本体用 accompanist-lyrics 的 KaraokeLyricsView（Sona 同款组件，最新版），
- * 参数按 Sona 调用处：锚点 35%、keepAliveZone 72、行距 16、滚动 700ms
- * CubicBezier(0.2,0,0,1)、模糊开、翻译 0.55 倍字号、伴唱 0.6 倍（字幕无伴唱行，仅备参数）、
- * 注音关（字幕无注音）、错峰滚动关（Sona 默认关，传 null）。
- * 手动滑动后恢复跟随的延迟不传参，用库默认值（2.0.1 默认 2500ms）。
- * 点行跳转（减歌词偏移）；长按无现有行为，回调留空。
+ * accompanist-lyrics 的 KaraokeLyricsView，版本与参数同 Sona：锚点 35%、keepAliveZone 72、行距 16、
+ * 滚动 700ms CubicBezier(0.2,0,0,1)、翻译 0.55 倍字号、伴唱 0.6 倍。点击跳转、行模糊、错峰滚动跟随设置。
  */
 @Composable
-private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel, scrubProvider: () -> Long?) {
+private fun Lines(
+    playback: PlaybackViewModel,
+    library: LibraryViewModel,
+    synced: SyncedLyrics,
+    scrubProvider: () -> Long?,
+    isShown: Boolean,
+) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
-    val cues = playbackState.cues
-    val synced = remember(cues) { cuesToSyncedLyrics(cues) }
-    val state = playbackState.playerState
-    // 歌词位置时钟逐帧推进（Sona LyricsPlaybackClock）：逐字填充不随读数跳步
-    val positionMs by rememberLyricsPlaybackPosition(playback::playhead, scrubProvider)
-    val offset = playbackState.lyricOffset
-    // 打开时落在当前句（Sona initialFirstVisibleItemIndex），不从头滚过去；换曲重建列表状态
-    val initialIndex = remember(cues) {
-        synced.lines.indexOfLast { it.start <= state.positionMs + offset }.coerceAtLeast(0)
+    val settings = libraryState.settings
+    val position = rememberLyricsPlaybackPosition(playback::playhead, scrubProvider, isShown = isShown)
+    val latestOffset = rememberUpdatedState(playbackState.lyricOffset)
+    val currentPosition: () -> Int = remember(position) {
+        { syncPositionMs(position.value, latestOffset.value) }
     }
-    val textSize = libraryState.settings.lyricSize.toFloat()
+
+    val textSize = settings.lyricSize.toFloat()
     val textColor = MaterialTheme.colorScheme.onBackground
-    val normalStyle = MaterialTheme.typography.headlineMedium.copy(
+    val normalStyle = lyricsLineTextStyle(textSize)
+    val baseDirection = LocalLayoutDirection.current
+    val layoutDirection = remember(synced, baseDirection) {
+        if (synced.lines.firstOrNull { it.lineText().isNotBlank() }?.let { isRtlText(it.lineText()) } == true) {
+            LayoutDirection.Rtl
+        } else {
+            baseDirection
+        }
+    }
+    val showsTranslation = remember(synced) {
+        synced.lines.any { ((it as? SyncedLine)?.translation ?: (it as? KaraokeLine)?.translation) != null }
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        // 以曲目为界重建：换字幕、时长读到等不丢滚动位置
+        key(playbackState.playerState.track?.uri) {
+            // 打开时直接落在当前句，不从头滚过去
+            val listState = rememberLyricsLazyListState(
+                initialFirstVisibleItemIndex =
+                    Snapshot.withoutReadObservation { synced.lineIndexAt(currentPosition()) },
+            )
+            KaraokeLyricsView(
+                listState = listState,
+                lyrics = synced,
+                currentPosition = currentPosition,
+                onLineClicked = { line ->
+                    if (settings.lyricsClick && line.start > 0) {
+                        playback.seekTo((line.start - latestOffset.value).coerceAtLeast(0L))
+                    }
+                },
+                onLinePressed = {},
+                textColor = textColor,
+                normalLineTextStyle = normalStyle,
+                accompanimentLineTextStyle = normalStyle.copy(fontSize = (textSize * 0.6f).sp),
+                translationTextStyle = normalStyle.copy(fontSize = (textSize * 0.55f).sp),
+                phoneticTextStyle = normalStyle.copy(
+                    fontSize = (textSize * 0.55f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textMotion = TextMotion.Static,
+                ),
+                breathingDotsDefaults = remember(textColor) {
+                    KaraokeBreathingDotsDefaults(breathingDotsColor = textColor)
+                },
+                blendMode = if (textColor.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver,
+                useBlurEffect = settings.lyricsLineBlur,
+                showTranslation = showsTranslation,
+                showPhonetic = false,
+                anchor = LyricsAnchor.Fraction(0.35f),
+                keepAliveZone = 72.dp,
+                itemSpacing = 16.dp,
+                scrollAnimationSpec = tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+                scrollChain = remember(settings.staggeredLyricsScroll) {
+                    if (settings.staggeredLyricsScroll) LyricsScrollChain() else null
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** 歌词行文字样式，歌词页与纯文本页共用（Sona lyricsLineTextStyle）。 */
+@Composable
+private fun lyricsLineTextStyle(textSize: Float): TextStyle =
+    MaterialTheme.typography.headlineMedium.copy(
         fontSize = textSize.sp,
         lineHeight = TextUnit.Unspecified,
         letterSpacing = 0.sp,
         fontWeight = FontWeight.Bold,
         textMotion = TextMotion.Animated,
     )
-    val layoutDirection = if (synced.lines.firstOrNull()?.let { isRtlText(it.lineText()) } == true) {
-        LayoutDirection.Rtl
-    } else {
-        LocalLayoutDirection.current
-    }
-    CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-    key(state.track?.uri) {
-        val listState = rememberLyricsLazyListState(initialFirstVisibleItemIndex = initialIndex)
-        KaraokeLyricsView(
-            listState = listState,
-            lyrics = synced,
-            currentPosition = { (positionMs + offset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
-            onLineClicked = { line -> if (line.start > 0) playback.seekTo((line.start - offset).coerceAtLeast(0L)) },
-            onLinePressed = {},
-            modifier = Modifier.fillMaxSize(),
-            normalLineTextStyle = normalStyle,
-            translationTextStyle = normalStyle.copy(fontSize = (textSize * 0.55f).sp),
-            accompanimentLineTextStyle = normalStyle.copy(fontSize = (textSize * 0.6f).sp),
-            textColor = textColor,
-            breathingDotsDefaults = remember(textColor) {
-                KaraokeBreathingDotsDefaults(breathingDotsColor = textColor)
-            },
-            phoneticTextStyle = normalStyle.copy(
-                fontSize = (textSize * 0.55f).sp,
-                fontWeight = FontWeight.SemiBold,
-                textMotion = TextMotion.Static,
-            ),
-            blendMode = if (textColor.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver,
-            useBlurEffect = true,
-            showTranslation = synced.lines.any {
-                ((it as? SyncedLine)?.translation ?: (it as? KaraokeLine)?.translation) != null
-            },
-            showPhonetic = false,
-            anchor = LyricsAnchor.Fraction(0.35f),
-            keepAliveZone = 72.dp,
-            itemSpacing = 16.dp,
-            scrollAnimationSpec = tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-            scrollChain = null,
-        )
-    }
+
+/**
+ * 没有歌词（Sona LyricsNotFound）：居中 120dp 淡图标与说明，底部 64dp 两个圆钮距底 64。
+ * Sona 的两个钮是搜网页与在线查找；这里对应本机字幕文件与在线字幕。
+ */
+@Composable
+private fun LyricsNotFound(onPickFile: () -> Unit, onSearch: () -> Unit) {
+    val textColor = MaterialTheme.colorScheme.onBackground
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.Lyrics, null, Modifier.size(120.dp), tint = textColor.copy(alpha = 0.12f))
+            Text(
+                "暂无歌词",
+                Modifier.padding(top = 24.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = textColor.copy(alpha = 0.6f),
+                textAlign = TextAlign.Center,
+            )
+        }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OutlinedIconButton(
+                onClick = onPickFile,
+                shapes = IconButtonDefaults.shapes(),
+                border = BorderStroke(1.dp, textColor.copy(alpha = 0.4f)),
+                colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = textColor),
+                modifier = Modifier.size(64.dp),
+            ) { Icon(Icons.Rounded.FolderOpen, "从本机选择字幕") }
+            FilledIconButton(
+                onClick = onSearch,
+                shapes = IconButtonDefaults.shapes(),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = textColor,
+                    contentColor = if (textColor.luminance() > 0.5f) Color.Black else Color.White,
+                ),
+                modifier = Modifier.size(64.dp),
+            ) { Icon(Icons.Rounded.Search, "查找在线字幕") }
+        }
     }
 }
 
@@ -354,14 +410,7 @@ private fun PlainLyrics(playback: PlaybackViewModel, library: LibraryViewModel) 
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val lines = playbackState.plainLines
-    val textSize = libraryState.settings.lyricSize.toFloat()
-    val style = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = textSize.sp,
-        lineHeight = TextUnit.Unspecified,
-        letterSpacing = 0.sp,
-        fontWeight = FontWeight.Bold,
-        textMotion = TextMotion.Animated,
-    )
+    val style = lyricsLineTextStyle(libraryState.settings.lyricSize.toFloat())
     key(playbackState.playerState.track?.uri) {
         val listState = rememberLazyListState()
         LazyColumn(
@@ -371,13 +420,12 @@ private fun PlainLyrics(playback: PlaybackViewModel, library: LibraryViewModel) 
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(lines) { line ->
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(line, style = style, color = MaterialTheme.colorScheme.onBackground)
-                }
+                Text(
+                    line,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = style,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
             }
         }
     }
@@ -399,7 +447,7 @@ private fun LyricsShimmer() {
         label = "lyricsShimmerProgress",
     )
     val widths = remember { List(6) { 0.25f + Random.nextFloat() * 0.5f } }
-    Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {

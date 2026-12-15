@@ -40,7 +40,7 @@ class CoreTest {
         assertEquals(3_723_004L, cues[1].startMs)
         val lrc = Subtitles.parse("a.LRC", "[ti:x]\n[00:02.50][00:08]重复\n[00:05.00]中间\n[00:09.00]\n")
         assertEquals(listOf(2500L, 5000L, 8000L), lrc.map { it.startMs })
-        assertEquals(9000L, lrc[2].endMs)
+        assertEquals(8999L, lrc[2].endMs)
         assertEquals(-1, Subtitles.indexAt(lrc, 0))
         assertEquals(1, Subtitles.indexAt(lrc, 6000))
     }

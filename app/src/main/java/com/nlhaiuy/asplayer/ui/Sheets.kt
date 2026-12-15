@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
@@ -138,16 +139,13 @@ internal fun OptionsSheet(
         // 音频信息两版都进菜单（正式版进度条已无格式摘要入口）
         SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
         SettingRow("更换字幕", padding = 0.dp, onClick = onSubtitle)
-        SettingRow(
-            "歌词偏移",
-            padding = 0.dp,
-            detail = "${if (playbackState.lyricOffset >= 0) "+" else ""}${playbackState.lyricOffset / 1000f} 秒",
-        ) {
-            IconButton({ playback.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
-            }
-            IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+        var settingOffset by rememberSaveable { mutableStateOf(false) }
+        val offsetMs = playbackState.lyricOffset.toInt()
+        SettingRow("歌词偏移", padding = 0.dp, detail = formatLyricsSyncOffset(offsetMs), onClick = { settingOffset = true })
+        if (settingOffset) {
+            LyricsSyncOffsetDialog(offsetMs, onDismiss = { settingOffset = false }) {
+                playback.setLyricOffset(it.toLong())
+                settingOffset = false
             }
         }
         // 图标与顶栏右上一致：Sona 的 Equalizer

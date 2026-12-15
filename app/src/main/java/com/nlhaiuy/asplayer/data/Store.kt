@@ -59,6 +59,11 @@ data class Settings(
     val lyricSize: Int = 26,
     /** 播放器标题下歌词预览行（Sona showsLyricsPreview，默认开）。 */
     val showsLyricsPreview: Boolean = true,
+    /** 以下四项同 Sona LyricsSettings：点击歌词跳转、非当前行模糊、错峰滚动、歌词页显示播放控件。 */
+    val lyricsClick: Boolean = true,
+    val lyricsLineBlur: Boolean = true,
+    val staggeredLyricsScroll: Boolean = false,
+    val showLyricsPlayerControls: Boolean = true,
     val autoScan: Boolean = true,
     val onlineInfo: Boolean = true,
     val infoLocale: String = "zh_CN",
@@ -163,6 +168,10 @@ class Store(context: Context) {
                 keepScreenOn = prefs.getBoolean("screenOn", d.keepScreenOn),
                 lyricSize = prefs.getInt("lyricSizeV2", d.lyricSize).coerceIn(16, 36),
                 showsLyricsPreview = prefs.getBoolean("showsLyricsPreview", d.showsLyricsPreview),
+                lyricsClick = prefs.getBoolean("lyricsClick", d.lyricsClick),
+                lyricsLineBlur = prefs.getBoolean("lyricsLineBlur", d.lyricsLineBlur),
+                staggeredLyricsScroll = prefs.getBoolean("staggeredLyricsScroll", d.staggeredLyricsScroll),
+                showLyricsPlayerControls = prefs.getBoolean("showLyricsPlayerControls", d.showLyricsPlayerControls),
                 autoScan = d.autoScan,
                 onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
@@ -183,6 +192,10 @@ class Store(context: Context) {
             it[booleanPreferencesKey("screenOn")] = v.keepScreenOn
             it[intPreferencesKey("lyricSizeV2")] = v.lyricSize
             it[booleanPreferencesKey("showsLyricsPreview")] = v.showsLyricsPreview
+            it[booleanPreferencesKey("lyricsClick")] = v.lyricsClick
+            it[booleanPreferencesKey("lyricsLineBlur")] = v.lyricsLineBlur
+            it[booleanPreferencesKey("staggeredLyricsScroll")] = v.staggeredLyricsScroll
+            it[booleanPreferencesKey("showLyricsPlayerControls")] = v.showLyricsPlayerControls
             it[booleanPreferencesKey("autoScan")] = v.autoScan
             it[booleanPreferencesKey("onlineCovers")] = v.onlineInfo
             it[stringPreferencesKey("infoLocale")] = v.infoLocale

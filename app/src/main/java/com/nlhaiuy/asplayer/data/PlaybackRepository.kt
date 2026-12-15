@@ -256,5 +256,5 @@ class PlaybackRepository(
     fun loadOnlineSubtitles() = controller.loadOnlineSubtitles()
     fun useOnlineSubtitle(name: String, url: String) = controller.useOnlineSubtitle(name, url)
     fun loadManualSubtitle(uri: Uri) = controller.loadManualSubtitle(uri)
-    fun adjustLyricOffset(deltaMs: Long) = controller.adjustLyricOffset(deltaMs)
+    fun setLyricOffset(offsetMs: Long) = controller.setLyricOffset(offsetMs)
 }

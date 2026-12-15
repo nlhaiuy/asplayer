@@ -475,9 +475,8 @@ class PlaybackController(
     }
 
     /** 正值表示字幕提前显示。 */
-    fun adjustLyricOffset(deltaMs: Long) {
+    fun setLyricOffset(offset: Long) {
         val track = state.track ?: return
-        val offset = _uiState.value.lyricOffset + deltaMs
         _uiState.update { it.copy(lyricOffset = offset) }
         store.saveLyricOffset(track.uri, offset)
     }

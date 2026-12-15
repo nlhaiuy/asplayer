@@ -110,6 +110,18 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 SwitchRow("歌词预览", settings.showsLyricsPreview, detail = "在标题下方显示当前歌词行") { v ->
                     library.updateSettings { it.copy(showsLyricsPreview = v) }
                 }
+                SwitchRow("点击歌词跳转", settings.lyricsClick) { v ->
+                    library.updateSettings { it.copy(lyricsClick = v) }
+                }
+                SwitchRow("歌词模糊", settings.lyricsLineBlur, detail = "当前行以外渐次模糊") { v ->
+                    library.updateSettings { it.copy(lyricsLineBlur = v) }
+                }
+                SwitchRow("歌词错峰滚动", settings.staggeredLyricsScroll, detail = "各行依次跟上，而不是整体移动") { v ->
+                    library.updateSettings { it.copy(staggeredLyricsScroll = v) }
+                }
+                SwitchRow("歌词页显示播放控件", settings.showLyricsPlayerControls, detail = "进度条与播放按钮") { v ->
+                    library.updateSettings { it.copy(showLyricsPlayerControls = v) }
+                }
                 SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
                     library.updateSettings { it.copy(keepScreenOn = v) }
                 }

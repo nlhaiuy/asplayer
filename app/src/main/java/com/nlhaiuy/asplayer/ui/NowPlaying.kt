@@ -317,7 +317,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
         // 歌词覆盖层 sheet（Sona LyricsSheetTransition）：播放器留在下层，
         // 0.24 黑 scrim、圆角 32 随进度收至 0、spring(0.82, MediumLow) 进出都播
         Nav3Back(enabled = lyrics) { lyrics = false }
-        LyricsSheetTransition(isOpen = lyrics) {
+        LyricsSheetTransition(isOpen = lyrics) { isShown ->
+            val showsControls = libraryState.settings.showLyricsPlayerControls
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides BarButtonSize) {
                 Column(
                     Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).navigationBarsPadding()
@@ -326,13 +327,13 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                 ) {
                     LyricsHeader(library, track, onClose = { lyrics = false }, onMore = { panel = Panel.OPTIONS })
                     Spacer(Modifier.height(16.dp))
-                    if (isLandscape) {
+                    if (isLandscape && showsControls) {
                         // Sona 横屏歌词页：歌词与进度/主控制并排
                         Row(
                             Modifier.weight(1f).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library, scrubProvider = { scrubMs }) { lyrics = false } }
+                            Box(Modifier.weight(1f).fillMaxHeight()) { LyricsView(playback, library, { scrubMs }, isShown) }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 Column {
                                     SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
@@ -342,11 +343,13 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             }
                         }
                     } else {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library, scrubProvider = { scrubMs }) { lyrics = false } }
-                        Spacer(Modifier.height(16.dp))
-                        SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
-                        Spacer(Modifier.height(SectionGap))
-                        Transport(playback, isLoading = state.buffering || seekDragging)
+                        Box(Modifier.weight(1f).fillMaxWidth()) { LyricsView(playback, library, { scrubMs }, isShown) }
+                        if (showsControls) {
+                            Spacer(Modifier.height(16.dp))
+                            SeekBar(playback, library, onScrub = { scrubMs = it }) { seekDragging = it }
+                            Spacer(Modifier.height(SectionGap))
+                            Transport(playback, isLoading = state.buffering || seekDragging)
+                        }
                     }
                 }
             }
@@ -380,42 +383,41 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
 private val LyricsSheetFootMargin = 24.dp
 
 /**
- * Sona LyricsSheetTransition：animateFloatAsState 目标随开关在 1/0 间 spring
- * (damping 0.82, MediumLow)，进度 >0.001 或开启时才组合；外层 alpha=进度、
- * 黑 scrim 0.24×进度，内层 transformOrigin(0.5,1)、缩放 0.92/0.78→1、
- * alpha 0.2→1、下移高 16%、圆角 32×(1-进度) 裁剪、surface 底。
+ * Sona LyricsSheetTransition：随开关在 1/0 间 spring(0.82, MediumLow)；外层 alpha=进度、黑 scrim
+ * 0.24×进度，内层 transformOrigin(0.5,1)、缩放 0.92/0.78→1、alpha 0.2→1、下移高 16%、圆角 32×(1-进度)。
+ * 关闭时内容仍然组合并测量、但不放置（Sona keepsReady + placedWhen）：打开即在当前句。
+ * [content] 的参数为是否可见，不可见时歌词不逐帧跟随、不让屏幕常亮。
  */
 @Composable
-private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable () -> Unit) {
-    val progress by animateFloatAsState(
+private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable (isShown: Boolean) -> Unit) {
+    val progress = animateFloatAsState(
         targetValue = if (isOpen) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "lyricsSheetTransition",
     )
-    // keepsReady（Sona 同机制）：关闭时内容常驻组合、只测量不放置，
-    // 打开即在当前句、无首帧布局，手动浏览位置跨开关保留
-    val shown = isOpen || progress > 0.001f
+    val isAnimatingIn by remember { derivedStateOf { progress.value > 0.001f } }
+    val isVisible = isOpen || isAnimatingIn
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progress.coerceIn(0f, 1f))) }
-            // 不让点按穿透到下层播放器；未处理指针在 Final pass 全部消费（Sona 同）
-            .pointerInput(shown) {
-                if (shown) awaitPointerEventScope {
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { if (isVisible) placeable.place(0, 0) }
+            }
+            .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progress.value.coerceIn(0f, 1f))) }
+            // 不让点按穿透到下层播放器：未处理的指针在 Final pass 全部消费
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
                     while (true) {
                         awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
                     }
                 }
-            }
-            .then(if (shown) Modifier else Modifier.layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) {}
-            }),
+            },
     ) {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val shown = progress.coerceIn(0f, 1f)
+                    val shown = progress.value.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     scaleX = 0.92f + 0.08f * shown
                     scaleY = 0.78f + 0.22f * shown
@@ -425,7 +427,7 @@ private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable () -> Un
                     clip = true
                 }
                 .background(MaterialTheme.colorScheme.surface),
-        ) { content() }
+        ) { content(isVisible) }
     }
 }
 
@@ -1003,6 +1005,7 @@ private fun PreviewLine(
     }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val towardsStart = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.CenterStart) {
         val textWidthPx = remember(line, style, density) {
             measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
@@ -1034,7 +1037,7 @@ private fun PreviewLine(
                         .wrapContentWidth(Alignment.Start, unbounded = true)
                         .requiredWidth(with(density) { (rowWidthPx + overflowPx).toDp() })
                         .wrapContentHeight(unbounded = true)
-                        .graphicsLayer { if (overflowPx > 0) translationX = if (isRtlText(text)) slidPx() else -slidPx() },
+                        .graphicsLayer { if (overflowPx > 0) translationX = towardsStart * slidPx() },
                 )
             }
         }

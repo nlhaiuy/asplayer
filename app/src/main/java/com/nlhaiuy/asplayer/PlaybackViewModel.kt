@@ -103,7 +103,7 @@ class PlaybackViewModel(
 
     fun loadManualSubtitle(uri: Uri) = playbackRepo.loadManualSubtitle(uri)
 
-    fun adjustLyricOffset(deltaMs: Long) = playbackRepo.adjustLyricOffset(deltaMs)
+    fun setLyricOffset(offsetMs: Long) = playbackRepo.setLyricOffset(offsetMs)
 
     // ---- 播放相关设置 ----
 

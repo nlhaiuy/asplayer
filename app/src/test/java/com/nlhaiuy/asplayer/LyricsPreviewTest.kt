@@ -78,8 +78,8 @@ class LyricsPreviewTest {
             listOf(
                 CueSyllable(1_000, 1_500, "あ"),
                 CueSyllable(1_500, 2_000, "い"),
-                // 末段结束补到行结束（下一行开始）
-                CueSyllable(2_000, 4_000, "う"),
+                // 没有收尾时间的末字最多唱 1 秒（Sona）
+                CueSyllable(2_000, 3_000, "う"),
             ),
             cues[0].syllables,
         )
@@ -180,21 +180,6 @@ class LyricsPreviewTest {
     }
 
     @Test
-    fun rtlKaraokeLineFlipsPauseDotsAlignment() {
-        // Sona isRightAligned：行 alignment=End 时呼吸点靠边反过来
-        val steps = previewSteps(
-            listOf(
-                Cue(
-                    8_000, 10_000, "مرحبا بالعالم",
-                    listOf(CueSyllable(8_000, 9_000, "مرحبا "), CueSyllable(9_000, 10_000, "بالعالم")),
-                ),
-            ),
-        )
-        assertTrue(steps[0] is PreviewStep.Pause)
-        assertFalse((steps[0] as PreviewStep.Pause).isRightAligned)
-    }
-
-    @Test
     fun rtlLineGetsRightAlignedPauseDots() {
         val steps = previewSteps(listOf(Cue(8_000, 10_000, "مرحبا بالعالم")))
         assertTrue(steps[0] is PreviewStep.Pause)
@@ -202,5 +187,24 @@ class LyricsPreviewTest {
         assertTrue(isRtlText("مرحبا"))
         assertFalse(isRtlText("こんにちは"))
         assertFalse(isRtlText("123 一句"))
+    }
+
+    @Test
+    fun lrcLineEndsFollowSonaRules() {
+        val cues = Subtitles.parse(
+            "a.lrc",
+            "[00:01.00]短间隔\n[00:03.00]长间奏前\n[00:30.00]原文\n[00:30.00]译文\n[00:32.00]最后",
+        )
+        assertEquals(listOf(2_999L, 7_000L, 31_999L, 36_000L), cues.map { it.endMs })
+        assertEquals("原文\n译文", cues[2].text)
+        // 长间奏：第二句 4 秒后结束，离下一句超过 5 秒，中间出呼吸点
+        assertTrue(previewSteps(cues).any { it is PreviewStep.Pause && it.startMs == 7_000L })
+    }
+
+    @Test
+    fun enhancedLrcTrailingStampClosesLastWordAndRepeatsShift() {
+        val cues = Subtitles.parse("a.lrc", "[00:01.00][00:11.00]<00:01.00>la <00:01.40>la<00:02.50>")
+        assertEquals(listOf(2_500L, 12_500L), cues.map { it.endMs })
+        assertEquals(CueSyllable(11_400, 12_500, "la"), cues[1].syllables.last())
     }
 }
