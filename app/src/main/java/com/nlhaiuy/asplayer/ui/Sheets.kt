@@ -98,7 +98,7 @@ internal fun OptionsSheet(
         val current = playbackState.playerState.track?.uri
         if (trackUri != null && current != null && current != trackUri) onDismiss()
     }
-    Sheet("更多", onDismiss, skipPartiallyExpanded = false) {
+    Sheet("更多", onDismiss) {
         // 歌词页盖住底栏，队列/定时入口补进菜单（Sona 歌词菜单同两行）
         SettingRow("播放列表", padding = 0.dp, onClick = onQueue)
         SettingRow("定时关闭", padding = 0.dp, onClick = onSleep)

@@ -903,8 +903,8 @@ internal fun Sheet(
     titleStyle: androidx.compose.ui.text.TextStyle? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
-    // 默认不设半展开状态（上滑展开后要返回两次才能关掉）；「更多」菜单按官方默认半展开
-    skipPartiallyExpanded: Boolean = true,
+    // 官方默认半展开：打开先半展开、上滑全展开、返回/下滑/点遮罩关闭
+    skipPartiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
