@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.ui.EmptyPullDecision
+import com.nlhaiuy.asplayer.ui.collapsingHeaderConsumed
 import com.nlhaiuy.asplayer.ui.emptyPullConsumed
 import com.nlhaiuy.asplayer.ui.emptyPullDecision
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
@@ -67,6 +68,22 @@ class OverscrollTest {
         assertFalse(pullDiagSampled(79f, 0f))
         assertTrue(pullDiagSampled(80f, 0f))
         assertTrue(pullDiagSampled(-80f, 0f))
+    }
+
+    @Test
+    fun collapsingHeaderConsumedClampsAtBothEnds() {
+        val height = 220 // 快捷行高 80dp @2.75x，录屏日志头消费上限
+        // 下拉展开：用掉多少偏移就减多少
+        assertEquals(100f, collapsingHeaderConsumed(100f, offsetPx = 220f, height), 0.001f)
+        // 展开完余量不吃，留给橡皮筋
+        assertEquals(220f, collapsingHeaderConsumed(300f, offsetPx = 220f, height), 0.001f)
+        assertEquals(0f, collapsingHeaderConsumed(50f, offsetPx = 0f, height), 0.001f)
+        // 上推收起：负数，钳在完全收起
+        assertEquals(-100f, collapsingHeaderConsumed(-100f, offsetPx = 30f, height), 0.001f)
+        assertEquals(-190f, collapsingHeaderConsumed(-300f, offsetPx = 30f, height), 0.001f)
+        assertEquals(0f, collapsingHeaderConsumed(-50f, offsetPx = 220f, height), 0.001f)
+        // 未测高不接管
+        assertEquals(0f, collapsingHeaderConsumed(100f, offsetPx = 0f, heightPx = 0), 0.001f)
     }
 
     @Test

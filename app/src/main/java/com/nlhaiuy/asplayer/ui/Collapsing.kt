@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 
 package com.nlhaiuy.asplayer.ui
 
@@ -21,10 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Checklist
@@ -83,46 +79,66 @@ import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.util.Locale
 
 /**
- * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
- * 上滑先收头部再滚列表，下滑先把列表滚回顶再展开头部，松手停在一半时自动吸附。
- * 滚动联动、吸附、惯性都是官方实现，这里只把头部的高度告诉它，并把它的偏移换算成收起了多少像素。
+ * 折叠头拖动量分配（纯函数，可测）：[delta] 正为下拉展开、负为上推收起，
+ * 返回实际用掉的量（符号与传入一致），偏移钳在 [0, heightPx]。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun collapsingHeaderConsumed(delta: Float, offsetPx: Float, heightPx: Int): Float {
+    if (heightPx <= 0) return 0f
+    val newOffset = (offsetPx - delta).coerceIn(0f, heightPx.toFloat())
+    return offsetPx - newOffset
+}
+
+/**
+ * 头部随列表滚动收起，顺序照 Material 3 exitUntilCollapsed：
+ * 上滑先收头部再滚列表，下滑先把列表滚回顶再展开头部，松手停在一半时吸附。
+ * 不用现成 TopAppBarScrollBehavior：它的 onPostFling snap 动画在自己的协程里
+ * 绝对写 heightOffset，空状态兜底拖拽 claim 手势时列表/拖拽被取消触发 postFling，
+ * snap 与手指拖动双写同一偏移且 collapseBy 取消不了它，页签行与空状态提示逐帧跳闪
+ * （录屏量测：头部高度在手指位置与 +34px 间交替）。这里偏移只有一个写入口：
+ * 所有拖动/滚动经 [collapseBy]（先取消吸附动画），吸附动画也只有一份 job。
+ */
 @Stable
 internal class CollapsingHeaderState(
-    private val behavior: TopAppBarScrollBehavior,
     private val scope: CoroutineScope,
 ) {
     var heightPx by mutableIntStateOf(0)
         private set
     private var job: Job? = null
 
-    val connection: NestedScrollConnection get() = behavior.nestedScrollConnection
+    /** 收起偏移（像素，0=完全展开，heightPx=完全收起），唯一写入口是本类。 */
+    private var offsetState by mutableFloatStateOf(0f)
 
-    /** 头部完全展开时的高度，同时作为滚动行为的收起上限。 */
+    val offsetPx: Float get() = offsetState.coerceIn(0f, heightPx.toFloat())
+    val fraction: Float get() = if (heightPx == 0) 0f else offsetPx / heightPx
+
+    /** 头部完全展开时的高度，同时作为收起上限。 */
     fun measured(px: Int) {
         if (px == heightPx) return
         heightPx = px
-        behavior.state.heightOffsetLimit = -px.toFloat()
+        offsetState = offsetState.coerceIn(0f, px.toFloat())
     }
 
-    val offsetPx: Float get() = (-behavior.state.heightOffset).coerceIn(0f, heightPx.toFloat())
-    val fraction: Float get() = if (heightPx == 0) 0f else offsetPx / heightPx
+    /** 恢复保存的折叠偏移（测高后调用）。 */
+    fun restoreOffset(px: Float) {
+        offsetState = px.coerceIn(0f, heightPx.toFloat())
+    }
 
     /** 手动拖动头部时用：负数是收起，返回实际用掉的量，符号和传入一致。 */
     fun collapseBy(delta: Float): Float {
         job?.cancel()
-        val bar = behavior.state
-        val before = bar.heightOffset
-        bar.heightOffset = before + delta
-        return bar.heightOffset - before
+        val consumed = collapsingHeaderConsumed(delta, offsetPx, heightPx)
+        offsetState = offsetPx - consumed
+        return consumed
     }
 
     private fun animateTo(target: Float) {
         job?.cancel()
         val from = offsetPx
         if (from == target) return
-        job = scope.launch { animate(from, target) { value, _ -> behavior.state.heightOffset = -value } }
+        DebugLog.log("pull") {
+            String.format(Locale.US, "折叠头吸附开始 from=%.0f target=%.0f height=%d", from, target, heightPx)
+        }
+        job = scope.launch { animate(from, target) { value, _ -> offsetState = value } }
     }
 
     /** 松手时停在一半：吸附到更近的一端。 */
@@ -133,6 +149,35 @@ internal class CollapsingHeaderState(
     }
 
     fun open() = animateTo(0f)
+
+    /**
+     * 列表滚动联动（exitUntilCollapsed 顺序）：上滑在列表滚动前先收头部；
+     * 下滑不抢（列表先滚回顶、[expandFirstConnection] 在顶时先展开），
+     * 列表吃不下的下拉余量在 postScroll 展开头部。甩动结束停在一半时吸附，
+     * 吸附走本类 job，下一次拖动经 [collapseBy] 立即取消，不与手指双写。
+     */
+    val connection: NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (available.y >= 0f) return Offset.Zero
+            return Offset(0f, collapseBy(available.y))
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (available.y <= 0f) return Offset.Zero
+            return Offset(0f, collapseBy(available.y))
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            DebugLog.log("pull") {
+                String.format(
+                    Locale.US, "折叠头 postFling consumedY=%.0f availableY=%.0f offset=%.0f/%d",
+                    consumed.y, available.y, offsetPx, heightPx,
+                )
+            }
+            settle()
+            return Velocity(0f, available.y)
+        }
+    }
 
     /**
      * 下拉先展开头部、展开完才轮到下拉刷新：把这个 connection 挂在
@@ -150,18 +195,16 @@ internal class CollapsingHeaderState(
         }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     val scope = rememberCoroutineScope()
-    val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
-    val state = remember(scope, behavior) { CollapsingHeaderState(behavior, scope) }
+    val state = remember(scope) { CollapsingHeaderState(scope) }
     // 折叠偏移按目的地 saved state 保存：进作品页再返回恢复原折叠状态，不展开。
     // heightPx 重新测量前 offsetPx 被钳到 0，所以保存像素偏移、测高后恢复。
     var savedOffset by rememberSaveable { mutableFloatStateOf(0f) }
     LaunchedEffect(state.heightPx) {
-        if (state.heightPx > 0 && savedOffset > 0f && behavior.state.heightOffset == 0f) {
-            behavior.state.heightOffset = -savedOffset.coerceAtMost(state.heightPx.toFloat())
+        if (state.heightPx > 0 && savedOffset > 0f && state.offsetPx == 0f) {
+            state.restoreOffset(savedOffset)
         }
     }
     DisposableEffect(state) {
