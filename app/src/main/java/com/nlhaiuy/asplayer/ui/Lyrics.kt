@@ -5,8 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -365,11 +365,42 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
         }
         LaunchedEffect(currentStep, browsing, steps) {
             if (!browsing && steps.isNotEmpty()) {
-                listState.animateScrollToItem(
-                    currentStep,
-                    0,
-                    tween(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
-                )
+                // animateScrollToItem 无规格参数，手写 700ms CubicBezier(0.2,0,0,1) 逐帧 scrollBy；
+                // 目标步不在可见区（远距离 seek）先落到其前一步再滑一行
+                var info = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == currentStep }
+                if (info == null) {
+                    val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                    val near = if (currentStep > first) currentStep - 1 else currentStep + 1
+                    listState.scrollToItem(near.coerceIn(0, steps.lastIndex))
+                    info = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == currentStep }
+                }
+                val distance = (info?.offset ?: 0).toFloat()
+                if (distance != 0f) {
+                    val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                    var startMs = -1L
+                    var applied = 0f
+                    var pendingScrollDelta = 0f
+                    while (applied != distance) {
+                        withFrameMillis { frameMs ->
+                            if (startMs < 0L) startMs = frameMs
+                            val fraction = ((frameMs - startMs) / 700f).coerceIn(0f, 1f)
+                            val target = distance * easing.transform(fraction)
+                            val delta = target - applied
+                            applied = target
+                            if (delta != 0f) {
+                                // scrollBy 在帧回调外执行，见下方
+                                pendingScrollDelta += delta
+                            }
+                            if (fraction >= 1f) applied = distance
+                        }
+                        if (pendingScrollDelta != 0f) {
+                            listState.scrollBy(pendingScrollDelta)
+                            pendingScrollDelta = 0f
+                        }
+                    }
+                }
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
