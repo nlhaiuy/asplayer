@@ -766,13 +766,14 @@ private fun WorkGrid(
     val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    ExpressivePullToRefreshBox(
+    RubberBandPullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
         onRefresh = { paging?.refresh() },
         modifier = Modifier.fillMaxSize(),
-    ) {
+    ) { overscroll ->
     WorkLazyGrid(
         state = grid,
+        overscrollEffect = overscroll,
         // 下拉先展开快捷行，完全展开后再下拉才触发刷新（见 CollapsingHeaderState.expandFirstConnection）
         modifier = Modifier.nestedScroll(
             remember(collapse, grid) {

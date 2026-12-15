@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -237,11 +238,11 @@ private fun SiteList(
             ) { page ->
                 val tab = siteTabsAll[page]
                 androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                    SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, onVerify)
+                    SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, collapse, onVerify)
                 }
             }
         } else {
-            SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, onVerify)
+            SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify)
         }
     })
 }
@@ -254,6 +255,7 @@ private fun SiteGrid(
     tab: com.nlhaiuy.asplayer.core.SiteTab?,
     emptyText: String,
     navigator: Navigator,
+    collapse: CollapsingHeaderState,
     onVerify: () -> Unit,
 ) {
     // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
@@ -283,6 +285,14 @@ private fun SiteGrid(
     }
     WorkLazyGrid(
         state = state,
+        // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发刷新（同在线页）
+        modifier = Modifier.nestedScroll(
+            remember(collapse, state) {
+                collapse.expandFirstConnection {
+                    state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+                }
+            },
+        ),
         refreshing = page.loading && page.items.isNotEmpty(),
         onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
     ) {

@@ -61,6 +61,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -94,9 +98,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -637,49 +641,145 @@ internal fun Page(
 ) {
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, titleStyle, actions)
-        val list: @Composable () -> Unit = {
+        val list: @Composable (androidx.compose.foundation.OverscrollEffect?) -> Unit = { overscroll ->
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
+                overscrollEffect = overscroll,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
                 content = content,
             )
         }
-        if (onRefresh == null) list() else ExpressivePullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) { list() }
+        if (onRefresh == null) list(null) else RubberBandPullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) { list(it) }
     }
 }
 
 /**
- * 下拉刷新统一壳：M3 expressive LoadingIndicator 指示器（形状随下拉变形），
- * 阈值 PullToRefreshDefaults.PositionalThreshold（80dp），指示器顶部居中，
- * 容器 primaryContainer / 指示 onPrimaryContainer（照 Sona 参数值）。
+ * 下拉刷新统一壳（Sona 式橡皮筋，数值照 Sona 自写）：列表拉过顶端跟手指下移，
+ * 指示器挂在顶端外侧随列表露出，拉过 80dp 阈值震动、松手触发，
+ * 刷新期间列表撑开停在指示器下方（上下各 12dp 间距），结束弹回。
+ * 指示器 expressive ContainedLoadingIndicator，容器 primaryContainer、中心 onPrimaryContainer。
+ * 折叠头顺序靠调用方在列表外层挂 expandFirstConnection：nested scroll 的 onPreScroll
+ * 从内向外分发，它先于列表消费下拉量，头展开完余量才拉开橡皮筋。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ExpressivePullToRefreshBox(
+internal fun RubberBandPullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
+    content: @Composable BoxScope.(androidx.compose.foundation.OverscrollEffect) -> Unit,
 ) {
-    val state = rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        modifier = modifier,
-        state = state,
-        threshold = PullToRefreshDefaults.PositionalThreshold,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        },
-        content = content,
-    )
+    val overscroll = rememberRubberBandOverscroll()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val thresholdPx = with(density) { PullToRefreshDefaults.PositionalThreshold.toPx() }
+    val gapPx = with(density) { 12.dp.toPx() }
+    var indicatorHeightPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var triggered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val latestOnRefresh by androidx.compose.runtime.rememberUpdatedState(onRefresh)
+    val latestRefreshing by androidx.compose.runtime.rememberUpdatedState(isRefreshing)
+
+    androidx.compose.runtime.DisposableEffect(overscroll, thresholdPx, gapPx) {
+        val hold = object : OverscrollHold {
+            override val restingStretch: Float
+                get() = if (latestRefreshing || triggered) indicatorHeightPx + gapPx * 2 else 0f
+
+            override fun onRelease(stretch: Float) {
+                if (stretch >= thresholdPx && !latestRefreshing) {
+                    triggered = true
+                    latestOnRefresh()
+                }
+            }
+        }
+        overscroll.startHold = hold
+        onDispose { if (overscroll.startHold === hold) overscroll.startHold = null }
+    }
+    // 刷新结束弹回；触发后刷新状态迟迟不来（无数据变化等）也不把列表一直撑着
+    androidx.compose.runtime.LaunchedEffect(triggered, isRefreshing) {
+        if (!triggered) return@LaunchedEffect
+        if (!isRefreshing) {
+            kotlinx.coroutines.delay(1200)
+            if (!latestRefreshing) {
+                triggered = false
+                overscroll.settleToRest()
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(isRefreshing) {
+        if (!isRefreshing && triggered) {
+            // 等一帧让 triggered 的等待逻辑先判定，避免刷新刚开始就弹回
+            kotlinx.coroutines.delay(50)
+            if (!latestRefreshing && triggered) {
+                triggered = false
+                overscroll.settleToRest()
+            }
+        }
+    }
+    // 跨阈双向震动（同迷你播放器武装手感）：API 34+ 区分武装/解除，以下 CLOCK_TICK
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.LaunchedEffect(overscroll, thresholdPx) {
+        var wasArmed = false
+        androidx.compose.runtime.snapshotFlow {
+            pullRefreshArmed(overscroll.stretch, thresholdPx, latestRefreshing, overscroll.isDragged)
+        }.collect { armed ->
+            if (armed != wasArmed && overscroll.isDragged) {
+                view.performHapticFeedback(
+                    when {
+                        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                            android.view.HapticFeedbackConstants.CLOCK_TICK
+                        armed -> android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                        else -> android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                    },
+                )
+            }
+            wasArmed = armed
+        }
+    }
+
+    Box(modifier.clipToBounds()) {
+        content(overscroll)
+        val fraction = { pullRefreshFraction(overscroll.stretch, thresholdPx) }
+        run {
+            Box(
+                Modifier.align(Alignment.TopCenter).layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    indicatorHeightPx = placeable.height
+                    layout(placeable.width, placeable.height) {
+                        // 挂在列表顶端外侧：随列表下移露出，撑开时居中在空隙里；
+                        // 程序触发刷新（没拉开）时贴顶显示
+                        val offset = if (latestRefreshing && overscroll.stretch <= 0f) {
+                            gapPx
+                        } else {
+                            overscroll.stretch - gapPx - placeable.height
+                        }
+                        placeable.place(0, offset.roundToInt())
+                    }
+                },
+            ) {
+                val containerColor = MaterialTheme.colorScheme.primaryContainer
+                val indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
+                val size = Modifier.size(LoadingIndicatorDefaults.ContainerWidth, LoadingIndicatorDefaults.ContainerHeight)
+                androidx.compose.animation.Crossfade(
+                    targetState = isRefreshing,
+                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                ) { refreshing ->
+                    if (refreshing) {
+                        ContainedLoadingIndicator(modifier = size, containerColor = containerColor, indicatorColor = indicatorColor)
+                    } else {
+                        ContainedLoadingIndicator(
+                            progress = fraction,
+                            modifier = size.drawWithContent {
+                                val f = fraction()
+                                if (f > 1f) rotate(-(f - 1f) * 180f) { this@drawWithContent.drawContent() } else drawContent()
+                            },
+                            containerColor = containerColor,
+                            indicatorColor = indicatorColor,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1263,14 +1363,15 @@ internal fun WorkLazyGrid(
     modifier: Modifier = Modifier,
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
     if (onRefresh != null) {
-        ExpressivePullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) {
-            WorkGrid(state, Modifier, content)
+        RubberBandPullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) { overscroll ->
+            WorkGrid(state, Modifier, overscroll, content)
         }
     } else {
-        WorkGrid(state, modifier, content)
+        WorkGrid(state, modifier, overscrollEffect, content)
     }
 }
 
@@ -1278,11 +1379,13 @@ internal fun WorkLazyGrid(
 private fun WorkGrid(
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
     modifier: Modifier = Modifier,
+    overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
+        overscrollEffect = overscrollEffect,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

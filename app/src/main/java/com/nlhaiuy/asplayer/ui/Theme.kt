@@ -102,6 +102,8 @@ fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> 
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
         typography = typography.scaled(fontScale),
-        content = content,
-    )
+    ) {
+        // 全应用滚动列表橡皮筋 overscroll 替代系统拉伸（弹窗/表单继承同一工厂）
+        ProvideRubberBandOverscroll(content)
+    }
 }

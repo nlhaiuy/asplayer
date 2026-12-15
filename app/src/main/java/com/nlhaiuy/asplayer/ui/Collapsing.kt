@@ -134,10 +134,9 @@ internal class CollapsingHeaderState(
 
     /**
      * 下拉先展开头部、展开完才轮到下拉刷新：把这个 connection 挂在
-     * PullToRefreshBox 里面、列表外面，nested scroll 的 onPreScroll
-     * 从内向外分发，它先于 PullToRefreshBox 消费下拉量。
+     * 列表外面，nested scroll 的 onPreScroll 从内向外分发，
+     * 它先于列表消费下拉量，余量才拉开橡皮筋 overscroll 触发刷新。
      * 只在列表已到顶时消费，否则下拉先滚列表回顶（exitUntilCollapsed 原有顺序）。
-     * 之前 PullToRefreshBox 在内层先吃掉下拉，头部收起后就再也拉不下来。
      */
     fun expandFirstConnection(atTop: () -> Boolean): NestedScrollConnection =
         object : NestedScrollConnection {
