@@ -80,7 +80,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.FloatingActionButton
@@ -767,7 +766,7 @@ private fun WorkGrid(
     val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    PullToRefreshBox(
+    ExpressivePullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
         onRefresh = { paging?.refresh() },
         modifier = Modifier.fillMaxSize(),

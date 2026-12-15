@@ -95,6 +95,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -643,8 +645,41 @@ internal fun Page(
                 content = content,
             )
         }
-        if (onRefresh == null) list() else PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) { list() }
+        if (onRefresh == null) list() else ExpressivePullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize()) { list() }
     }
+}
+
+/**
+ * 下拉刷新统一壳：M3 expressive LoadingIndicator 指示器（形状随下拉变形），
+ * 阈值 PullToRefreshDefaults.PositionalThreshold（80dp），指示器顶部居中，
+ * 容器 primaryContainer / 指示 onPrimaryContainer（照 Sona 参数值）。
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ExpressivePullToRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier,
+        state = state,
+        threshold = PullToRefreshDefaults.PositionalThreshold,
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        },
+        content = content,
+    )
 }
 
 @Composable
@@ -1220,7 +1255,7 @@ internal fun WorkLazyGrid(
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
     if (onRefresh != null) {
-        PullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) {
+        ExpressivePullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) {
             WorkGrid(state, Modifier, content)
         }
     } else {
