@@ -572,11 +572,11 @@ class OnlineViewModel(
         }
     }
 
-    fun loadPlaylists() {
+    fun loadPlaylists(force: Boolean = false) {
         // 在途合并 + 5 分钟缓存：进列表页的多个入口不再重复发 get-playlists；
-        // 增删改后 playlists 置 null，缓存自然失效
+        // 增删改后 playlists 置 null，缓存自然失效。下拉刷新 force 绕过缓存。
         if (playlistsJob?.isActive == true) return
-        if (state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
+        if (!force && state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
         update { it.copy(playlistsError = null) }
         playlistsJob = viewModelScope.launch {
             try {

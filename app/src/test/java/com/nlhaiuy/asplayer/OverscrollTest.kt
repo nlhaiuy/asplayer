@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.ui.emptyPullConsumed
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
 import com.nlhaiuy.asplayer.ui.pullRefreshFraction
 import com.nlhaiuy.asplayer.ui.rubberBandPullFor
@@ -30,6 +31,20 @@ class OverscrollTest {
         for (pull in listOf(0f, 50f, 200f, 600f, 2000f, -200f)) {
             assertEquals(pull, rubberBandPullFor(rubberBandStretch(pull, limit), limit), 0.01f)
         }
+    }
+
+    @Test
+    fun emptyPullFeedsRubberBandAndStopsAtRest() {
+        val limit = 600f
+        // 下拉全喂橡皮筋
+        assertEquals(120f, emptyPullConsumed(120f, pull = 0f, limit), 0.001f)
+        assertEquals(80f, emptyPullConsumed(80f, pull = 120f, limit), 0.001f)
+        // 上推只收回到静止点，余量留给折叠头收起
+        assertEquals(-50f, emptyPullConsumed(-50f, pull = 120f, limit), 0.001f)
+        assertEquals(-120f, emptyPullConsumed(-200f, pull = 120f, limit), 0.001f)
+        assertEquals(0f, emptyPullConsumed(-50f, pull = 0f, limit), 0.001f)
+        // 未测量（limit=0）不接管
+        assertEquals(0f, emptyPullConsumed(120f, pull = 0f, limit = 0f), 0.001f)
     }
 
     @Test

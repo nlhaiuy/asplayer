@@ -64,6 +64,10 @@ internal fun rubberBandPullFor(stretch: Float, limit: Float): Float {
 internal fun pullRefreshFraction(stretch: Float, thresholdPx: Float): Float =
     if (thresholdPx <= 0f) 0f else stretch / thresholdPx
 
+/** 空状态兜底拖拽的量分配：下拉全喂橡皮筋，上推只收回到静止点，余量留给折叠头。 */
+internal fun emptyPullConsumed(delta: Float, pull: Float, limit: Float): Float =
+    if (limit <= 0f) 0f else (pull + delta).coerceAtLeast(0f) - pull
+
 /** 松手是否触发刷新：拉过阈值且当前不在刷新中。 */
 internal fun pullRefreshArmed(stretch: Float, thresholdPx: Float, isRefreshing: Boolean, isDragged: Boolean): Boolean =
     !isRefreshing && isDragged && pullRefreshFraction(stretch, thresholdPx) >= 1f
@@ -168,6 +172,28 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     private suspend fun release(animation: suspend () -> Unit) = coroutineScope {
         releaseJob?.cancel()
         releaseJob = launch { animation() }
+    }
+
+    /**
+     * 空状态兜底拖拽：内容为空/太短时列表自身不产生 overscroll 下拉量
+     * （canScroll 两向皆假，scrollable 不接管拖拽），且外层折叠头拖拽先 claim 手势、
+     * 展开头部后余量被丢弃。壳层自己接纵向拖拽时用这个把下拉量喂给橡皮筋：
+     * 正为下拉拉开，负为上推收回（不越过静止点），返回实际用掉的量。
+     */
+    fun dragPull(delta: Float): Float {
+        if (stretchLimit <= 0f) return 0f
+        isHorizontal = false
+        isDragged = true
+        isRestingOpen = false
+        releaseJob?.cancel()
+        val consumed = emptyPullConsumed(delta, pull, stretchLimit)
+        pull += consumed
+        return consumed
+    }
+
+    /** 兜底拖拽松手：同列表松手，通知 hold 判定触发并 settle。 */
+    suspend fun releasePull() {
+        applyToFling(Velocity.Zero) { Velocity.Zero }
     }
 
     /** 刷新结束等外部时机：从撑开处弹回（手指正拖着时不动，松手时自然 settle）。 */

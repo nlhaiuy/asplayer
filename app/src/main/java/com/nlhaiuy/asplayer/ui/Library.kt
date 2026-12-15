@@ -233,11 +233,15 @@ fun LibraryScreen(
                 }
                 val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 Box(Modifier.fillMaxSize()) {
-                    if (works.isNotEmpty()) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                            WorkGrid(library, playback, navigator, shown, if (query.isBlank()) recent else emptyList()) { gridRef = it }
-                        }
-                    } else if (!state.loading) {
+                    // 网格常驻：空状态也能橡皮筋下拉（本地不下拉扫描，只拉伸弹回）
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
+                        WorkGrid(
+                            library, playback, navigator, shown,
+                            if (query.isBlank()) recent else emptyList(),
+                            collapse, emptyHint = works.isNotEmpty(),
+                        ) { gridRef = it }
+                    }
+                    if (works.isEmpty() && !state.loading) {
                         when (shelf) {
                             "favorites" -> EmptyOverlay("还没有收藏，在作品页点爱心就会出现在这里")
                             "history" -> EmptyOverlay("还没有播放过的作品")
@@ -259,22 +263,34 @@ fun LibraryScreen(
                     }
                 }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
-                    if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
-                    tracks(library, playback, matched)
+                RubberBandPullToRefreshBox(
+                    isRefreshing = false, onRefresh = null, modifier = Modifier.fillMaxSize(),
+                    fallbackPull = matched.isEmpty(),
+                    headerDrag = { collapse.collapseBy(it) }, headerDragEnd = { collapse.settle() },
+                ) { overscroll ->
+                    LazyColumn(Modifier.fillMaxSize(), state = list, overscrollEffect = overscroll, contentPadding = listPadding) {
+                        if (matched.isEmpty()) item { Hint("没有匹配的曲目") }
+                        tracks(library, playback, matched)
+                    }
                 }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding) {
-                    if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
-                    items(groups) { (name, count) ->
-                        SettingRow(
-                            name,
-                            padding = 24.dp,
-                            onClick = { navigator.openLibrarySearch(name) },
-                        ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                RubberBandPullToRefreshBox(
+                    isRefreshing = false, onRefresh = null, modifier = Modifier.fillMaxSize(),
+                    fallbackPull = groups.isEmpty(),
+                    headerDrag = { collapse.collapseBy(it) }, headerDragEnd = { collapse.settle() },
+                ) { overscroll ->
+                    LazyColumn(Modifier.fillMaxSize(), state = list, overscrollEffect = overscroll, contentPadding = listPadding) {
+                        if (groups.isEmpty()) item { Hint("获取到作品资料后在这里分类") }
+                        items(groups) { (name, count) ->
+                            SettingRow(
+                                name,
+                                padding = 24.dp,
+                                onClick = { navigator.openLibrarySearch(name) },
+                            ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
                     }
                 }
                 }
@@ -391,11 +407,22 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .sortedByDescending { it.second }
 
 @Composable
-private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator, works: List<WorkItem>, recent: List<WorkItem>, onGrid: (LazyGridState) -> Unit = {}) {
+private fun WorkGrid(
+    library: LibraryViewModel, playback: PlaybackViewModel, navigator: Navigator,
+    works: List<WorkItem>, recent: List<WorkItem>,
+    collapse: CollapsingHeaderState, emptyHint: Boolean = true,
+    onGrid: (LazyGridState) -> Unit = {},
+) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
     LaunchedEffect(gridState) { onGrid(gridState) }
-    WorkLazyGrid(state = gridState) {
+    WorkLazyGrid(
+        state = gridState,
+        // 本地空状态只橡皮筋拉伸弹回，不下拉扫描（onRefresh 为 null）
+        fallbackPull = works.isEmpty() && recent.isEmpty(),
+        headerDrag = { collapse.collapseBy(it) },
+        headerDragEnd = { collapse.settle() },
+    ) {
         if (recent.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                 Column {
@@ -418,7 +445,7 @@ private fun WorkGrid(library: LibraryViewModel, playback: PlaybackViewModel, nav
                 }
             }
         }
-        if (works.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") { Hint("没有匹配的作品") }
+        if (works.isEmpty() && emptyHint) item(span = { GridItemSpan(maxLineSpan) }, contentType = "empty") { Hint("没有匹配的作品") }
         items(works, key = { it.key }, contentType = { "work" }) { item ->
             WorkCard(
                 cover = item.cover,

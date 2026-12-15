@@ -662,13 +662,22 @@ internal fun Page(
  * 指示器 expressive ContainedLoadingIndicator，容器 primaryContainer、中心 onPrimaryContainer。
  * 折叠头顺序靠调用方在列表外层挂 expandFirstConnection：nested scroll 的 onPreScroll
  * 从内向外分发，它先于列表消费下拉量，头展开完余量才拉开橡皮筋。
+ *
+ * 空状态（[fallbackPull]）：内容为空时列表两向都不能滚，scrollable 不接管拖拽，
+ * 外层折叠头拖拽 claim 手势后展开头部、余量丢弃，橡皮筋永远拿不到下拉量。
+ * 此时壳层自己接纵向拖拽：下拉先经 [headerDrag] 展开折叠头，余量喂橡皮筋；
+ * 上推先收回橡皮筋，余量经 [headerDrag] 收起折叠头，松手 [headerDragEnd] 吸附。
+ * [onRefresh] 为 null 时只橡皮筋、不显示指示器不触发（本地库空状态）。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RubberBandPullToRefreshBox(
     isRefreshing: Boolean,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    fallbackPull: Boolean = false,
+    headerDrag: (Float) -> Float = { 0f },
+    headerDragEnd: () -> Unit = {},
     content: @Composable BoxScope.(androidx.compose.foundation.OverscrollEffect) -> Unit,
 ) {
     val overscroll = rememberRubberBandOverscroll()
@@ -683,12 +692,13 @@ internal fun RubberBandPullToRefreshBox(
     androidx.compose.runtime.DisposableEffect(overscroll, thresholdPx, gapPx) {
         val hold = object : OverscrollHold {
             override val restingStretch: Float
-                get() = if (latestRefreshing || triggered) indicatorHeightPx + gapPx * 2 else 0f
+                get() = if (latestOnRefresh != null && (latestRefreshing || triggered)) indicatorHeightPx + gapPx * 2 else 0f
 
             override fun onRelease(stretch: Float) {
+                val refresh = latestOnRefresh ?: return
                 if (stretch >= thresholdPx && !latestRefreshing) {
                     triggered = true
-                    latestOnRefresh()
+                    refresh()
                 }
             }
         }
@@ -721,7 +731,8 @@ internal fun RubberBandPullToRefreshBox(
     androidx.compose.runtime.LaunchedEffect(overscroll, thresholdPx) {
         var wasArmed = false
         androidx.compose.runtime.snapshotFlow {
-            pullRefreshArmed(overscroll.stretch, thresholdPx, latestRefreshing, overscroll.isDragged)
+            latestOnRefresh != null &&
+                pullRefreshArmed(overscroll.stretch, thresholdPx, latestRefreshing, overscroll.isDragged)
         }.collect { armed ->
             if (armed != wasArmed && overscroll.isDragged) {
                 view.performHapticFeedback(
@@ -737,10 +748,37 @@ internal fun RubberBandPullToRefreshBox(
         }
     }
 
-    Box(modifier.clipToBounds()) {
+    val latestHeaderDrag by androidx.compose.runtime.rememberUpdatedState(headerDrag)
+    val latestHeaderDragEnd by androidx.compose.runtime.rememberUpdatedState(headerDragEnd)
+    val pullScope = rememberCoroutineScope()
+    val fallbackModifier = if (!fallbackPull) Modifier else Modifier.pointerInput(overscroll) {
+        detectVerticalDragGestures(
+            onDragEnd = {
+                latestHeaderDragEnd()
+                pullScope.launch { overscroll.releasePull() }
+            },
+            onDragCancel = {
+                latestHeaderDragEnd()
+                pullScope.launch { overscroll.releasePull() }
+            },
+        ) { change, dragAmount ->
+            change.consume()
+            var remaining = dragAmount
+            if (remaining > 0f) {
+                // 下拉先展开折叠头，展开完余量才拉开橡皮筋（同 expandFirstConnection 顺序）
+                remaining -= latestHeaderDrag(remaining)
+                if (remaining > 0f) overscroll.dragPull(remaining)
+            } else if (remaining < 0f) {
+                // 上推先收回橡皮筋，余量收起折叠头
+                remaining -= overscroll.dragPull(remaining)
+                if (remaining < 0f) latestHeaderDrag(remaining)
+            }
+        }
+    }
+    Box(modifier.clipToBounds().then(fallbackModifier)) {
         content(overscroll)
         val fraction = { pullRefreshFraction(overscroll.stretch, thresholdPx) }
-        run {
+        if (onRefresh != null) run {
             Box(
                 Modifier.align(Alignment.TopCenter).layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
@@ -1365,10 +1403,16 @@ internal fun WorkLazyGrid(
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
+    fallbackPull: Boolean = false,
+    headerDrag: (Float) -> Float = { 0f },
+    headerDragEnd: () -> Unit = {},
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    if (onRefresh != null) {
-        RubberBandPullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) { overscroll ->
+    if (onRefresh != null || fallbackPull) {
+        RubberBandPullToRefreshBox(
+            refreshing, onRefresh, modifier.fillMaxSize(),
+            fallbackPull = fallbackPull, headerDrag = headerDrag, headerDragEnd = headerDragEnd,
+        ) { overscroll ->
             WorkGrid(state, Modifier, overscroll, content)
         }
     } else {
