@@ -903,12 +903,13 @@ internal fun Sheet(
     titleStyle: androidx.compose.ui.text.TextStyle? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
+    // 默认不设半展开状态（上滑展开后要返回两次才能关掉）；「更多」菜单按官方默认半展开
+    skipPartiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 不设半展开状态：否则上滑展开后要返回两次才能关掉
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
