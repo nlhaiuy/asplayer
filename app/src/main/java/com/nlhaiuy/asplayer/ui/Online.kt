@@ -752,9 +752,18 @@ private fun WorkGrid(
     val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     RubberBandPullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { if (paging != null) { pulled = true; paging.refresh() } else online.refreshHistory() },
+        onRefresh = {
+            if (paging != null) {
+                pulled = true
+                paging.refresh()
+            } else {
+                val count = online.refreshHistory()
+                android.widget.Toast.makeText(context, "历史已刷新，共 $count 部", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        },
         modifier = Modifier.fillMaxSize(),
     ) { overscroll ->
     WorkLazyGrid(

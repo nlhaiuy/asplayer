@@ -149,9 +149,27 @@ fun LibraryScreen(
     val bottom = LocalBottomInset.current
     // 下拉刷新 = 重新扫描文件夹。只有用户下拉触发的扫描才撑开指示器，启动时的自动扫描不抢界面。
     var pulled by remember { mutableStateOf(false) }
-    LaunchedEffect(state.scanning) { if (!state.scanning) pulled = false }
+    // 下拉那一刻的曲目集合：扫描结束后和新的对比，告诉用户有没有变化
+    var pullBaseline by remember { mutableStateOf<Set<String>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val latestTracks by androidx.compose.runtime.rememberUpdatedState(state.works)
+    LaunchedEffect(state.scanning) {
+        if (state.scanning) return@LaunchedEffect
+        val before = pullBaseline
+        if (pulled && before != null) {
+            val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
+            android.widget.Toast.makeText(context, scanSummary(latestTracks.size, before, now), android.widget.Toast.LENGTH_SHORT).show()
+        }
+        pulled = false
+        pullBaseline = null
+    }
     val refreshing = state.scanning && pulled
-    val onPull = { pulled = true; library.rescan() }
+    val onPull = {
+        pulled = true
+        pullBaseline = state.works.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
+        com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "本地下拉重新扫描 作品=${state.works.size} 曲目=${pullBaseline?.size}" }
+        library.rescan()
+    }
 
     if (account) AccountSheet(online, "local") { account = false }
 
@@ -402,6 +420,20 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
             Icon(Icons.Rounded.Close, "删除 ${term.value}", Modifier.size(14.dp))
         }
     }
+}
+
+/** 下拉重新扫描完的提示：总数加新增/移除，没变化就明说。 */
+internal fun scanSummary(workCount: Int, before: Set<String>, now: Set<String>): String {
+    val added = (now - before).size
+    val removed = (before - now).size
+    val change = when {
+        added == 0 && removed == 0 -> "没有变化"
+        else -> listOfNotNull(
+            "新增 $added 首".takeIf { added > 0 },
+            "移除 $removed 首".takeIf { removed > 0 },
+        ).joinToString("，")
+    }
+    return "已重新扫描：$workCount 部作品、${now.size} 首曲目，$change"
 }
 
 private fun facets(works: List<WorkItem>, view: LibraryView, query: String): List<Pair<String, Int>> =

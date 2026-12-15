@@ -663,6 +663,9 @@ internal fun Page(
  * 折叠头顺序靠调用方在列表外层挂 expandFirstConnection：nested scroll 的 onPreScroll
  * 从内向外分发，它先于列表消费下拉量，头展开完余量才拉开橡皮筋。
  */
+/** 刷新转圈至少显示的时长。 */
+private const val MIN_REFRESH_SHOW_MS = 800L
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RubberBandPullToRefreshBox(
@@ -677,6 +680,7 @@ internal fun RubberBandPullToRefreshBox(
     val gapPx = with(density) { 12.dp.toPx() }
     var indicatorHeightPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var triggered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var triggeredAt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val latestOnRefresh by androidx.compose.runtime.rememberUpdatedState(onRefresh)
     val latestRefreshing by androidx.compose.runtime.rememberUpdatedState(isRefreshing)
 
@@ -688,7 +692,13 @@ internal fun RubberBandPullToRefreshBox(
             override fun onRelease(stretch: Float) {
                 if (stretch >= thresholdPx && !latestRefreshing) {
                     triggered = true
+                    triggeredAt = android.os.SystemClock.uptimeMillis()
+                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "松手触发刷新 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()}" }
                     latestOnRefresh()
+                } else {
+                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") {
+                        "松手未触发 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()} 刷新中=$latestRefreshing"
+                    }
                 }
             }
         }
@@ -708,8 +718,10 @@ internal fun RubberBandPullToRefreshBox(
     }
     androidx.compose.runtime.LaunchedEffect(isRefreshing) {
         if (!isRefreshing && triggered) {
-            // 等一帧让 triggered 的等待逻辑先判定，避免刷新刚开始就弹回
-            kotlinx.coroutines.delay(50)
+            // 等一帧让 triggered 的等待逻辑先判定，避免刷新刚开始就弹回；
+            // 刷新很快结束（本地扫描没变化等）时，转圈也至少显示 MIN_REFRESH_SHOW_MS，否则一闪而过像没做事
+            val shown = android.os.SystemClock.uptimeMillis() - triggeredAt
+            kotlinx.coroutines.delay(maxOf(50L, MIN_REFRESH_SHOW_MS - shown))
             if (!latestRefreshing && triggered) {
                 triggered = false
                 overscroll.settleToRest()
@@ -761,7 +773,8 @@ internal fun RubberBandPullToRefreshBox(
                 val indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
                 val size = Modifier.size(LoadingIndicatorDefaults.ContainerWidth, LoadingIndicatorDefaults.ContainerHeight)
                 androidx.compose.animation.Crossfade(
-                    targetState = isRefreshing,
+                    // 触发后到收回前一直转圈：没有加载状态的刷新（重读本地历史）也有反馈
+                    targetState = isRefreshing || triggered,
                     animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                 ) { refreshing ->
                     if (refreshing) {
