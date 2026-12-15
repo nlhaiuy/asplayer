@@ -511,21 +511,29 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     }
                 }
             }
-        } else when {
-            source == "lists" -> PlaylistList(online, navigator)
-            count == 0 && refresh is LoadState.Error ->
-                ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.fillMaxWidth().padding(top = 24.dp))
-            count == 0 && busy -> Unit
-            count == 0 -> Hint(
-                when (source) {
-                    "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
-                    "marks" -> "这个状态下还没有作品"
-                    "playlist" -> "这个列表还是空的"
-                    "history" -> "还没有看过的作品，打开过的作品会记在这里"
-                    else -> "没有找到作品"
-                },
-            )
-            else -> WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
+        } else if (source == "lists") {
+            PlaylistList(online, navigator)
+        } else {
+            // 空/错误状态网格常驻、提示居中覆盖（同发现/进度页）：没作品也能下拉刷新，
+            // 只剩提示文字时没有可滚动列表，橡皮筋无从触发
+            Box(Modifier.fillMaxSize()) {
+                WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
+                when {
+                    count == 0 && refresh is LoadState.Error ->
+                        ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.align(Alignment.Center))
+                    count == 0 && busy -> Unit
+                    count == 0 -> EmptyOverlay(
+                        when (source) {
+                            "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
+                            "marks" -> "这个状态下还没有作品"
+                            "playlist" -> "这个列表还是空的"
+                            "history" -> "还没有看过的作品，打开过的作品会记在这里"
+                            else -> "没有找到作品"
+                        },
+                    )
+                    else -> Unit
+                }
+            }
         }
     })
     }
@@ -752,10 +760,9 @@ private fun WorkGrid(
             grid.scrollToItem(savedIndex, savedOffset)
         }
     }
-    // 数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
-    if (paging != null && paging.itemCount == 0 && paging.loadState.refresh is LoadState.Loading) {
-        return
-    }
+    // 空状态/刷新中网格也常驻：卸载会连下拉刷新壳一起消失，空列表拉不动、指示器也断。
+    // 空网格把 firstVisibleItemIndex 钳到 0 的问题由上面 savedIndex 恢复逻辑兜底
+    // （snapshotFlow 在刷新中不覆盖 saved，数据回来 count > savedIndex 时 scrollToItem 恢复）。
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
     LaunchedEffect(active, grid) { if (active) onList(grid) }
     androidx.compose.runtime.DisposableEffect(grid) {
@@ -768,7 +775,8 @@ private fun WorkGrid(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     RubberBandPullToRefreshBox(
         isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
-        onRefresh = { paging?.refresh() },
+        // 历史是本地列表没有分页，下拉重读历史（此前 paging 为 null，拉了也没反应）
+        onRefresh = { if (paging != null) paging.refresh() else online.refreshHistory() },
         modifier = Modifier.fillMaxSize(),
     ) { overscroll ->
     WorkLazyGrid(
