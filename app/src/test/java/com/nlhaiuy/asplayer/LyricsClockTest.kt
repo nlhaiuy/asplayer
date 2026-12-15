@@ -36,7 +36,9 @@ class LyricsClockTest {
         val clock = LyricsPlaybackClock()
         frame = 0L
         assertEquals(1_000L, clock.reset(playhead(1_000), null))
-        var previous = 1_000L
+        // 首帧只定帧时刻（elapsed 为 0），之后每帧推进
+        var previous = clock.next(1_000)
+        assertEquals(1_000L, previous)
         // 播放器读数 200ms 才写一次：帧间位置照样推进，不停滞
         repeat(12) {
             val now = clock.next(1_000)
