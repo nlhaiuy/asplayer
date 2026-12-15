@@ -47,7 +47,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -243,7 +242,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
  * 焦点行顶边落视口 35%（contentPadding top=视口高×0.35，animateScrollToItem(index, 0)
  * 即落锚点——LazyListItemInfo.offset 以 contentPadding 边缘为原点，不再叠加 35% offset；
  * bottom=视口高×0.65 使末行可达锚点）、行距 16、滚动 700ms CubicBezier(0.2,0,0,1)、
- * 非当前行距离 alpha 衰减 + 模糊（原库 useBlurEffect，blurDelta=3 量级，手动滚动时抑制）、
+ * 非当前行距离 alpha 衰减、
  * 翻译 0.55 倍字号、>5s 停顿空白行、顶部渐隐至锚点下 16dp、
  * 底部下半视口渐隐、手动滑动暂停跟随、停止 2500ms 后恢复并滚回锚点。
  * 点行跳转（减歌词偏移，无 start>0 守卫）；长按无行为。文本内缩 16 落 24 keyline。
@@ -380,10 +379,6 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                         },
                         label = "lyricAlpha",
                     )
-                    val blurRadius by animateFloatAsState(
-                        if (active || browsing) 0f else (distance * 3f).coerceAtMost(12f),
-                        label = "lyricBlur",
-                    )
                     when (step) {
                         // 长停顿步只占一行高作滚动目标，锚点处空白，第一句在下方变暗等候
                         is LyricStep.Pause -> Box(
@@ -393,11 +388,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                             val line = step.line
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .clickable { playback.seekTo(line.startMs - offset) }
-                                    .then(
-                                        if (blurRadius > 0.1f) Modifier.blur(blurRadius.dp)
-                                        else Modifier,
-                                    ),
+                                    .clickable { playback.seekTo(line.startMs - offset) },
                             ) {
                                 if (active && !browsing) {
                                     LyricLineText(
