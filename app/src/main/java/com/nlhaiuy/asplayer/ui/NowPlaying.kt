@@ -662,14 +662,14 @@ private val PreviewEdgeFade = 16.dp
 /** 预览换行滑动（Sona LyricsScrollAnimationSpec）：700ms CubicBezier(0.2,0,0,1)。 */
 private val PreviewScrollSpec = tween<Float>(700, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
-/** 首行前/句间间隔 >5s 插入呼吸点步，其余每行一步（与歌词页共用自有步进模型）。 */
+/** 首行前/句间间隔 >5s 插入空白停顿步，其余每行一步（与歌词页共用自有步进模型）。 */
 internal fun previewSteps(cues: List<Cue>): List<LyricStep> = lyricSteps(cuesToLyricLines(cues))
 
 /**
  * 标题下歌词预览行（Sona LyricsPreview 同规格重写）：槽位固定高 40.5
  * （行高 20.25 + 上下各半行渐隐），有无歌词布局都不移位；整行可点开歌词页
  * （横向边距 8、按压形变 pill→8dp + 涟漪），文字左缘落 24 keyline、15sp Bold。
- * 读取中微光占位、无歌词「暂无歌词」bodyLarge alpha 0.56、前奏/长停顿呼吸点、
+ * 读取中微光占位、无歌词「暂无歌词」bodyLarge alpha 0.56、前奏/长停顿槽位空白、
  * 短停顿上一句转暗、换行 700ms 滑动渐隐、长句随进度横滑 + 两端 16 渐隐。
  * 字幕无逐字时间，整行点亮（Sona 整行计时同此）；翻译行不显示（同 Sona 预览）。
  */
@@ -767,7 +767,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val state = playbackState.playerState
     val steps = remember(playbackState.cues) { previewSteps(playbackState.cues) }
     if (steps.isEmpty()) return
-    // 逐帧插值位置，长句横滑/呼吸点不随 200ms 状态刷新跳步
+    // 逐帧插值位置，长句横滑不随 200ms 状态刷新跳步
     var positionMs by remember { mutableLongStateOf(state.positionMs) }
     LaunchedEffect(state.positionMs, state.playing) {
         positionMs = state.positionMs
@@ -779,7 +779,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
         }
     }
     val syncMs = positionMs + playbackState.lyricOffset
-    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮/呼吸不跳步
+    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
     val syncProvider = { positionMs + playbackState.lyricOffset }
     val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
@@ -814,17 +814,8 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                         alpha = (1f - abs(distance)).coerceIn(0f, 1f)
                     }
                 when (val step = steps[index]) {
-                    is LyricStep.Pause -> Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = rowModifier.padding(horizontal = LyricsTextInset),
-                    ) {
-                        BreathingDots(
-                            startMs = step.startMs,
-                            endMs = step.endMs,
-                            positionProvider = syncProvider,
-                            color = content,
-                        )
-                    }
+                    // 长停顿步槽位空白，只参与换行滑动
+                    is LyricStep.Pause -> Box(rowModifier)
                     is LyricStep.Line -> PreviewLine(step.line, syncMs, syncProvider, textStyle, content, rowModifier)
                 }
             }

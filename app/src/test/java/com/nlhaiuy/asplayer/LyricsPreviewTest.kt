@@ -2,8 +2,6 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.ui.LyricStep
-import com.nlhaiuy.asplayer.ui.breathingDotLit
-import com.nlhaiuy.asplayer.ui.breathingDotsEnter
 import com.nlhaiuy.asplayer.ui.currentStepIndex
 import com.nlhaiuy.asplayer.ui.cuesToLyricLines
 import com.nlhaiuy.asplayer.ui.previewSteps
@@ -12,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 歌词预览步进（Sona steps）：首行前/句间间隔 >5s 才插入呼吸点步。 */
+/** 歌词预览步进（Sona steps）：首行前/句间间隔 >5s 才插入空白停顿步。 */
 class LyricsPreviewTest {
     @Test
     fun longIntroAndGapGetPauseSteps() {
@@ -27,7 +25,7 @@ class LyricsPreviewTest {
         assertTrue(steps[0] is LyricStep.Pause)
         assertEquals(0L, steps[0].startMs)
         assertTrue(steps[1] is LyricStep.Line)
-        // 句间 2s 不插呼吸点，上一句转暗留在原地
+        // 句间 2s 不插停顿步，上一句转暗留在原地
         assertTrue(steps[2] is LyricStep.Line)
         assertTrue(steps[3] is LyricStep.Pause)
         assertEquals(14_000L, steps[3].startMs)
@@ -57,22 +55,10 @@ class LyricsPreviewTest {
         // 句间 2s：结束延到下一句开始，不提前切行
         assertEquals(5_000L, lines[0].endMs)
         assertNull(lines[1].translation)
-        // 句间 13s：保持原结束，中间呼吸点
+        // 句间 13s：保持原结束，中间空白停顿步
         assertEquals(7_000L, lines[1].endMs)
         // 翻译与正文相同则不带翻译
         assertNull(lines[2].translation)
-    }
-
-    @Test
-    fun breathingDotsInvisibleAtPauseStartThenLightInOrder() {
-        // 0:00 长前奏：整体显形为 0，槽位空白（同原库公式）
-        assertEquals(0f, breathingDotsEnter(0, 8_000, 0), 0.001f)
-        assertTrue(breathingDotsEnter(0, 8_000, 3_000) > 0.99f)
-        // 三点依次点亮
-        assertEquals(1f, breathingDotLit(0, 9_000, 3_000, 0), 0.001f)
-        assertEquals(0f, breathingDotLit(0, 9_000, 3_000, 1), 0.001f)
-        assertEquals(0.5f, breathingDotLit(0, 9_000, 4_500, 1), 0.001f)
-        assertEquals(1f, breathingDotLit(0, 9_000, 9_000, 2), 0.001f)
     }
 
     @Test
@@ -84,7 +70,7 @@ class LyricsPreviewTest {
                 Cue(25_000, 27_000, "第三句"),
             ),
         )
-        // 步序：呼吸点、第一句、第二句、呼吸点、第三句
+        // 步序：停顿步、第一句、第二句、停顿步、第三句
         assertEquals(0, currentStepIndex(steps, 0))
         assertEquals(1, currentStepIndex(steps, 8_000))
         // 短停顿延尾：11s 仍是第一句
