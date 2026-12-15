@@ -39,6 +39,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import kotlinx.coroutines.launch
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.util.Locale
@@ -781,29 +784,12 @@ internal fun RubberBandPullToRefreshBox(
                 )
             }
         }
-        detectVerticalDragGestures(
-            onDragStart = {
-                totalDy = 0f; headerTotal = 0f; fedTotal = 0f; lastLogged = Float.NaN
-                DebugLog.log("pull") {
-                    String.format(
-                        Locale.US,
-                        "兜底拖拽开始 stretch=%.0f limit=%.0f height=%d",
-                        overscroll.stretch, overscroll.debugStretchLimit, overscroll.debugHeightPx,
-                    )
-                }
-            },
-            onDragEnd = {
-                logEnd("结束")
-                latestHeaderDragEnd()
-                pullScope.launch { overscroll.releasePull() }
-            },
-            onDragCancel = {
-                logEnd("取消")
-                latestHeaderDragEnd()
-                pullScope.launch { overscroll.releasePull() }
-            },
-        ) { change, dragAmount ->
-            change.consume()
+        // 兜底挂在列表父层：普通 detectVerticalDragGestures 在 Main pass 等子层先消费，
+        // 空网格 scrollable / Pager 先 claim 后兜底与外层折叠拖拽都拿不到（429 日志证实：
+        // fallback 已启用但两层拖拽均无记录）。改 Initial pass 先判定方向：
+        // 纵向占优过 slop 就在 Initial pass 消费抢下，横向占优不消费、放行 Pager 切页签，
+        // 未过 slop 不消费，空状态按钮点按不受影响。
+        fun feed(dragAmount: Float) {
             totalDy += dragAmount
             var remaining = dragAmount
             if (remaining > 0f) {
@@ -828,6 +814,61 @@ internal fun RubberBandPullToRefreshBox(
                         dragAmount, totalDy, headerTotal, fedTotal, overscroll.debugPull, overscroll.stretch,
                         pullRefreshFraction(overscroll.stretch, thresholdPx), overscroll.debugStretchLimit,
                     )
+                }
+            }
+        }
+        awaitPointerEventScope {
+            while (true) {
+                val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                val down = downEvent.changes.firstOrNull { it.changedToDown() } ?: continue
+                totalDy = 0f; headerTotal = 0f; fedTotal = 0f; lastLogged = Float.NaN
+                var totalX = 0f
+                var totalY = 0f
+                var lastPos = down.position
+                var dragging = false
+                var abandoned = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.changedToUpOrCanceled()) {
+                        if (dragging) {
+                            change.consume()
+                            logEnd("结束")
+                            latestHeaderDragEnd()
+                            pullScope.launch { overscroll.releasePull() }
+                        }
+                        break
+                    }
+                    val delta = change.position - lastPos
+                    lastPos = change.position
+                    if (dragging) {
+                        change.consume()
+                        feed(delta.y)
+                    } else if (!abandoned) {
+                        totalX += delta.x
+                        totalY += delta.y
+                        when (emptyPullDecision(totalX, totalY, viewConfiguration.touchSlop)) {
+                            EmptyPullDecision.Vertical -> {
+                                dragging = true
+                                change.consume()
+                                DebugLog.log("pull") {
+                                    String.format(
+                                        Locale.US,
+                                        "兜底拖拽开始(Initial判定纵向) 累计x=%.0f 累计y=%.0f stretch=%.0f limit=%.0f height=%d",
+                                        totalX, totalY, overscroll.stretch, overscroll.debugStretchLimit, overscroll.debugHeightPx,
+                                    )
+                                }
+                                feed(totalY)
+                            }
+                            EmptyPullDecision.Horizontal -> {
+                                abandoned = true
+                                DebugLog.log("pull") {
+                                    String.format(Locale.US, "兜底放行横向 累计x=%.0f 累计y=%.0f", totalX, totalY)
+                                }
+                            }
+                            EmptyPullDecision.Undecided -> Unit
+                        }
+                    }
                 }
             }
         }

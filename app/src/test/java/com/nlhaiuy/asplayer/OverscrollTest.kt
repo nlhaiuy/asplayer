@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.ui.EmptyPullDecision
 import com.nlhaiuy.asplayer.ui.emptyPullConsumed
+import com.nlhaiuy.asplayer.ui.emptyPullDecision
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
 import com.nlhaiuy.asplayer.ui.pullDiagSampled
 import com.nlhaiuy.asplayer.ui.pullRefreshFraction
@@ -46,6 +48,17 @@ class OverscrollTest {
         assertEquals(0f, emptyPullConsumed(-50f, pull = 0f, limit), 0.001f)
         // 未测量（limit=0）不接管
         assertEquals(0f, emptyPullConsumed(120f, pull = 0f, limit = 0f), 0.001f)
+    }
+
+    @Test
+    fun emptyPullDecisionPicksDominantAxisPastSlop() {
+        val slop = 24f
+        assertEquals(EmptyPullDecision.Undecided, emptyPullDecision(0f, 24f, slop))
+        assertEquals(EmptyPullDecision.Undecided, emptyPullDecision(10f, -20f, slop))
+        assertEquals(EmptyPullDecision.Vertical, emptyPullDecision(10f, 60f, slop))
+        assertEquals(EmptyPullDecision.Vertical, emptyPullDecision(-10f, -60f, slop))
+        assertEquals(EmptyPullDecision.Horizontal, emptyPullDecision(60f, 10f, slop))
+        assertEquals(EmptyPullDecision.Horizontal, emptyPullDecision(-60f, 60f, slop))
     }
 
     @Test

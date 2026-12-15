@@ -70,6 +70,15 @@ internal fun pullRefreshFraction(stretch: Float, thresholdPx: Float): Float =
 internal fun emptyPullConsumed(delta: Float, pull: Float, limit: Float): Float =
     if (limit <= 0f) 0f else (pull + delta).coerceAtLeast(0f) - pull
 
+/** 空状态兜底手势方向判定：未过 slop 不定，纵向占优抢下拉，横向占优放行给 Pager 切页签。 */
+internal enum class EmptyPullDecision { Undecided, Vertical, Horizontal }
+
+internal fun emptyPullDecision(totalX: Float, totalY: Float, touchSlop: Float): EmptyPullDecision = when {
+    abs(totalY) > touchSlop && abs(totalY) > abs(totalX) -> EmptyPullDecision.Vertical
+    abs(totalX) > touchSlop && abs(totalX) >= abs(totalY) -> EmptyPullDecision.Horizontal
+    else -> EmptyPullDecision.Undecided
+}
+
 /** 空状态下拉诊断采样：首个必记，其后累计量变化 ≥80px 才记，避免逐帧刷屏。 */
 internal fun pullDiagSampled(total: Float, lastLogged: Float): Boolean =
     lastLogged.isNaN() || abs(total - lastLogged) >= 80f
