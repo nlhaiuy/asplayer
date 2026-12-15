@@ -283,6 +283,9 @@ private fun SiteGrid(
             p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
         }
     }
+    // 空状态下手动下拉触发的刷新：指示器在顶端，不再叠一个底部加载圈
+    var pulled by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(page.loading) { if (!page.loading) pulled = false }
     WorkLazyGrid(
         state = state,
         // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发刷新（同在线页）
@@ -293,9 +296,21 @@ private fun SiteGrid(
                 }
             },
         ),
-        refreshing = page.loading && page.items.isNotEmpty(),
-        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
+        refreshing = page.loading && (page.items.isNotEmpty() || pulled),
+        onRefresh = if (tab != null) ({ pulled = true; list.refresh(tab) }) else null,
     ) {
+        if (page.items.isEmpty()) {
+            // 空状态是撑满视口的一项：验证、错误、加载、空提示各占整页，都能下拉刷新
+            emptyFillItem(state) {
+                when {
+                    list.challenge != null -> ChallengeHint(onVerify)
+                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
+                    page.loading -> if (!pulled) LoadingIndicator(Modifier.size(40.dp))
+                    else -> Hint(emptyText)
+                }
+            }
+            return@WorkLazyGrid
+        }
         items(page.items, key = { it.key }, contentType = { "work" }) { post ->
             WorkCard(
                 cover = post.cover,
@@ -316,8 +331,6 @@ private fun SiteGrid(
                     list.challenge != null -> ChallengeHint(onVerify)
                     page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
                     page.loading -> LoadingIndicator(Modifier.size(40.dp))
-                    page.items.isEmpty() -> Text(
-                        emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     !page.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

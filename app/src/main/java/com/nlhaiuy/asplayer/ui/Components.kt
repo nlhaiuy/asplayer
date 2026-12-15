@@ -1415,6 +1415,39 @@ internal fun BoxScope.EmptyOverlay(
     }
 }
 
+/** 空状态占位项比视口多出的高度：让列表“刚好能滚一点”，下拉到顶的余量才会交给橡皮筋刷新壳。 */
+internal val EmptyFillSlack = 1.dp
+
+/** 空状态占位项的内容高度（像素）：视口去掉内容边距。 */
+internal fun emptyFillContentPx(viewportPx: Int, beforePaddingPx: Int, afterPaddingPx: Int): Int =
+    (viewportPx - beforePaddingPx - afterPaddingPx).coerceAtLeast(0)
+
+/**
+ * 空状态作为网格里撑满视口的一项（再多 [EmptyFillSlack]），内容垂直居中。
+ * 空网格放不满、滚不动，下拉量到不了 overscroll；多出这一点后列表可滚，
+ * 到顶继续下拉的余量走和有作品时同一套橡皮筋刷新壳，空状态也能下拉刷新。
+ */
+internal fun androidx.compose.foundation.lazy.grid.LazyGridScope.emptyFillItem(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    item(
+        span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+        key = "empty-fill",
+        contentType = "empty-fill",
+    ) {
+        val info = state.layoutInfo
+        val contentPx = emptyFillContentPx(info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding)
+        val height = with(androidx.compose.ui.platform.LocalDensity.current) { contentPx.toDp() } + EmptyFillSlack
+        Column(
+            Modifier.fillMaxWidth().height(height),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            content = content,
+        )
+    }
+}
+
 /** 收藏切换文案单一来源。 */
 internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) "取消收藏" else "收藏"
 

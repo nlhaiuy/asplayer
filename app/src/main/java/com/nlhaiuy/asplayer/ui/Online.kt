@@ -479,15 +479,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == pagerState.currentPage) { listRef = it }
-                    }
-                    val pageRefresh = pagePaging.loadState.refresh
-                    when {
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
-                            ErrorRetry(pageRefresh.error.message ?: "加载失败", { pagePaging.retry() }, Modifier.align(Alignment.Center))
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
-                        pagePaging.itemCount == 0 -> EmptyOverlay("没有找到作品")
-                        else -> Unit
+                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
                     }
                 }
             }
@@ -499,24 +491,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     .collectAsLazyPagingItems()
                 Box(Modifier.fillMaxSize()) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == marksPagerState.currentPage)) {
-                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, active = page == marksPagerState.currentPage) { listRef = it }
-                    }
-                    val pageRefresh = pagePaging.loadState.refresh
-                    when {
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Error ->
-                            ErrorRetry(pageRefresh.error.message ?: "加载失败", { pagePaging.retry() }, Modifier.align(Alignment.Center))
-                        pagePaging.itemCount == 0 && pageRefresh is LoadState.Loading -> Unit
-                        pagePaging.itemCount == 0 -> EmptyOverlay("这个状态下还没有作品")
-                        else -> Unit
+                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
                     }
                 }
             }
         } else when {
             source == "lists" -> PlaylistList(online, navigator)
-            count == 0 && refresh is LoadState.Error ->
-                ErrorRetry(refresh.error.message ?: "加载失败", { paging?.retry() }, Modifier.fillMaxWidth().padding(top = 24.dp))
-            count == 0 && busy -> Unit
-            count == 0 -> Hint(
+            else -> WorkGrid(
+                online, navigator, listKey, paging, collapse,
                 when (source) {
                     "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
                     "marks" -> "这个状态下还没有作品"
@@ -524,8 +506,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     "history" -> "还没有看过的作品，打开过的作品会记在这里"
                     else -> "没有找到作品"
                 },
-            )
-            else -> WorkGrid(online, navigator, listKey, paging, collapse) { listRef = it }
+            ) { listRef = it }
         }
     })
     }
@@ -730,6 +711,7 @@ private fun WorkGrid(
     key: String?,
     paging: LazyPagingItems<OnlineWork>?,
     collapse: CollapsingHeaderState,
+    emptyText: String,
     active: Boolean = true,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
 ) {
@@ -752,8 +734,12 @@ private fun WorkGrid(
             grid.scrollToItem(savedIndex, savedOffset)
         }
     }
-    // 数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
-    if (paging != null && paging.itemCount == 0 && paging.loadState.refresh is LoadState.Loading) {
+    // 空状态下手动下拉触发的刷新：网格和刷新壳不能卸载，否则指示器会随之消失
+    var pulled by remember(key) { mutableStateOf(false) }
+    val refreshing = paging?.loadState?.refresh is LoadState.Loading
+    LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
+    // 首次加载数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
+    if (paging != null && paging.itemCount == 0 && refreshing && !pulled) {
         return
     }
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
@@ -767,8 +753,8 @@ private fun WorkGrid(
 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     RubberBandPullToRefreshBox(
-        isRefreshing = paging?.loadState?.refresh is LoadState.Loading,
-        onRefresh = { paging?.refresh() },
+        isRefreshing = refreshing,
+        onRefresh = { pulled = true; paging?.refresh() },
         modifier = Modifier.fillMaxSize(),
     ) { overscroll ->
     WorkLazyGrid(
@@ -783,41 +769,53 @@ private fun WorkGrid(
             },
         ),
     ) {
-        val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
-        items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
-            val work = if (local != null) local[index] else paging!![index]
-            if (work == null) {
-                // placeholders 开启后的未加载占位：同尺寸空卡片，索引和行高都不动
-                WorkCard(cover = null, title = "", subtitle = "", modifier = Modifier.animateItem(), onClick = {})
-                return@items
-            }
-            WorkCard(
-                cover = online.cover(work.id),
-                coverKey = onlineCoverKey(work.id),
-                title = work.title,
-                subtitle = work.circle.orEmpty(),
-                trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                modifier = Modifier.animateItem(),
-                onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
-            ) {
-                work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
-                if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
-                CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
-            }
-        }
-        item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-                val load = paging?.loadState
+        if ((local?.size ?: paging!!.itemCount) == 0) {
+            // 空状态是撑满视口的一项：错误可重试，刷新中留空（指示器在顶端），其余显示提示
+            emptyFillItem(grid) {
+                val load = paging?.loadState?.refresh
                 when {
-                    load?.append is LoadState.Error ->
-                        ErrorRetry((load.append as LoadState.Error).error.message ?: "加载失败", { paging.retry() })
-                    load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
-                    paging == null || load?.append?.endOfPaginationReached == true -> Text(
-                        "共 ${if (paging == null) state.onlineWorks.size else total ?: paging.itemCount} 部",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    load is LoadState.Error -> ErrorRetry(load.error.message ?: "加载失败", { paging?.retry() })
+                    load is LoadState.Loading -> Unit
+                    else -> Hint(emptyText)
+                }
+            }
+        } else {
+            val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
+            items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
+                val work = if (local != null) local[index] else paging!![index]
+                if (work == null) {
+                    // placeholders 开启后的未加载占位：同尺寸空卡片，索引和行高都不动
+                    WorkCard(cover = null, title = "", subtitle = "", modifier = Modifier.animateItem(), onClick = {})
+                    return@items
+                }
+                WorkCard(
+                    cover = online.cover(work.id),
+                    coverKey = onlineCoverKey(work.id),
+                    title = work.title,
+                    subtitle = work.circle.orEmpty(),
+                    trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                    modifier = Modifier.animateItem(),
+                    onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
+                ) {
+                    work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+                    // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
+                    if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
+                    CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
+                    val load = paging?.loadState
+                    when {
+                        load?.append is LoadState.Error ->
+                            ErrorRetry((load.append as LoadState.Error).error.message ?: "加载失败", { paging.retry() })
+                        load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
+                        paging == null || load?.append?.endOfPaginationReached == true -> Text(
+                            "共 ${if (paging == null) state.onlineWorks.size else total ?: paging.itemCount} 部",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
