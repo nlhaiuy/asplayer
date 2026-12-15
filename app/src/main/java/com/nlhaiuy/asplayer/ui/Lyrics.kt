@@ -84,8 +84,17 @@ internal const val LYRICS_PAUSE_MIN_MS = 5_000L
 /** 手动滑动后恢复跟随的延迟（v2.0.385 歌词库默认值 2500ms，手写实现同值）。 */
 internal const val LYRICS_RESUME_FOLLOW_MS = 2_500L
 
-/** 相邻歌词条目之间的视觉间隔（dp）：文本盒上下内缩裁掉后即墨迹间距，单行/多行/带翻译恒定。 */
+/** 相邻歌词条目之间的间隔（dp，Sona itemSpacing 同值）：由条目底部 padding 给，不用 spacedBy。 */
 internal const val LYRICS_ITEM_SPACING_DP = 16f
+
+/**
+ * 条目底部间隔：歌词行给恒定间隔，停顿步与末条目不给。
+ * 此前 spacedBy(16dp) + 停顿步占一行高，长停顿处多出一行高加一份间隔
+ * （真机截图墨迹间距 70dp 对正常 24.5dp）；停顿步零高且不带间隔后，
+ * 长停顿与普通相邻行同距，锚点处空白、第一句在下方一个间隔处等候。
+ */
+internal fun lyricStepBottomPaddingDp(isPause: Boolean, isLast: Boolean): Float =
+    if (isPause || isLast) 0f else LYRICS_ITEM_SPACING_DP
 
 /** 条目内正文与翻译之间的视觉间隔（dp）。 */
 internal const val LYRICS_TRANSLATION_GAP_DP = 8f
@@ -393,7 +402,6 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                     },
                 state = listState,
                 contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
-                verticalArrangement = Arrangement.spacedBy(LYRICS_ITEM_SPACING_DP.dp),
             ) {
                 itemsIndexed(steps) { index, step ->
                     val distance = abs(index - currentStep)
@@ -408,14 +416,18 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                         label = "lyricAlpha",
                     )
                     when (step) {
-                        // 长停顿步只占一行高作滚动目标，锚点处空白，第一句在下方变暗等候
-                        is LyricStep.Pause -> Box(
-                            Modifier.fillMaxWidth().height((textSize * 1.35f).dp),
-                        )
+                        // 长停顿步零高作滚动目标，锚点处空白，第一句在下方一个间隔处变暗等候
+                        is LyricStep.Pause -> Box(Modifier.fillMaxWidth().height(0.dp))
                         is LyricStep.Line -> {
                             val line = step.line
                             Column(
                                 Modifier.fillMaxWidth()
+                                    .padding(
+                                        bottom = lyricStepBottomPaddingDp(
+                                            isPause = false,
+                                            isLast = index == steps.lastIndex,
+                                        ).dp,
+                                    )
                                     .clickable { playback.seekTo(line.startMs - offset) },
                                 // 内缩裁掉后正文与翻译的间隔显式给，不再靠文本盒内缩凑
                                 verticalArrangement = Arrangement.spacedBy(LYRICS_TRANSLATION_GAP_DP.dp),

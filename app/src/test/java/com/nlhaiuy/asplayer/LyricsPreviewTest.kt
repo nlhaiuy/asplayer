@@ -7,6 +7,7 @@ import com.nlhaiuy.asplayer.ui.LyricStep
 import com.nlhaiuy.asplayer.ui.currentStepIndex
 import com.nlhaiuy.asplayer.ui.cuesToLyricLines
 import com.nlhaiuy.asplayer.ui.lyricLineHeightSp
+import com.nlhaiuy.asplayer.ui.lyricStepBottomPaddingDp
 import com.nlhaiuy.asplayer.ui.lyricTranslationLineHeightSp
 import com.nlhaiuy.asplayer.ui.previewSteps
 import org.junit.Assert.assertEquals
@@ -75,6 +76,17 @@ class LyricsPreviewTest {
             assertEquals(size * 1.35f, lyricLineHeightSp(size), 0.001f)
             assertEquals(size * 0.55f * 1.35f, lyricTranslationLineHeightSp(size), 0.001f)
         }
+    }
+
+    @Test
+    fun pauseStepAddsNoExtraSpacing() {
+        // 条目间间隔只由歌词行底部 padding 给；停顿步零高且不带间隔，
+        // 长停顿处与普通相邻行同距（此前停顿步占一行高，截图墨迹间距 70dp 对 24.5dp）
+        assertEquals(16f, lyricStepBottomPaddingDp(isPause = false, isLast = false), 0f)
+        assertEquals(0f, lyricStepBottomPaddingDp(isPause = true, isLast = false), 0f)
+        assertEquals(0f, lyricStepBottomPaddingDp(isPause = false, isLast = true), 0f)
+        // 条目内换行行距是行高 1.35 倍，与条目间 16dp 间隔是两回事，不互改
+        assertEquals(22f * 1.35f, lyricLineHeightSp(22f), 0.001f)
     }
 
     @Test
