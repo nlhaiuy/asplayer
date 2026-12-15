@@ -625,6 +625,9 @@ class OnlineViewModel(
         onlineRepo.noteTileCover("history", list.firstOrNull()?.id)
     }
 
+    /** 历史是本地数据：下拉刷新重新读一遍。 */
+    fun refreshHistory() = showHistory()
+
     fun clearOnlineHistory() {
         onlineRepo.clearHistory()
         showHistory()

@@ -585,3 +585,27 @@ internal fun rememberScrollTop(
         }
     }
 }
+
+/**
+ * 列表挂上“下拉先展开折叠头”：列表到顶后继续下拉，先把头展开，
+ * 展开完的余量才交给橡皮筋 overscroll 触发刷新（见 [CollapsingHeaderState.expandFirstConnection]）。
+ */
+@Composable
+internal fun Modifier.expandHeaderFirst(
+    collapse: CollapsingHeaderState,
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+): Modifier = nestedScroll(
+    remember(collapse, state) {
+        collapse.expandFirstConnection { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    },
+)
+
+@Composable
+internal fun Modifier.expandHeaderFirst(
+    collapse: CollapsingHeaderState,
+    state: androidx.compose.foundation.lazy.LazyListState,
+): Modifier = nestedScroll(
+    remember(collapse, state) {
+        collapse.expandFirstConnection { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    },
+)

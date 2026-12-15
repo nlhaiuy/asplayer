@@ -754,7 +754,7 @@ private fun WorkGrid(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     RubberBandPullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { pulled = true; paging?.refresh() },
+        onRefresh = { if (paging != null) { pulled = true; paging.refresh() } else online.refreshHistory() },
         modifier = Modifier.fillMaxSize(),
     ) { overscroll ->
     WorkLazyGrid(

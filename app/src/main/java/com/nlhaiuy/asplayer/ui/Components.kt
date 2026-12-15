@@ -1395,32 +1395,25 @@ private fun WorkGrid(
     )
 }
 
-/** 空状态覆盖提示（页内居中，可带一个操作按钮）；空状态不卸载 Pager/列表。 */
-@Composable
-internal fun BoxScope.EmptyOverlay(
-    text: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Column(
-        Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Hint(text)
-        if (actionLabel != null && onAction != null) {
-            androidx.compose.material3.Button(onAction, androidx.compose.material3.ButtonDefaults.shapes()) {
-                Text(actionLabel)
-            }
-        }
-    }
-}
-
 /** 空状态占位项比视口多出的高度：让列表“刚好能滚一点”，下拉到顶的余量才会交给橡皮筋刷新壳。 */
 internal val EmptyFillSlack = 1.dp
 
 /** 空状态占位项的内容高度（像素）：视口去掉内容边距。 */
 internal fun emptyFillContentPx(viewportPx: Int, beforePaddingPx: Int, afterPaddingPx: Int): Int =
     (viewportPx - beforePaddingPx - afterPaddingPx).coerceAtLeast(0)
+
+/** 占位项的 Column：高度 = 视口去掉内容边距，再多 [EmptyFillSlack]，内容垂直居中。 */
+@Composable
+private fun EmptyFill(viewportPx: Int, beforePaddingPx: Int, afterPaddingPx: Int, content: @Composable ColumnScope.() -> Unit) {
+    val contentPx = emptyFillContentPx(viewportPx, beforePaddingPx, afterPaddingPx)
+    val height = with(androidx.compose.ui.platform.LocalDensity.current) { contentPx.toDp() } + EmptyFillSlack
+    Column(
+        Modifier.fillMaxWidth().height(height),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        content = content,
+    )
+}
 
 /**
  * 空状态作为网格里撑满视口的一项（再多 [EmptyFillSlack]），内容垂直居中。
@@ -1437,14 +1430,33 @@ internal fun androidx.compose.foundation.lazy.grid.LazyGridScope.emptyFillItem(
         contentType = "empty-fill",
     ) {
         val info = state.layoutInfo
-        val contentPx = emptyFillContentPx(info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding)
-        val height = with(androidx.compose.ui.platform.LocalDensity.current) { contentPx.toDp() } + EmptyFillSlack
-        Column(
-            Modifier.fillMaxWidth().height(height),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            content = content,
-        )
+        EmptyFill(info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding, content)
+    }
+}
+
+/** [emptyFillItem] 的单列列表版（曲目、声优、社团、标签）。 */
+internal fun androidx.compose.foundation.lazy.LazyListScope.emptyFillItem(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    item(key = "empty-fill", contentType = "empty-fill") {
+        val info = state.layoutInfo
+        EmptyFill(info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding, content)
+    }
+}
+
+/** 空状态的提示文字，可带一个操作按钮；放进 [emptyFillItem] 里。 */
+@Composable
+internal fun EmptyContent(
+    text: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Hint(text)
+    if (actionLabel != null && onAction != null) {
+        androidx.compose.material3.Button(onAction, androidx.compose.material3.ButtonDefaults.shapes()) {
+            Text(actionLabel)
+        }
     }
 }
 
