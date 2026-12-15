@@ -58,9 +58,6 @@ class PlaybackRepository(
     val uiState: StateFlow<PlaybackUiState> = controller.uiState
     val state: PlayerState get() = controller.state
 
-    /** 歌词时钟输入：逐帧直读播放器位置/速度/跳变计数。 */
-    fun playhead() = controller.playhead()
-
     val updates = UpdateManager(releaseClient, app, scope, store) { state.playing }
 
     /** 文件换地址后待搬的队列：扫描完成、新快照就绪后再搬一次。 */
@@ -256,5 +253,5 @@ class PlaybackRepository(
     fun loadOnlineSubtitles() = controller.loadOnlineSubtitles()
     fun useOnlineSubtitle(name: String, url: String) = controller.useOnlineSubtitle(name, url)
     fun loadManualSubtitle(uri: Uri) = controller.loadManualSubtitle(uri)
-    fun setLyricOffset(offsetMs: Long) = controller.setLyricOffset(offsetMs)
+    fun adjustLyricOffset(deltaMs: Long) = controller.adjustLyricOffset(deltaMs)
 }

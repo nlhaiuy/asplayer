@@ -40,43 +40,9 @@ class CoreTest {
         assertEquals(3_723_004L, cues[1].startMs)
         val lrc = Subtitles.parse("a.LRC", "[ti:x]\n[00:02.50][00:08]重复\n[00:05.00]中间\n[00:09.00]\n")
         assertEquals(listOf(2500L, 5000L, 8000L), lrc.map { it.startMs })
-        assertEquals(8999L, lrc[2].endMs)
+        assertEquals(9000L, lrc[2].endMs)
         assertEquals(-1, Subtitles.indexAt(lrc, 0))
         assertEquals(1, Subtitles.indexAt(lrc, 6000))
-    }
-
-    @Test
-    fun plainTextLyricsContent() {
-        // 纯文本 txt 台本：逐行 trim、去空行
-        assertEquals(
-            Subtitles.Content.Plain(listOf("第一行", "第二行")),
-            Subtitles.parseContent("台本.txt", " 第一行 \n\n第二行\n"),
-        )
-        // 无时间戳 LRC：信息标签过滤
-        assertEquals(
-            Subtitles.Content.Plain(listOf("歌词一行")),
-            Subtitles.parseContent("a.lrc", "[ti:标题]\n[ar:歌手]\n歌词一行\n"),
-        )
-        // VTT 只有头与文本：头/NOTE 块过滤
-        assertEquals(
-            Subtitles.Content.Plain(listOf("只有文本")),
-            Subtitles.parseContent("a.vtt", "WEBVTT\n\nNOTE 注释\n\n只有文本\n"),
-        )
-        // SRT 序号行过滤
-        assertEquals(
-            Subtitles.Content.Plain(listOf("台词")),
-            Subtitles.parseContent("a.srt", "1\n台词\n"),
-        )
-        // ASS 无合法 Dialogue 不回退纯文本
-        assertEquals(
-            Subtitles.Content.Empty,
-            Subtitles.parseContent("a.ass", "[Script Info]\nTitle: x\n"),
-        )
-        // 混合计时与纯文本：走同步，纯文本行丢弃
-        val mixed = Subtitles.parseContent("a.lrc", "纯文本行\n[00:02.00]计时行\n")
-        assertTrue(mixed is Subtitles.Content.Synced && mixed.cues.size == 1)
-        // 空白为空
-        assertEquals(Subtitles.Content.Empty, Subtitles.parseContent("a.txt", " \n\n"))
     }
 
     @Test

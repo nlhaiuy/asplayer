@@ -70,9 +70,6 @@ class PlaybackViewModel(
 
     fun stopAndClearQueue() = playbackRepo.stopAndClearQueue()
 
-    /** 歌词时钟输入：逐帧直读播放器位置/速度/跳变计数（Sona Playhead）。 */
-    fun playhead() = playbackRepo.playhead()
-
     fun toggle() = playbackRepo.toggle()
 
     fun seekTo(ms: Long) = playbackRepo.seekTo(ms)
@@ -103,7 +100,7 @@ class PlaybackViewModel(
 
     fun loadManualSubtitle(uri: Uri) = playbackRepo.loadManualSubtitle(uri)
 
-    fun setLyricOffset(offsetMs: Long) = playbackRepo.setLyricOffset(offsetMs)
+    fun adjustLyricOffset(deltaMs: Long) = playbackRepo.adjustLyricOffset(deltaMs)
 
     // ---- 播放相关设置 ----
 

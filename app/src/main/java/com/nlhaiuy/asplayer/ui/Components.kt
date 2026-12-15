@@ -84,7 +84,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
@@ -271,25 +270,16 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(
-    uri: String?,
-    modifier: Modifier,
-    corner: Dp = 16.dp,
-    scale: ContentScale = ContentScale.Crop,
-    sonaPlaceholder: Boolean = false,
-) {
+fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(corner)).background(
-            if (sonaPlaceholder) MaterialTheme.colorScheme.surfaceContainer
-            else MaterialTheme.colorScheme.secondaryContainer,
-        ),
+        modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            if (sonaPlaceholder) Icons.Rounded.Album else Icons.Rounded.Headphones,
+            Icons.Rounded.Headphones,
             null,
-            Modifier.fillMaxSize(if (sonaPlaceholder) 0.5f else 0.42f),
+            Modifier.fillMaxSize(0.42f),
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {

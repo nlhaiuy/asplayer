@@ -19,11 +19,8 @@ fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
 
     fun enable() {
         playback.updateFloating { it.copy(enabled = true, locked = false) }
-        when {
-            playback.uiState.value.plainLines.isNotEmpty() -> toast("纯文本歌词无法悬浮显示")
-            playback.uiState.value.cues.isEmpty() -> toast("当前曲目没有歌词，有歌词时才显示")
-            !playback.uiState.value.playerState.playing -> toast("悬浮歌词将在播放时显示")
-        }
+        if (playback.uiState.value.cues.isEmpty()) toast("当前曲目没有歌词，有歌词时才显示")
+        else if (!playback.uiState.value.playerState.playing) toast("悬浮歌词将在播放时显示")
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {

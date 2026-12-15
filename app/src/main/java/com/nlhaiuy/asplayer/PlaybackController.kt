@@ -18,7 +18,6 @@ import com.nlhaiuy.asplayer.core.AudioHeader
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.OnlineNode
-import com.nlhaiuy.asplayer.core.Playhead
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -59,10 +58,8 @@ data class PlaybackUiState(
     val playerState: PlayerState = PlayerState(),
     val queue: List<String> = emptyList(),
     val cues: List<Cue> = emptyList(),
-    /** 纯文本歌词行（无时间轴，与 cues 互斥；Sona plain lyrics）。 */
-    val plainLines: List<String> = emptyList(),
     /** 字幕状态：读取中（预览行微光占位）/ 无字幕（显示「暂无歌词」）/ 已就绪。 */
-    val subtitleState: SubtitleState = SubtitleState.LOADING,
+    val subtitleState: SubtitleState = SubtitleState.NONE,
     val lyricOffset: Long = 0L,
     val header: AudioHeader? = null,
     /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
@@ -70,7 +67,7 @@ data class PlaybackUiState(
     val message: String? = null,
 )
 /** 当前曲目字幕的加载状态，区分「还在读」与「确认没有」，预览行与歌词页据此显示。 */
-enum class SubtitleState { LOADING, NONE, READY, PLAIN }
+enum class SubtitleState { LOADING, NONE, READY }
 
 class PlaybackController(
     private val app: Application,
@@ -103,36 +100,6 @@ class PlaybackController(
     fun setMessage(value: String?) = _uiState.update { it.copy(message = value) }
     val queue: List<String> get() = _uiState.value.queue
 
-    /** seek/切歌/循环等位置跳变计数（Sona Playhead.jumps），歌词时钟据此立即跟跳。 */
-    @Volatile
-    private var jumps = 0
-
-    /**
-     * 歌词时钟的输入：逐帧直读 MediaController（Sona 直读服务播放器同机制；
-     * asplayer 界面经 MediaController，此为最接近的读法），不走 200ms 状态刷新。
-     * 控制器未就绪时退回最近一次状态采样。
-     */
-    fun playhead(): Playhead {
-        val c = controller
-        if (c == null) {
-            val s = state
-            return Playhead(
-                positionMs = s.positionMs,
-                isAdvancing = s.playing && !s.buffering && !s.ended,
-                speed = s.speed,
-                durationMs = s.durationMs,
-                jumps = jumps,
-            )
-        }
-        return Playhead(
-            positionMs = c.currentPosition.coerceAtLeast(0),
-            isAdvancing = c.isPlaying,
-            speed = c.playbackParameters.speed,
-            durationMs = c.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L,
-            jumps = jumps,
-        )
-    }
-
     private var trackKey: String? = null
     private var subtitleKey: String? = null
 
@@ -142,18 +109,6 @@ class PlaybackController(
             controller = c
             _uiState.update { it.copy(player = c, hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
             c.addListener(object : Player.Listener {
-                override fun onPositionDiscontinuity(
-                    oldPosition: Player.PositionInfo,
-                    newPosition: Player.PositionInfo,
-                    reason: Int,
-                ) {
-                    jumps++
-                }
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    jumps++
-                }
-
                 override fun onTracksChanged(tracks: Tracks) {
                     _uiState.update { it.copy(hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
                 }
@@ -236,7 +191,6 @@ class PlaybackController(
         _uiState.update {
             it.copy(
                 cues = emptyList(),
-                plainLines = emptyList(),
                 subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
                 lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
             )
@@ -244,24 +198,13 @@ class PlaybackController(
         if (source == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                scanner.readText(app, source.first)?.let { Subtitles.parseContent(source.second, it) }
-                    ?: Subtitles.Content.Empty
+                scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
             if (key == subtitleKey) _uiState.update {
-                when (loaded) {
-                    is Subtitles.Content.Synced -> it.copy(
-                        cues = loaded.cues, plainLines = emptyList(),
-                        subtitleState = SubtitleState.READY,
-                    )
-                    is Subtitles.Content.Plain -> it.copy(
-                        cues = emptyList(), plainLines = loaded.lines,
-                        subtitleState = SubtitleState.PLAIN,
-                    )
-                    Subtitles.Content.Empty -> it.copy(
-                        cues = emptyList(), plainLines = emptyList(),
-                        subtitleState = SubtitleState.NONE,
-                    )
-                }
+                it.copy(
+                    cues = loaded,
+                    subtitleState = if (loaded.isEmpty()) SubtitleState.NONE else SubtitleState.READY,
+                )
             }
         }
     }
@@ -475,8 +418,9 @@ class PlaybackController(
     }
 
     /** 正值表示字幕提前显示。 */
-    fun setLyricOffset(offset: Long) {
+    fun adjustLyricOffset(deltaMs: Long) {
         val track = state.track ?: return
+        val offset = _uiState.value.lyricOffset + deltaMs
         _uiState.update { it.copy(lyricOffset = offset) }
         store.saveLyricOffset(track.uri, offset)
     }
