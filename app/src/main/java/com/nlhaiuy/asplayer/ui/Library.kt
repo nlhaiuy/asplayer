@@ -193,7 +193,7 @@ fun LibraryScreen(
             navigator = navigator,
             actions = {
                 HeaderActions(
-                    busy = state.scanning || state.fetching,
+                    busy = (state.scanning && !pulled) || state.fetching,
                     searching = searching,
                     onSearch = {
                         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层

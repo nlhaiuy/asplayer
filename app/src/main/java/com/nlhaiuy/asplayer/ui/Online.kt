@@ -74,7 +74,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -324,8 +323,6 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
     val paging = listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k, source, mode.playlistId) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
-    val refresh = paging?.loadState?.refresh
-    val busy = refresh is LoadState.Loading || paging?.loadState?.append is LoadState.Loading
 
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
@@ -382,7 +379,6 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             navigator = navigator,
             actions = {
                 HeaderActions(
-                    busy = busy && count > 0,
                     searching = searching,
                     onSearch = { toggleSearch() },
                     onSettings = onSettings,
@@ -736,10 +732,18 @@ private fun WorkGrid(
     }
     // 空状态下手动下拉触发的刷新：网格和刷新壳不能卸载，否则指示器会随之消失
     var pulled by remember(key) { mutableStateOf(false) }
-    val refreshing = paging?.loadState?.refresh is LoadState.Loading
+    val loadState = paging?.loadState
+    val refreshing = loadState?.refresh is LoadState.Loading
     LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
-    // 首次加载数据还没回来时不组合空网格，避免滚动索引被钳到顶部（上层已有加载提示）
-    if (paging != null && paging.itemCount == 0 && refreshing && !pulled) {
+    val loadKind = listLoadOf(
+        hasItems = (paging?.itemCount ?: state.onlineWorks.size) > 0,
+        replacing = refreshing,
+        appending = loadState?.append is LoadState.Loading,
+        userPulled = pulled,
+    )
+    // 首次加载数据还没回来时不组合空网格，避免滚动索引被钳到顶部：整页居中一个加载指示器
+    if (paging != null && loadKind == ListLoad.Initial) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
         return
     }
     // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
@@ -818,7 +822,7 @@ private fun WorkGrid(
                     when {
                         load?.append is LoadState.Error ->
                             ErrorRetry((load.append as LoadState.Error).error.message ?: "加载失败", { paging.retry() })
-                        load != null && (load.append is LoadState.Loading || load.refresh is LoadState.Loading) -> LoadingIndicator(Modifier.size(40.dp))
+                        loadKind == ListLoad.Append -> AppLoadingIndicator()
                         paging == null || load?.append?.endOfPaginationReached == true -> Text(
                             "共 ${if (paging == null) state.onlineWorks.size else total ?: paging.itemCount} 部",
                             style = MaterialTheme.typography.bodySmall,

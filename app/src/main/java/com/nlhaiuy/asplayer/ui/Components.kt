@@ -3,7 +3,6 @@ package com.nlhaiuy.asplayer.ui
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 
@@ -774,7 +773,7 @@ internal fun RubberBandPullToRefreshBox(
                     animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                 ) { refreshing ->
                     if (refreshing) {
-                        ContainedLoadingIndicator(modifier = size, containerColor = containerColor, indicatorColor = indicatorColor)
+                        AppLoadingIndicator(size)
                     } else {
                         ContainedLoadingIndicator(
                             progress = fraction,
@@ -1345,10 +1344,14 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
         menuContent = {},
     )
 
-/** 列表页头部右侧操作（音声库/在线/站点共用）：忙碌指示 + 搜索/设置/账号按钮组。 */
+/**
+ * 列表页头部右侧操作（音声库/在线/站点共用）：后台忙碌指示 + 搜索/设置/账号按钮组。
+ * [busy] 只表示列表之外的后台任务（如本地获取作品资料）；列表自己的加载（首次/刷新/追加）
+ * 由列表内的指示器表示（见 [ListLoad]），不要再叠一个到顶栏。
+ */
 @Composable
 internal fun HeaderActions(
-    busy: Boolean,
+    busy: Boolean = false,
     searching: Boolean,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -1356,7 +1359,7 @@ internal fun HeaderActions(
     navigator: Navigator,
     onAccount: () -> Unit,
 ) {
-    if (busy) LoadingIndicator(Modifier.size(32.dp))
+    if (busy) AppLoadingIndicator(Modifier.size(32.dp))
     androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
         iconItem(onSearch) {
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")

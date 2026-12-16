@@ -275,6 +275,9 @@ class SiteTabPage(val tab: SiteTab) {
     val grid = LazyGridState()
     var loading by mutableStateOf(false)
         internal set
+    /** 本次加载是从头刷新（手动下拉，或缓存过期后的后台刷新），不是加载下一页；[loading] 为真时才有意义。 */
+    var refreshing by mutableStateOf(false)
+        internal set
     var error by mutableStateOf<String?>(null)
         internal set
     var hasNext by mutableStateOf(true)
@@ -412,6 +415,7 @@ class SiteListState(
         val query = this.query
         pageState.job = scope.launch {
             pageState.loading = true
+            pageState.refreshing = force
             pageState.error = null
             try {
                 var replace = force
@@ -428,6 +432,7 @@ class SiteListState(
                         pageState.hasNext = cached.hasNext
                         if (SiteCachePolicy.isFresh(cached.updatedAt, System.currentTimeMillis())) return@launch
                         replace = true
+                        pageState.refreshing = true
                     }
                 }
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
@@ -474,6 +479,7 @@ class SiteListState(
                 if (generation == pageState.generation) pageState.error = e.message ?: "加载失败"
             } finally {
                 pageState.loading = false
+                pageState.refreshing = false
             }
         }
     }

@@ -45,7 +45,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -166,7 +165,6 @@ private fun SiteList(
             navigator = navigator,
             actions = {
                 HeaderActions(
-                    busy = list.loading && list.items.isNotEmpty(),
                     searching = searching,
                     onSearch = {
                         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
@@ -283,9 +281,13 @@ private fun SiteGrid(
             p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
         }
     }
-    // 空状态下手动下拉触发的刷新：指示器在顶端，不再叠一个底部加载圈
-    var pulled by remember(page) { mutableStateOf(false) }
-    LaunchedEffect(page.loading) { if (!page.loading) pulled = false }
+    // 刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）
+    val loadKind = listLoadOf(
+        hasItems = page.items.isNotEmpty(),
+        replacing = page.loading && (page.refreshing || page.items.isEmpty()),
+        appending = page.loading && !page.refreshing && page.items.isNotEmpty(),
+        userPulled = page.refreshing,
+    )
     WorkLazyGrid(
         state = state,
         // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发刷新（同在线页）
@@ -296,8 +298,8 @@ private fun SiteGrid(
                 }
             },
         ),
-        refreshing = page.loading && (page.items.isNotEmpty() || pulled),
-        onRefresh = if (tab != null) ({ pulled = true; list.refresh(tab) }) else null,
+        refreshing = page.loading && page.refreshing,
+        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
     ) {
         if (page.items.isEmpty()) {
             // 空状态是撑满视口的一项：验证、错误、加载、空提示各占整页，都能下拉刷新
@@ -305,7 +307,8 @@ private fun SiteGrid(
                 when {
                     list.challenge != null -> ChallengeHint(onVerify)
                     page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
-                    page.loading -> if (!pulled) LoadingIndicator(Modifier.size(40.dp))
+                    loadKind == ListLoad.Initial -> AppLoadingIndicator()
+                    loadKind == ListLoad.Refresh -> Unit
                     else -> Hint(emptyText)
                 }
             }
@@ -330,7 +333,7 @@ private fun SiteGrid(
                 when {
                     list.challenge != null -> ChallengeHint(onVerify)
                     page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
-                    page.loading -> LoadingIndicator(Modifier.size(40.dp))
+                    loadKind == ListLoad.Append -> AppLoadingIndicator()
                     !page.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
