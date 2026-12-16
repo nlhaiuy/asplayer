@@ -643,11 +643,12 @@ internal fun Page(
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, titleStyle, actions)
         val list: @Composable (androidx.compose.foundation.OverscrollEffect?) -> Unit = { overscroll ->
+            val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp)
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
                 overscrollEffect = overscroll,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+                contentPadding = if (overscroll != null) rememberPullFillPadding(listState, basePadding) else basePadding,
                 content = content,
             )
         }
@@ -700,25 +701,27 @@ internal fun RubberBandPullToRefreshBox(
         overscroll.startHold = hold
         onDispose { if (overscroll.startHold === hold) overscroll.startHold = null }
     }
+    // 收回动画放在随组合存在的协程里：清掉 triggered 会让下面按它做 key 的效果重启，
+    // 动画若跑在效果里会被当场取消，列表就停在撑开处（没有加载状态的刷新，如历史、收藏）
+    val settleScope = androidx.compose.runtime.rememberCoroutineScope()
+    val settle = {
+        triggered = false
+        settleScope.launch { overscroll.settleToRest() }
+        Unit
+    }
     // 刷新结束弹回；触发后刷新状态迟迟不来（无数据变化等）也不把列表一直撑着
     androidx.compose.runtime.LaunchedEffect(triggered, isRefreshing) {
         if (!triggered) return@LaunchedEffect
         if (!isRefreshing) {
             kotlinx.coroutines.delay(1200)
-            if (!latestRefreshing) {
-                triggered = false
-                overscroll.settleToRest()
-            }
+            if (!latestRefreshing) settle()
         }
     }
     androidx.compose.runtime.LaunchedEffect(isRefreshing) {
         if (!isRefreshing && triggered) {
             // 等一帧让 triggered 的等待逻辑先判定，避免刷新刚开始就弹回
             kotlinx.coroutines.delay(50)
-            if (!latestRefreshing && triggered) {
-                triggered = false
-                overscroll.settleToRest()
-            }
+            if (!latestRefreshing && triggered) settle()
         }
     }
     // 跨阈双向震动（同迷你播放器武装手感）：API 34+ 区分武装/解除，以下 CLOCK_TICK
@@ -1389,12 +1392,14 @@ private fun WorkGrid(
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
+    val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp)
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
         overscrollEffect = overscrollEffect,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp),
+        // 下拉刷新的列表内容再少也要能滚一点，否则拿不到下拉量
+        contentPadding = if (overscrollEffect != null) rememberPullFillPadding(state, basePadding) else basePadding,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
@@ -1407,6 +1412,81 @@ internal val EmptyFillSlack = 1.dp
 /** 空状态占位项的内容高度（像素）：视口去掉内容边距。 */
 internal fun emptyFillContentPx(viewportPx: Int, beforePaddingPx: Int, afterPaddingPx: Int): Int =
     (viewportPx - beforePaddingPx - afterPaddingPx).coerceAtLeast(0)
+
+private const val EMPTY_FILL_KEY = "empty-fill"
+
+/**
+ * 列表内容整页放得下（比视口短）时，要补的底部空白（像素）；0 表示不用补。
+ * 滚不动的列表拿不到下拉的手势量，刷新触发不了：补到“视口再多 [slackPx]”，列表刚好能滚一点。
+ * [totalItems] 个条目全部可见才说明没有滚动余量；空状态占位项自己撑满视口，不在此补。
+ */
+internal fun pullFillExtraPx(
+    viewportPx: Int,
+    baseBottomPx: Int,
+    totalItems: Int,
+    visibleItems: Int,
+    contentEndPx: Int,
+    slackPx: Int,
+): Int {
+    if (totalItems == 0 || visibleItems < totalItems) return 0
+    return (viewportPx - baseBottomPx - contentEndPx).coerceAtLeast(0) + slackPx
+}
+
+private fun PaddingValues.plusBottom(extra: androidx.compose.ui.unit.Dp, direction: androidx.compose.ui.unit.LayoutDirection) =
+    PaddingValues(
+        start = calculateStartPadding(direction),
+        top = calculateTopPadding(),
+        end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding() + extra,
+    )
+
+/** 网格版：在 [base] 内边距上，内容比视口短时多补一段底部空白（见 [pullFillExtraPx]）。 */
+@Composable
+internal fun rememberPullFillPadding(
+    state: androidx.compose.foundation.lazy.grid.LazyGridState,
+    base: PaddingValues,
+): PaddingValues {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val slackPx = with(density) { EmptyFillSlack.roundToPx() }
+    val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
+    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val items = info.visibleItemsInfo
+            if (items.any { it.key == EMPTY_FILL_KEY }) 0
+            else pullFillExtraPx(
+                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                items.maxOfOrNull { it.offset.y + it.size.height } ?: 0, slackPx,
+            )
+        }
+    }.value
+    return base.plusBottom(with(density) { extraPx.toDp() }, direction)
+}
+
+/** 单列列表版。 */
+@Composable
+internal fun rememberPullFillPadding(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    base: PaddingValues,
+): PaddingValues {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val slackPx = with(density) { EmptyFillSlack.roundToPx() }
+    val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
+    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = state.layoutInfo
+            val items = info.visibleItemsInfo
+            if (items.any { it.key == EMPTY_FILL_KEY }) 0
+            else pullFillExtraPx(
+                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                items.maxOfOrNull { it.offset + it.size } ?: 0, slackPx,
+            )
+        }
+    }.value
+    return base.plusBottom(with(density) { extraPx.toDp() }, direction)
+}
 
 /** 占位项的 Column：高度 = 视口去掉内容边距，再多 [EmptyFillSlack]，内容垂直居中。 */
 @Composable
@@ -1432,7 +1512,7 @@ internal fun androidx.compose.foundation.lazy.grid.LazyGridScope.emptyFillItem(
 ) {
     item(
         span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-        key = "empty-fill",
+        key = EMPTY_FILL_KEY,
         contentType = "empty-fill",
     ) {
         val info = state.layoutInfo
@@ -1445,7 +1525,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.emptyFillItem(
     state: androidx.compose.foundation.lazy.LazyListState,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    item(key = "empty-fill", contentType = "empty-fill") {
+    item(key = EMPTY_FILL_KEY, contentType = "empty-fill") {
         val info = state.layoutInfo
         EmptyFill(info.viewportSize.height, info.beforeContentPadding, info.afterContentPadding, content)
     }

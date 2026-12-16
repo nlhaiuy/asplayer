@@ -293,7 +293,7 @@ fun LibraryScreen(
                         Modifier.fillMaxSize().expandHeaderFirst(collapse, list),
                         state = list,
                         overscrollEffect = overscroll,
-                        contentPadding = listPadding,
+                        contentPadding = rememberPullFillPadding(list, listPadding),
                     ) {
                         if (matched.isEmpty()) emptyFillItem(list) { Hint("没有匹配的曲目") }
                         else tracks(library, playback, matched)
@@ -308,7 +308,7 @@ fun LibraryScreen(
                         Modifier.fillMaxSize().expandHeaderFirst(collapse, list),
                         state = list,
                         overscrollEffect = overscroll,
-                        contentPadding = listPadding,
+                        contentPadding = rememberPullFillPadding(list, listPadding),
                     ) {
                         if (groups.isEmpty()) {
                             emptyFillItem(list) { Hint("获取到作品资料后在这里分类") }
