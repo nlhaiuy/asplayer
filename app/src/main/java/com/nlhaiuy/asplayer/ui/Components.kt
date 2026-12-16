@@ -1433,10 +1433,10 @@ internal fun pullFillExtraPx(
 }
 
 private fun PaddingValues.plusBottom(extra: androidx.compose.ui.unit.Dp, direction: androidx.compose.ui.unit.LayoutDirection) =
-    PaddingValues(
-        start = calculateStartPadding(direction),
+    PaddingValues.Absolute(
+        left = calculateLeftPadding(direction),
         top = calculateTopPadding(),
-        end = calculateEndPadding(direction),
+        right = calculateRightPadding(direction),
         bottom = calculateBottomPadding() + extra,
     )
 
