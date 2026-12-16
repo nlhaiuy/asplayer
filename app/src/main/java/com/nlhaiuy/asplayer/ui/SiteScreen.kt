@@ -381,10 +381,23 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     }
     val pageUrl = detail?.pageUrl ?: post.url
 
-    Page(
-        post.code ?: browse.site.name,
+    // 详情没回来之前，先用列表里的社团、声优撑着
+    val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
+    val voices = detail?.voices
+        ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
+    val series = detail?.series.orEmpty()
+    val images = detail?.images.orEmpty().filter { it != detail?.cover }
+    val illustrators = detail?.illustrators.orEmpty()
+    val date = detail?.date?.ifEmpty { null } ?: post.date
+    WorkDetailPage(
+        topTitle = post.code ?: browse.site.name,
         onBack = { navigator.popTop() },
-        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
+        cover = detail?.cover ?: post.cover,
+        coverPlaceholder = post.cover,
+        coverKey = siteCoverKey(browse.site.key, post.key),
+        title = detail?.title?.ifEmpty { null } ?: post.title,
+        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail) },
+        playEnabled = detail != null && detail.streams.isNotEmpty(),
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
@@ -401,44 +414,19 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 }
             }
         },
+        meta = { if (date.isNotEmpty()) DetailMetaText(date) },
+        people = buildList {
+            circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
+            voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
+            series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
+        },
+        tags = detail?.tags.orEmpty().map { t -> DetailChip(t.name) { search(t.query) } },
+        illust = DetailIllust(
+            names = illustrators.map { it.name },
+            onName = { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
+            images = images,
+        ),
     ) {
-        item {
-            DetailCover(detail?.cover ?: post.cover, siteCoverKey(browse.site.key, post.key), Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = post.cover)
-        }
-        item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(detail?.title?.ifEmpty { null } ?: post.title, siteCoverKey(browse.site.key, post.key))
-                val date = detail?.date?.ifEmpty { null } ?: post.date
-                if (date.isNotEmpty()) DetailMetaText(date)
-                // 详情没回来之前，先用列表里的社团、声优撑着
-                val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
-                val voices = detail?.voices
-                    ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
-                val series = detail?.series.orEmpty()
-                DetailChipsSection(null, buildList {
-                    circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
-                    voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
-                    series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
-                })
-                if (detail != null && detail.streams.isNotEmpty()) {
-                    DetailPlayButton(fillWidth = false) { online.playSite(browse.site.key, post, detail) }
-                }
-                if (detail != null && detail.tags.isNotEmpty()) {
-                    DetailChipsSection(DetailTitles.TAG, detail.tags.map { t -> DetailChip(t.name) { search(t.query) } })
-                }
-                val images = detail?.images.orEmpty().filter { it != detail?.cover }
-                val illustrators = detail?.illustrators.orEmpty()
-                if (images.isNotEmpty() || illustrators.isNotEmpty()) {
-                    var viewer by remember(post.key) { mutableStateOf<Int?>(null) }
-                    IllustSection(
-                        DetailTitles.illust(images.size),
-                        illustrators.map { it.name },
-                        { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
-                    ) { if (images.isNotEmpty()) ImageStrip(images) { viewer = it } }
-                    viewer?.let { ImageViewer(images, it) { viewer = null } }
-                }
-            }
-        }
         when {
             browse.challenge != null -> item { ChallengeHint(onVerify) }
             detailState.error != null -> item {

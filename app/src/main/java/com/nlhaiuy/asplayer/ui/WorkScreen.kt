@@ -89,7 +89,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     var pickingCover by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<Int?>(null) }
     var document by remember { mutableStateOf<Extra?>(null) }
-    var fullIntro by remember(entry.key) { mutableStateOf(false) }
     val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
     // 目录默认折叠
@@ -98,10 +97,19 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     val ifResumed = rememberIfResumed()
     fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
-    Page(
-        entry.code ?: "作品",
+    val facts = listOfNotNull(
+        info?.releaseDate,
+        info?.ageRating,
+        "${entry.work.tracks.size} 个音频",
+        entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
+    ).joinToString(" · ")
+    WorkDetailPage(
+        topTitle = entry.code ?: "作品",
         onBack = { navigator.closeWork() },
-        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
+        cover = entry.cover,
+        coverKey = localCoverKey(entry.key),
+        title = entry.title,
+        onPlay = { playback.resumeWork(entry) },
         actions = {
             val fav = entry.key in libraryState.localFavorites
             IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
@@ -129,86 +137,62 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 }
             }
         },
+        titleAction = {
+            entry.code?.let { code ->
+                IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        },
+        meta = { DetailMetaText(facts) },
+        extras = {
+            if (onlineInfo) {
+                val code = entry.code.orEmpty()
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    var open by remember { mutableStateOf(false) }
+                    Box {
+                        Pill("资料语言：${LOCALES[library.localeOf(code)] ?: library.localeOf(code)} ▾") { open = true }
+                        DropdownMenu(open, { open = false }) {
+                            LOCALES.forEach { (locale, name) ->
+                                DropdownMenuItem({ Text(name) }, { open = false; library.setLocale(entry, locale) })
+                            }
+                        }
+                    }
+                    // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
+                    info?.editions?.forEach { (label, other) ->
+                        Pill("$label $other") {
+                            val owned = libraryState.works.firstOrNull { it.code == other }
+                            if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
+                            else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
+                        }
+                    }
+                }
+            }
+        },
+        people = buildList {
+            entry.circle?.let { c -> add(DetailChip(c, "circle", actions = favAction(online, "circle", c)) { search(c) }) }
+            entry.voices.forEach { v -> add(DetailChip(v, "va", actions = favAction(online, "va", v)) { search(v) }) }
+            info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
+                add(DetailChip("系列 $s", "series", actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+            }
+        },
+        series = {
+            info?.let { i ->
+                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
+                    // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
+                    val owned = libraryState.works.firstOrNull { it.code == other }
+                    ifResumed {
+                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
+                    }
+                }
+            }
+        },
+        tags = info?.tags.orEmpty().map { tag -> DetailChip(tag) { search(tag) } },
+        illust = info?.illust?.takeIf { it.isNotEmpty() }?.let { DetailIllust(it, ::search) },
+        intro = info?.intro,
         onRefresh = if (onlineInfo) ({ library.refreshInfo(entry) }) else null,
         refreshing = libraryState.fetching,
     ) {
-        item {
-            DetailCover(entry.cover, localCoverKey(entry.key), Modifier.fillMaxWidth().padding(top = 4.dp))
-        }
-        item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(entry.title, localCoverKey(entry.key)) {
-                    entry.code?.let { code ->
-                        IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-                val facts = listOfNotNull(
-                    info?.releaseDate,
-                    info?.ageRating,
-                    "${entry.work.tracks.size} 个音频",
-                    entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-                ).joinToString(" · ")
-                DetailMetaText(facts)
-
-                DetailPlayButton { playback.resumeWork(entry) }
-
-                if (onlineInfo) {
-                    val code = entry.code.orEmpty()
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        var open by remember { mutableStateOf(false) }
-                        Box {
-                            Pill("资料语言：${LOCALES[library.localeOf(code)] ?: library.localeOf(code)} ▾") { open = true }
-                            DropdownMenu(open, { open = false }) {
-                                LOCALES.forEach { (locale, name) ->
-                                    DropdownMenuItem({ Text(name) }, { open = false; library.setLocale(entry, locale) })
-                                }
-                            }
-                        }
-                        // 同一作品的其他语言版本：已在资料库里就直接打开，否则去 DLsite
-                        // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
-                        info?.editions?.forEach { (label, other) ->
-                            Pill("$label $other") {
-                                val owned = libraryState.works.firstOrNull { it.code == other }
-                                if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
-                                else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
-                            }
-                        }
-                    }
-                }
-                DetailChipsSection("社团 | 声优", buildList {
-                    entry.circle?.let { c -> add(DetailChip(c, "circle", actions = favAction(online, "circle", c)) { search(c) }) }
-                    entry.voices.forEach { v -> add(DetailChip(v, "va", actions = favAction(online, "va", v)) { search(v) }) }
-                    info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                        add(DetailChip("系列 $s", "series", actions = seriesActions(online, onlineState, info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
-                    }
-                })
-                info?.let { i ->
-                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
-                        // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
-                        val owned = libraryState.works.firstOrNull { it.code == other }
-                        ifResumed {
-                            if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
-                        }
-                    }
-                }
-                info?.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
-                    DetailChipsSection(DetailTitles.TAG, tags.map { tag -> DetailChip(tag) { search(tag) } })
-                }
-                info?.illust?.takeIf { it.isNotEmpty() }?.let { names -> IllustSection(DetailTitles.ILLUST, names, ::search) }
-                info?.intro?.let {
-                    Text(
-                        it,
-                        Modifier.clickable { fullIntro = !fullIntro },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (fullIntro) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
         if (entry.work.images.isNotEmpty()) {
             item {
                 Column {

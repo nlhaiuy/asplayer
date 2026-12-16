@@ -800,10 +800,14 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))
     }
 
-    Page(
-        work.code,
+    WorkDetailPage(
+        topTitle = work.code,
         onBack = { navigator.popTop() },
-        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
+        cover = online.cover(work.id),
+        coverKey = onlineCoverKey(work.id),
+        title = work.title,
+        onPlay = { groups?.firstOrNull()?.let { online.playOnline(work, it, 0) } },
+        playEnabled = !groups.isNullOrEmpty(),
         listState = listState,
         actions = {
             Box {
@@ -820,85 +824,70 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 }
             }
         },
-    ) {
-        item {
-            DetailCover(online.cover(work.id), onlineCoverKey(work.id), Modifier.fillMaxWidth().padding(top = 4.dp))
-        }
-        item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(work.title, onlineCoverKey(work.id)) {
-                    IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ${PartitionNames.ASMR} 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        titleAction = {
+            IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ${PartitionNames.ASMR} 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        },
+        meta = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(work.rating), "(${work.ratingCount})")
+                if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(work.durationSec * 1000))
+                if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), count(work.downloads))
+                work.ageLabel?.let { label ->
+                    // 分级用不同颜色：全年龄绿、R15 橙、R18 红
+                    val color = when (label) {
+                        "全年龄" -> Color(0xFF2E9E5B)
+                        "R15" -> Color(0xFFF08C00)
+                        "R18" -> Color(0xFFE53935)
+                        else -> MaterialTheme.colorScheme.tertiary
                     }
+                    Text(
+                        label,
+                        Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = color,
+                    )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(work.rating), "(${work.ratingCount})")
-                    if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(work.durationSec * 1000))
-                    if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), count(work.downloads))
-                    work.ageLabel?.let { label ->
-                        // 分级用不同颜色：全年龄绿、R15 橙、R18 红
-                        val color = when (label) {
-                            "全年龄" -> Color(0xFF2E9E5B)
-                            "R15" -> Color(0xFFF08C00)
-                            "R18" -> Color(0xFFE53935)
-                            else -> MaterialTheme.colorScheme.tertiary
-                        }
-                        Text(
-                            label,
-                            Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = color,
-                        )
-                    }
-                    work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                DetailPlayButton(enabled = !groups.isNullOrEmpty()) {
-                    groups?.firstOrNull()?.let { online.playOnline(work, it, 0) }
-                }
-                AccountActions(online, work)
-                // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
-                DetailChipsSection("社团 | 声优", buildList {
-                    work.circle?.let { c ->
-                        add(DetailChip(c, "circle", actions = online.pillActions("circle", c, work.circleId.orEmpty())) { search("\$circle:$c\$") })
-                    }
-                    work.voices.forEach { v ->
-                        add(DetailChip(v, "va", actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { search("\$va:$v\$") })
-                    }
-                    detail?.info?.let { i ->
-                        i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                            add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
-                        }
-                    }
-                })
-                detail?.info?.let { i ->
-                    SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other) } }
-                }
-                DetailChipsSection("其他语言", work.editions.map { (label, id) ->
-                    DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } }
-                })
-                DetailChipsSection(DetailTitles.TAG, work.tags.map { tag ->
-                    DetailChip(
-                        tag,
-                        dim = tag in work.lowTags,
-                        actions = online.pillActions("tag", work.tagKeys[tag] ?: tag, work.tagIds[work.tagKeys[tag] ?: tag].orEmpty()),
-                    ) { search("\$tag:${work.tagKeys[tag] ?: tag}\$") }
-                })
-                // 插画：作者名在上，作品文件里的插画缩略图在下；站内没有作者数据，点作者改去 DLsite 按创作者搜索
-                val illustrators = detail?.info?.illust.orEmpty()
-                val images = detail?.images.orEmpty()
-                if (illustrators.isNotEmpty() || images.isNotEmpty()) {
-                    var viewer by remember(work.id) { mutableStateOf<Int?>(null) }
-                    IllustSection(
-                        DetailTitles.illust(images.size),
-                        illustrators,
-                        { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
-                    ) {
-                        if (images.isNotEmpty()) ImageStrip(images) { viewer = it }
-                    }
-                    viewer?.let { ImageViewer(images, it) { viewer = null } }
+                work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        },
+        extras = { AccountActions(online, work) },
+        // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
+        people = buildList {
+            work.circle?.let { c ->
+                add(DetailChip(c, "circle", actions = online.pillActions("circle", c, work.circleId.orEmpty())) { search("\$circle:$c\$") })
+            }
+            work.voices.forEach { v ->
+                add(DetailChip(v, "va", actions = online.pillActions("va", v, work.voiceIds[v].orEmpty())) { search("\$va:$v\$") })
+            }
+            detail?.info?.let { i ->
+                i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
+                    add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                 }
             }
-        }
+        },
+        series = {
+            detail?.info?.let { i ->
+                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other) } }
+            }
+        },
+        editions = work.editions.map { (label, id) -> DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } } },
+        tags = work.tags.map { tag ->
+            DetailChip(
+                tag,
+                dim = tag in work.lowTags,
+                actions = online.pillActions("tag", work.tagKeys[tag] ?: tag, work.tagIds[work.tagKeys[tag] ?: tag].orEmpty()),
+            ) { search("\$tag:${work.tagKeys[tag] ?: tag}\$") }
+        },
+        // 插画：作者名在上，作品文件里的插画缩略图在下；站内没有作者数据，点作者改去 DLsite 按创作者搜索
+        illust = DetailIllust(
+            names = detail?.info?.illust.orEmpty(),
+            onName = { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
+            images = detail?.images.orEmpty(),
+        ),
+        intro = detail?.info?.intro,
+    ) {
         when {
             detail?.error != null -> item {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
