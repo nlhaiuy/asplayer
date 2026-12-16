@@ -1,14 +1,26 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,9 +29,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.core.Text as TextRules
 
 /**
  * 详情页“插画”一栏的内容：画师名字（点一下去搜）加作品里的插画缩略图（点开全屏看图）。
@@ -32,25 +49,106 @@ internal class DetailIllust(
     val images: List<String> = emptyList(),
 )
 
+/** 标题行右侧的跳转：在作品所在的网页打开。[label] 给无障碍描述，[url] 是网页地址。 */
+@Immutable
+internal class DetailLink(val label: String, val url: String)
+
+/**
+ * 标题下面那一行的信息，三个分区统一的字段；没有的字段就不显示。
+ * 评分、时长、下载量、年龄分级、发布日期，顺序固定。
+ */
+@Immutable
+internal class DetailMeta(
+    val rating: Double = 0.0,
+    val ratingCount: Long = 0,
+    val durationSec: Long = 0,
+    val downloads: Long = 0,
+    val age: String? = null,
+    val release: String? = null,
+) {
+    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && age.isNullOrEmpty() && release.isNullOrEmpty()
+}
+
+/** 下载量显示：过万用“万”。 */
+internal fun downloadsLabel(value: Long): String =
+    if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
+
+/** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用默认色。 */
+internal enum class AgeTone { All, R15, R18, Other }
+
+internal fun ageToneOf(label: String): AgeTone {
+    val text = label.uppercase().replace("-", "").replace(" ", "")
+    return when {
+        text.contains("18") -> AgeTone.R18
+        text.contains("15") -> AgeTone.R15
+        text == "全年龄" || text == "ALL" || text == "GENERAL" -> AgeTone.All
+        else -> AgeTone.Other
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailMetaRow(meta: DetailMeta) {
+    if (meta.isEmpty) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (meta.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
+        if (meta.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
+        if (meta.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), downloadsLabel(meta.downloads))
+        meta.age?.takeIf { it.isNotEmpty() }?.let { label ->
+            val color = when (ageToneOf(label)) {
+                AgeTone.All -> Color(0xFF2E9E5B)
+                AgeTone.R15 -> Color(0xFFF08C00)
+                AgeTone.R18 -> Color(0xFFE53935)
+                AgeTone.Other -> MaterialTheme.colorScheme.tertiary
+            }
+            Text(
+                label,
+                Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = color,
+            )
+        }
+        meta.release?.takeIf { it.isNotEmpty() }?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
+        // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
+        if (suffix != null) Text(suffix, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /**
  * 三个分区（本地、ASMRONE、JPASMR/ASMR18）共用的作品详情页。
  * 页面骨架和区块顺序只有一份：
- * 封面 → 标题 → 信息行 → 播放 → 附加操作 → 社团 | 声优 → 系列 → 其他语言 → 标签 → 插画 → 简介 → 正文。
- * 各分区只提供自己的数据、点击动作，以及不同的两块：[extras] 和 [body]（曲目、章节、文件夹等）。
+ * 封面 → 标题（右侧跳转）→ 信息行 → 播放 → 操作图标行 → 社团 | 声优 → 系列 → 其他语言 → 标签 → 插画 → 正文。
+ * 顶栏只有返回和标题；收藏、标记、菜单等操作图标都在播放按钮下面一行。
+ * 各分区只提供自己的数据、点击动作，以及各自不同的 [body]（曲目、章节、文件夹等）。
  *
  * @param topTitle 顶栏标题（编号或站点名）
  * @param coverKey 与列表卡片同一个封面标识，共享元素转场用
  * @param coverPlaceholder 封面还没加载完时先显示的图
- * @param titleAction 标题右侧的小操作（如在网页打开）
- * @param meta 信息行（日期、时长、评分等），每区的内容不同
+ * @param link 标题行右侧的跳转（在网页打开）；没有就不显示
+ * @param meta 标题下面的信息行
  * @param playEnabled 能否播放（详情还没回来或没有音频时为否）
- * @param extras 播放按钮下面的分区专属操作（本地的资料语言、ASMRONE 的账号操作）
+ * @param actions 播放按钮下面一行的操作图标（收藏、标记、菜单等）
  * @param people 社团、声优，以及只有一部作品的系列
  * @param series 系列作品一栏（作品资料里有系列才有）
  * @param editions 其他语言版本
  * @param listState 滚动状态；ASMRONE 要在返回时恢复位置，其余用默认
  * @param body 详情下方的内容：目录、曲目、章节、图片、台本等
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkDetailPage(
     topTitle: String,
@@ -59,29 +157,27 @@ internal fun WorkDetailPage(
     coverKey: String,
     title: String,
     onPlay: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
     coverPlaceholder: String? = cover,
-    titleAction: @Composable () -> Unit = {},
-    meta: @Composable () -> Unit = {},
+    link: DetailLink? = null,
+    meta: DetailMeta = DetailMeta(),
     playEnabled: Boolean = true,
-    extras: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit = {},
     people: List<DetailChip> = emptyList(),
     series: @Composable () -> Unit = {},
     editions: List<DetailChip> = emptyList(),
     tags: List<DetailChip> = emptyList(),
     illust: DetailIllust? = null,
-    intro: String? = null,
     listState: LazyListState = rememberLazyListState(),
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
     body: LazyListScope.() -> Unit,
 ) {
+    val uriHandler = LocalUriHandler.current
     Page(
         topTitle,
         onBack = onBack,
         titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
-        actions = actions,
         onRefresh = onRefresh,
         refreshing = refreshing,
         listState = listState,
@@ -91,10 +187,20 @@ internal fun WorkDetailPage(
         }
         item {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(title, coverKey) { titleAction() }
-                meta()
+                DetailTitleRow(title, coverKey) {
+                    if (link != null) {
+                        IconButton({ runCatching { uriHandler.openUri(link.url) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, link.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                DetailMetaRow(meta)
                 DetailPlayButton(enabled = playEnabled, onClick = onPlay)
-                extras()
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) { actions() }
                 DetailChipsSection("社团 | 声优", people)
                 series()
                 DetailChipsSection("其他语言", editions)
@@ -105,17 +211,6 @@ internal fun WorkDetailPage(
                         if (illust.images.isNotEmpty()) ImageStrip(illust.images) { viewer = it }
                     }
                     viewer?.let { ImageViewer(illust.images, it) { viewer = null } }
-                }
-                if (!intro.isNullOrEmpty()) {
-                    var full by remember(coverKey) { mutableStateOf(false) }
-                    Text(
-                        intro,
-                        Modifier.clickable { full = !full },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (full) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

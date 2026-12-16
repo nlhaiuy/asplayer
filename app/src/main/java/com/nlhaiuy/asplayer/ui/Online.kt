@@ -261,8 +261,6 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
     }
 }
 
-private fun count(value: Long) = if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
-
 @Composable
 private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: OnlineListMode, onSettings: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -607,16 +605,6 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
 }
 
 /** 作品页信息行里的一项：图标和文字间距、字号统一。 */
-@Composable
-private fun MetaItem(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, text: String, suffix: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(icon, null, Modifier.size(16.dp), tint = tint)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
-        // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
-        if (suffix != null) Text(suffix, Modifier.padding(start = 0.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥${minutes}分" else "≥${minutes / 60}小时"
 
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
@@ -809,7 +797,17 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         onPlay = { groups?.firstOrNull()?.let { online.playOnline(work, it, 0) } },
         playEnabled = !groups.isNullOrEmpty(),
         listState = listState,
+        link = DetailLink("在 ${PartitionNames.ASMR} 打开", ASMR_SITE + work.code),
+        meta = DetailMeta(
+            rating = work.rating,
+            ratingCount = work.ratingCount,
+            durationSec = work.durationSec,
+            downloads = work.downloads,
+            age = work.ageLabel,
+            release = work.release,
+        ),
         actions = {
+            AccountActions(online, work)
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
                 DropdownMenu(menu, { menu = false }) {
@@ -824,35 +822,6 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 }
             }
         },
-        titleAction = {
-            IconButton({ runCatching { uriHandler.openUri(ASMR_SITE + work.code) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 ${PartitionNames.ASMR} 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        },
-        meta = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                if (work.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(work.rating), "(${work.ratingCount})")
-                if (work.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(work.durationSec * 1000))
-                if (work.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), count(work.downloads))
-                work.ageLabel?.let { label ->
-                    // 分级用不同颜色：全年龄绿、R15 橙、R18 红
-                    val color = when (label) {
-                        "全年龄" -> Color(0xFF2E9E5B)
-                        "R15" -> Color(0xFFF08C00)
-                        "R18" -> Color(0xFFE53935)
-                        else -> MaterialTheme.colorScheme.tertiary
-                    }
-                    Text(
-                        label,
-                        Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = color,
-                    )
-                }
-                work.release?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        },
-        extras = { AccountActions(online, work) },
         // 系列来自 DLsite 的作品资料（后台加载），没有系列的作品不显示
         people = buildList {
             work.circle?.let { c ->
@@ -886,7 +855,6 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             onName = { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
             images = detail?.images.orEmpty(),
         ),
-        intro = detail?.info?.intro,
     ) {
         when {
             detail?.error != null -> item {

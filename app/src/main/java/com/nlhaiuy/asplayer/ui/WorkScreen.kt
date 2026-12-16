@@ -97,12 +97,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     val ifResumed = rememberIfResumed()
     fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
-    val facts = listOfNotNull(
-        info?.releaseDate,
-        info?.ageRating,
-        "${entry.work.tracks.size} 个音频",
-        entry.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-    ).joinToString(" · ")
     WorkDetailPage(
         topTitle = entry.code ?: "作品",
         onBack = { navigator.closeWork() },
@@ -110,6 +104,12 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         coverKey = localCoverKey(entry.key),
         title = entry.title,
         onPlay = { playback.resumeWork(entry) },
+        link = entry.code?.let { DetailLink("在 DLsite 打开", WorkCode.pageUrl(it)) },
+        meta = DetailMeta(
+            durationSec = entry.durationMs / 1000,
+            age = info?.ageRating,
+            release = info?.releaseDate,
+        ),
         actions = {
             val fav = entry.key in libraryState.localFavorites
             IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
@@ -137,38 +137,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 }
             }
         },
-        titleAction = {
-            entry.code?.let { code ->
-                IconButton({ runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, "在 DLsite 打开", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        },
-        meta = { DetailMetaText(facts) },
-        extras = {
-            if (onlineInfo) {
-                val code = entry.code.orEmpty()
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    var open by remember { mutableStateOf(false) }
-                    Box {
-                        Pill("资料语言：${LOCALES[library.localeOf(code)] ?: library.localeOf(code)} ▾") { open = true }
-                        DropdownMenu(open, { open = false }) {
-                            LOCALES.forEach { (locale, name) ->
-                                DropdownMenuItem({ Text(name) }, { open = false; library.setLocale(entry, locale) })
-                            }
-                        }
-                    }
-                    // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
-                    info?.editions?.forEach { (label, other) ->
-                        Pill("$label $other") {
-                            val owned = libraryState.works.firstOrNull { it.code == other }
-                            if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
-                            else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
-                        }
-                    }
-                }
-            }
-        },
         people = buildList {
             entry.circle?.let { c -> add(DetailChip(c, "circle", actions = favAction(online, "circle", c)) { search(c) }) }
             entry.voices.forEach { v -> add(DetailChip(v, "va", actions = favAction(online, "va", v)) { search(v) }) }
@@ -187,9 +155,16 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 }
             }
         },
+        // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
+        editions = info?.editions.orEmpty().map { (label, other) ->
+            DetailChip(label) {
+                val owned = libraryState.works.firstOrNull { it.code == other }
+                if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
+                else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
+            }
+        },
         tags = info?.tags.orEmpty().map { tag -> DetailChip(tag) { search(tag) } },
         illust = info?.illust?.takeIf { it.isNotEmpty() }?.let { DetailIllust(it, ::search) },
-        intro = info?.intro,
         onRefresh = if (onlineInfo) ({ library.refreshInfo(entry) }) else null,
         refreshing = libraryState.fetching,
     ) {
@@ -260,8 +235,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
     document?.let { extra -> DocumentViewer(library, extra) { document = null } }
 }
-
-private val LOCALES = linkedMapOf("zh_CN" to "简体中文", "ja_JP" to "日本語", "zh_TW" to "繁體中文", "en_US" to "English")
 
 private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
     listOf(favoriteActionLabel(online.isFavorite(kind, name)) to { online.toggleFavorite(kind, name) })

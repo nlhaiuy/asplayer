@@ -398,6 +398,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         title = detail?.title?.ifEmpty { null } ?: post.title,
         onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
+        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
+        meta = DetailMeta(age = "R18".takeIf { post.adult }, release = date.ifEmpty { null }),
         actions = {
             val fav = browse.isFavorite(post)
             IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
@@ -414,7 +416,6 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 }
             }
         },
-        meta = { if (date.isNotEmpty()) DetailMetaText(date) },
         people = buildList {
             circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
             voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }

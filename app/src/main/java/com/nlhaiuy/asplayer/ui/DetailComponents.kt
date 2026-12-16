@@ -142,12 +142,6 @@ internal fun DetailTitleRow(title: String, sharedKey: String? = null, trailing: 
     }
 }
 
-/** 详情头部信息行（日期、时长、曲目数等拼成一行）。 */
-@Composable
-internal fun DetailMetaText(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
 /** 详情播放按钮：本地/ASMRONE 整宽，站点自适应宽，样式一致。 */
 @Composable
 internal fun DetailPlayButton(enabled: Boolean = true, fillWidth: Boolean = true, onClick: () -> Unit) {
