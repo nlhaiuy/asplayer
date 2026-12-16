@@ -15,6 +15,10 @@ class WorksGridTest {
         assertEquals(GridFooter.Error, gridFooterOf(true, ListLoad.Append, true, true))
     }
 
+    @Test fun footerNoticeWinsOverError() {
+        assertEquals(GridFooter.Notice, gridFooterOf(true, ListLoad.Append, true, true, notice = true))
+    }
+
     @Test fun footerShowsSingleIndicatorWhileAppending() {
         assertEquals(GridFooter.Loading, gridFooterOf(false, ListLoad.Append, false, true))
     }

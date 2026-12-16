@@ -48,16 +48,18 @@ internal class WorksGridLoad(
 )
 
 /** 网格页脚显示什么：同一时刻只有一种，互不重叠。 */
-internal enum class GridFooter { None, Error, Loading, Total }
+internal enum class GridFooter { None, Notice, Error, Loading, Total }
 
 /**
  * 由加载状态算出页脚内容。
- * 追加失败优先（要给重试）；正在追加只显示一个指示器；到底了才显示总数（[showTotal] 为假的分区不显示）。
+ * 阻塞提示（如站点要求验证）最优先；其次追加失败（要给重试）；正在追加只显示一个指示器；
+ * 到底了才显示结尾文字（[showEnd] 为假的分区不显示）。
  */
-internal fun gridFooterOf(appendError: Boolean, kind: ListLoad, endReached: Boolean, showTotal: Boolean): GridFooter = when {
+internal fun gridFooterOf(appendError: Boolean, kind: ListLoad, endReached: Boolean, showEnd: Boolean, notice: Boolean = false): GridFooter = when {
+    notice -> GridFooter.Notice
     appendError -> GridFooter.Error
     kind == ListLoad.Append -> GridFooter.Loading
-    endReached && showTotal -> GridFooter.Total
+    endReached && showEnd -> GridFooter.Total
     else -> GridFooter.None
 }
 
@@ -83,9 +85,10 @@ internal fun shouldRestoreScroll(count: Int, savedIndex: Int, firstVisibleIndex:
  * @param scrollKey 区分同一页位置下不同列表（排序、搜索）的 key，用来保存/恢复滚动位置
  * @param active 在 Pager 里是否是当前页：只有当前页把滚动状态报给折叠头部
  * @param onList 把滚动状态报给折叠头部（离开组合时报空）
- * @param onRefresh 下拉刷新做什么
+ * @param onRefresh 下拉刷新做什么；为空表示这个列表不能下拉刷新
  * @param onRetry 错误的“重试”做什么
- * @param showTotal 到底时页脚是否显示“共 N 部”
+ * @param endLabel 到底时页脚显示的文字，参数是总数（[WorksGridLoad.total]，没有就用已加载条数）；为空则不显示
+ * @param notice 阻塞提示（如站点要求先验证）：有就替换空状态内容和页脚
  * @param header 放在作品卡片之前的整行内容（只在有作品时出现，如本地的“继续收听”）
  * @param empty 没有作品时的内容（不含加载失败，失败由本组件显示可重试的错误）
  * @param card 一张作品卡片；作用域里有 animateItem
@@ -97,13 +100,14 @@ internal fun <T : Any> WorksGrid(
     itemKey: (Int) -> Any,
     itemAt: (Int) -> T?,
     collapse: CollapsingHeaderState,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     load: WorksGridLoad = WorksGridLoad(),
     scrollKey: Any? = null,
     active: Boolean = true,
     onList: (LazyGridState?) -> Unit = {},
     onRetry: () -> Unit = {},
-    showTotal: Boolean = true,
+    endLabel: ((Int) -> String)? = null,
+    notice: (@Composable () -> Unit)? = null,
     header: LazyGridScope.() -> Unit = {},
     empty: @Composable ColumnScope.() -> Unit,
     card: @Composable LazyGridItemScope.(T) -> Unit,
@@ -143,13 +147,17 @@ internal fun <T : Any> WorksGrid(
         // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发刷新（见 CollapsingHeaderState.expandFirstConnection）
         modifier = Modifier.expandHeaderFirst(collapse, state),
         refreshing = load.refreshing,
-        onRefresh = { pulled = true; onRefresh() },
+        onRefresh = onRefresh?.let { refresh -> { pulled = true; refresh() } },
     ) {
         if (count == 0) {
             // 空状态是撑满视口的一项：错误可重试，其余由分区自己决定显示什么
             emptyFillItem(state) {
                 val error = load.refreshError
-                if (error != null) ErrorRetry(error, onRetry) else empty()
+                when {
+                    notice != null -> notice()
+                    error != null -> ErrorRetry(error, onRetry)
+                    else -> empty()
+                }
             }
             return@WorkLazyGrid
         }
@@ -163,15 +171,16 @@ internal fun <T : Any> WorksGrid(
                 card(item)
             }
         }
-        val footer = gridFooterOf(load.appendError != null, kind, load.endReached, showTotal)
-        if (footer != GridFooter.None || showTotal) {
+        val footer = gridFooterOf(load.appendError != null, kind, load.endReached, endLabel != null, notice != null)
+        if (footer != GridFooter.None || endLabel != null) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                     when (footer) {
+                        GridFooter.Notice -> notice?.invoke()
                         GridFooter.Error -> ErrorRetry(load.appendError ?: "加载失败", onRetry)
                         GridFooter.Loading -> AppLoadingIndicator()
                         GridFooter.Total -> Text(
-                            "共 ${load.total ?: count} 部",
+                            endLabel?.invoke(load.total ?: count).orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

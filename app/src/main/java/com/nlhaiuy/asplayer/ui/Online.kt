@@ -753,23 +753,24 @@ private fun WorkGrid(
         active = active,
         onList = onList,
         onRetry = { paging?.retry() },
+        endLabel = { "共 $it 部" },
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { work ->
         WorkCard(
-            cover = online.cover(work.id),
-            coverKey = onlineCoverKey(work.id),
-            title = work.title,
-            subtitle = work.circle.orEmpty(),
-            trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
-            modifier = Modifier.animateItem(),
-            onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
-        ) {
-            work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-            // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
-            if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
-            CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
-        }
+            WorkCardModel(
+                coverKey = onlineCoverKey(work.id),
+                cover = online.cover(work.id),
+                title = work.title,
+                subtitle = work.circle.orEmpty(),
+                trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                ageTag = work.ageLabel,
+                hasSubtitle = work.hasSubtitle,
+                code = work.code,
+                onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
+            ),
+            Modifier.animateItem(),
+        )
     }
 }
 

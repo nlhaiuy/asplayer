@@ -478,7 +478,6 @@ private fun WorkGrid(
         onRefresh = onRefresh,
         load = WorksGridLoad(refreshing = refreshing),
         onList = onGrid,
-        showTotal = false,
         header = {
             if (recent.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
@@ -506,16 +505,17 @@ private fun WorkGrid(
         empty = empty,
     ) { item ->
         WorkCard(
-            cover = item.cover,
-            coverKey = localCoverKey(item.key),
-            title = item.title,
-            subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
-            trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
-            modifier = Modifier.animateItem(),
-            onClick = { library.openWork(item.key); navigator.openWork(item.key) },
-        ) {
-            item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-        }
+            WorkCardModel(
+                coverKey = localCoverKey(item.key),
+                cover = item.cover,
+                title = item.title,
+                subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
+                trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                code = item.code,
+                onClick = { library.openWork(item.key); navigator.openWork(item.key) },
+            ),
+            Modifier.animateItem(),
+        )
     }
 }
 

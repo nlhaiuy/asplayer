@@ -1,0 +1,49 @@
+package com.nlhaiuy.asplayer.ui
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/**
+ * 作品卡片的统一模型：本地、ASMRONE、站点各自把自己的数据翻译成它，卡片只画这一份。
+ * 封面角标：左上年龄分级、右上字幕图标、左下编号；没有的就不画。
+ *
+ * @param coverKey 共享元素转场的封面标识（卡片与详情页同一个）
+ * @param ageTag 年龄分级文字（如“R18”），没有就是 null
+ */
+@Immutable
+internal class WorkCardModel(
+    val coverKey: String,
+    val cover: String?,
+    val title: String,
+    val subtitle: String,
+    val trailingSubtitle: String? = null,
+    val ageTag: String? = null,
+    val hasSubtitle: Boolean = false,
+    val code: String? = null,
+    val onClick: () -> Unit,
+)
+
+/** 画一张统一模型的作品卡片。 */
+@Composable
+internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
+    WorkCard(
+        cover = model.cover,
+        coverKey = model.coverKey,
+        title = model.title,
+        subtitle = model.subtitle,
+        trailingSubtitle = model.trailingSubtitle,
+        modifier = modifier,
+        onClick = model.onClick,
+    ) {
+        model.ageTag?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+        // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
+        if (model.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
+        model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+    }
+}

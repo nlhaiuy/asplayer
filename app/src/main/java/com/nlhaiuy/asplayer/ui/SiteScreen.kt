@@ -281,63 +281,44 @@ private fun SiteGrid(
             p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
         }
     }
-    // 刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）
-    val loadKind = listLoadOf(
-        hasItems = page.items.isNotEmpty(),
-        replacing = page.loading && (page.refreshing || page.items.isEmpty()),
-        appending = page.loading && !page.refreshing && page.items.isNotEmpty(),
-        userPulled = page.refreshing,
+    // 加载状态翻译给共用网格：刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）
+    val empty = page.items.isEmpty()
+    val load = WorksGridLoad(
+        refreshing = page.loading && (page.refreshing || empty),
+        appending = page.loading && !page.refreshing && !empty,
+        refreshError = if (empty) page.error else null,
+        appendError = if (empty) null else page.error,
+        endReached = !page.hasNext,
     )
-    WorkLazyGrid(
+    val retry = { if (tab != null) list.refresh(tab) else list.more() }
+    WorksGrid(
         state = state,
-        // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发刷新（同在线页）
-        modifier = Modifier.nestedScroll(
-            remember(collapse, state) {
-                collapse.expandFirstConnection {
-                    state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
-                }
-            },
-        ),
-        refreshing = page.loading && page.refreshing,
+        count = page.items.size,
+        itemKey = { page.items[it].key },
+        itemAt = { page.items.getOrNull(it) },
+        collapse = collapse,
         onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
-    ) {
-        if (page.items.isEmpty()) {
-            // 空状态是撑满视口的一项：验证、错误、加载、空提示各占整页，都能下拉刷新
-            emptyFillItem(state) {
-                when {
-                    list.challenge != null -> ChallengeHint(onVerify)
-                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
-                    loadKind == ListLoad.Initial -> AppLoadingIndicator()
-                    loadKind == ListLoad.Refresh -> Unit
-                    else -> Hint(emptyText)
-                }
-            }
-            return@WorkLazyGrid
-        }
-        items(page.items, key = { it.key }, contentType = { "work" }) { post ->
-            WorkCard(
-                cover = post.cover,
+        load = load,
+        scrollKey = tab?.key,
+        onRetry = retry,
+        endLabel = { "没有更多了" },
+        notice = if (list.challenge != null) ({ ChallengeHint(onVerify) }) else null,
+        // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
+        empty = { if (!load.refreshing) Hint(emptyText) },
+    ) { post ->
+        WorkCard(
+            WorkCardModel(
                 coverKey = siteCoverKey(browse.site.key, post.key),
+                cover = post.cover,
                 title = post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
-                modifier = Modifier.animateItem(),
+                ageTag = "R18".takeIf { post.adult },
+                code = post.code,
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
-            ) {
-                if (post.adult) CoverTag("R18", Modifier.align(Alignment.TopStart).padding(8.dp))
-                post.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-            }
-        }
-        item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-                when {
-                    list.challenge != null -> ChallengeHint(onVerify)
-                    page.error != null -> ErrorRetry(page.error.orEmpty(), { if (tab != null) list.refresh(tab) else list.more() })
-                    loadKind == ListLoad.Append -> AppLoadingIndicator()
-                    !page.hasNext -> Text("没有更多了", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+            ),
+            Modifier.animateItem(),
+        )
     }
 }
 
