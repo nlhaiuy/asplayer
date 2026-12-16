@@ -269,3 +269,28 @@ internal fun DirectoryTrackRow(
         trailing()
     }
 }
+
+/** 详情页操作按钮：官方 FilterChip 样式，图标加文字，开启时带底色（收藏、标记、进度、更多等共用）。 */
+@Composable
+internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+    // 官方 FilterChip：开启时带勾选底色；去掉 48dp 最小触控高度，行与行之间不再多出空白
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        androidx.compose.material3.FilterChip(
+            selected = active,
+            onClick = onClick,
+            label = { Text(text, style = TabTokens.labelStyle) },
+            modifier = Modifier.height(TabTokens.height),
+            shape = TabTokens.shape,
+            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                containerColor = TabTokens.unselectedContainer,
+                labelColor = TabTokens.unselectedContent,
+                selectedContainerColor = TabTokens.selectedContainer,
+                selectedLabelColor = TabTokens.selectedContent,
+            ),
+            border = null,
+            leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) },
+        )
+    }
+}

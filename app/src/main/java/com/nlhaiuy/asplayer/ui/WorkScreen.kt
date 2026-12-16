@@ -112,12 +112,13 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         ),
         actions = {
             val fav = entry.key in libraryState.localFavorites
-            IconButton({ library.toggleLocalFavorite(entry.key) }, IconButtonDefaults.shapes()) {
-                if (fav) Icon(Icons.Rounded.Favorite, favoriteActionLabel(true), tint = MaterialTheme.colorScheme.primary)
-                else Icon(Icons.Outlined.FavoriteBorder, favoriteActionLabel(false))
-            }
+            ActionPill(
+                if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                if (fav) "已收藏" else "收藏",
+                fav,
+            ) { library.toggleLocalFavorite(entry.key) }
             Box {
-                IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
+                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         DropdownMenuItem(

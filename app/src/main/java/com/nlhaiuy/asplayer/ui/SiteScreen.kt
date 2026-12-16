@@ -402,12 +402,13 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         meta = DetailMeta(age = "R18".takeIf { post.adult }, release = date.ifEmpty { null }),
         actions = {
             val fav = browse.isFavorite(post)
-            IconButton({ browse.toggleFavorite(post) }, IconButtonDefaults.shapes()) {
-                if (fav) Icon(Icons.Rounded.Favorite, favoriteActionLabel(true), tint = MaterialTheme.colorScheme.primary)
-                else Icon(Icons.Outlined.FavoriteBorder, favoriteActionLabel(false))
-            }
+            ActionPill(
+                if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                if (fav) "已收藏" else "收藏",
+                fav,
+            ) { browse.toggleFavorite(post) }
             Box {
-                IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "作品选项") }
+                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
                     detail?.downloadUrl?.let { link ->
