@@ -700,6 +700,10 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
     }
 }
 
+/**
+ * ASMRONE 的作品网格：数据来自分页（[paging]）或本地历史列表（[paging] 为空），
+ * 网格本身交给共用的 [WorksGrid]，这里只翻译数据、加载状态和卡片。
+ */
 @Composable
 private fun WorkGrid(
     online: OnlineViewModel,
@@ -715,124 +719,57 @@ private fun WorkGrid(
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：rememberSaveable + LazyGridState.Saver，
     // 叠上作品页/搜索页再弹栈回来，SaveableStateHolder 恢复原位置；key 区分排序/搜索列表。
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
-    // 分页重新收集的瞬间 itemCount 可能为 0：此时若组合空网格，LazyGridState 会把
-    // firstVisibleItemIndex 钳到 0，数据回来就回顶部。记住位置，数据足够时恢复。
-    var savedIndex by rememberSaveable(key) { mutableIntStateOf(grid.firstVisibleItemIndex) }
-    var savedOffset by rememberSaveable(key) { mutableIntStateOf(grid.firstVisibleItemScrollOffset) }
-    LaunchedEffect(grid) {
-        snapshotFlow { grid.firstVisibleItemIndex to grid.firstVisibleItemScrollOffset }.collect { (i, o) ->
-            if ((paging?.itemCount ?: 1) > 0 && paging?.loadState?.refresh !is LoadState.Loading) { savedIndex = i; savedOffset = o }
-        }
-    }
-    LaunchedEffect(paging?.itemCount) {
-        val count = paging?.itemCount ?: 0
-        if (count > savedIndex && savedIndex > 0 && grid.firstVisibleItemIndex == 0) {
-            grid.scrollToItem(savedIndex, savedOffset)
-        }
-    }
-    // 空状态下手动下拉触发的刷新：网格和刷新壳不能卸载，否则指示器会随之消失
-    var pulled by remember(key) { mutableStateOf(false) }
-    val loadState = paging?.loadState
-    val refreshing = loadState?.refresh is LoadState.Loading
-    LaunchedEffect(refreshing) { if (!refreshing) pulled = false }
-    val loadKind = listLoadOf(
-        hasItems = (paging?.itemCount ?: state.onlineWorks.size) > 0,
-        replacing = refreshing,
-        appending = loadState?.append is LoadState.Loading,
-        userPulled = pulled,
-    )
-    // 首次加载数据还没回来时不组合空网格，避免滚动索引被钳到顶部：整页居中一个加载指示器
-    if (paging != null && loadKind == ListLoad.Initial) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
-        return
-    }
-    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
-    LaunchedEffect(active, grid) { if (active) onList(grid) }
-    androidx.compose.runtime.DisposableEffect(grid) {
-        onDispose { if (active) onList(null) }
-    }
+    val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     // 历史是本地数据，直接用列表；其余走分页，滚到哪、加载到哪
     val local: List<OnlineWork>? = if (paging == null) state.onlineWorks else null
-    val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
-
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    RubberBandPullToRefreshBox(
-        isRefreshing = refreshing,
+    val loadState = paging?.loadState
+    val load = WorksGridLoad(
+        refreshing = loadState?.refresh is LoadState.Loading,
+        appending = loadState?.append is LoadState.Loading,
+        refreshError = (loadState?.refresh as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
+        appendError = (loadState?.append as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
+        endReached = paging == null || loadState?.append?.endOfPaginationReached == true,
+        total = if (paging == null) local?.size else total,
+    )
+    val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
+    WorksGrid(
+        state = grid,
+        count = local?.size ?: paging!!.itemCount,
+        itemKey = keyOf,
+        itemAt = { index -> if (local != null) local[index] else paging!![index] },
+        collapse = collapse,
         onRefresh = {
             if (paging != null) {
-                pulled = true
                 paging.refresh()
             } else {
                 val count = online.refreshHistory()
                 android.widget.Toast.makeText(context, "历史已刷新，共 $count 部", android.widget.Toast.LENGTH_SHORT).show()
             }
         },
-        modifier = Modifier.fillMaxSize(),
-    ) { overscroll ->
-    WorkLazyGrid(
-        state = grid,
-        overscrollEffect = overscroll,
-        // 下拉先展开快捷行，完全展开后再下拉才触发刷新（见 CollapsingHeaderState.expandFirstConnection）
-        modifier = Modifier.nestedScroll(
-            remember(collapse, grid) {
-                collapse.expandFirstConnection {
-                    grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
-                }
-            },
-        ),
-    ) {
-        if ((local?.size ?: paging!!.itemCount) == 0) {
-            // 空状态是撑满视口的一项：错误可重试，刷新中留空（指示器在顶端），其余显示提示
-            emptyFillItem(grid) {
-                val load = paging?.loadState?.refresh
-                when {
-                    load is LoadState.Error -> ErrorRetry(load.error.message ?: "加载失败", { paging?.retry() })
-                    load is LoadState.Loading -> Unit
-                    else -> Hint(emptyText)
-                }
-            }
-        } else {
-            val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
-            items(local?.size ?: paging!!.itemCount, key = keyOf, contentType = { "work" }) { index ->
-                val work = if (local != null) local[index] else paging!![index]
-                if (work == null) {
-                    // placeholders 开启后的未加载占位：同尺寸空卡片，索引和行高都不动
-                    WorkCard(cover = null, title = "", subtitle = "", modifier = Modifier.animateItem(), onClick = {})
-                    return@items
-                }
-                WorkCard(
-                    cover = online.cover(work.id),
-                    coverKey = onlineCoverKey(work.id),
-                    title = work.title,
-                    subtitle = work.circle.orEmpty(),
-                    trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                    modifier = Modifier.animateItem(),
-                    onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
-                ) {
-                    work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
-                    // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
-                    if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
-                    CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
-                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-                    val load = paging?.loadState
-                    when {
-                        load?.append is LoadState.Error ->
-                            ErrorRetry((load.append as LoadState.Error).error.message ?: "加载失败", { paging.retry() })
-                        loadKind == ListLoad.Append -> AppLoadingIndicator()
-                        paging == null || load?.append?.endOfPaginationReached == true -> Text(
-                            "共 ${if (paging == null) state.onlineWorks.size else total ?: paging.itemCount} 部",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+        load = load,
+        scrollKey = key,
+        active = active,
+        onList = onList,
+        onRetry = { paging?.retry() },
+        // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
+        empty = { if (!load.refreshing) Hint(emptyText) },
+    ) { work ->
+        WorkCard(
+            cover = online.cover(work.id),
+            coverKey = onlineCoverKey(work.id),
+            title = work.title,
+            subtitle = work.circle.orEmpty(),
+            trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
+            modifier = Modifier.animateItem(),
+            onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
+        ) {
+            work.ageLabel?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+            // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
+            if (work.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
+            CoverTag(work.code, Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
-    }
     }
 }
 

@@ -450,6 +450,10 @@ private fun facets(works: List<WorkItem>, view: LibraryView, query: String): Lis
         .toList()
         .sortedByDescending { it.second }
 
+/**
+ * 本地作品网格：数据都在内存里，没有分页和加载失败；网格本身交给共用的 [WorksGrid]，
+ * 这里提供“继续收听”一行、卡片怎么画，以及下拉做什么（重新扫描）。
+ */
 @Composable
 private fun WorkGrid(
     library: LibraryViewModel,
@@ -461,56 +465,56 @@ private fun WorkGrid(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-    onGrid: (LazyGridState) -> Unit = {},
+    onGrid: (LazyGridState?) -> Unit = {},
 ) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
-    LaunchedEffect(gridState) { onGrid(gridState) }
-    WorkLazyGrid(
+    WorksGrid(
         state = gridState,
-        // 下拉先展开快捷行，完全展开后再下拉才拉开橡皮筋触发重新扫描（同在线页）
-        modifier = Modifier.expandHeaderFirst(collapse, gridState),
-        refreshing = refreshing,
+        count = works.size,
+        itemKey = { works[it].key },
+        itemAt = { works[it] },
+        collapse = collapse,
         onRefresh = onRefresh,
-    ) {
-        if (works.isEmpty()) {
-            emptyFillItem(gridState, empty)
-            return@WorkLazyGrid
-        }
-        if (recent.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
-                Column {
-                    SectionTitle("继续收听")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recent, key = { it.key }) { item ->
-                            Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
-                                Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
-                                Text(
-                                    item.title,
-                                    Modifier.padding(top = 4.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+        load = WorksGridLoad(refreshing = refreshing),
+        onList = onGrid,
+        showTotal = false,
+        header = {
+            if (recent.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
+                    Column {
+                        SectionTitle("继续收听")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(recent, key = { it.key }) { item ->
+                                Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
+                                    Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
+                                    Text(
+                                        item.title,
+                                        Modifier.padding(top = 4.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
+                        SectionTitle("全部作品")
                     }
-                    SectionTitle("全部作品")
                 }
             }
-        }
-        items(works, key = { it.key }, contentType = { "work" }) { item ->
-            WorkCard(
-                cover = item.cover,
-                coverKey = localCoverKey(item.key),
-                title = item.title,
-                subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
-                trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                modifier = Modifier.animateItem(),
-                onClick = { library.openWork(item.key); navigator.openWork(item.key) },
-            ) {
-                item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-            }
+        },
+        empty = empty,
+    ) { item ->
+        WorkCard(
+            cover = item.cover,
+            coverKey = localCoverKey(item.key),
+            title = item.title,
+            subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
+            trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
+            modifier = Modifier.animateItem(),
+            onClick = { library.openWork(item.key); navigator.openWork(item.key) },
+        ) {
+            item.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         }
     }
 }
