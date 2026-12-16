@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.runtime.Composable
@@ -125,6 +126,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         source: NestedScrollSource,
         performScroll: (Offset) -> Offset,
     ): Offset {
+        val dragStart = source == NestedScrollSource.UserInput && !isDragged
         if (source == NestedScrollSource.UserInput) {
             releaseJob?.cancel()
             isDragged = true
@@ -134,6 +136,10 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
             if (delta.x != 0f) isHorizontal = true else if (delta.y != 0f) isHorizontal = false
         }
         val scroll = delta.along()
+        // 每次拖动只记一笔：这个列表有没有挂刷新壳（顶端/底端），用来区分“手势没到刷新壳”和“到了但没触发”
+        if (dragStart && !isHorizontal) {
+            DebugLog.log("pull") { "拖动开始 刷新壳=${startHold != null} 端点余量=${pull.toInt()} 下拉=${scroll > 0f}" }
+        }
 
         // 已拉开时，朝静止方向的移动先还给橡皮筋，不越过静止点
         val released = when {
@@ -147,6 +153,9 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         // 列表吃不下的余量拉开橡皮筋；只认手指拖动，甩动的余量按速度回弹处理
         val leftover = scroll - released - consumed.along()
         if (source == NestedScrollSource.UserInput && abs(leftover) > MOVEMENT_THRESHOLD && stretchLimit > 0f) {
+            if (pull == 0f && !isHorizontal) {
+                DebugLog.log("pull") { "列表到端点，开始拉开 余量=${leftover.toInt()} 刷新壳=${if (leftover > 0f) startHold != null else endHold != null}" }
+            }
             pull += leftover
         }
         return axisOffset(released) + consumed
