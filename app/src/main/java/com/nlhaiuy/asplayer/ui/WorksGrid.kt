@@ -74,14 +74,25 @@ internal fun shouldRestoreScroll(count: Int, savedIndex: Int, firstVisibleIndex:
     savedIndex > 0 && count > savedIndex && firstVisibleIndex == 0
 
 /**
+ * 取第 [index] 项的 key；下标越界（数据在重新测量的瞬间被刷新清空，回调读到的已不是建内容时的那份）
+ * 时返回一个按下标区分的备用 key，不抛异常。key 必须能存进 Bundle，所以用字符串。
+ */
+internal fun gridKeyOf(index: Int, itemKey: (Int) -> Any): Any =
+    try { itemKey(index) } catch (_: IndexOutOfBoundsException) { "stale:$index" }
+
+/** 取第 [index] 项；下标越界同上，当作未加载的占位（null）。 */
+internal fun <T : Any> gridItemOf(index: Int, itemAt: (Int) -> T?): T? =
+    try { itemAt(index) } catch (_: IndexOutOfBoundsException) { null }
+
+/**
  * 三个分区共用的作品网格页：网格本身（规格见 [WorkLazyGrid]）、滚动位置保存与恢复、
  * 下拉刷新（先展开折叠头，再拉开橡皮筋）、空状态占满整页、首次加载/刷新/追加各自唯一的指示器、
  * 错误重试、页脚。各分区只提供数据、卡片怎么画和刷新做什么。
  *
  * @param state 网格滚动状态；由调用方决定怎么保存（按目的地保存见 rememberSaveable + [LazyGridState.Saver]）
  * @param count 作品条数
- * @param itemKey 第 index 项的稳定 key
- * @param itemAt 第 index 项；为空表示分页的未加载占位，画同尺寸的空卡片
+ * @param itemKey 第 index 项的稳定 key；下标越界时网格改用备用 key（见 [gridKeyOf]）
+ * @param itemAt 第 index 项；为空表示分页的未加载占位，画同尺寸的空卡片；下标越界时也当占位
  * @param scrollKey 区分同一页位置下不同列表（排序、搜索）的 key，用来保存/恢复滚动位置
  * @param active 在 Pager 里是否是当前页：只有当前页把滚动状态报给折叠头部
  * @param onList 把滚动状态报给折叠头部（离开组合时报空）
@@ -162,8 +173,9 @@ internal fun <T : Any> WorksGrid(
             return@WorkLazyGrid
         }
         header()
-        items(count, key = itemKey, contentType = { "work" }) { index ->
-            val item = itemAt(index)
+        // 传进来的回调可能在数据已变之后才被调用（重新测量），所以取 key 和取内容都要容忍下标越界
+        items(count, key = { gridKeyOf(it, itemKey) }, contentType = { "work" }) { index ->
+            val item = gridItemOf(index, itemAt)
             if (item == null) {
                 // 分页未加载占位：同尺寸空卡片，索引和行高都不动
                 WorkCard(cover = null, title = "", subtitle = "", modifier = Modifier.animateItem(), onClick = {})
