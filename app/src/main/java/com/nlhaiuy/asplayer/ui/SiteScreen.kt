@@ -145,7 +145,6 @@ private fun SiteList(
         if (query != list.query) list.show(query = query)
     }
 
-    var account by remember { mutableStateOf(false) }
     val collapse = rememberCollapsingHeaderState()
     val scrollTop = rememberScrollTop(collapse) { list.grid }
     // 站点页签官方 PrimaryTabRow + HorizontalPager 真分页：每页独立数据/滚动/加载状态，
@@ -157,53 +156,32 @@ private fun SiteList(
         selectedIndex = siteTabsAll.indexOf(list.tab),
         enabled = (searching || browse.shelf == "home") && list.query !is SiteQuery.Term,
     ) { siteTabsAll.getOrNull(it)?.let { target -> list.selectTab(target) } }
-    if (account) AccountSheet(online, browse.site.key) { account = false }
-    CollapsingListPage(collapse, { list.grid }, header = {
-        Header(
-            sourceLabel(browse.site.key),
-            sources = online,
-            navigator = navigator,
-            actions = {
-                HeaderActions(
-                    searching = searching,
-                    onSearch = {
-                        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
-                        if (searching) navigator.popTop() else navigator.pushSiteSearch(browse.site.key)
-                    },
-                    onSettings = onSettings,
-                    online = online,
-                    navigator = navigator,
-                ) { account = true }
-            },
-        ) {
+    PartitionPage(
+        partitionKey = browse.site.key,
+        online = online,
+        navigator = navigator,
+        onSettings = onSettings,
+        collapse = collapse,
+        list = { list.grid },
+        searching = searching,
+        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
+        onSearch = { if (searching) navigator.popTop() else navigator.pushSiteSearch(browse.site.key) },
+        searchArea = {
             if (searching) SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
                 text = it
                 typed = true
             }
-            ShortcutRow(
-                listOf(
-                    // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
-                    discoverTile("发现") {
-                        browse.show(SiteQuery.Home); if (searching) navigator.popToPartitionRoot(browse.site.key)
-                    },
-                    favoritesTile() {
-                        browse.showShelf("favorites"); if (searching) navigator.popToPartitionRoot(browse.site.key)
-                    },
-                    historyTile() {
-                        browse.showShelf("history"); if (searching) navigator.popToPartitionRoot(browse.site.key)
-                    },
-                ),
-                Modifier.collapsingHeader(collapse),
-            )
+        },
+        tiles = listOf(
+            PartitionTile({ discoverTile("发现", it) }) { browse.show(SiteQuery.Home) },
+            PartitionTile({ favoritesTile(it) }) { browse.showShelf("favorites") },
+            PartitionTile({ historyTile(it) }) { browse.showShelf("history") },
+        ),
+        tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
-            } else LazyRow(
-                Modifier.height(52.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            } else SonaTabStrip {
                 when {
                     browse.shelf != "home" -> {
                         item { SonaTab("‹ 发现", false) { browse.show(SiteQuery.Home) } }
@@ -217,8 +195,8 @@ private fun SiteList(
                     else -> Unit
                 }
             }
-        }
-    }, content = {
+        },
+    ) {
         // 站点页签内容官方 HorizontalPager 真分页：每页一份 SiteTabPage，
         // 预组合相邻页（beyondViewportPageCount=1）时该页自己加载，滑动中不空白。
         // 收藏/历史/词条态不分页，显示本地/单页列表。
@@ -229,20 +207,14 @@ private fun SiteList(
             else -> "没有找到作品"
         }
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1,
-            ) { page ->
+            TabPager(pagerState) { page ->
                 val tab = siteTabsAll[page]
-                androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                    SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, collapse, onVerify)
-                }
+                SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, collapse, onVerify)
             }
         } else {
             SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify)
         }
-    })
+    }
 }
 
 @Composable

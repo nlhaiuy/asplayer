@@ -1,0 +1,148 @@
+package com.nlhaiuy.asplayer.ui
+
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.asplayer.OnlineViewModel
+
+/**
+ * 快捷卡片行里的一张卡片：[tile] 用给定的点击动作造出卡片，[onSelect] 是选中它要做的事。
+ * [needsAccount] 为真时没登录就先弹登录面板，不执行 [onSelect]。
+ */
+@Immutable
+internal class PartitionTile(
+    val tile: (onClick: () -> Unit) -> Tile,
+    val needsAccount: Boolean = false,
+    val onSelect: () -> Unit,
+)
+
+/** 快捷卡片点下去之后：需要登录又没登录 → 弹登录；否则选中它，在下钻页（搜索等）里再弹回分区根。 */
+internal enum class TileAction { Login, Select, SelectAndPopToRoot }
+
+internal fun tileActionOf(needsAccount: Boolean, loggedIn: Boolean, drilled: Boolean): TileAction = when {
+    needsAccount && !loggedIn -> TileAction.Login
+    drilled -> TileAction.SelectAndPopToRoot
+    else -> TileAction.Select
+}
+
+/**
+ * 四个分区（本地、ASMRONE、JPASMR、ASMR18）共用的分区页骨架：
+ * 折叠头（标题和来源切换、顶栏按钮、快捷卡片、页签）加下面的内容区，账号面板也在这里。
+ * 分区只提供自己的东西：快捷卡片、页签条、每页内容。
+ *
+ * @param partitionKey 分区标识（local、asmr、站点 key）：标题、账号面板、弹回分区根都用它
+ * @param collapse 折叠头状态，由调用方保有（要在内容里挂“下拉先展开”）
+ * @param list 当前可滚动列表，点页签回顶部和折叠头拖拽用
+ * @param searching 是不是搜索下钻页：顶栏的搜索图标变成“关闭搜索”
+ * @param onSearch 点顶栏搜索图标
+ * @param drilled 是不是下钻页：点快捷卡片要先弹回分区根
+ * @param busy 顶栏右上角的后台任务转圈（列表加载以外的任务）
+ * @param searchArea 搜索页的输入框等，放在快捷卡片上面
+ * @param tabs 页签条：[SonaTabsRow] 或 [SonaTabStrip]
+ */
+@Composable
+internal fun PartitionPage(
+    partitionKey: String,
+    online: OnlineViewModel,
+    navigator: Navigator,
+    onSettings: () -> Unit,
+    collapse: CollapsingHeaderState,
+    list: () -> ScrollableState?,
+    searching: Boolean,
+    onSearch: () -> Unit,
+    tiles: List<PartitionTile>,
+    modifier: Modifier = Modifier,
+    drilled: Boolean = searching,
+    busy: Boolean = false,
+    searchArea: @Composable () -> Unit = {},
+    tabs: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    var account by remember { mutableStateOf(false) }
+    if (account) AccountSheet(online, partitionKey) { account = false }
+    Box(modifier.fillMaxSize()) {
+        CollapsingListPage(collapse, list, header = {
+            Header(
+                sourceLabel(partitionKey),
+                sources = online,
+                navigator = navigator,
+                actions = {
+                    HeaderActions(
+                        busy = busy,
+                        searching = searching,
+                        onSearch = onSearch,
+                        onSettings = onSettings,
+                        online = online,
+                        navigator = navigator,
+                    ) { account = true }
+                },
+            ) {
+                searchArea()
+                ShortcutRow(
+                    tiles.map { entry ->
+                        entry.tile {
+                            // 小分区同级页内切换、无转场、不产生导航历史；下钻页点卡片则弹回分区根再切换
+                            when (tileActionOf(entry.needsAccount, state.account != null, drilled)) {
+                                TileAction.Login -> account = true
+                                TileAction.Select -> entry.onSelect()
+                                TileAction.SelectAndPopToRoot -> {
+                                    entry.onSelect()
+                                    navigator.popToPartitionRoot(partitionKey)
+                                }
+                            }
+                        }
+                    },
+                    Modifier.collapsingHeader(collapse),
+                )
+                tabs()
+            }
+        }, content = content)
+    }
+}
+
+/**
+ * 没有分页的页签条（如“‹ 发现”“清空历史”“当前列表名”）：与 [SonaTabsRow] 同高同边距，
+ * 条目用 [SonaTab]。
+ */
+@Composable
+internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
+    LazyRow(
+        Modifier.height(TabTokens.rowHeight),
+        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * 页签对应的横向分页：相邻页预组合（beyondViewportPageCount = 1），只有当前页的封面参与共享元素转场。
+ * 每页独立的数据和滚动状态由 [content] 自己管；纵向的下拉刷新和折叠头与横向滑动不冲突。
+ */
+@Composable
+internal fun TabPager(state: PagerState, content: @Composable (page: Int) -> Unit) {
+    HorizontalPager(state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+        Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalSharedCoverEnabled provides (page == state.currentPage)) { content(page) }
+        }
+    }
+}

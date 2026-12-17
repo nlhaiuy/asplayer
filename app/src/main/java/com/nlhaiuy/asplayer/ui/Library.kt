@@ -137,7 +137,6 @@ fun LibraryScreen(
     var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
     // 快捷卡片小分区：全部 / 收藏 / 历史（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
-    var account by remember { mutableStateOf(false) }
     val allWorks = state.works
     val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
         when (shelf) {
@@ -171,8 +170,6 @@ fun LibraryScreen(
         library.rescan()
     }
 
-    if (account) AccountSheet(online, "local") { account = false }
-
     val collapse = rememberCollapsingHeaderState()
     var gridRef by remember { mutableStateOf<LazyGridState?>(null) }
     val listStates = remember { mutableMapOf<LibraryView, LazyListState>() }
@@ -185,42 +182,24 @@ fun LibraryScreen(
     ) { view = LibraryView.entries[it] }
     val scrollTop = rememberScrollTop(collapse, currentList)
     val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
-    Box(Modifier.fillMaxSize()) {
-    CollapsingListPage(collapse, currentList, header = {
-        Header(
-            sourceLabel("local"),
-            sources = online,
-            navigator = navigator,
-            actions = {
-                HeaderActions(
-                    busy = (state.scanning && !pulled) || state.fetching,
-                    searching = searching,
-                    onSearch = {
-                        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
-                        if (searching) navigator.popTop() else navigator.openLibrarySearch("")
-                    },
-                    onSettings = onSettings,
-                    online = online,
-                    navigator = navigator,
-                ) { account = true }
-            },
-        ) {
-            if (searching) SearchField(query, focus = query.isEmpty()) { query = it }
-            ShortcutRow(
-                listOf(
-                    // 小分区同级页内切换、无转场；搜索下钻页点卡片弹回分区根再切换
-                    discoverTile("全部") {
-                        library.setShelf("all"); if (searching) navigator.popToPartitionRoot("local")
-                    },
-                    favoritesTile() {
-                        library.setShelf("favorites"); if (searching) navigator.popToPartitionRoot("local")
-                    },
-                    historyTile() {
-                        library.setShelf("history"); if (searching) navigator.popToPartitionRoot("local")
-                    },
-                ),
-                Modifier.collapsingHeader(collapse),
-            )
+    PartitionPage(
+        partitionKey = "local",
+        online = online,
+        navigator = navigator,
+        onSettings = onSettings,
+        collapse = collapse,
+        list = currentList,
+        searching = searching,
+        // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
+        onSearch = { if (searching) navigator.popTop() else navigator.openLibrarySearch("") },
+        busy = (state.scanning && !pulled) || state.fetching,
+        searchArea = { if (searching) SearchField(query, focus = query.isEmpty()) { query = it } },
+        tiles = listOf(
+            PartitionTile({ discoverTile("全部", it) }) { library.setShelf("all") },
+            PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
+            PartitionTile({ historyTile(it) }) { library.setShelf("history") },
+        ),
+        tabs = {
             SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
@@ -237,12 +216,10 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-    }, content = {
-            // 空状态只是页内覆盖提示，Pager 常驻：没作品也能滑页签、收快捷卡片
-            androidx.compose.foundation.pager.HorizontalPager(
-                state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
-            ) { page ->
+        },
+    ) {
+        // 空状态只是页内覆盖提示，Pager 常驻：没作品也能滑页签、收快捷卡片
+        TabPager(pagerState) { page ->
                 val pageView = LibraryView.entries[page]
                 when (pageView) {
             LibraryView.WORKS -> {
@@ -325,8 +302,7 @@ fun LibraryScreen(
                 }
                 }
             }
-            }
-    })
+        }
     }
 }
 

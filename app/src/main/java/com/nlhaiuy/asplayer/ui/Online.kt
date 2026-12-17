@@ -307,7 +307,6 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             text = state.onlineQuery
         }
     }
-    var account by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
@@ -369,22 +368,17 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         if (!searching) navigator.pushOnlineSearch(if (state.onlineSource == "discover") state.onlineQuery else "")
         else navigator.popTop()
     }
-    Box(Modifier.fillMaxSize()) {
-    CollapsingListPage(collapse, { listRef }, header = {
-        Header(
-            sourceLabel("asmr"),
-            sources = online,
-            navigator = navigator,
-            actions = {
-                HeaderActions(
-                    searching = searching,
-                    onSearch = { toggleSearch() },
-                    onSettings = onSettings,
-                    online = online,
-                    navigator = navigator,
-                ) { account = true }
-            },
-        ) {
+    PartitionPage(
+        partitionKey = "asmr",
+        online = online,
+        navigator = navigator,
+        onSettings = onSettings,
+        collapse = collapse,
+        list = { listRef },
+        searching = searching,
+        onSearch = { toggleSearch() },
+        drilled = !mode.isRoot,
+        searchArea = {
             if (searching && discover) {
                 SearchField(
                     text,
@@ -394,28 +388,21 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 ) { text = it }
                 SearchAssist(online, text) { text = it }
             }
-            ShortcutRow(
-                TILES.map { source ->
-                    val onTileClick = {
-                        when {
-                            source != "discover" && source != "history" && state.account == null -> account = true
-                            else -> {
-                                // 小分区同级页内切换、无转场、不产生导航历史；
-                                // 在搜索/播放列表下钻页点卡片则弹回分区根再切换
-                                online.onlineShow(source)
-                                if (!mode.isRoot) navigator.popToPartitionRoot("asmr")
-                            }
-                        }
-                    }
+        },
+        tiles = TILES.map { source ->
+            PartitionTile(
+                tile = { onClick ->
                     when (source) {
-                        "discover" -> discoverTile("发现", onTileClick)
-                        "marks" -> progressTile(onTileClick)
-                        "lists" -> listTile(onTileClick)
-                        else -> historyTile(onTileClick)
+                        "discover" -> discoverTile("发现", onClick)
+                        "marks" -> progressTile(onClick)
+                        "lists" -> listTile(onClick)
+                        else -> historyTile(onClick)
                     }
                 },
-                Modifier.collapsingHeader(collapse),
-            )
+                needsAccount = source != "discover" && source != "history",
+            ) { online.onlineShow(source) }
+        },
+        tabs = {
             if (source != "lists") when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
@@ -442,12 +429,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                         marksPagerState,
                         onReselect = scrollTop,
                     )
-                    else -> Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(
-                        Modifier.weight(1f),
-                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    else -> SonaTabStrip {
                         when (source) {
                             "playlist" -> {
                                 item { SonaTab("‹ 全部列表", false) { navigator.popTop() } }
@@ -458,36 +440,27 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                         }
                     }
                     }
-                    }
-        }
-    }, content = {
+        },
+    ) {
         if (discover) {
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            TabPager(pagerState) { page ->
                 val order = ORDERS[page].first
                 val pageKey = online.onlineKeyForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 val pagePaging = remember(pageKey, state.pagerEpoch) {
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 }
                     .collectAsLazyPagingItems()
-                Box(Modifier.fillMaxSize()) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == pagerState.currentPage)) {
-                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
-                    }
-                }
+                WorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
             }
         } else if (source == "marks") {
-            HorizontalPager(state = marksPagerState, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+            TabPager(marksPagerState) { page ->
                 val progress = PROGRESS[page].first
                 val pageKey = "marks|$progress"
                 val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForProgress(progress) }
                     .collectAsLazyPagingItems()
-                Box(Modifier.fillMaxSize()) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (page == marksPagerState.currentPage)) {
-                        WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
-                    }
-                }
+                WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
             }
         } else when {
             source == "lists" -> PlaylistList(online, navigator)
@@ -502,9 +475,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 },
             ) { listRef = it }
         }
-    })
     }
-    if (account) AccountSheet(online, "asmr") { account = false }
     if (filterSheet) FilterSheet(effectiveFilters, { next ->
         if (searching) updateSearch { s -> s.copy(filters = next) }
         else online.onlineFilter(filters = next)
