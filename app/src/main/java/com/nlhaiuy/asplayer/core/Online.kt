@@ -167,6 +167,15 @@ object OnlineTracks {
             }
         }
 
+    /** 文件树里的全部台本/说明（.txt），目录内按自然顺序，与本地详情同一节。 */
+    fun texts(nodes: List<OnlineNode>): List<OnlineNode.File> = nodes.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
+        .flatMap { node ->
+            when (node) {
+                is OnlineNode.Folder -> texts(node.children)
+                is OnlineNode.File -> if (Files.isDocument(node.title)) listOf(node) else emptyList()
+            }
+        }
+
     /** 把文件树整理成按目录分组的曲目，并按同名关联字幕。 */
     fun groups(work: OnlineWork, nodes: List<OnlineNode>, cover: String): List<OnlineGroup> {
         val result = ArrayList<OnlineGroup>()

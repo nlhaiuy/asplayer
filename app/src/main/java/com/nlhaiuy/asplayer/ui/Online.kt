@@ -745,6 +745,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val state by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
+    var document by remember(work.id) { mutableStateOf<com.nlhaiuy.asplayer.core.Extra?>(null) }
     val opened = remember(work.id) { mutableStateMapOf<String, Boolean>() }
     val detail = state.onlineDetails[work.id]
     val groups = detail?.groups
@@ -784,8 +785,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         ),
         actions = {
             AccountActions(online, work)
+        },
+        moreAction = {
             Box {
-                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
+                MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
                         { Text("在 ${PartitionNames.ASMR} 打开") },
@@ -832,6 +835,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             images = detail?.images.orEmpty(),
         ),
     ) {
+        // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方
+        textsGroup(detail?.texts.orEmpty(), opened) { document = it }
         when {
             detail?.error != null -> item {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
@@ -844,6 +849,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         key = group.path,
                         title = trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName })),
                     ) {
+                        val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
                         items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
@@ -853,13 +859,21 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
-                        TrackRow(
-                            title = track.title,
-                            subtitle = line.ifEmpty { null },
-                            state = trackStateOf(playing, finished),
-                            video = group.video,
-                            hasSubtitle = track.subtitleUri != null,
-                        ) { online.playOnline(work, group, index) }
+                        var menu by remember(track.uri) { mutableStateOf(false) }
+                        Box {
+                            TrackRow(
+                                title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
+                                subtitle = line.ifEmpty { null },
+                                state = trackStateOf(playing, finished),
+                                video = group.video,
+                                hasSubtitle = track.subtitleUri != null,
+                                number = index + 1,
+                                onLongClick = { menu = true },
+                            ) { online.playOnline(work, group, index) }
+                            DropdownMenu(menu, { menu = false }) {
+                                TrackQueueMenuItems(playback, track) { menu = false }
+                            }
+                        }
                     }
                     }
                 },
@@ -867,6 +881,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             )
         }
     }
+    document?.let { extra -> DocumentViewer(extra, { document = null }) { online.readOnlineText(extra.uri) } }
 }
 
 /**
@@ -975,7 +990,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
         } else {
             ActionPill(
                 if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                if (marks.favorite) "已标记" else "标记",
+                "标记",
                 marks.favorite,
             ) { online.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {

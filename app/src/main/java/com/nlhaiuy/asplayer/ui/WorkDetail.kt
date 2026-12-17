@@ -141,7 +141,8 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
  * @param link 标题行右侧的跳转（在网页打开）；没有就不显示
  * @param meta 标题下面的信息行
  * @param playEnabled 能否播放（详情还没回来或没有音频时为否）
- * @param actions 播放按钮下面一行的操作图标（收藏、标记、菜单等）
+ * @param actions 播放按钮下面一行的操作图标（收藏、标记等），靠左排
+ * @param moreAction 操作行最右边的“更多”，与左侧操作之间留空
  * @param people 社团、声优，以及只有一部作品的系列
  * @param series 系列作品一栏（作品资料里有系列才有）
  * @param editions 其他语言版本
@@ -163,6 +164,7 @@ internal fun WorkDetailPage(
     meta: DetailMeta = DetailMeta(),
     playEnabled: Boolean = true,
     actions: @Composable () -> Unit = {},
+    moreAction: (@Composable () -> Unit)? = null,
     people: List<DetailChip> = emptyList(),
     series: @Composable () -> Unit = {},
     editions: List<DetailChip> = emptyList(),
@@ -196,11 +198,19 @@ internal fun WorkDetailPage(
                 }
                 DetailMetaRow(meta)
                 DetailPlayButton(enabled = playEnabled, onClick = onPlay)
-                FlowRow(
+                Row(
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) { actions() }
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FlowRow(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) { actions() }
+                    moreAction?.invoke()
+                }
                 DetailChipsSection("社团 | 声优", people)
                 series()
                 DetailChipsSection("其他语言", editions)

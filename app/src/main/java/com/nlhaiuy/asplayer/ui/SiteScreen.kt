@@ -376,11 +376,13 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             val fav = browse.isFavorite(post)
             ActionPill(
                 if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                if (fav) "已收藏" else "收藏",
+                "收藏",
                 fav,
             ) { browse.toggleFavorite(post) }
+        },
+        moreAction = {
             Box {
-                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
+                MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
                     detail?.downloadUrl?.let { link ->
@@ -425,19 +427,30 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
 
 @Composable
 private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
-    TrackRow(
-        title = chapter.title,
-        subtitle = null,
-        state = TrackState.Normal,
-        leading = {
-            Text(
-                TextRules.time(chapter.startSeconds * 1000L),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.primary,
+    var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
+    Box {
+        TrackRow(
+            title = chapter.title,
+            subtitle = null,
+            state = TrackState.Normal,
+            leading = {
+                Text(
+                    TextRules.time(chapter.startSeconds * 1000L),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
+            onLongClick = { menu = true },
+            onClick = onClick,
+        )
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(
+                { Text("从此处播放") },
+                { menu = false; onClick() },
+                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
             )
-        },
-        onClick = onClick,
-    )
+        }
+    }
 }
 
 /**
