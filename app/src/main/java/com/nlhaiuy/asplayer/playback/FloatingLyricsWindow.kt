@@ -308,7 +308,7 @@ private class OutlinedTextView(context: Context) : TextView(context) {
         p.style = Paint.Style.STROKE
         p.strokeWidth = textSize / 10f
         p.strokeJoin = Paint.Join.ROUND
-        super.setTextColor(0xCC000000.toInt())
+        super.setTextColor(0x99000000.toInt())
         super.onDraw(canvas)
         p.style = Paint.Style.FILL
         super.setTextColor(fillColor)
