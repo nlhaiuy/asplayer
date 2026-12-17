@@ -546,7 +546,7 @@ private fun SourceExpanded(
                     .padding(start = 12.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Text(label, style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall))
             }
         }
     }
