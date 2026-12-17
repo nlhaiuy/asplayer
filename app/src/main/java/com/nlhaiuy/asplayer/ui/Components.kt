@@ -567,10 +567,10 @@ internal fun Header(
     sourceHoveredState: androidx.compose.runtime.MutableState<Int?>? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
-    var ownExpanded by remember { mutableStateOf(false) }
-    var ownHovered by remember { mutableStateOf<Int?>(null) }
-    var sourceExpanded by sourceExpandedState ?: remember { mutableStateOf(ownExpanded) }
-    var sourceHovered by sourceHoveredState ?: remember { mutableStateOf(ownHovered) }
+    val expandedState = sourceExpandedState ?: remember { mutableStateOf(false) }
+    val hoveredState = sourceHoveredState ?: remember { mutableStateOf<Int?>(null) }
+    var sourceExpanded by expandedState
+    var sourceHovered by hoveredState
     if (sourceExpanded) {
         androidx.navigationevent.compose.NavigationBackHandler(
             state = androidx.navigationevent.compose.rememberNavigationEventState(
