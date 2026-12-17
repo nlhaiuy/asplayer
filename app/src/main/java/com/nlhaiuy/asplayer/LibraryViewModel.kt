@@ -29,6 +29,7 @@ import com.nlhaiuy.asplayer.data.Settings
 import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.Storage
 import com.nlhaiuy.asplayer.data.WorkInfoRepository
+import com.nlhaiuy.asplayer.data.scanNeedsWarning
 import com.nlhaiuy.asplayer.playback.AudioCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -262,16 +263,17 @@ class LibraryViewModel(
                     scanAgain = false
                     val target = state.roots
                     val previous = library.snapshot.value
-                    val result = withContext(Dispatchers.IO) { library.scan(target, previous) }
+                    val scan = withContext(Dispatchers.IO) { library.scan(target, previous) }
+                    val result = scan.snapshot
                     if (target != state.roots) {
                         scanAgain = true
                         continue
                     }
-                    // 扫不到任何文件多半是权限被收回或路径失效：不把空结果写进 Room
-                    // 清空本地库，保留现有数据并提示重选文件夹/重试扫描。
-                    if (target.isNotEmpty() && result.tracks.isEmpty()) {
+                    // 只有文件夹读不了（权限被收回或路径失效）且一首没扫到才提示，
+                    // 且不把空结果写进 Room 清空本地库；能读但没有音频就安静显示空状态。
+                    if (scanNeedsWarning(scan.inaccessible, result.tracks.size)) {
                         scanOk = false
-                        setMessage("扫描不到音频文件，请检查文件夹权限，或重新选择文件夹后在设置中重新扫描")
+                        setMessage("文件夹无法访问，可能是权限被收回或路径失效，请重新选择文件夹")
                         continue
                     }
                     if (result != library.snapshot.value) {

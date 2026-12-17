@@ -218,7 +218,7 @@ class LibraryRepository(
     }
 
     /** 扫描根目录；须在后台线程调用。 */
-    fun scan(roots: Collection<String>, previous: Snapshot): Snapshot =
+    fun scan(roots: Collection<String>, previous: Snapshot): ScanResult =
         scanner.scan(context, roots, previous)
 
     fun readText(uri: String): String? = scanner.readText(context, uri)
