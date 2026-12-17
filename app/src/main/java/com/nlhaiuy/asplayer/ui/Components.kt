@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -421,105 +420,7 @@ internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator:
     }
 }
 
-private val SourceItemHeight = 64.dp
-
-/**
- * 左上角分区名：点一下在原地直接展开其他分区（不弹出），再点收起；
- * 按住往下滑也展开，手指移到哪一项就高亮哪一项（带震动），松手切到那一项，滑回标题松手不切换。
- * 展开列表由 [Header] 渲染在标题行下方，把下面的内容往下推。
- */
-@Composable
-private fun SourceTitle(
-    title: String,
-    online: com.nlhaiuy.asplayer.OnlineViewModel,
-    navigator: Navigator,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onHover: (Int?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val state by online.uiState.collectAsStateWithLifecycle()
-    val others = SOURCES.filter { it.first != state.currentSource }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val itemPx = with(density) { SourceItemHeight.toPx() }
-    val headerPx = with(density) { 64.dp.toPx() }
-    var hovered by remember { mutableStateOf<Int?>(null) }
-    var lastY by remember { mutableFloatStateOf(0f) }
-    var heading by remember { mutableFloatStateOf(0f) }
-    val leadPx = itemPx * 0.35f
-    fun track(y: Float) {
-        if (kotlin.math.abs(y - lastY) > 0.5f) heading = if (y > lastY) 1f else -1f
-        lastY = y
-        val idx = kotlin.math.floor((y + heading * leadPx - headerPx) / itemPx).toInt()
-            .takeIf { it in others.indices }
-        if (idx != hovered) {
-            hovered = idx
-            onHover(idx)
-            if (idx != null) haptic.performHapticFeedback(
-                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-            )
-        }
-    }
-    Box(
-        modifier.fillMaxHeight()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable { onExpandedChange(!expanded) },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(
-                Icons.Rounded.UnfoldMore,
-                if (expanded) "收起分区" else "切换音声库",
-                Modifier.padding(start = 4.dp).size(22.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
-}
-
-/** 展开的其他分区：文字与分区名左对齐，点一项切换并收起；滑动时高亮手指指着的那项。 */
-@Composable
-private fun SourceExpanded(
-    online: com.nlhaiuy.asplayer.OnlineViewModel,
-    navigator: Navigator,
-    hovered: Int?,
-    onDone: () -> Unit,
-) {
-    val state by online.uiState.collectAsStateWithLifecycle()
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-    Column(Modifier.fillMaxWidth()) {
-        SOURCES.filter { it.first != state.currentSource }.forEachIndexed { index, (key, label) ->
-            Row(
-                Modifier.fillMaxWidth().height(SourceItemHeight)
-                    .padding(horizontal = 12.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                    .then(
-                        if (index == hovered) {
-                            Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable { onDone(); selectSource(online, navigator, key) }
-                    .padding(start = 12.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(label, style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall))
-            }
-        }
-    }
-    }
-}
-
-/** 顶部色块：状态栏、标题行以及可选的附加内容。 */
+/** 顶部色块：状态栏、标题行以及可选的附加内容。有 [sources] 时左边是分区名，点开和按住下滑切分区（见 [SourceMenuState]）。 */
 @Composable
 internal fun Header(
     title: String,
@@ -529,144 +430,47 @@ internal fun Header(
     sources: com.nlhaiuy.asplayer.OnlineViewModel? = null,
     navigator: Navigator? = null,
     collapse: CollapsingHeaderState? = null,
-    sourceExpandedState: androidx.compose.runtime.MutableState<Boolean>? = null,
-    sourceHoveredState: androidx.compose.runtime.MutableState<Int?>? = null,
+    menu: SourceMenuState? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val expandedState = sourceExpandedState ?: remember { mutableStateOf(false) }
-    val hoveredState = sourceHoveredState ?: remember { mutableStateOf<Int?>(null) }
-    var sourceExpanded by expandedState
-    var sourceHovered by hoveredState
-    if (sourceExpanded) {
-        androidx.navigationevent.compose.NavigationBackHandler(
-            state = androidx.navigationevent.compose.rememberNavigationEventState(
-                androidx.navigationevent.NavigationEventInfo.None,
-            ),
-            isBackEnabled = true,
-            onBackCompleted = { sourceExpanded = false },
-        )
-    }
+    val sourceMenu = if (sources != null) menu ?: remember { SourceMenuState() } else null
     // 展开时顶栏（含状态栏区域）与展开区同底色，整片一体；收起恢复
     val headerColor by androidx.compose.animation.animateColorAsState(
-        if (sourceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+        if (sourceMenu?.expanded == true) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surface,
         label = "headerColor",
     )
     Surface {
-      Box {
-        if (sources != null) {
-            val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars
-                .asPaddingValues().calculateTopPadding()
-            Box(Modifier.fillMaxWidth().height(statusTop + 64.dp).background(headerColor))
-        }
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            val rowHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val rowDensity = androidx.compose.ui.platform.LocalDensity.current
-            Row(
-                Modifier.fillMaxWidth().height(64.dp)
-                    .then(
-                        if (sources == null) Modifier else Modifier.pointerInput(sources) {
-                            val slop = viewConfiguration.touchSlop
-                            val itemPx = with(rowDensity) { SourceItemHeight.toPx() }
-                            val headerPx = with(rowDensity) { 64.dp.toPx() }
-                            while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
-                                val down = awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
-                                )
-                                val others = SOURCES.filter {
-                                    it.first != sources.uiState.value.currentSource
-                                }
-                                var dragging = false
-                                var hovered: Int? = null
-                                var lastY = down.position.y
-                                var heading = 1f
-                                while (true) {
-                                    val event = awaitPointerEvent(
-                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
-                                    )
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        if (dragging) {
-                                            change.consume()
-                                            hovered?.let {
-                                                rowHaptic.performHapticFeedback(
-                                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                                )
-                                                selectSource(sources, navigator!!, others[it].first)
-                                            }
-                                            sourceExpanded = false
-                                            sourceHovered = null
-                                        }
-                                        break
-                                    }
-                                    if (!dragging && change.position.y - down.position.y > slop) {
-                                        dragging = true
-                                        sourceExpanded = true
-                                        lastY = change.position.y
-                                    }
-                                    if (dragging) {
-                                        change.consume()
-                                        val y = change.position.y
-                                        if (kotlin.math.abs(y - lastY) > 0.5f) {
-                                            heading = if (y > lastY) 1f else -1f
-                                        }
-                                        lastY = y
-                                        val idx = kotlin.math.floor(
-                                            (y + heading * itemPx * 0.35f - headerPx) / itemPx,
-                                        ).toInt().takeIf { it in others.indices }
-                                        if (idx != hovered) {
-                                            hovered = idx
-                                            sourceHovered = idx
-                                            if (idx != null) rowHaptic.performHapticFeedback(
-                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                    )
-                    .padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                if (sources == null) {
-                    Text(
-                        title,
-                        Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
-                        style = titleStyle ?: MaterialTheme.typography.headlineSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else {
-                    SourceTitle(title, sources, navigator!!, sourceExpanded, { sourceExpanded = it }, { sourceHovered = it }, Modifier.weight(1f))
+        Box {
+            if (sourceMenu != null) {
+                val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars
+                    .asPaddingValues().calculateTopPadding()
+                Box(Modifier.fillMaxWidth().height(statusTop + HeaderBarHeight).background(headerColor))
+            }
+            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                Row(
+                    Modifier.fillMaxWidth().height(HeaderBarHeight)
+                        .then(if (sourceMenu == null) Modifier else Modifier.sourceMenuGesture(sourceMenu, sources!!, navigator!!))
+                        .padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                    if (sourceMenu == null) {
+                        Text(
+                            title,
+                            Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
+                            style = titleStyle ?: MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        SourceTitle(title, sourceMenu.expanded, { sourceMenu.expanded = !sourceMenu.expanded; sourceMenu.hovered = null }, Modifier.weight(1f))
+                    }
+                    actions()
                 }
-                actions()
-            }
-            Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
-        }
-        // 覆盖展开：不占布局高度，下面内容不动；点展开区外收起
-        if (sources != null && sourceExpanded) {
-            Box(
-                Modifier.fillMaxWidth().height(2000.dp).statusBarsPadding().padding(top = 64.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { sourceExpanded = false },
-            )
-        }
-        if (sources != null) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = sourceExpanded,
-                enter = androidx.compose.animation.expandVertically(),
-                exit = androidx.compose.animation.shrinkVertically(),
-                modifier = Modifier.statusBarsPadding().padding(top = 64.dp),
-            ) {
-                SourceExpanded(sources, navigator!!, sourceHovered) { sourceExpanded = false }
+                Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
             }
         }
-      }
     }
 }
 
@@ -1346,8 +1150,6 @@ internal fun HeaderActions(
     onSettings: () -> Unit,
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
-    onSourceExpanded: (Boolean) -> Unit = {},
-    onSourceHover: (Int?) -> Unit = {},
     onAccount: () -> Unit,
 ) {
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
