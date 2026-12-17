@@ -1419,14 +1419,16 @@ internal fun WorkLazyGrid(
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
+    // 额外底部空白（像素）：内容不满屏时补出可滚动距离，如本地继续收听上滑收起后停住
+    extraBottomPx: Int = 0,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
     if (onRefresh != null) {
         RubberBandPullToRefreshBox(refreshing, onRefresh, modifier.fillMaxSize()) { overscroll ->
-            WorkGrid(state, Modifier, overscroll, content)
+            WorkGrid(state, Modifier, overscroll, extraBottomPx, content)
         }
     } else {
-        WorkGrid(state, modifier, overscrollEffect, content)
+        WorkGrid(state, modifier, overscrollEffect, extraBottomPx, content)
     }
 }
 
@@ -1435,16 +1437,21 @@ private fun WorkGrid(
     state: androidx.compose.foundation.lazy.grid.LazyGridState,
     modifier: Modifier = Modifier,
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
+    extraBottomPx: Int = 0,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
     val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    // 下拉刷新的列表内容再少也要能滚一点，否则拿不到下拉量；额外空白加在填充之后，
+    // 否则会被填充量抵消（见 rememberPullFillPadding），补不出可滚动距离
+    val padding = if (overscrollEffect != null) rememberPullFillPadding(state, basePadding) else basePadding
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
         state = state,
         overscrollEffect = overscrollEffect,
         modifier = modifier.fillMaxSize(),
-        // 下拉刷新的列表内容再少也要能滚一点，否则拿不到下拉量
-        contentPadding = if (overscrollEffect != null) rememberPullFillPadding(state, basePadding) else basePadding,
+        contentPadding = if (extraBottomPx > 0) padding.plusBottom(with(density) { extraBottomPx.toDp() }, direction) else padding,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
@@ -1476,6 +1483,21 @@ internal fun pullFillExtraPx(
     if (totalItems == 0 || visibleItems < totalItems) return 0
     return (viewportPx - baseBottomPx - contentEndPx).coerceAtLeast(0) + slackPx
 }
+
+/**
+ * 内容是否一屏装得下（全部条目可见且内容末端没超出视口去掉底部内边距的范围）。
+ * 本地作品页用它决定要不要给继续收听补可滚动距离：装得下时上滑才能把这一栏
+ * 滑上去停住，而不是被底端橡皮筋弹回来；装不下时本来就能滚，不补。
+ */
+internal fun contentFitsViewport(
+    totalItems: Int,
+    visibleItems: Int,
+    contentEndPx: Int,
+    viewportPx: Int,
+    baseBottomPx: Int,
+): Boolean =
+    totalItems > 0 && visibleItems >= totalItems && contentEndPx + baseBottomPx <= viewportPx
+
 
 private fun PaddingValues.plusBottom(extra: androidx.compose.ui.unit.Dp, direction: androidx.compose.ui.unit.LayoutDirection) =
     PaddingValues.Absolute(

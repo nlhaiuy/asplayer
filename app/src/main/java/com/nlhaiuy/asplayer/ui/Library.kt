@@ -68,6 +68,9 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -427,6 +430,28 @@ private fun WorkGrid(
 ) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    // 继续收听上滑收起后停住：内容不满屏时网格本来滚不动，上滑量全被底端橡皮筋
+    // 吃掉、松手弹回。给底部补一段等于继续收听高度的空白，网格就能正好把这一栏
+    // 滑出顶部并停住，下拉再回来；内容装不下时本来就能滚，不补。
+    // 是否装得下只在网格停在顶部时判定并锁存：滑上去后条目不再全部可见，
+    // 若实时重判会把空白撤掉、位置被钳回。作品数或继续收听有无变化时重新判定。
+    var recentHeightPx by remember { mutableIntStateOf(0) }
+    var shortContent by remember(works.size, recent.isNotEmpty()) { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bottomInset = LocalBottomInset.current
+    LaunchedEffect(gridState, density, bottomInset) {
+        val baseBottomPx = with(density) { (bottomInset + 16.dp).roundToPx() }
+        snapshotFlow { gridState.layoutInfo }.collect { info ->
+            if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+                val items = info.visibleItemsInfo
+                shortContent = contentFitsViewport(
+                    info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset.y + it.size.height } ?: 0,
+                    info.viewportSize.height, baseBottomPx,
+                )
+            }
+        }
+    }
     WorksGrid(
         state = gridState,
         count = works.size,
@@ -436,22 +461,27 @@ private fun WorkGrid(
         onRefresh = onRefresh,
         load = WorksGridLoad(refreshing = refreshing),
         onList = onGrid,
+        extraBottomPx = if (shortContent && recent.isNotEmpty()) recentHeightPx else 0,
         header = {
             if (recent.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                     Column {
-                        SectionTitle("继续收听")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(recent, key = { it.key }) { item ->
-                                Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
-                                    Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
-                                    Text(
-                                        item.title,
-                                        Modifier.padding(top = 4.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                        // 只量继续收听这一段（标题加横行）：补的空白等于它，上滑正好
+                        // 把它滑出顶部、全部作品停在它原来的位置
+                        Column(Modifier.onSizeChanged { recentHeightPx = it.height }) {
+                            SectionTitle("继续收听")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(recent, key = { it.key }) { item ->
+                                    Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
+                                        Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
+                                        Text(
+                                            item.title,
+                                            Modifier.padding(top = 4.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
