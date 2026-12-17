@@ -6,6 +6,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.Asmr18
 import com.nlhaiuy.asplayer.core.Japanese
@@ -308,6 +309,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         }
     }
     var filterSheet by remember { mutableStateOf(false) }
+    var createListSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
     // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
     val listKey = when (source) {
@@ -403,7 +405,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             ) { online.onlineShow(source) }
         },
         tabs = {
-            if (source != "lists") when (source) {
+            if (source == "lists") SonaTabStrip {
+                item { SonaTab("＋ 新建列表", false) { createListSheet = true } }
+            } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
                     val on = effectiveSubtitle
@@ -463,7 +467,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
             }
         } else when {
-            source == "lists" -> PlaylistList(online, navigator)
+            source == "lists" -> PlaylistList(online, navigator, collapse) { listRef = it }
             else -> WorkGrid(
                 online, navigator, listKey, paging, collapse,
                 when (source) {
@@ -481,6 +485,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         else online.onlineFilter(filters = next)
     }) { filterSheet = false }
     if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }
+    if (createListSheet) CreatePlaylistSheet(online) { createListSheet = false }
 }
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
@@ -1028,66 +1033,63 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
 }
 
 @Composable
-private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
+private fun PlaylistList(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    collapse: CollapsingHeaderState,
+    onListRef: (androidx.compose.foundation.gestures.ScrollableState) -> Unit,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    var name by remember { mutableStateOf("") }
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     val lists = state.playlists
-    when {
-        lists == null && state.playlistsError != null -> Column(
-            Modifier.fillMaxWidth().padding(top = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Hint(state.playlistsError.orEmpty())
-            RetryButton(online::loadPlaylists)
-        }
-        lists == null -> Unit
-        else -> LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
-        ) {
-            items(lists, key = { it.id }) { list ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .clickable { online.selectPlaylist(list); navigator.pushOnlinePlaylist(list.id, list.label) }
-                        .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    LaunchedEffect(listState) { onListRef(listState) }
+    // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
+    // 空/错误/加载占满整页也能下拉；下拉 force 绕过 5 分钟缓存真拉一次
+    PullListPage(
+        listState, collapse, state.playlistsRefreshing,
+        onRefresh = { online.loadPlaylists(force = true) },
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+        emptyContent = when {
+            lists == null && state.playlistsError != null -> ({
+                Hint(state.playlistsError.orEmpty())
+                RetryButton { online.loadPlaylists(force = true) }
+            })
+            lists == null -> ({ Hint("正在加载…") })
+            lists.isEmpty() -> ({ Hint("还没有播放列表，点上方“新建列表”创建一个") })
+            else -> null
+        },
+    ) {
+        items(lists.orEmpty(), key = { it.id }) { list ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .clickable { online.selectPlaylist(list); navigator.pushOnlinePlaylist(list.id, list.label) }
+                    .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val coverId = if (list.system) null else state.playlistCovers[list.id]
+                if (coverId != null) {
+                    Cover(online.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
+                } else Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                    Alignment.Center,
                 ) {
-                    val coverId = if (list.system) null else state.playlistCovers[list.id]
-                    if (coverId != null) {
-                        Cover(online.cover(coverId), Modifier.size(48.dp), corner = 16.dp)
-                    } else Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
-                        Alignment.Center,
-                    ) {
-                        Icon(
-                            when (list.name) {
-                                "__SYS_PLAYLIST_MARKED" -> Icons.Rounded.Bookmark
-                                "__SYS_PLAYLIST_LIKED" -> Icons.Rounded.Favorite
-                                else -> Icons.Rounded.PlaylistAdd
-                            },
-                            null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (!list.system) IconButton({ delete = list }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, "删除列表") }
+                    Icon(
+                        when (list.name) {
+                            "__SYS_PLAYLIST_MARKED" -> Icons.Rounded.Bookmark
+                            "__SYS_PLAYLIST_LIKED" -> Icons.Rounded.Favorite
+                            else -> Icons.Rounded.PlaylistAdd
+                        },
+                        null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                 }
-            }
-            item {
-                OutlinedTextField(
-                    name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
-                    label = { Text("新建播放列表") },
-                    trailingIcon = {
-                        IconButton({ online.createPlaylist(name, null); name = "" }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
-                            Icon(Icons.Rounded.Add, "创建")
-                        }
-                    },
-                )
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!list.system) IconButton({ delete = list }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, "删除列表") }
             }
         }
     }
@@ -1098,6 +1100,24 @@ private fun PlaylistList(online: OnlineViewModel, navigator: Navigator) {
             text = { Text("列表里的作品不会被删除。") },
             confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text("删除") } },
             dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text("取消") } },
+        )
+    }
+}
+
+/** 新建播放列表：页签行按钮打开的底部弹窗（共用 Sheet 壳），创建后列表自动刷新。 */
+@Composable
+private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    Sheet("新建播放列表", onDismiss) {
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("列表名") },
+            trailingIcon = {
+                IconButton(
+                    { online.createPlaylist(name, null); onDismiss() },
+                    IconButtonDefaults.shapes(), enabled = name.isNotBlank(),
+                ) { Icon(Icons.Rounded.Add, "创建") }
+            },
         )
     }
 }

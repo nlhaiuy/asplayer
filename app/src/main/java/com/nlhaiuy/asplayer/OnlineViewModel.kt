@@ -84,6 +84,8 @@ data class OnlineUiState(
     val onlineCatalog: List<CatalogItem>? = null,
     val playlists: List<OnlinePlaylist>? = null,
     val playlistsError: String? = null,
+    /** 播放列表正在拉取（下拉刷新指示器与加载状态共用）。 */
+    val playlistsRefreshing: Boolean = false,
     /** 列表封面：列表编号 → 封面作品的站内编号。 */
     val playlistCovers: Map<String, Long> = emptyMap(),
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
@@ -572,12 +574,12 @@ class OnlineViewModel(
         }
     }
 
-    fun loadPlaylists() {
+    fun loadPlaylists(force: Boolean = false) {
         // 在途合并 + 5 分钟缓存：进列表页的多个入口不再重复发 get-playlists；
-        // 增删改后 playlists 置 null，缓存自然失效
+        // 增删改后 playlists 置 null，缓存自然失效。下拉刷新 force 绕过缓存真拉一次
         if (playlistsJob?.isActive == true) return
-        if (state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
-        update { it.copy(playlistsError = null) }
+        if (!force && state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
+        update { it.copy(playlistsError = null, playlistsRefreshing = true) }
         playlistsJob = viewModelScope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { onlineRepo.client.playlists() }
@@ -606,6 +608,8 @@ class OnlineViewModel(
                 throw e
             } catch (e: Exception) {
                 update { it.copy(playlistsError = e.message ?: "加载失败") }
+            } finally {
+                update { it.copy(playlistsRefreshing = false) }
             }
         }
     }
