@@ -522,6 +522,13 @@ private fun SourceExpanded(
     onDone: () -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp,
+    ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         SOURCES.filter { it.first != state.currentSource }.forEachIndexed { index, (key, label) ->
             Row(
@@ -543,6 +550,7 @@ private fun SourceExpanded(
             }
         }
     }
+    }
 }
 
 /** 顶部色块：状态栏、标题行以及可选的附加内容。 */
@@ -559,7 +567,17 @@ internal fun Header(
 ) {
     var sourceExpanded by remember { mutableStateOf(false) }
     var sourceHovered by remember { mutableStateOf<Int?>(null) }
+    if (sourceExpanded) {
+        androidx.navigationevent.compose.NavigationBackHandler(
+            state = androidx.navigationevent.compose.rememberNavigationEventState(
+                androidx.navigationevent.NavigationEventInfo.None,
+            ),
+            isBackEnabled = true,
+            onBackCompleted = { sourceExpanded = false },
+        )
+    }
     Surface {
+      Box {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
@@ -579,17 +597,29 @@ internal fun Header(
                 }
                 actions()
             }
-            if (sources != null) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = sourceExpanded,
-                    enter = androidx.compose.animation.expandVertically(),
-                    exit = androidx.compose.animation.shrinkVertically(),
-                ) {
-                    SourceExpanded(sources, navigator!!, sourceHovered) { sourceExpanded = false }
-                }
-            }
             Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
         }
+        // 覆盖展开：不占布局高度，下面内容不动；点展开区外收起
+        if (sources != null && sourceExpanded) {
+            Box(
+                Modifier.fillMaxWidth().height(2000.dp).statusBarsPadding().padding(top = 64.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { sourceExpanded = false },
+            )
+        }
+        if (sources != null) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = sourceExpanded,
+                enter = androidx.compose.animation.expandVertically(),
+                exit = androidx.compose.animation.shrinkVertically(),
+                modifier = Modifier.statusBarsPadding().padding(top = 64.dp),
+            ) {
+                SourceExpanded(sources, navigator!!, sourceHovered) { sourceExpanded = false }
+            }
+        }
+      }
     }
 }
 
