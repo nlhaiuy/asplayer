@@ -563,10 +563,14 @@ internal fun Header(
     sources: com.nlhaiuy.asplayer.OnlineViewModel? = null,
     navigator: Navigator? = null,
     collapse: CollapsingHeaderState? = null,
+    sourceExpandedState: androidx.compose.runtime.MutableState<Boolean>? = null,
+    sourceHoveredState: androidx.compose.runtime.MutableState<Int?>? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
-    var sourceExpanded by remember { mutableStateOf(false) }
-    var sourceHovered by remember { mutableStateOf<Int?>(null) }
+    var ownExpanded by remember { mutableStateOf(false) }
+    var ownHovered by remember { mutableStateOf<Int?>(null) }
+    var sourceExpanded by sourceExpandedState ?: remember { mutableStateOf(ownExpanded) }
+    var sourceHovered by sourceHoveredState ?: remember { mutableStateOf(ownHovered) }
     if (sourceExpanded) {
         androidx.navigationevent.compose.NavigationBackHandler(
             state = androidx.navigationevent.compose.rememberNavigationEventState(
@@ -1273,79 +1277,80 @@ internal fun <T> ConnectedTabs(
 }
 
 /**
- * 右上角的账号按钮：点一下打开账号面板；按住往下拉，图标跟着手指走，
- * 拉到一定距离立刻切到下一个在线站点（不用等松手），新页面的图标从上方滑回原位。
- * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
+ * 右上角的账号按钮：点一下打开账号面板；按住往下滑展开分区菜单滑动选择（与标题行同一套），
+ * 不再下拉换站点。
  */
-internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, onClick: () -> Unit) =
-    customItem(
-        buttonGroupContent = {
-            val state by online.uiState.collectAsStateWithLifecycle()
-            val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val maxPx = with(density) { 40.dp.toPx() }
-            val triggerPx = with(density) { 28.dp.toPx() }
-            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-            var dragged by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-            var dragging by remember { mutableStateOf(false) }
-            // 刚切过来的页面：图标先在上方，随后弹下来
-            var entered by remember { mutableStateOf(!online.switchEnter) }
-            LaunchedEffect(Unit) {
-                online.switchEnter = false
-                entered = true
-            }
-            val offset by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = when {
-                    !entered -> -maxPx
-                    dragging -> dragged
-                    else -> 0f
-                },
-                animationSpec = if (dragging) androidx.compose.animation.core.snap()
-                else androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 300f),
-                label = "accountPull",
-            )
-            IconButton(
-                onClick,
-                IconButtonDefaults.shapes(),
-                Modifier.animateWidth(source).pointerInput(Unit) {
-                    var fired = false
-                    detectVerticalDragGestures(
-                        onDragStart = { dragging = true; dragged = 0f; fired = false },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                    ) { change, dy ->
-                        change.consume()
-                        // 越拉越费劲：手指走得多，图标走得少
-                        val resist = 1f - (dragged / maxPx).coerceIn(0f, 1f) * 0.6f
-                        dragged = (dragged + dy * resist).coerceIn(0f, maxPx)
-                        if (!fired && dragged >= triggerPx) {
-                            fired = true
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            navigator.showTop(online.switchToNextWebsite())
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    navigator: Navigator,
+    onSourceExpanded: (Boolean) -> Unit,
+    onSourceHover: (Int?) -> Unit,
+    onClick: () -> Unit,
+) = customItem(
+    buttonGroupContent = {
+        val state by online.uiState.collectAsStateWithLifecycle()
+        val others = SOURCES.filter { it.first != state.currentSource }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val itemPx = with(density) { SourceItemHeight.toPx() }
+        // 账号按钮在 64dp 标题行里居中，展开项从标题行下方开始
+        val itemsTopPx = with(density) { 56.dp.toPx() }
+        var hovered by remember { mutableStateOf<Int?>(null) }
+        IconButton(
+            onClick,
+            IconButtonDefaults.shapes(),
+            Modifier.pointerInput(others) {
+                val slop = viewConfiguration.touchSlop
+                while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (dragging) {
+                                change.consume()
+                                hovered?.let {
+                                    haptic.performHapticFeedback(
+                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                    )
+                                    selectSource(online, navigator, others[it].first)
+                                }
+                                onSourceExpanded(false)
+                                hovered = null
+                                onSourceHover(null)
+                            }
+                            break
+                        }
+                        if (!dragging && change.position.y - down.position.y > slop) {
+                            dragging = true
+                            onSourceExpanded(true)
+                        }
+                        if (dragging) {
+                            change.consume()
+                            val idx = kotlin.math.floor((change.position.y - itemsTopPx) / itemPx).toInt()
+                                .takeIf { it in others.indices }
+                            if (idx != hovered) {
+                                hovered = idx
+                                onSourceHover(idx)
+                                if (idx != null) haptic.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+                                )
+                            }
                         }
                     }
-                },
-                interactionSource = source,
-            ) {
-                Box(
-                    Modifier.graphicsLayer {
-                        translationY = offset
-                        val pull = offset.coerceAtLeast(0f) / maxPx
-                        alpha = 1f - pull * 0.4f
-                        scaleX = 1f + pull * 0.2f
-                        scaleY = scaleX
-                    },
-                ) {
-                    Icon(
-                        Icons.Outlined.AccountCircle,
-                        if (state.account == null) "登录" else "账号",
-                        tint = if (state.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                    )
                 }
-            }
-        },
-        menuContent = {},
-    )
+            },
+        ) {
+            Icon(
+                Icons.Outlined.AccountCircle,
+                if (state.account == null) "登录" else "账号",
+                tint = if (state.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+            )
+        }
+    },
+    menuContent = {},
+)
 
 /**
  * 列表页头部右侧操作（音声库/在线/站点共用）：后台忙碌指示 + 搜索/设置/账号按钮组。
@@ -1360,6 +1365,8 @@ internal fun HeaderActions(
     onSettings: () -> Unit,
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
+    onSourceExpanded: (Boolean) -> Unit = {},
+    onSourceHover: (Int?) -> Unit = {},
     onAccount: () -> Unit,
 ) {
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
@@ -1368,6 +1375,7 @@ internal fun HeaderActions(
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
         }
         iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+        accountItem(online, navigator, onSourceExpanded, onSourceHover, onAccount)
     }
 }
 

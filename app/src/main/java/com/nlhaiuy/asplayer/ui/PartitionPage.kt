@@ -78,6 +78,8 @@ internal fun PartitionPage(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var account by remember { mutableStateOf(false) }
+    val sourceExpanded = remember { mutableStateOf(false) }
+    val sourceHovered = remember { mutableStateOf<Int?>(null) }
     if (account) AccountSheet(online, partitionKey) { account = false }
     Box(modifier.fillMaxSize()) {
         CollapsingListPage(collapse, list, header = {
@@ -85,6 +87,8 @@ internal fun PartitionPage(
                 sourceLabel(partitionKey),
                 sources = online,
                 navigator = navigator,
+                sourceExpandedState = sourceExpanded,
+                sourceHoveredState = sourceHovered,
                 actions = {
                     HeaderActions(
                         busy = busy,
@@ -93,6 +97,8 @@ internal fun PartitionPage(
                         onSettings = onSettings,
                         online = online,
                         navigator = navigator,
+                        onSourceExpanded = { sourceExpanded.value = it },
+                        onSourceHover = { sourceHovered.value = it },
                     ) { account = true }
                 },
             ) {
