@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
@@ -267,7 +268,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         if (!reorderableState.isAnyItemDragging) arrangedRows = null
     }
     // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 64、横向 inset 8、行距 4、
-    // 圆角 16、封面 48、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
+    // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
     // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
         title = "播放队列 ${queue.size}",
@@ -275,23 +276,27 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         scrollable = false,
         headerActions = {
             val state = playbackState.playerState
-            IconButton(playback::toggleShuffle, IconButtonDefaults.shapes()) {
-                Icon(
+            // 随机、循环做成连接式按钮组：开启的那个整块底色
+            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                ConnectedIconToggleButton(
                     Icons.Rounded.Shuffle,
                     if (state.shuffle) "关闭随机播放" else "随机播放",
-                    tint = if (state.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    checked = state.shuffle,
+                    index = 0,
+                    lastIndex = 1,
+                    onClick = playback::toggleShuffle,
                 )
-            }
-            IconButton(playback::cycleRepeat, IconButtonDefaults.shapes()) {
-                Icon(
+                ConnectedIconToggleButton(
                     if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     when (state.repeatMode) {
                         Player.REPEAT_MODE_ONE -> "单曲循环"
                         Player.REPEAT_MODE_ALL -> "列表循环"
                         else -> "循环关闭"
                     },
-                    tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outline,
+                    checked = state.repeatMode != Player.REPEAT_MODE_OFF,
+                    index = 1,
+                    lastIndex = 1,
+                    onClick = playback::cycleRepeat,
                 )
             }
         },
@@ -325,8 +330,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Cover(library.coverOf(uri), Modifier.size(48.dp), corner = 12.dp)
-                        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+                        Column(Modifier.weight(1f).padding(start = 8.dp, end = 12.dp)) {
                             Text(
                                 track?.title ?: "未知曲目",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),

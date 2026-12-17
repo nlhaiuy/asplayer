@@ -1224,6 +1224,36 @@ internal fun ConnectedToggleButton(
     lastIndex: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+) = ConnectedToggle(checked, index, lastIndex, modifier, onClick) {
+    Text(label, maxLines = 1, style = TabTokens.labelStyle, overflow = TextOverflow.Ellipsis)
+}
+
+/** 只有图标的连接式切换按钮（如播放队列的随机、循环）：形状、颜色、高度同 [ConnectedToggleButton]，[description] 给无障碍。 */
+@Composable
+internal fun ConnectedIconToggleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    checked: Boolean,
+    index: Int,
+    lastIndex: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) = ConnectedToggle(
+    checked, index, lastIndex,
+    modifier.semantics { contentDescription = description },
+    onClick,
+) {
+    Icon(icon, null, Modifier.size(18.dp))
+}
+
+@Composable
+private fun ConnectedToggle(
+    checked: Boolean,
+    index: Int,
+    lastIndex: Int,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
@@ -1244,7 +1274,8 @@ internal fun ConnectedToggleButton(
                 checkedContainerColor = TabTokens.selectedContainer,
                 checkedContentColor = TabTokens.selectedContent,
             ),
-        ) { Text(label, maxLines = 1, style = TabTokens.labelStyle, overflow = TextOverflow.Ellipsis) }
+            content = content,
+        )
     }
 }
 
