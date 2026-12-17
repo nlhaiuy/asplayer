@@ -379,6 +379,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 if (fav) "已收藏" else "收藏",
                 fav,
             ) { browse.toggleFavorite(post) }
+        },
+        moreAction = {
             Box {
                 ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
                 DropdownMenu(menu, { menu = false }) {

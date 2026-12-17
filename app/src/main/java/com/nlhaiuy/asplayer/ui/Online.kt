@@ -784,6 +784,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         ),
         actions = {
             AccountActions(online, work)
+        },
+        moreAction = {
             Box {
                 ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
                 DropdownMenu(menu, { menu = false }) {

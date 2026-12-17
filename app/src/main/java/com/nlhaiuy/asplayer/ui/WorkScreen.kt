@@ -117,6 +117,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 if (fav) "已收藏" else "收藏",
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
+        },
+        moreAction = {
             Box {
                 ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
