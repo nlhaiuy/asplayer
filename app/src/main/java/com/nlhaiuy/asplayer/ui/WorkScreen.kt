@@ -223,7 +223,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
     }
     image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
-    document?.let { extra -> DocumentViewer(extra) { library.readText(extra.uri) } { document = null } }
+    document?.let { extra -> DocumentViewer(extra, { document = null }) { library.readText(extra.uri) } }
 }
 
 private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
@@ -255,7 +255,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
 }
 
 @Composable
-internal fun DocumentViewer(extra: Extra, load: suspend () -> String?, onClose: () -> Unit) {
+internal fun DocumentViewer(extra: Extra, onClose: () -> Unit, load: suspend () -> String?) {
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(extra.uri) { lines = load()?.lines() ?: listOf("无法读取此文件") }
     FullscreenDialog(onClose = onClose, title = extra.name) {

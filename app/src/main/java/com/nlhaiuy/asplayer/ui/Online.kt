@@ -881,7 +881,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             )
         }
     }
-    document?.let { extra -> DocumentViewer(extra) { online.readOnlineText(extra.uri) } { document = null } }
+    document?.let { extra -> DocumentViewer(extra, { document = null }) { online.readOnlineText(extra.uri) } }
 }
 
 /**

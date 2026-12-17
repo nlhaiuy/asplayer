@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
@@ -138,11 +140,11 @@ internal fun TrackQueueMenuItems(
     androidx.compose.material3.DropdownMenuItem(
         { Text("下一首播放") },
         { playback.playNext(track); onDone() },
-        leadingIcon = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
     )
     androidx.compose.material3.DropdownMenuItem(
         { Text("加入队列") },
         { playback.addToQueue(track); onDone() },
-        leadingIcon = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
     )
 }
