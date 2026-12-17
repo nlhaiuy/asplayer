@@ -265,39 +265,24 @@ fun LibraryScreen(
                     }
                 }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                RubberBandPullToRefreshBox(refreshing, onPull, Modifier.fillMaxSize()) { overscroll ->
-                    LazyColumn(
-                        Modifier.fillMaxSize().expandHeaderFirst(collapse, list),
-                        state = list,
-                        overscrollEffect = overscroll,
-                        contentPadding = rememberPullFillPadding(list, listPadding),
-                    ) {
-                        if (matched.isEmpty()) emptyFillItem(list) { Hint("没有匹配的曲目") }
-                        else tracks(library, playback, matched)
-                    }
-                }
+                PullListPage(
+                    list, collapse, refreshing, onPull, listPadding,
+                    emptyContent = if (matched.isEmpty()) ({ Hint("没有匹配的曲目") }) else null,
+                ) { tracks(library, playback, matched) }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                RubberBandPullToRefreshBox(refreshing, onPull, Modifier.fillMaxSize()) { overscroll ->
-                    LazyColumn(
-                        Modifier.fillMaxSize().expandHeaderFirst(collapse, list),
-                        state = list,
-                        overscrollEffect = overscroll,
-                        contentPadding = rememberPullFillPadding(list, listPadding),
-                    ) {
-                        if (groups.isEmpty()) {
-                            emptyFillItem(list) { Hint("获取到作品资料后在这里分类") }
-                        } else {
-                            items(groups) { (name, count) ->
-                                SettingRow(
-                                    name,
-                                    padding = 24.dp,
-                                    onClick = { navigator.openLibrarySearch(name) },
-                                ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            }
-                        }
+                PullListPage(
+                    list, collapse, refreshing, onPull, listPadding,
+                    emptyContent = if (groups.isEmpty()) ({ Hint("获取到作品资料后在这里分类") }) else null,
+                ) {
+                    items(groups) { (name, count) ->
+                        SettingRow(
+                            name,
+                            padding = 24.dp,
+                            onClick = { navigator.openLibrarySearch(name) },
+                        ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
                 }
@@ -500,46 +485,29 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val track = list[index]
-    val current = playbackState.playerState.track?.uri == track.uri
+    val playing = playbackState.playerState.track?.uri == track.uri
+    val state = trackStateOf(playing, track.uri in libraryState.finished)
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val work = library.workOf(track.uri)
     val details = listOfNotNull(
         // 跨作品的列表显示声优，作品页内显示格式
         if (showCover) work?.voices?.joinToString("、")?.ifEmpty { null } ?: work?.circle
-        else track.fileName.substringAfterLast('.', "").uppercase(),
+        else track.fileName.substringAfterLast('.', "").uppercase().ifEmpty { null },
         track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
-        if (track.subtitleUri != null) "字幕" else null,
-        if (track.uri in libraryState.finished) "已听" else null,
+        // 作品页内已听用左侧打勾表示；跨作品的列表左侧是封面，已听写在文字里
+        if (showCover && state == TrackState.Finished) "已听" else null,
     ).joinToString(" · ")
-    val finished = !current && track.uri in libraryState.finished
-    val accent = when {
-        current -> MaterialTheme.colorScheme.primary
-        finished -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    // 与在线/站点目录行共用 DirectoryTrackRow；本地保留封面/序号与菜单，样式不变
-    DirectoryTrackRow(
+    // 与 ASMRONE、站点的曲目行同一个 TrackRow；本地保留封面和菜单
+    TrackRow(
         title = track.title,
         subtitle = details.ifEmpty { null },
-        titleStyle = MaterialTheme.typography.titleMedium,
-        titleColor = accent,
-        contentPadding = PaddingValues(start = if (showCover) 16.dp else 0.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        titlePadding = PaddingValues(start = if (showCover) 16.dp else 12.dp),
+        state = state,
+        hasSubtitle = track.subtitleUri != null,
+        contentPadding = if (showCover) PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        titlePadding = PaddingValues(horizontal = if (showCover) 16.dp else 12.dp),
         titleMaxLines = if (showCover) 1 else 2,
-        leading = {
-            if (showCover) {
-                Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp)
-            } else {
-                Text(
-                    "${index + 1}",
-                    Modifier.width(32.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (current) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        },
+        leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
         trailing = {
             Box {
                 IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "曲目选项") }

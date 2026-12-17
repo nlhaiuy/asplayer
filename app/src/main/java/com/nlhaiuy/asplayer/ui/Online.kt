@@ -851,35 +851,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
-                        DirectoryTrackRow(
+                        TrackRow(
                             title = track.title,
                             subtitle = line.ifEmpty { null },
-                            titleStyle = MaterialTheme.typography.bodyLarge,
-                            // 已听标题变灰，右侧只留字幕图标
-                            titleColor = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            containerColor = if (playing) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                            leading = {
-                                // 已听标记占左侧图标位（打勾替代音符），不与字幕图标挤在一起
-                                Icon(
-                                    when {
-                                        playing -> Icons.Rounded.GraphicEq
-                                        finished -> Icons.Rounded.CheckCircle
-                                        group.video -> Icons.Rounded.PlayArrow
-                                        else -> Icons.Rounded.MusicNote
-                                    },
-                                    if (finished) "已听" else null,
-                                    tint = if (playing || finished) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                            trailing = {
-                                if (track.subtitleUri != null) {
-                                    Icon(
-                                        Icons.Rounded.Subtitles, "有字幕",
-                                        Modifier.padding(start = 8.dp).size(20.dp),
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                    )
-                                }
-                            },
+                            state = trackStateOf(playing, finished),
+                            video = group.video,
+                            hasSubtitle = track.subtitleUri != null,
                         ) { online.playOnline(work, group, index) }
                     }
                 }

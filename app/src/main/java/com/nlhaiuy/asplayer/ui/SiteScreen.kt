@@ -184,7 +184,6 @@ private fun SiteList(
             } else SonaTabStrip {
                 when {
                     browse.shelf != "home" -> {
-                        item { SonaTab("‹ 发现", false) { browse.show(SiteQuery.Home) } }
                         if (browse.shelf == "history") item { SonaTab("清空历史", false) { browse.clearHistory() } }
                         else item { SonaTab("我的收藏", true) { scrollTop() } }
                     }
@@ -419,14 +418,10 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
 
 @Composable
 private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
-    DirectoryTrackRow(
+    TrackRow(
         title = chapter.title,
         subtitle = null,
-        titleStyle = MaterialTheme.typography.bodyMedium,
-        titleColor = MaterialTheme.colorScheme.onSurface,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-        titlePadding = PaddingValues(start = 12.dp),
-        minHeight = 0.dp,
+        state = TrackState.Normal,
         leading = {
             Text(
                 TextRules.time(chapter.startSeconds * 1000L),
