@@ -120,6 +120,9 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.GenericShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -454,11 +457,42 @@ private fun BarButton(icon: ImageVector, label: String, color: Color, iconSize: 
     ) { Icon(icon, label, Modifier.size(iconSize)) }
 }
 
+/** carousel 遮罩一帧：可见区间 [left, right] 与内容视差位移（像素）。 */
+internal data class CarouselMask(val left: Float, val right: Float, val parallax: Float)
+
+/**
+ * 按页偏移 [offset]（0 当前页，负为已滑出、正为将滑入）算遮罩：
+ * 缝最大为宽的 8%，在首尾 18% 进度里张开/合拢；露出进度在中间段线性推进。
+ */
+internal fun carouselMask(offset: Float, width: Float): CarouselMask {
+    if (width <= 0f || offset == 0f) return CarouselMask(0f, width, 0f)
+    val p = if (offset < 0f) -offset else 1f - offset
+    val maxGap = width * 0.08f
+    val gap = when {
+        p < 0.18f -> maxGap * (p / 0.18f)
+        p > 0.82f -> maxGap * ((1f - p) / 0.18f)
+        else -> maxGap
+    }
+    val reveal = ((p - 0.18f) / 0.64f).coerceIn(0f, 1f)
+    val available = width - gap
+    val incoming = available * reveal
+    val outgoing = available - incoming
+    val left: Float
+    val right: Float
+    if (offset < 0f) {
+        left = 0f; right = outgoing
+    } else {
+        left = width - incoming; right = width
+    }
+    val parallax = ((left + right) / 2f - width / 2f) * 0.2f
+    return CarouselMask(left, right, parallax)
+}
+
 /**
  * 封面：min(宽-48, 高-32) 方形、圆角 20、居中（Thumbnail 规格）。
  * Sona 是 ViewPager2 队列封面 pager：跟手滑动、松手按速度/过半吸附到相邻页，
  * 落定的页即要播的曲目；点按开歌词、无涟漩。这里用官方 HorizontalPager 同行为
- * 重写（carousel 遮罩/视差未移植，拖动时相邻封面直接滑入）。外部切歌（按钮/
+ * 重写并模拟 carousel 遮罩/视差。外部切歌（按钮/
  * 播完/通知）时 pager 跟随：相邻一页 300ms 滑动（COVER_SLIDE_DURATION_MILLIS），
  * 跳多页直接落位。视频画面保持原逻辑，不进 pager。
  */
@@ -510,17 +544,33 @@ private fun CoverArea(
                 beyondViewportPageCount = 1,
                 modifier = Modifier.size(size),
             ) { page ->
-                Cover(
-                    library.coverOf(queue.getOrNull(page) ?: track.uri),
-                    Modifier.fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = "显示歌词",
-                            onClick = onTap,
-                        ),
-                    corner = ArtworkCorner,
-                )
+                // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
+                // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）
+                val offset = pagerState.getOffsetDistanceInPages(page)
+                val sizePx = with(LocalDensity.current) { size.toPx() }
+                val mask = carouselMask(offset, sizePx)
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        translationX = -offset * sizePx
+                        clip = true
+                        shape = GenericShape { _, _ ->
+                            addRect(Rect(mask.left, 0f, mask.right, sizePx))
+                        }
+                    },
+                ) {
+                    Cover(
+                        library.coverOf(queue.getOrNull(page) ?: track.uri),
+                        Modifier.fillMaxSize()
+                            .graphicsLayer { translationX = mask.parallax }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = "显示歌词",
+                                onClick = onTap,
+                            ),
+                        corner = ArtworkCorner,
+                    )
+                }
             }
         }
     }
