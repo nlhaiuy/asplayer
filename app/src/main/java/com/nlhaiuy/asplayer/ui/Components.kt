@@ -463,42 +463,6 @@ private fun SourceTitle(
     }
     Box(
         modifier.fillMaxHeight()
-            .pointerInput(others) {
-                val slop = viewConfiguration.touchSlop
-                while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragging = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (dragging) {
-                                change.consume()
-                                hovered?.let {
-                                    haptic.performHapticFeedback(
-                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                    )
-                                    selectSource(online, navigator, others[it].first)
-                                }
-                                onExpandedChange(false)
-                                hovered = null
-                                onHover(null)
-                            }
-                            break
-                        }
-                        if (!dragging && change.position.y - down.position.y > slop) {
-                            dragging = true
-                            onExpandedChange(true)
-                            heading = 1f
-                            lastY = change.position.y
-                        }
-                        if (dragging) {
-                            change.consume()
-                            track(change.position.y)
-                        }
-                    }
-                }
-            }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
             .clickable { onExpandedChange(!expanded) },
         contentAlignment = Alignment.CenterStart,
@@ -596,8 +560,74 @@ internal fun Header(
             Box(Modifier.fillMaxWidth().height(statusTop + 64.dp).background(headerColor))
         }
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            val rowHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val rowDensity = androidx.compose.ui.platform.LocalDensity.current
             Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
+                Modifier.fillMaxWidth().height(64.dp)
+                    .then(
+                        if (sources == null) Modifier else Modifier.pointerInput(sources) {
+                            val slop = viewConfiguration.touchSlop
+                            val itemPx = with(rowDensity) { SourceItemHeight.toPx() }
+                            val headerPx = with(rowDensity) { 64.dp.toPx() }
+                            while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                )
+                                val others = SOURCES.filter {
+                                    it.first != sources.uiState.value.currentSource
+                                }
+                                var dragging = false
+                                var hovered: Int? = null
+                                var lastY = down.position.y
+                                var heading = 1f
+                                while (true) {
+                                    val event = awaitPointerEvent(
+                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                    )
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (dragging) {
+                                            change.consume()
+                                            hovered?.let {
+                                                rowHaptic.performHapticFeedback(
+                                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                                )
+                                                selectSource(sources, navigator!!, others[it].first)
+                                            }
+                                            sourceExpanded = false
+                                            sourceHovered = null
+                                        }
+                                        break
+                                    }
+                                    if (!dragging && change.position.y - down.position.y > slop) {
+                                        dragging = true
+                                        sourceExpanded = true
+                                        lastY = change.position.y
+                                    }
+                                    if (dragging) {
+                                        change.consume()
+                                        val y = change.position.y
+                                        if (kotlin.math.abs(y - lastY) > 0.5f) {
+                                            heading = if (y > lastY) 1f else -1f
+                                        }
+                                        lastY = y
+                                        val idx = kotlin.math.floor(
+                                            (y + heading * itemPx * 0.35f - headerPx) / itemPx,
+                                        ).toInt().takeIf { it in others.indices }
+                                        if (idx != hovered) {
+                                            hovered = idx
+                                            sourceHovered = idx
+                                            if (idx != null) rowHaptic.performHapticFeedback(
+                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    .padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
@@ -1284,71 +1314,15 @@ internal fun <T> ConnectedTabs(
 }
 
 /**
- * 右上角的账号按钮：点一下打开账号面板；按住往下滑展开分区菜单滑动选择（与标题行同一套），
- * 不再下拉换站点。
+ * 右上角的账号按钮：点一下打开账号面板。下滑分区菜单由标题行整行手势统一处理。
  */
 internal fun androidx.compose.material3.ButtonGroupScope.accountItem(
     online: com.nlhaiuy.asplayer.OnlineViewModel,
-    navigator: Navigator,
-    onSourceExpanded: (Boolean) -> Unit,
-    onSourceHover: (Int?) -> Unit,
     onClick: () -> Unit,
 ) = customItem(
     buttonGroupContent = {
         val state by online.uiState.collectAsStateWithLifecycle()
-        val others = SOURCES.filter { it.first != state.currentSource }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        val itemPx = with(density) { SourceItemHeight.toPx() }
-        // 账号按钮在 64dp 标题行里居中，展开项从标题行下方开始
-        val itemsTopPx = with(density) { 56.dp.toPx() }
-        var hovered by remember { mutableStateOf<Int?>(null) }
-        IconButton(
-            onClick,
-            IconButtonDefaults.shapes(),
-            Modifier.pointerInput(others) {
-                val slop = viewConfiguration.touchSlop
-                while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragging = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (dragging) {
-                                change.consume()
-                                hovered?.let {
-                                    haptic.performHapticFeedback(
-                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
-                                    )
-                                    selectSource(online, navigator, others[it].first)
-                                }
-                                onSourceExpanded(false)
-                                hovered = null
-                                onSourceHover(null)
-                            }
-                            break
-                        }
-                        if (!dragging && change.position.y - down.position.y > slop) {
-                            dragging = true
-                            onSourceExpanded(true)
-                        }
-                        if (dragging) {
-                            change.consume()
-                            val idx = kotlin.math.floor((change.position.y - itemsTopPx) / itemPx).toInt()
-                                .takeIf { it in others.indices }
-                            if (idx != hovered) {
-                                hovered = idx
-                                onSourceHover(idx)
-                                if (idx != null) haptic.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        ) {
+        IconButton(onClick, IconButtonDefaults.shapes()) {
             Icon(
                 Icons.Outlined.AccountCircle,
                 if (state.account == null) "登录" else "账号",
@@ -1382,7 +1356,7 @@ internal fun HeaderActions(
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
         }
         iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-        accountItem(online, navigator, onSourceExpanded, onSourceHover, onAccount)
+        accountItem(online, onAccount)
     }
 }
 
