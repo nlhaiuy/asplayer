@@ -421,7 +421,6 @@ internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator:
 
 private val SourceItemHeight = 48.dp
 private val SourceMenuPadding = 8.dp
-private val SourceMenuGap = 4.dp
 
 /**
  * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
@@ -429,6 +428,8 @@ private val SourceMenuGap = 4.dp
  */
 @Composable
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    val others = SOURCES.filter { it.first != state.currentSource }
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
     // 锚点是标题区域在窗口里的位置
@@ -436,10 +437,11 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
-    // 菜单顶贴在胶囊下方：胶囊高 40dp 在 64dp 顶栏里居中，底边在锚点底上方 12dp，再加 4dp 间隔
-    val menuTopPx = with(density) { (SourceMenuPadding - 8.dp).toPx() }
+    // 菜单与胶囊合并：卡片顶与胶囊顶重合（锚点顶下方 12dp），顶部 40dp 是当前分区名，
+    // 下面依次是其他三个分区；滑动下标指其他分区的序号
+    val itemsTopPx = with(density) { (12.dp + SourceMenuPadding + 40.dp).toPx() }
     fun rawIndexAt(y: Float): Int? =
-        kotlin.math.floor((y - anchor.bottom - menuTopPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
+        kotlin.math.floor((y - anchor.top - itemsTopPx) / itemPx).toInt().takeIf { it in others.indices }
     // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
     // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
     var hovered by remember { mutableStateOf<Int?>(null) }
@@ -460,7 +462,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 windowSize: androidx.compose.ui.unit.IntSize,
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                 popupContentSize: androidx.compose.ui.unit.IntSize,
-            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom - with(density) { 8.dp.roundToPx() })
+            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.top + with(density) { 12.dp.roundToPx() })
         }
     }
     Box(
@@ -480,7 +482,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                                 change.consume()
                                 hovered?.let {
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    selectSource(online, navigator, SOURCES[it].first)
+                                    selectSource(online, navigator, others[it].first)
                                 }
                             }
                             break
@@ -534,24 +536,31 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 position,
                 onDismissRequest = { menu = false },
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
-            ) { SourceMenuCard(online, hovered = null) { key -> menu = false; selectSource(online, navigator, key) } }
+            ) { SourceMenuCard(title, online, hovered = null, onClose = { menu = false }) { key -> menu = false; selectSource(online, navigator, key) } }
         }
         if (sliding) {
             androidx.compose.ui.window.Popup(
                 position,
                 properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
-            ) { SourceMenuCard(online, hovered = hovered, onPick = null) }
+            ) { SourceMenuCard(title, online, hovered = hovered, onClose = null, onPick = null) }
         }
     }
 }
 
 /**
- * 点开和滑开共用的站点菜单，手感照 iOS 的下拉菜单：
- * 从标题处带弹簧弹开（缩放加淡入）；高亮是一整块，随手指在各项之间弹簧滑动，手指离开菜单时淡出；当前站点打勾。
+ * 点开和滑开共用的分区菜单：与左上胶囊合并成一张卡——顶部就是当前分区名（原胶囊的位置和样式），
+ * 下面列其他三个分区，点顶部收起。展开带弹簧缩放，高亮块随手指滑动。
  */
 @Composable
-private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
+private fun SourceMenuCard(
+    title: String,
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    hovered: Int?,
+    onClose: (() -> Unit)?,
+    onPick: ((String) -> Unit)?,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    val others = SOURCES.filter { it.first != state.currentSource }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val grow by androidx.compose.animation.core.animateFloatAsState(
@@ -559,11 +568,10 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
         androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f),
         label = "menuGrow",
     )
-    // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
-    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == state.currentSource }.coerceAtLeast(0)) }
+    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: 0) }
     if (hovered != null) last = hovered
     val slideY by androidx.compose.animation.core.animateDpAsState(
-        SourceItemHeight * last,
+        40.dp + SourceItemHeight * last,
         androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
         label = "menuHighlightY",
     )
@@ -574,35 +582,57 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
     )
     Surface(
         modifier = Modifier.graphicsLayer {
-            val scale = 0.8f + 0.2f * grow
+            val scale = 0.9f + 0.1f * grow
             scaleX = scale
             scaleY = scale
             alpha = grow.coerceIn(0f, 1f)
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.12f, 0f)
         },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
     ) {
-        Box(Modifier.width(220.dp).padding(SourceMenuPadding)) {
+        Box(Modifier.width(200.dp).padding(SourceMenuPadding)) {
             Box(
                 Modifier.fillMaxWidth().height(SourceItemHeight).offset(y = slideY)
                     .graphicsLayer { alpha = glow }
                     .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
             )
             Column {
-                SOURCES.forEach { (key, label) ->
+                // 顶部就是胶囊本身：当前分区名，点它收起
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .then(if (onClose != null) Modifier.clickable { onClose() } else Modifier)
+                        .padding(start = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        title,
+                        Modifier.weight(1f),
+                        style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.Rounded.UnfoldMore,
+                        "收起",
+                        Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                others.forEach { (key, label) ->
                     Row(
                         Modifier.fillMaxWidth().height(SourceItemHeight)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                             .then(if (onPick != null) Modifier.clickable { onPick(key) } else Modifier)
-                            .padding(horizontal = 12.dp),
+                            .padding(start = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (key == state.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
-                        else Spacer(Modifier.size(24.dp))
-                        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
