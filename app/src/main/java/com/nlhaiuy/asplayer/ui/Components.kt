@@ -287,7 +287,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             Icons.Rounded.Headphones,
             null,
             Modifier.fillMaxSize(0.42f),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            tint = MaterialTheme.colorScheme.primary,
         )
         if (uri != null && !failed) {
             RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, cacheKey = uri, onError = { failed = true })
@@ -506,30 +506,10 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
             .clickable { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
-        // 分区名做进胶囊按钮：名字和展开图标在一个胶囊里，菜单左边缘与胶囊对齐展开
-        Surface(
-            Modifier.padding(start = 12.dp).height(40.dp),
-            shape = androidx.compose.foundation.shape.CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-            Row(
-                Modifier.padding(start = 16.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    title,
-                    style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    Icons.Rounded.UnfoldMore,
-                    "切换音声库",
-                    Modifier.padding(start = 4.dp).size(22.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
+        // 分区名恢复原样（无底色）：点开时菜单卡顶部就是这个分区名，合并展开
+        Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
         }
         if (menu) {
             androidx.compose.ui.window.Popup(
@@ -604,7 +584,6 @@ private fun SourceMenuCard(
                 Row(
                     Modifier.fillMaxWidth().height(40.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .then(if (onClose != null) Modifier.clickable { onClose() } else Modifier)
                         .padding(start = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -613,7 +592,6 @@ private fun SourceMenuCard(
                         title,
                         Modifier.weight(1f),
                         style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
