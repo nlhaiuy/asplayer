@@ -556,7 +556,7 @@ private fun CoverArea(
                         translationX = -offset * sizePx
                         clip = true
                         shape = GenericShape { _, _ ->
-                            // 遮罩四角都带封面圆角，中间相邻的那条边也是圆角不是方角
+                            // 遮罩四角都带封面圆角，中间相邻边也是圆角（非方角）
                             val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
                             addRoundRect(
                                 RoundRect(
