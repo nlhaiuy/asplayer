@@ -1,7 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
@@ -276,28 +276,22 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         scrollable = false,
         headerActions = {
             val state = playbackState.playerState
-            // 随机、循环做成连接式按钮组：开启的那个整块底色
-            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                ConnectedIconToggleButton(
-                    Icons.Rounded.Shuffle,
-                    if (state.shuffle) "关闭随机播放" else "随机播放",
-                    checked = state.shuffle,
-                    index = 0,
-                    lastIndex = 1,
-                    onClick = playback::toggleShuffle,
-                )
-                ConnectedIconToggleButton(
-                    if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
+            ButtonGroup(overflowIndicator = {}) {
+                toggleIconItem(state.shuffle, if (state.shuffle) "关闭随机播放" else "随机播放", playback::toggleShuffle) {
+                    Icon(Icons.Rounded.Shuffle, null)
+                }
+                toggleIconItem(
+                    state.repeatMode != Player.REPEAT_MODE_OFF,
                     when (state.repeatMode) {
                         Player.REPEAT_MODE_ONE -> "单曲循环"
                         Player.REPEAT_MODE_ALL -> "列表循环"
                         else -> "循环关闭"
                     },
-                    checked = state.repeatMode != Player.REPEAT_MODE_OFF,
-                    index = 1,
-                    lastIndex = 1,
-                    onClick = playback::cycleRepeat,
-                )
+                    playback::cycleRepeat,
+                ) {
+                    Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null)
+                }
             }
         },
     ) {

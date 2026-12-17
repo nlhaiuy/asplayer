@@ -1211,6 +1211,35 @@ internal fun androidx.compose.material3.ButtonGroupScope.iconItem(onClick: () ->
         menuContent = {},
     )
 
+/** 按钮组里的图标开关：和 [iconItem] 同样按下变宽、邻居让位；开启时整块 secondaryContainer 底色，形状是方角。 */
+internal fun androidx.compose.material3.ButtonGroupScope.toggleIconItem(
+    checked: Boolean,
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) = customItem(
+    buttonGroupContent = {
+        val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val scheme = MaterialTheme.colorScheme
+        androidx.compose.material3.IconToggleButton(
+            checked = checked,
+            onCheckedChange = { onClick() },
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = androidx.compose.material3.IconToggleButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = scheme.onSurfaceVariant,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.38f),
+                checkedContainerColor = scheme.secondaryContainer,
+                checkedContentColor = scheme.onSecondaryContainer,
+            ),
+            interactionSource = source,
+            modifier = Modifier.animateWidth(source).semantics { contentDescription = description },
+        ) { content() }
+    },
+    menuContent = {},
+)
+
 /**
  * 连接式分段按钮（ConnectedTabs 与设置 Choices 共用）：高度、内边距、字号、
  * 选中/未选中色走 [TabTokens]，与胶囊页签、FilterChip 页签同一套令牌；
@@ -1226,24 +1255,6 @@ internal fun ConnectedToggleButton(
     onClick: () -> Unit,
 ) = ConnectedToggle(checked, index, lastIndex, modifier, onClick) {
     Text(label, maxLines = 1, style = TabTokens.labelStyle, overflow = TextOverflow.Ellipsis)
-}
-
-/** 只有图标的连接式切换按钮（如播放队列的随机、循环）：形状、颜色、高度同 [ConnectedToggleButton]，[description] 给无障碍。 */
-@Composable
-internal fun ConnectedIconToggleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    checked: Boolean,
-    index: Int,
-    lastIndex: Int,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) = ConnectedToggle(
-    checked, index, lastIndex,
-    modifier.semantics { contentDescription = description },
-    onClick,
-) {
-    Icon(icon, null, Modifier.size(18.dp))
 }
 
 @Composable
