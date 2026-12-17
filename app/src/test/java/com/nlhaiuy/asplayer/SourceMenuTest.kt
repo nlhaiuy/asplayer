@@ -47,11 +47,11 @@ class SourceMenuTest {
 
     @Test fun itemsNotRevealedYetCannotBePicked() {
         assertNull(at(bar + 1f, revealed = 0f))
-        assertNull(at(bar + 1f, revealed = item / 2f - 1f))
-        assertEquals(0, at(bar + 1f, revealed = item / 2f))
-        // 第二项要露出它的上半
-        assertNull(at(bar + item + 1f, revealed = item + item / 2f - 1f))
-        assertEquals(1, at(bar + item + 1f, revealed = item + item / 2f))
+        assertNull(at(bar + 1f, revealed = item / 4f - 1f))
+        assertEquals(0, at(bar + 1f, revealed = item / 4f))
+        // 第二项要露出它的上四分之一
+        assertNull(at(bar + item + 1f, revealed = item + item / 4f - 1f))
+        assertEquals(1, at(bar + item + 1f, revealed = item + item / 4f))
     }
 
     @Test fun degenerateSizesSelectNothing() {

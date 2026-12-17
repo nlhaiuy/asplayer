@@ -100,7 +100,7 @@ internal fun <T> sourceMenuItems(expanded: Boolean, live: List<T>, previous: Lis
  *
  * @param heading 手指的移动方向，向下 1、向上 -1：按“再往前一点”的位置判断，高亮提前吸过去
  * @param barPx 标题行高度，展开区紧接在它下面
- * @param revealedPx 展开动画已经露出的高度，项露出一半以上才能选
+ * @param revealedPx 展开动画已经露出的高度，项露出四分之一以上才能选
  */
 internal fun sourceIndexAt(
     y: Float,
