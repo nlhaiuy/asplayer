@@ -234,7 +234,7 @@ internal fun SourceMenuOverlay(
         spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
         label = "sourceReveal",
     )
-    SideEffect { menu.reveal = reveal }
+    SideEffect { menu.reveal = reveal.coerceIn(0f, 1f) }
     if (menu.expanded) {
         androidx.navigationevent.compose.NavigationBackHandler(
             state = androidx.navigationevent.compose.rememberNavigationEventState(
@@ -253,7 +253,7 @@ internal fun SourceMenuOverlay(
     Box(modifier.fillMaxSize().statusBarsPadding().padding(top = HeaderBarHeight)) {
         Box(
             Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA * reveal))
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA * reveal.coerceIn(0f, 1f)))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu.close() },
         )
         Surface(
@@ -293,6 +293,6 @@ private fun SourceItem(label: String, hovered: Boolean, onClick: () -> Unit) {
 private fun Modifier.revealFromTop(fraction: Float): Modifier =
     clipToBounds().layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        val height = (placeable.height * fraction).roundToInt()
+        val height = (placeable.height * fraction.coerceIn(0f, 1f)).roundToInt()
         layout(placeable.width, height) { placeable.place(0, 0) }
     }
