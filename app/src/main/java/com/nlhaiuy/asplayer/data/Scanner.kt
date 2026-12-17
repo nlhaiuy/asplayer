@@ -23,21 +23,21 @@ import java.security.MessageDigest
 enum class ScanProblem { NO_PERMISSION, NOT_FOUND }
 
 /**
- * 一次扫描的结果。[problems] 是读不了的根目录的原因集合，
+ * 一次扫描的结果。[problems] 是读不了的根目录（文件夹名 to 原因），
  * 与“能读但里面没有音频”区分开：前者要提示用户，后者安静显示空状态。
  */
-data class ScanResult(val snapshot: Snapshot, val problems: Set<ScanProblem>)
+data class ScanResult(val snapshot: Snapshot, val problems: List<Pair<String, ScanProblem>>)
 
 /** 只有读不了文件夹且一首没扫到时才弹窗；能读但为空不弹。返回弹窗文案，不弹为 null。 */
-internal fun scanWarningMessage(problems: Set<ScanProblem>, trackCount: Int): String? {
+internal fun scanWarningMessage(problems: List<Pair<String, ScanProblem>>, trackCount: Int): String? {
     if (problems.isEmpty() || trackCount > 0) return null
-    val noPermission = ScanProblem.NO_PERMISSION in problems
-    val notFound = ScanProblem.NOT_FOUND in problems
-    return when {
-        noPermission && notFound -> "部分文件夹无权限或不存在，请检查"
-        noPermission -> "没有文件夹访问权限，请重新授权"
-        else -> "文件夹不存在，请重新选择"
+    val parts = problems.distinct().map { (name, problem) ->
+        when (problem) {
+            ScanProblem.NO_PERMISSION -> "「$name」没有访问权限，请重新授权"
+            ScanProblem.NOT_FOUND -> "「$name」不存在，请重新选择"
+        }
     }
+    return parts.joinToString("；")
 }
 
 /**
@@ -52,7 +52,7 @@ class Scanner {
         val tracks = LinkedHashMap<String, Track>()
         val extras = LinkedHashMap<String, Extra>()
         val visited = HashSet<String>()
-        val problems = mutableSetOf<ScanProblem>()
+        val problems = mutableListOf<Pair<String, ScanProblem>>()
     }
 
     /** 大小和修改时间没变的文件直接沿用上次读到的标签。 */
@@ -69,7 +69,7 @@ class Scanner {
                     else -> null
                 }
                 if (problem != null) {
-                    run.problems += problem
+                    run.problems += dir.name to problem
                     keep(run, "${Uri.fromFile(dir)}/")
                 } else {
                     walk(run, dir, dir.name, 0)
@@ -79,7 +79,7 @@ class Scanner {
             val tree = Uri.parse(root)
             val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()
             if (rootId == null) {
-                run.problems += ScanProblem.NOT_FOUND
+                run.problems += Uri.decode(root).substringAfterLast('/') to ScanProblem.NOT_FOUND
                 keep(run, "$root/")
                 continue
             }
@@ -97,14 +97,15 @@ class Scanner {
             children(run.context, tree, dirId)
         } catch (e: Exception) {
             // SecurityException 是授权被收回，FileNotFoundException 是文件夹没了
-            run.problems += if (e is FileNotFoundException) ScanProblem.NOT_FOUND else ScanProblem.NO_PERMISSION
+            val problem = if (e is FileNotFoundException) ScanProblem.NOT_FOUND else ScanProblem.NO_PERMISSION
+            run.problems += path.substringBefore('/') to problem
             if (depth == 0) keep(run, "$tree/")
             return
         }
         if (entries == null) {
             // 查询返回空游标：根目录文档查不到按不存在处理，子目录直接跳过
             if (depth == 0) {
-                run.problems += ScanProblem.NOT_FOUND
+                run.problems += path to ScanProblem.NOT_FOUND
                 keep(run, "$tree/")
             }
             return

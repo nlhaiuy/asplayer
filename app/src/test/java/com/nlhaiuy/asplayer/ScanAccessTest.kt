@@ -6,39 +6,42 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 扫描弹窗只针对读不了文件夹，并区分没权限与路径不存在；能读但没有音频不弹。 */
+/** 扫描弹窗只针对读不了文件夹，带文件夹名并区分没权限与路径不存在；能读但没有音频不弹。 */
 class ScanAccessTest {
     @Test
-    fun noPermissionWarns() {
+    fun noPermissionWarnsWithName() {
         assertEquals(
-            "没有文件夹访问权限，请重新授权",
-            scanWarningMessage(setOf(ScanProblem.NO_PERMISSION), trackCount = 0),
+            "「音声」没有访问权限，请重新授权",
+            scanWarningMessage(listOf("音声" to ScanProblem.NO_PERMISSION), trackCount = 0),
         )
     }
 
     @Test
-    fun notFoundWarns() {
+    fun notFoundWarnsWithName() {
         assertEquals(
-            "文件夹不存在，请重新选择",
-            scanWarningMessage(setOf(ScanProblem.NOT_FOUND), trackCount = 0),
+            "「音声」不存在，请重新选择",
+            scanWarningMessage(listOf("音声" to ScanProblem.NOT_FOUND), trackCount = 0),
         )
     }
 
     @Test
-    fun bothProblemsWarnTogether() {
+    fun bothProblemsListEachFolder() {
         assertEquals(
-            "部分文件夹无权限或不存在，请检查",
-            scanWarningMessage(setOf(ScanProblem.NO_PERMISSION, ScanProblem.NOT_FOUND), trackCount = 0),
+            "「甲」没有访问权限，请重新授权；「乙」不存在，请重新选择",
+            scanWarningMessage(
+                listOf("甲" to ScanProblem.NO_PERMISSION, "乙" to ScanProblem.NOT_FOUND),
+                trackCount = 0,
+            ),
         )
     }
 
     @Test
     fun readableEmptyDoesNotWarn() {
-        assertNull(scanWarningMessage(emptySet(), trackCount = 0))
+        assertNull(scanWarningMessage(emptyList(), trackCount = 0))
     }
 
     @Test
     fun problemWithKeptTracksDoesNotWarn() {
-        assertNull(scanWarningMessage(setOf(ScanProblem.NO_PERMISSION), trackCount = 3))
+        assertNull(scanWarningMessage(listOf("音声" to ScanProblem.NO_PERMISSION), trackCount = 3))
     }
 }
