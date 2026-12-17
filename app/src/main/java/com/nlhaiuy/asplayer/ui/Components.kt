@@ -436,9 +436,10 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
-    val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
+    // 菜单顶贴在胶囊下方：胶囊高 40dp 在 64dp 顶栏里居中，底边在锚点底上方 12dp，再加 4dp 间隔
+    val menuTopPx = with(density) { (SourceMenuPadding - 8.dp).toPx() }
     fun rawIndexAt(y: Float): Int? =
-        kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
+        kotlin.math.floor((y - anchor.bottom - menuTopPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
     // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
     // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
     var hovered by remember { mutableStateOf<Int?>(null) }
@@ -452,7 +453,6 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val position = remember(density) {
-        val gap = with(density) { SourceMenuGap.roundToPx() }
         val inset = with(density) { 12.dp.roundToPx() }
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
@@ -460,7 +460,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 windowSize: androidx.compose.ui.unit.IntSize,
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                 popupContentSize: androidx.compose.ui.unit.IntSize,
-            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom + gap)
+            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom - with(density) { 8.dp.roundToPx() })
         }
     }
     Box(
@@ -504,9 +504,30 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
             .clickable { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        // 分区名做进胶囊按钮：名字和展开图标在一个胶囊里，菜单左边缘与胶囊对齐展开
+        Surface(
+            Modifier.padding(start = 12.dp).height(40.dp),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    Icons.Rounded.UnfoldMore,
+                    "切换音声库",
+                    Modifier.padding(start = 4.dp).size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
         }
         if (menu) {
             androidx.compose.ui.window.Popup(
