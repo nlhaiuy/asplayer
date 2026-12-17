@@ -181,12 +181,9 @@ private fun SiteList(
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
-            } else SonaTabStrip {
+            } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
-                    browse.shelf != "home" -> {
-                        if (browse.shelf == "history") item { SonaTab("清空历史", false) { browse.clearHistory() } }
-                        else item { SonaTab("我的收藏", true) { scrollTop() } }
-                    }
+                    browse.shelf != "home" -> item { SonaTab("清空历史", false) { browse.clearHistory() } }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
                         item { SonaTab(q.label, true) { scrollTop() } }
@@ -351,6 +348,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         }
     }
     val pageUrl = detail?.pageUrl ?: post.url
+    val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
     // 详情没回来之前，先用列表里的社团、声优撑着
     val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
@@ -409,8 +407,14 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
-                item { Text("章节 · ${detail.chapters.size}", Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
-                items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
+                trackGroups(
+                    listOf(
+                        TrackGroup(key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false) {
+                            items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
+                        },
+                    ),
+                    chapterGroups,
+                )
             }
         }
     }
@@ -432,3 +436,10 @@ private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
         onClick = onClick,
     )
 }
+
+/**
+ * 站点页签条之外那一行（没有分页的页签条）要不要显示：
+ * 历史页有“清空历史”；分类页（词条）有分类名；收藏页没有可放的东西，不显示。
+ */
+internal fun siteStripShown(shelf: String, isTerm: Boolean): Boolean =
+    if (shelf != "home") shelf == "history" else isTerm

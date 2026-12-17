@@ -194,21 +194,19 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 }
             }
         }
-        folders.forEach { (path, tracks) ->
-            val open = opened[path] == true
-            item(key = "folder:$path") {
-                // 只显示作品目录以下的部分，如 “mp3 / SEなし”
-                val relative = path.substringAfter(entry.work.folderName, path).trim('/')
-                val formats = tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/")
-                DirectoryGroupHeader(
-                    relative.ifEmpty { "音频" }.replace("/", " / ") + (if (formats.isNotEmpty()) " · $formats" else "") + " · ${tracks.size}",
-                    open,
-                ) { opened[path] = !open }
-            }
-            if (open) itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
-                TrackItem(library, playback, tracks, index, showCover = false)
-            }
-        }
+        trackGroups(
+            folders.map { (path, tracks) ->
+                TrackGroup(
+                    key = path,
+                    title = trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName),
+                ) {
+                    itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
+                        TrackItem(library, playback, tracks, index, showCover = false)
+                    }
+                }
+            },
+            opened,
+        )
     }
 
     if (binding) {

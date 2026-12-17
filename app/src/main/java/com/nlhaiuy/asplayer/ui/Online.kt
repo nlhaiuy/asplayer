@@ -740,7 +740,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val state by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
-    val collapsed = remember(work.id) { mutableStateMapOf<String, Boolean>() }
+    val opened = remember(work.id) { mutableStateMapOf<String, Boolean>() }
     val detail = state.onlineDetails[work.id]
     val groups = detail?.groups
     val current = playbackState.playerState.track?.uri
@@ -833,16 +833,13 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             }
             groups == null -> Unit
             groups.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
-            else -> groups.forEach { group ->
-                val closed = collapsed[group.path] != false
-                item(key = "h:${group.path}") {
-                    DirectoryGroupHeader(
-                        group.path.ifEmpty { if (group.video) "视频" else "音频" }.replace("/", " / ") + " · ${group.tracks.size}",
-                        open = !closed,
-                    ) { collapsed[group.path] = !closed }
-                }
-                if (!closed) {
-                    items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
+            else -> trackGroups(
+                groups.map { group ->
+                    TrackGroup(
+                        key = group.path,
+                        title = trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName })),
+                    ) {
+                        items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
                         val finished = !playing && track.uri in state.finishedTracks
@@ -859,8 +856,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             hasSubtitle = track.subtitleUri != null,
                         ) { online.playOnline(work, group, index) }
                     }
-                }
-            }
+                    }
+                },
+                opened,
+            )
         }
     }
 }
