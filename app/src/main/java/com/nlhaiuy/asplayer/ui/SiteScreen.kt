@@ -376,13 +376,13 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             val fav = browse.isFavorite(post)
             ActionPill(
                 if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                if (fav) "已收藏" else "收藏",
+                "收藏",
                 fav,
             ) { browse.toggleFavorite(post) }
         },
         moreAction = {
             Box {
-                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
+                MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
                     detail?.downloadUrl?.let { link ->

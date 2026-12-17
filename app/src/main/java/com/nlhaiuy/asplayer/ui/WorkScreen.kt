@@ -114,13 +114,13 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             val fav = entry.key in libraryState.localFavorites
             ActionPill(
                 if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                if (fav) "已收藏" else "收藏",
+                "收藏",
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
         },
         moreAction = {
             Box {
-                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
+                MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         DropdownMenuItem(

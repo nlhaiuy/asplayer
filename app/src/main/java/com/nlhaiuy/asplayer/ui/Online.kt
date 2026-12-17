@@ -788,7 +788,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         },
         moreAction = {
             Box {
-                ActionPill(Icons.Rounded.MoreVert, "更多", false) { menu = true }
+                MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
                         { Text("在 ${PartitionNames.ASMR} 打开") },
@@ -990,7 +990,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
         } else {
             ActionPill(
                 if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                if (marks.favorite) "已标记" else "标记",
+                "标记",
                 marks.favorite,
             ) { online.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {

@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +39,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -272,7 +278,7 @@ internal fun DirectoryTrackRow(
     }
 }
 
-/** 详情页操作按钮：官方 FilterChip 样式，图标加文字，开启时带底色（收藏、标记、进度、更多等共用）。 */
+/** 详情页操作按钮：官方 FilterChip 样式，图标加文字，开启时带底色（收藏、标记、进度等共用）。文案固定不随状态变，免得操作行折行。 */
 @Composable
 internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
     // 官方 FilterChip：开启时带勾选底色；去掉 48dp 最小触控高度，行与行之间不再多出空白
@@ -294,5 +300,19 @@ internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, t
             border = null,
             leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) },
         )
+    }
+}
+
+/** 操作行最右边的“更多”：40×32dp 纯图标按钮，图标居中，与操作行同高，省宽度防折行。 */
+@Composable
+internal fun MorePill(onClick: () -> Unit) {
+    Box(
+        Modifier.width(40.dp).height(TabTokens.height)
+            .clip(TabTokens.shape)
+            .clickable { onClick() }
+            .semantics { contentDescription = "更多"; role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = TabTokens.unselectedContent)
     }
 }
