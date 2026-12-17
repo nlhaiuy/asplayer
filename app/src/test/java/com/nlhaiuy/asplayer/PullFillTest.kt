@@ -1,7 +1,10 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.ui.contentFitsViewport
 import com.nlhaiuy.asplayer.ui.pullFillExtraPx
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 内容比视口短时补底部空白，让列表刚好能滚一点；滚得动的、空的列表不补。 */
@@ -21,6 +24,15 @@ class PullFillTest {
     @Test
     fun emptyListIsHandledByPlaceholder() {
         assertEquals(0, pullFillExtraPx(2000, 150, totalItems = 0, visibleItems = 0, contentEndPx = 0, slackPx = 3))
+    }
+
+    @Test
+    fun fitsViewportOnlyWhenAllVisibleAndEndInside() {
+        assertTrue(contentFitsViewport(viewportPx = 2000, baseBottomPx = 150, totalItems = 3, visibleItems = 3, contentEndPx = 600))
+        assertTrue(contentFitsViewport(viewportPx = 2000, baseBottomPx = 150, totalItems = 3, visibleItems = 3, contentEndPx = 1850))
+        assertFalse(contentFitsViewport(viewportPx = 2000, baseBottomPx = 150, totalItems = 3, visibleItems = 3, contentEndPx = 1900))
+        assertFalse(contentFitsViewport(viewportPx = 2000, baseBottomPx = 150, totalItems = 10, visibleItems = 6, contentEndPx = 600))
+        assertFalse(contentFitsViewport(viewportPx = 2000, baseBottomPx = 150, totalItems = 0, visibleItems = 0, contentEndPx = 0))
     }
 
     @Test

@@ -68,6 +68,9 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -427,6 +430,43 @@ private fun WorkGrid(
 ) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    // 不满屏上滑：跟手滑上去，松手弹回。内容不满屏时网格本来滚不动，上滑量
+    // 全进阻力递增的橡皮筋，快慢手感不一致。给底部补一段等于顶部一块
+    // （继续收听一栏，没有时第一排卡片）高度的空白，上滑就变成 1:1 跟手滚动，
+    // 松手（滚动结束）再弹回顶部；内容装不下时本来就能滚，不补、不弹。
+    // 是否装得下只在网格停在顶部时判定并锁存：滑上去后条目不再全部可见，
+    // 若实时重判会把空白撤掉、位置被钳回。作品数或继续收听有无变化时重新判定。
+    var topBlockHeightPx by remember { mutableIntStateOf(0) }
+    var shortContent by remember(works.size, recent.isNotEmpty()) { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bottomInset = LocalBottomInset.current
+    LaunchedEffect(gridState, density, bottomInset) {
+        val baseBottomPx = with(density) { (bottomInset + 16.dp).roundToPx() }
+        snapshotFlow { gridState.layoutInfo }.collect { info ->
+            if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+                val items = info.visibleItemsInfo
+                shortContent = contentFitsViewport(
+                    info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset.y + it.size.height } ?: 0,
+                    info.viewportSize.height, baseBottomPx,
+                )
+            }
+        }
+    }
+    // 松手弹回：滚动从进行中变为结束、且不在顶部时滚回顶部。
+    // 弹回动画本身也是一次滚动，结束时已在顶部，不会循环触发。
+    LaunchedEffect(gridState, shortContent) {
+        if (!shortContent) return@LaunchedEffect
+        var wasScrolling = false
+        snapshotFlow { gridState.isScrollInProgress }.collect { scrolling ->
+            if (wasScrolling && !scrolling &&
+                (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)
+            ) {
+                gridState.animateScrollToItem(0)
+            }
+            wasScrolling = scrolling
+        }
+    }
     WorksGrid(
         state = gridState,
         count = works.size,
@@ -436,22 +476,27 @@ private fun WorkGrid(
         onRefresh = onRefresh,
         load = WorksGridLoad(refreshing = refreshing),
         onList = onGrid,
+        extraBottomPx = if (shortContent) topBlockHeightPx else 0,
         header = {
             if (recent.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                     Column {
-                        SectionTitle("继续收听")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(recent, key = { it.key }) { item ->
-                                Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
-                                    Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
-                                    Text(
-                                        item.title,
-                                        Modifier.padding(top = 4.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                        // 只量继续收听这一段（标题加横行）：补的空白等于它，上滑正好
+                        // 把它滑出顶部、全部作品停在它原来的位置，松手再弹回
+                        Column(Modifier.onSizeChanged { topBlockHeightPx = it.height }) {
+                            SectionTitle("继续收听")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(recent, key = { it.key }) { item ->
+                                    Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
+                                        Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
+                                        Text(
+                                            item.title,
+                                            Modifier.padding(top = 4.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -462,6 +507,13 @@ private fun WorkGrid(
         },
         empty = empty,
     ) { item ->
+        Box(
+            if (recent.isEmpty() && item.key == works.firstOrNull()?.key) {
+                Modifier.onSizeChanged { topBlockHeightPx = it.height }
+            } else {
+                Modifier
+            },
+        ) {
         WorkCard(
             WorkCardModel(
                 coverKey = localCoverKey(item.key),
@@ -474,6 +526,7 @@ private fun WorkGrid(
             ),
             Modifier.animateItem(),
         )
+        }
     }
 }
 

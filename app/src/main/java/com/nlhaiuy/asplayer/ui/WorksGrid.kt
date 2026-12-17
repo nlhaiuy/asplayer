@@ -119,6 +119,8 @@ internal fun <T : Any> WorksGrid(
     onRetry: () -> Unit = {},
     endLabel: ((Int) -> String)? = null,
     notice: (@Composable () -> Unit)? = null,
+    // 额外底部空白（像素），透传给网格，见 WorkLazyGrid
+    extraBottomPx: Int = 0,
     header: LazyGridScope.() -> Unit = {},
     empty: @Composable ColumnScope.() -> Unit,
     card: @Composable LazyGridItemScope.(T) -> Unit,
@@ -159,6 +161,7 @@ internal fun <T : Any> WorksGrid(
         modifier = Modifier.expandHeaderFirst(collapse, state),
         refreshing = load.refreshing,
         onRefresh = onRefresh?.let { refresh -> { pulled = true; refresh() } },
+        extraBottomPx = extraBottomPx,
     ) {
         if (count == 0) {
             // 空状态是撑满视口的一项：错误可重试，其余由分区自己决定显示什么
