@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
@@ -419,7 +420,7 @@ internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator:
     }
 }
 
-private val SourceItemHeight = 48.dp
+private val SourceItemHeight = 64.dp
 
 /**
  * 左上角分区名：点一下在原地直接展开其他分区（不弹出），再点收起；
@@ -526,10 +527,10 @@ private fun SourceExpanded(
         Modifier.fillMaxWidth(),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
     ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         SOURCES.filter { it.first != state.currentSource }.forEachIndexed { index, (key, label) ->
             Row(
                 Modifier.fillMaxWidth().height(SourceItemHeight)
@@ -586,8 +587,13 @@ internal fun Header(
         else MaterialTheme.colorScheme.surface,
         label = "headerColor",
     )
-    Surface(color = headerColor) {
+    Surface {
       Box {
+        if (sources != null) {
+            val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars
+                .asPaddingValues().calculateTopPadding()
+            Box(Modifier.fillMaxWidth().height(statusTop + 64.dp).background(headerColor))
+        }
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
