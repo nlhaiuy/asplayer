@@ -306,7 +306,7 @@ private class OutlinedTextView(context: Context) : TextView(context) {
         val p = paint
         val savedColor = p.color
         p.style = Paint.Style.STROKE
-        p.strokeWidth = textSize / 10f
+        p.strokeWidth = textSize / 14f
         p.strokeJoin = Paint.Join.ROUND
         super.setTextColor(0x99000000.toInt())
         super.onDraw(canvas)
