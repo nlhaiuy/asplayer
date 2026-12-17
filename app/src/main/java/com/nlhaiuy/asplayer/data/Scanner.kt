@@ -34,9 +34,9 @@ internal fun scanWarningMessage(problems: Set<ScanProblem>, trackCount: Int): St
     val noPermission = ScanProblem.NO_PERMISSION in problems
     val notFound = ScanProblem.NOT_FOUND in problems
     return when {
-        noPermission && notFound -> "有的文件夹没有访问权限，有的已经不存在，请重新授权或重新选择文件夹"
-        noPermission -> "没有文件夹访问权限，请重新授权后重新扫描"
-        else -> "文件夹不存在，可能已被删除或改名，请重新选择文件夹"
+        noPermission && notFound -> "部分文件夹无权限或不存在，请检查"
+        noPermission -> "没有文件夹访问权限，请重新授权"
+        else -> "文件夹不存在，请重新选择"
     }
 }
 
