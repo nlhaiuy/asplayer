@@ -3,6 +3,7 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.SourceMenuState
 import com.nlhaiuy.asplayer.ui.sourceIndexAt
 import com.nlhaiuy.asplayer.ui.sourceMenuHeightPx
+import com.nlhaiuy.asplayer.ui.sourceMenuItems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -69,5 +70,18 @@ class SourceMenuTest {
         menu.close()
         assertFalse(menu.expanded)
         assertNull(menu.hovered)
+    }
+
+    @Test fun itemsFollowLiveWhileExpanded() {
+        assertEquals(listOf("b", "c"), sourceMenuItems(true, listOf("b", "c"), listOf("a", "c")))
+    }
+
+    @Test fun itemsStayFrozenWhileCollapsing() {
+        // 松手选了 a：当前分区变了，live 已经是别的列表，收起动画里仍显示展开时的那份
+        assertEquals(listOf("a", "c"), sourceMenuItems(false, listOf("b", "c"), listOf("a", "c")))
+    }
+
+    @Test fun firstCompositionWithNothingRememberedUsesLive() {
+        assertEquals(listOf("b", "c"), sourceMenuItems(false, listOf("b", "c"), null))
     }
 }

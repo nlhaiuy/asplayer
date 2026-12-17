@@ -1,6 +1,5 @@
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -38,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,6 +87,13 @@ internal class SourceMenuState {
 
 /** 展开区总高度（像素）：[count] 项加底部空白。 */
 internal fun sourceMenuHeightPx(count: Int, itemPx: Float, bottomPx: Float): Float = count * itemPx + bottomPx
+
+/**
+ * 展开区这一刻该列哪些分区：展开着就跟着 [live]（当前分区之外的其他分区），收起动画里沿用 [previous]。
+ * 松手选中一项会立刻改掉当前分区，收起动画还要跑一会儿：不冻住的话，被选中的那一格会在动画里换成别的分区名。
+ */
+internal fun <T> sourceMenuItems(expanded: Boolean, live: List<T>, previous: List<T>?): List<T> =
+    if (expanded || previous == null) live else previous
 
 /**
  * 手指在标题行坐标系里的纵坐标 [y] 对应展开区的第几项，不在任何一项上或那一项还没露出来则为 null。
@@ -241,7 +246,10 @@ internal fun SourceMenuOverlay(
     }
     if (reveal <= 0f && !menu.expanded) return
     val state by online.uiState.collectAsStateWithLifecycle()
-    val others = SOURCES.filter { it.first != state.currentSource }
+    // 收起动画里不跟着当前分区变：选中的那格不会换字，见 sourceMenuItems
+    val shown = remember { arrayOfNulls<List<Pair<String, String>>>(1) }
+    val others = sourceMenuItems(menu.expanded, SOURCES.filter { it.first != state.currentSource }, shown[0])
+    shown[0] = others
     Box(modifier.fillMaxSize().statusBarsPadding().padding(top = HeaderBarHeight)) {
         Box(
             Modifier.fillMaxSize()
@@ -265,18 +273,14 @@ internal fun SourceMenuOverlay(
     }
 }
 
-/** 展开区的一项：文字与标题左对齐；手指指着它（滑选）时高亮。 */
+/** 展开区的一项：文字与标题左对齐；手指指着它（滑选）时高亮，切换和清除都是立即的，不做渐变。 */
 @Composable
 private fun SourceItem(label: String, hovered: Boolean, onClick: () -> Unit) {
-    val background by animateColorAsState(
-        if (hovered) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        label = "sourceItemBackground",
-    )
     Row(
         Modifier.fillMaxWidth().height(SourceItemHeight)
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(background)
+            .then(if (hovered) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
