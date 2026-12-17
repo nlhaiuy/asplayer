@@ -1368,7 +1368,6 @@ internal fun HeaderActions(
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
         }
         iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-        accountItem(online, navigator, onAccount)
     }
 }
 
