@@ -16,7 +16,29 @@ import com.nlhaiuy.asplayer.core.Text
 import com.nlhaiuy.asplayer.core.Track
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.MessageDigest
+
+/** 根目录读不了的原因：没权限与路径不存在分开提示。 */
+enum class ScanProblem { NO_PERMISSION, NOT_FOUND }
+
+/**
+ * 一次扫描的结果。[problems] 是读不了的根目录（文件夹名 to 原因），
+ * 与“能读但里面没有音频”区分开：前者要提示用户，后者安静显示空状态。
+ */
+data class ScanResult(val snapshot: Snapshot, val problems: List<Pair<String, ScanProblem>>)
+
+/** 只有读不了文件夹且一首没扫到时才弹窗；能读但为空不弹。返回弹窗文案，不弹为 null。 */
+internal fun scanWarningMessage(problems: List<Pair<String, ScanProblem>>, trackCount: Int): String? {
+    if (problems.isEmpty() || trackCount > 0) return null
+    val parts = problems.distinct().map { (name, problem) ->
+        when (problem) {
+            ScanProblem.NO_PERMISSION -> "「$name」没有访问权限，请重新授权"
+            ScanProblem.NOT_FOUND -> "「$name」不存在，请重新选择"
+        }
+    }
+    return parts.joinToString("；")
+}
 
 /**
  * 递归扫描用户添加的目录。须在后台线程调用。
@@ -25,34 +47,69 @@ import java.security.MessageDigest
 class Scanner {
     private data class Entry(val id: String, val name: String, val isDir: Boolean, val size: Long, val modified: Long)
 
-    private class Run(val context: Context, val previous: Map<String, Track>) {
+    private class Run(val context: Context, val previousSnapshot: Snapshot) {
+        val previous: Map<String, Track> = previousSnapshot.byUri
         val tracks = LinkedHashMap<String, Track>()
         val extras = LinkedHashMap<String, Extra>()
         val visited = HashSet<String>()
+        val problems = mutableListOf<Pair<String, ScanProblem>>()
     }
 
     /** 大小和修改时间没变的文件直接沿用上次读到的标签。 */
-    fun scan(context: Context, roots: Collection<String>, previous: Snapshot): Snapshot {
-        val run = Run(context, previous.byUri)
+    fun scan(context: Context, roots: Collection<String>, previous: Snapshot): ScanResult {
+        val run = Run(context, previous)
         for (root in roots) {
             if (Storage.isPath(root)) {
                 val dir = File(root)
-                // 权限被收回时保留上次的结果，避免资料库被清空
-                if (Storage.hasAccess(context)) walk(run, dir, dir.name, 0) else keep(run, previous, dir)
+                // 先判权限再判存在：没权限时 exists() 也返回假。
+                // 读不了时保留上次的结果，避免资料库被清空。
+                val problem = when {
+                    !Storage.hasAccess(context) || (dir.exists() && !dir.canRead()) -> ScanProblem.NO_PERMISSION
+                    !dir.isDirectory -> ScanProblem.NOT_FOUND
+                    else -> null
+                }
+                if (problem != null) {
+                    run.problems += dir.name to problem
+                    keep(run, "${Uri.fromFile(dir)}/")
+                } else {
+                    walk(run, dir, dir.name, 0)
+                }
                 continue
             }
             val tree = Uri.parse(root)
-            val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: continue
+            val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()
+            if (rootId == null) {
+                run.problems += Uri.decode(root).substringAfterLast('/') to ScanProblem.NOT_FOUND
+                keep(run, "$root/")
+                continue
+            }
             val rootName = displayName(context, tree, rootId) ?: rootId.substringAfterLast('/').substringAfterLast(':')
             walk(run, tree, rootId, rootName, 0)
         }
         val extras = run.extras.values.toList()
-        return Snapshot(LibraryBuilder.attachSubtitles(run.tracks.values.toList(), extras), extras)
+        val snapshot = Snapshot(LibraryBuilder.attachSubtitles(run.tracks.values.toList(), extras), extras)
+        return ScanResult(snapshot, run.problems)
     }
 
     private fun walk(run: Run, tree: Uri, dirId: String, path: String, depth: Int) {
         if (depth > 8 || !run.visited.add("$tree|$dirId")) return
-        val entries = children(run.context, tree, dirId)
+        val entries = try {
+            children(run.context, tree, dirId)
+        } catch (e: Exception) {
+            // SecurityException 是授权被收回，FileNotFoundException 是文件夹没了
+            val problem = if (e is FileNotFoundException) ScanProblem.NOT_FOUND else ScanProblem.NO_PERMISSION
+            run.problems += path.substringBefore('/') to problem
+            if (depth == 0) keep(run, "$tree/")
+            return
+        }
+        if (entries == null) {
+            // 查询返回空游标：根目录文档查不到按不存在处理，子目录直接跳过
+            if (depth == 0) {
+                run.problems += path to ScanProblem.NOT_FOUND
+                keep(run, "$tree/")
+            }
+            return
+        }
         for (entry in entries) {
             if (entry.name.startsWith(".")) continue
             if (entry.isDir) {
@@ -96,10 +153,9 @@ class Scanner {
         run.extras[uri] = Extra(uri, entry.name, path, kind)
     }
 
-    private fun keep(run: Run, previous: Snapshot, dir: File) {
-        val prefix = "${Uri.fromFile(dir)}/"
-        previous.tracks.filter { it.uri.startsWith(prefix) }.forEach { run.tracks[it.uri] = it }
-        previous.extras.filter { it.uri.startsWith(prefix) }.forEach { run.extras[it.uri] = it }
+    private fun keep(run: Run, prefix: String) {
+        run.previousSnapshot.tracks.filter { it.uri.startsWith(prefix) }.forEach { run.tracks[it.uri] = it }
+        run.previousSnapshot.extras.filter { it.uri.startsWith(prefix) }.forEach { run.extras[it.uri] = it }
     }
 
     private fun read(context: Context, uri: String, entry: Entry, path: String): Track {
@@ -171,7 +227,7 @@ class Scanner {
         Uri.fromFile(image).toString()
     }.getOrNull()
 
-    private fun children(context: Context, tree: Uri, dirId: String): List<Entry> = runCatching {
+    private fun children(context: Context, tree: Uri, dirId: String): List<Entry>? {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
@@ -180,7 +236,7 @@ class Scanner {
             Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED,
         )
-        context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+        return context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0) ?: continue
@@ -189,8 +245,8 @@ class Scanner {
                     add(Entry(id, name, dir, cursor.getLong(3), cursor.getLong(4)))
                 }
             }
-        }.orEmpty()
-    }.getOrDefault(emptyList())
+        }
+    }
 
     private fun displayName(context: Context, tree: Uri, id: String): String? = runCatching {
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
