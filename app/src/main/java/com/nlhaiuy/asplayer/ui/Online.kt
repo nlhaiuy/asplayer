@@ -859,14 +859,21 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
-                        TrackRow(
-                            title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
-                            subtitle = line.ifEmpty { null },
-                            state = trackStateOf(playing, finished),
-                            video = group.video,
-                            hasSubtitle = track.subtitleUri != null,
-                            number = index + 1,
-                        ) { online.playOnline(work, group, index) }
+                        var menu by remember(track.uri) { mutableStateOf(false) }
+                        Box {
+                            TrackRow(
+                                title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
+                                subtitle = line.ifEmpty { null },
+                                state = trackStateOf(playing, finished),
+                                video = group.video,
+                                hasSubtitle = track.subtitleUri != null,
+                                number = index + 1,
+                                onLongClick = { menu = true },
+                            ) { online.playOnline(work, group, index) }
+                            DropdownMenu(menu, { menu = false }) {
+                                TrackQueueMenuItems(playback, track) { menu = false }
+                            }
+                        }
                     }
                     }
                 },

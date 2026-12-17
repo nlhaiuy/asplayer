@@ -2,7 +2,6 @@
 
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -50,11 +49,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -498,41 +495,30 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         // 作品页内已听用左侧打勾表示；跨作品的列表左侧是封面，已听写在文字里
         if (showCover && state == TrackState.Finished) "已听" else null,
     ).joinToString(" · ")
-    // 与 ASMRONE、站点的曲目行同一个 TrackRow；本地保留封面和菜单
-    TrackRow(
-        title = if (stripNumber) stripLeadingTrackNumber(track.title) else track.title,
-        subtitle = details.ifEmpty { null },
-        state = state,
-        hasSubtitle = track.subtitleUri != null,
-        contentPadding = if (showCover) PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        titlePadding = PaddingValues(horizontal = if (showCover) 16.dp else 12.dp),
-        titleMaxLines = if (showCover) 1 else 2,
-        // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
-        number = if (showCover) null else index + 1,
-        leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
-        trailing = {
-            Box {
-                IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.MoreVert, "曲目选项") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(
-                        { Text("下一首播放") },
-                        { playback.playNext(track); menu = false },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
-                    )
-                    DropdownMenuItem(
-                        { Text("加入队列") },
-                        { playback.addToQueue(track); menu = false },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                    )
-                    DropdownMenuItem(
-                        { Text("歌曲信息") },
-                        { info = true; menu = false },
-                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                    )
-                }
-            }
-        },
-    ) { playback.play(list, index) }
+    // 与 ASMRONE、站点的曲目行同一个 TrackRow；操作统一长按菜单，不放三点按钮
+    Box {
+        TrackRow(
+            title = if (stripNumber) stripLeadingTrackNumber(track.title) else track.title,
+            subtitle = details.ifEmpty { null },
+            state = state,
+            hasSubtitle = track.subtitleUri != null,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            titlePadding = PaddingValues(horizontal = if (showCover) 16.dp else 12.dp),
+            titleMaxLines = if (showCover) 1 else 2,
+            // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
+            number = if (showCover) null else index + 1,
+            leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
+            onLongClick = { menu = true },
+        ) { playback.play(list, index) }
+        DropdownMenu(menu, { menu = false }) {
+            TrackQueueMenuItems(playback, track) { menu = false }
+            DropdownMenuItem(
+                { Text("歌曲信息") },
+                { info = true; menu = false },
+                leadingIcon = { Icon(Icons.Rounded.Info, null) },
+            )
+        }
+    }
     if (info) TrackInfoSheet(library, track) { info = false }
 }
 

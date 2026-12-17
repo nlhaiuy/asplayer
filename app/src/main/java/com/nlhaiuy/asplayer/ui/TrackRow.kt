@@ -59,7 +59,7 @@ internal fun groupTitlesStripNumbers(titles: List<String>): Boolean {
 /**
  * 曲目行：本地、ASMRONE、站点共用，以 ASMRONE 的样式为准。
  * 左侧图标随状态变（播放中、已听打勾、视频、音符），正在播放的整行带底色，已听标题变灰，
- * 右侧有字幕就显示字幕图标，其后是分区自己的操作（如本地的菜单）。
+ * 右侧有字幕就显示字幕图标；曲目操作统一走长按菜单，不再放三点按钮。
  *
  * @param number 组内序号（01、02…）：传了就在行首显示固定宽度编号列，播放中/已听仍换状态图标
  * @param leading 要换掉左侧状态图标时传（封面、时间戳等）
@@ -79,6 +79,7 @@ internal fun TrackRow(
     number: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -122,6 +123,26 @@ internal fun TrackRow(
             }
             trailing()
         },
+        onLongClick = onLongClick,
         onClick = onClick,
+    )
+}
+
+/** 长按菜单的共用队列项：本地与 ASMRONE 曲目行同一套。 */
+@Composable
+internal fun TrackQueueMenuItems(
+    playback: com.nlhaiuy.asplayer.PlaybackViewModel,
+    track: com.nlhaiuy.asplayer.core.Track,
+    onDone: () -> Unit,
+) {
+    androidx.compose.material3.DropdownMenuItem(
+        { Text("下一首播放") },
+        { playback.playNext(track); onDone() },
+        leadingIcon = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
+    )
+    androidx.compose.material3.DropdownMenuItem(
+        { Text("加入队列") },
+        { playback.addToQueue(track); onDone() },
+        leadingIcon = { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
     )
 }

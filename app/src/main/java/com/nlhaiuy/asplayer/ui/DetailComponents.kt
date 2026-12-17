@@ -239,12 +239,13 @@ internal fun DirectoryTrackRow(
     minHeight: Dp = 60.dp,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(containerColor)
-            .clickable { onClick() }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = minHeight).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
