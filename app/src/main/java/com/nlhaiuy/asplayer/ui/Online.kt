@@ -844,6 +844,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         key = group.path,
                         title = trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName })),
                     ) {
+                        val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
                         items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
@@ -854,11 +855,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
                         TrackRow(
-                            title = track.title,
+                            title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
                             subtitle = line.ifEmpty { null },
                             state = trackStateOf(playing, finished),
                             video = group.video,
                             hasSubtitle = track.subtitleUri != null,
+                            number = index + 1,
                         ) { online.playOnline(work, group, index) }
                     }
                     }

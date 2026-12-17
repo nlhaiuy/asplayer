@@ -200,8 +200,9 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     key = path,
                     title = trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName),
                 ) {
+                    val strip = groupTitlesStripNumbers(tracks.map { it.title })
                     itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
-                        TrackItem(library, playback, tracks, index, showCover = false)
+                        TrackItem(library, playback, tracks, index, showCover = false, stripNumber = strip)
                     }
                 }
             },

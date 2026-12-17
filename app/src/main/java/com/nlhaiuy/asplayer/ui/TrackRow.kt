@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -11,7 +13,9 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -26,11 +30,38 @@ internal fun trackStateOf(playing: Boolean, finished: Boolean): TrackState = whe
     else -> TrackState.Normal
 }
 
+
+/**
+ * 标题开头的序号（01、1.、【01】、track01、01_ 等写法），没有返回 null。
+ * 只认 1-3 位数字，后面必须跟分隔符或非数字字符，年份这类四位数字不算。
+ */
+internal fun leadingTrackNumber(title: String): Int? =
+    Regex("""^\s*[\[【(（]?\s*(?:track\s*)?0*(\d{1,3})(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""", RegexOption.IGNORE_CASE)
+        .find(title)?.groupValues?.get(1)?.toIntOrNull()
+
+/** 剥掉标题开头的序号；剥完为空（标题只有序号）时保留原样。 */
+internal fun stripLeadingTrackNumber(title: String): String {
+    val match = Regex("""^\s*[\[【(（]?\s*(?:track\s*)?0*\d{1,3}(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""", RegexOption.IGNORE_CASE)
+        .find(title) ?: return title
+    return title.substring(match.range.last + 1).trim().ifEmpty { title }
+}
+
+/**
+ * 整组标题要不要剥序号：大多数标题的开头序号正好等于组内顺序（01、02、03…）才剥，
+ * 防止把标题本身的数字（年份、话数以外的数字）误剥；ex01 这类个别对不上的不影响整组。
+ */
+internal fun groupTitlesStripNumbers(titles: List<String>): Boolean {
+    if (titles.isEmpty()) return false
+    val matched = titles.withIndex().count { (index, title) -> leadingTrackNumber(title) == index + 1 }
+    return matched * 2 > titles.size
+}
+
 /**
  * 曲目行：本地、ASMRONE、站点共用，以 ASMRONE 的样式为准。
  * 左侧图标随状态变（播放中、已听打勾、视频、音符），正在播放的整行带底色，已听标题变灰，
  * 右侧有字幕就显示字幕图标，其后是分区自己的操作（如本地的菜单）。
  *
+ * @param number 组内序号（01、02…）：传了就在行首显示固定宽度编号列，播放中/已听仍换状态图标
  * @param leading 要换掉左侧状态图标时传（封面、时间戳等）
  * @param trailing 字幕图标之后的分区专属操作
  */
@@ -45,6 +76,7 @@ internal fun TrackRow(
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     titlePadding: PaddingValues = PaddingValues(horizontal = 12.dp),
     titleMaxLines: Int = 2,
+    number: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
     onClick: () -> Unit,
@@ -62,17 +94,27 @@ internal fun TrackRow(
         titlePadding = titlePadding,
         titleMaxLines = titleMaxLines,
         leading = leading ?: {
-            // 已听标记占左侧图标位（打勾替代音符），不与字幕图标挤在一起
-            Icon(
-                when {
-                    state == TrackState.Playing -> Icons.Rounded.GraphicEq
-                    state == TrackState.Finished -> Icons.Rounded.CheckCircle
-                    video -> Icons.Rounded.PlayArrow
-                    else -> Icons.Rounded.MusicNote
-                },
-                if (state == TrackState.Finished) "已听" else null,
-                tint = if (state == TrackState.Normal) colors.onSurfaceVariant else colors.primary,
-            )
+            // 编号列与状态图标共用行首固定宽度：播放中均衡器、已听打勾、其余显示序号
+            Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+                if (number != null && state == TrackState.Normal) {
+                    Text(
+                        "%02d".format(number),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    Icon(
+                        when {
+                            state == TrackState.Playing -> Icons.Rounded.GraphicEq
+                            state == TrackState.Finished -> Icons.Rounded.CheckCircle
+                            video -> Icons.Rounded.PlayArrow
+                            else -> Icons.Rounded.MusicNote
+                        },
+                        if (state == TrackState.Finished) "已听" else null,
+                        tint = if (state == TrackState.Normal) colors.onSurfaceVariant else colors.primary,
+                    )
+                }
+            }
         },
         trailing = {
             if (hasSubtitle) {

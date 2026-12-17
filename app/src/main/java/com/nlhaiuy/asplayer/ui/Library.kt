@@ -481,7 +481,7 @@ private fun WorkGrid(
 }
 
 @Composable
-internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, index: Int, showCover: Boolean = true) {
+internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, index: Int, showCover: Boolean = true, stripNumber: Boolean = false) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val track = list[index]
@@ -500,13 +500,15 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     ).joinToString(" · ")
     // 与 ASMRONE、站点的曲目行同一个 TrackRow；本地保留封面和菜单
     TrackRow(
-        title = track.title,
+        title = if (stripNumber) stripLeadingTrackNumber(track.title) else track.title,
         subtitle = details.ifEmpty { null },
         state = state,
         hasSubtitle = track.subtitleUri != null,
         contentPadding = if (showCover) PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         titlePadding = PaddingValues(horizontal = if (showCover) 16.dp else 12.dp),
         titleMaxLines = if (showCover) 1 else 2,
+        // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
+        number = if (showCover) null else index + 1,
         leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
         trailing = {
             Box {
