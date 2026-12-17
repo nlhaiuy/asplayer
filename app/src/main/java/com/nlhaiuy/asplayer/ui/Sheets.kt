@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -296,7 +299,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         },
     ) {
         LazyColumn(Modifier.weight(1f), state = list) {
-            items(rows, key = { it.first }) { (key, uri) ->
+            itemsIndexed(rows, key = { _, row -> row.first }) { position, (key, uri) ->
                 ReorderableItem(
                     state = reorderableState,
                     key = key,
@@ -324,6 +327,15 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // 序号是行当前显示的位置（拖动排序时跟着变），不是队列里的原下标
+                        Text(
+                            "${position + 1}",
+                            Modifier.width(32.dp),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
                         Column(Modifier.weight(1f).padding(start = 8.dp, end = 12.dp)) {
                             Text(
                                 track?.title ?: "未知曲目",
