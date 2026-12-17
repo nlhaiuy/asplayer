@@ -67,7 +67,7 @@ private val SourceMenuBottomPadding = 8.dp
 private const val SCRIM_ALPHA = 0.32f
 
 /** 滑选手指朝前方向的提前量（占一项高度的比例）：还没滑到下一项，高亮先吸过去。 */
-private const val LEAD_FRACTION = 0.35f
+private const val LEAD_FRACTION = 0.5f
 
 /**
  * 分区菜单的状态：是否展开、手指指着哪一项、展开动画进度。
@@ -113,7 +113,7 @@ internal fun sourceIndexAt(
     if (itemPx <= 0f) return null
     val index = floor((y + heading * itemPx * LEAD_FRACTION - barPx) / itemPx).toInt()
     if (index !in 0 until count) return null
-    return if (index * itemPx + itemPx / 2f <= revealedPx) index else null
+    return if (index * itemPx + itemPx / 4f <= revealedPx) index else null
 }
 
 /**
@@ -156,7 +156,7 @@ internal fun Modifier.sourceMenuGesture(
                     }
                     break
                 }
-                if (!dragging && change.position.y - down.position.y > slop) {
+                if (!dragging && change.position.y - down.position.y > slop * 0.5f) {
                     dragging = true
                     menu.expanded = true
                     lastY = change.position.y
@@ -231,7 +231,7 @@ internal fun SourceMenuOverlay(
 ) {
     val reveal by animateFloatAsState(
         if (menu.expanded) 1f else 0f,
-        spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
         label = "sourceReveal",
     )
     SideEffect { menu.reveal = reveal }
