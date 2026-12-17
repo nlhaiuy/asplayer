@@ -576,7 +576,13 @@ internal fun Header(
             onBackCompleted = { sourceExpanded = false },
         )
     }
-    Surface {
+    // 展开时顶栏（含状态栏区域）与展开区同底色，整片一体；收起恢复
+    val headerColor by androidx.compose.animation.animateColorAsState(
+        if (sourceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surface,
+        label = "headerColor",
+    )
+    Surface(color = headerColor) {
       Box {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
