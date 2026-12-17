@@ -122,6 +122,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -547,14 +549,23 @@ private fun CoverArea(
                 // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
                 // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）
                 val offset = pagerState.getOffsetDistanceInPages(page)
-                val sizePx = with(LocalDensity.current) { size.toPx() }
+                val density = LocalDensity.current
+                val sizePx = with(density) { size.toPx() }
+                val cornerPx = with(density) { ArtworkCorner.toPx() }
                 val mask = carouselMask(offset, sizePx)
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
                         translationX = -offset * sizePx
                         clip = true
                         shape = GenericShape { _, _ ->
-                            addRect(Rect(mask.left, 0f, mask.right, sizePx))
+                            // 遮罩四角都带封面圆角，中间相邻的那条边也是圆角不是方角
+                            val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
+                            addRoundRect(
+                                RoundRect(
+                                    Rect(mask.left, 0f, mask.right, sizePx),
+                                    CornerRadius(r),
+                                ),
+                            )
                         }
                     },
                 ) {
