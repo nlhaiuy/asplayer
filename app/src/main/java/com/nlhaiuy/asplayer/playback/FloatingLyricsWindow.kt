@@ -2,12 +2,13 @@ package com.nlhaiuy.asplayer.playback
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import kotlin.math.abs
@@ -53,7 +55,7 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
 
     private var root: FrameLayout? = null
     private lateinit var card: LinearLayout
-    private lateinit var line: TextView
+    private lateinit var line: OutlinedTextView
     private lateinit var controls: LinearLayout
     private val swatches = mutableListOf<View>()
     private lateinit var params: WindowManager.LayoutParams
@@ -69,7 +71,8 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         if (line.text.toString() != text) {
             line.text = text
             line.alpha = 0.3f
-            line.animate().alpha(1f).setDuration(180).start()
+            line.translationY = dp(8).toFloat()
+            line.animate().alpha(1f).translationY(0f).setDuration(220).start()
         }
     }
 
@@ -99,13 +102,14 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         }
         enableDrag(card)
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            // 窗口比屏幕窄一圈并居中，少挡触摸；宽度固定也让自动缩字号有界可算
+            context.resources.displayMetrics.widthPixels - dp(24),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = defaultY(config)
         }
         // 权限可能在运行中被撤销
@@ -124,7 +128,11 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         applied = config
         val color = palette[config.color.coerceIn(palette.indices)]
         line.setTextColor(color)
-        line.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSize.toFloat())
+        // 自动缩字号：上限为设定字号，下限 12sp，长句缩到能放进 3 行
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            line, 12, config.textSize.coerceAtLeast(12), 1,
+            TypedValue.COMPLEX_UNIT_SP,
+        )
         swatches.forEachIndexed { index, swatch -> swatch.background = dot(palette[index], index == config.color) }
         if (config.locked) setExpanded(false)
 
@@ -202,15 +210,13 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         }
     }
 
-    private fun lyricText() = TextView(context).apply {
+    private fun lyricText() = OutlinedTextView(context).apply {
         gravity = Gravity.CENTER
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
+        // 长句最多 3 行、自动缩字号显示全句，不省略截断
+        maxLines = 3
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        // 向右下偏移、轻微柔化的投影，而不是围着文字的一圈光晕
-        setShadowLayer(density * 1.5f, density * 1.5f, density * 2f, 0xB3000000.toInt())
-        // 留出投影的空间，避免被裁掉
-        setPadding(dp(4), dp(2), dp(4), dp(6))
+        // 留出描边的空间，避免被裁掉
+        setPadding(dp(6), dp(4), dp(6), dp(6))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -237,6 +243,7 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            minimumWidth = dp(280)
             setPadding(0, dp(6), 0, 0)
             addView(buttons)
             addView(style)
@@ -283,5 +290,29 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         shape = GradientDrawable.OVAL
         setColor(color)
         if (selected) setStroke(dp(3), themeColor(android.R.color.system_accent1_400, 0xFF9A82DB.toInt()))
+    }
+}
+
+/** 带描边的歌词文字：先描一遍深色边再填本色，浅色背景上也看得清。 */
+private class OutlinedTextView(context: Context) : TextView(context) {
+    private var fillColor: Int = Color.WHITE
+
+    override fun setTextColor(color: Int) {
+        fillColor = color
+        super.setTextColor(color)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val p = paint
+        val savedColor = p.color
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = textSize / 6f
+        p.strokeJoin = Paint.Join.ROUND
+        super.setTextColor(0xCC000000.toInt())
+        super.onDraw(canvas)
+        p.style = Paint.Style.FILL
+        super.setTextColor(fillColor)
+        super.onDraw(canvas)
+        p.color = savedColor
     }
 }
