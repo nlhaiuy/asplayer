@@ -183,19 +183,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 }
             }
         }
-        if (entry.work.texts.isNotEmpty()) {
-            item {
-                Column {
-                    SectionTitle("台本与说明")
-                    entry.work.texts.forEach { extra ->
-                        TextButton({ document = extra }, ButtonDefaults.shapes()) {
-                            Icon(Icons.Rounded.Description, null)
-                            Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
+        textsGroup(entry.work.texts, opened) { document = it }
         trackGroups(
             folders.map { (path, tracks) ->
                 TrackGroup(
@@ -235,16 +223,41 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
     }
     image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
-    document?.let { extra -> DocumentViewer(library, extra) { document = null } }
+    document?.let { extra -> DocumentViewer(extra) { library.readText(extra.uri) } { document = null } }
 }
 
 private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
     listOf(favoriteActionLabel(online.isFavorite(kind, name)) to { online.toggleFavorite(kind, name) })
 
+/**
+ * “台本与说明”一节：本地与 ASMRONE 在线详情共用，默认折叠，展开后逐个点开看。
+ * 没有 .txt 时整节不显示。
+ */
+internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
+    texts: List<Extra>,
+    opened: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
+    onOpen: (Extra) -> Unit,
+) {
+    if (texts.isEmpty()) return
+    trackGroups(
+        listOf(
+            TrackGroup(key = "texts", title = "台本与说明 · ${texts.size}") {
+                items(texts, key = { it.uri }) { extra ->
+                    TextButton({ onOpen(extra) }, ButtonDefaults.shapes()) {
+                        Icon(Icons.Rounded.Description, null)
+                        Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+        ),
+        opened,
+    )
+}
+
 @Composable
-private fun DocumentViewer(library: LibraryViewModel, extra: Extra, onClose: () -> Unit) {
+internal fun DocumentViewer(extra: Extra, load: suspend () -> String?, onClose: () -> Unit) {
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(extra.uri) { lines = library.readText(extra.uri)?.lines() ?: listOf("无法读取此文件") }
+    LaunchedEffect(extra.uri) { lines = load()?.lines() ?: listOf("无法读取此文件") }
     FullscreenDialog(onClose = onClose, title = extra.name) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 16.dp),

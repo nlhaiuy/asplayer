@@ -745,6 +745,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val state by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
+    var document by remember(work.id) { mutableStateOf<com.nlhaiuy.asplayer.core.Extra?>(null) }
     val opened = remember(work.id) { mutableStateMapOf<String, Boolean>() }
     val detail = state.onlineDetails[work.id]
     val groups = detail?.groups
@@ -834,6 +835,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             images = detail?.images.orEmpty(),
         ),
     ) {
+        // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方
+        textsGroup(detail?.texts.orEmpty(), opened) { document = it }
         when {
             detail?.error != null -> item {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
@@ -871,6 +874,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             )
         }
     }
+    document?.let { extra -> DocumentViewer(extra) { online.readOnlineText(extra.uri) } { document = null } }
 }
 
 /**

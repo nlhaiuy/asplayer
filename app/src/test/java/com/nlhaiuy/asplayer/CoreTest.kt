@@ -196,4 +196,21 @@ class CoreTest {
         assertEquals(9876543L, child.size)
         assertEquals(61L, child.durationSec)
     }
+
+    @Test
+    fun collectsOnlineTextsForDetailSection() {
+        val nodes = OnlineNode.parse(
+            """
+            [
+              {"title":"01.mp3","type":"audio","mediaStreamUrl":"https://example.com/01.mp3"},
+              {"title":"台本.txt","type":"other","mediaStreamUrl":"https://example.com/script.txt"},
+              {"title":"子目录","type":"folder","children":[
+                {"title":"说明.txt","type":"other","mediaStreamUrl":"https://example.com/readme.txt"},
+                {"title":"字幕.vtt","type":"other","mediaStreamUrl":"https://example.com/sub.vtt"}
+              ]}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals(listOf("台本.txt", "说明.txt"), OnlineTracks.texts(nodes).map { it.title })
+    }
 }

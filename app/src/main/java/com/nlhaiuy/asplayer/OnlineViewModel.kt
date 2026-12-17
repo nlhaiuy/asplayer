@@ -130,6 +130,8 @@ data class OnlineWorkDetail(
     val work: OnlineWork,
     val groups: List<OnlineGroup>? = null,
     val images: List<String> = emptyList(),
+    /** 台本与说明（.txt），与本地详情同一节，默认折叠。 */
+    val texts: List<com.nlhaiuy.asplayer.core.Extra> = emptyList(),
     val info: WorkInfo? = null,
     val marks: OnlineMarks? = null,
     val error: String? = null,
@@ -221,6 +223,7 @@ class OnlineViewModel(
     private val onlineInfoCache = HashMap<Long, WorkInfo?>()
     private val onlineGroupsCache = HashMap<Long, List<OnlineGroup>>()
     private val onlineImagesCache = HashMap<Long, List<String>>()
+    private val onlineTextsCache = HashMap<Long, List<com.nlhaiuy.asplayer.core.Extra>>()
     private var favoriteId: String? = null
     private var workJob: Job? = null
 
@@ -662,6 +665,7 @@ class OnlineViewModel(
                 work = work,
                 groups = old?.groups ?: onlineGroupsCache[work.id],
                 images = old?.images?.takeIf { it.isNotEmpty() } ?: onlineImagesCache[work.id].orEmpty(),
+                texts = old?.texts?.takeIf { it.isNotEmpty() } ?: onlineTextsCache[work.id].orEmpty(),
                 info = old?.info ?: onlineInfoCache[work.id],
                 marks = old?.marks ?: marksCache[work.id],
                 error = null,
@@ -671,6 +675,10 @@ class OnlineViewModel(
         loadOnlineInfo(work)
         loadOnlineTracks(work)
     }
+
+    /** 读在线台本/说明文本（与本地共用读取，含编码探测与大小上限）。 */
+    suspend fun readOnlineText(url: String): String? =
+        withContext(Dispatchers.IO) { library.readText(url) }
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
@@ -696,9 +704,13 @@ class OnlineViewModel(
                 val nodes = withContext(Dispatchers.IO) { onlineRepo.client.tracks(work.id) }
                 val groups = OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id))
                 val images = OnlineTracks.images(nodes).map { node -> node.url }
+                val texts = OnlineTracks.texts(nodes).map { node ->
+                    com.nlhaiuy.asplayer.core.Extra(node.url, node.title, kind = com.nlhaiuy.asplayer.core.ExtraKind.TEXT)
+                }
                 onlineGroupsCache[work.id] = groups
                 onlineImagesCache[work.id] = images
-                updateDetail(work.id) { it.copy(groups = groups, images = images, error = null) }
+                onlineTextsCache[work.id] = texts
+                updateDetail(work.id) { it.copy(groups = groups, images = images, texts = texts, error = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
