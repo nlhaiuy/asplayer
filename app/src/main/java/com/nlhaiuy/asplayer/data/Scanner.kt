@@ -16,17 +16,29 @@ import com.nlhaiuy.asplayer.core.Text
 import com.nlhaiuy.asplayer.core.Track
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.security.MessageDigest
 
+/** 根目录读不了的原因：没权限与路径不存在分开提示。 */
+enum class ScanProblem { NO_PERMISSION, NOT_FOUND }
+
 /**
- * 一次扫描的结果。[inaccessible] 表示有根目录读不了（权限被收回或路径失效），
+ * 一次扫描的结果。[problems] 是读不了的根目录的原因集合，
  * 与“能读但里面没有音频”区分开：前者要提示用户，后者安静显示空状态。
  */
-data class ScanResult(val snapshot: Snapshot, val inaccessible: Boolean)
+data class ScanResult(val snapshot: Snapshot, val problems: Set<ScanProblem>)
 
-/** 只有读不了文件夹且一首没扫到时才弹窗；能读但为空不弹。 */
-internal fun scanNeedsWarning(inaccessible: Boolean, trackCount: Int): Boolean =
-    inaccessible && trackCount == 0
+/** 只有读不了文件夹且一首没扫到时才弹窗；能读但为空不弹。返回弹窗文案，不弹为 null。 */
+internal fun scanWarningMessage(problems: Set<ScanProblem>, trackCount: Int): String? {
+    if (problems.isEmpty() || trackCount > 0) return null
+    val noPermission = ScanProblem.NO_PERMISSION in problems
+    val notFound = ScanProblem.NOT_FOUND in problems
+    return when {
+        noPermission && notFound -> "有的文件夹没有访问权限，有的已经不存在，请重新授权或重新选择文件夹"
+        noPermission -> "没有文件夹访问权限，请重新授权后重新扫描"
+        else -> "文件夹不存在，可能已被删除或改名，请重新选择文件夹"
+    }
+}
 
 /**
  * 递归扫描用户添加的目录。须在后台线程调用。
@@ -40,7 +52,7 @@ class Scanner {
         val tracks = LinkedHashMap<String, Track>()
         val extras = LinkedHashMap<String, Extra>()
         val visited = HashSet<String>()
-        var inaccessible = false
+        val problems = mutableSetOf<ScanProblem>()
     }
 
     /** 大小和修改时间没变的文件直接沿用上次读到的标签。 */
@@ -49,20 +61,25 @@ class Scanner {
         for (root in roots) {
             if (Storage.isPath(root)) {
                 val dir = File(root)
-                when {
-                    // 权限被收回或路径失效：保留上次的结果，避免资料库被清空
-                    !Storage.hasAccess(context) || !dir.isDirectory || !dir.canRead() -> {
-                        run.inaccessible = true
-                        keep(run, "${Uri.fromFile(dir)}/")
-                    }
-                    else -> walk(run, dir, dir.name, 0)
+                // 先判权限再判存在：没权限时 exists() 也返回假。
+                // 读不了时保留上次的结果，避免资料库被清空。
+                val problem = when {
+                    !Storage.hasAccess(context) || (dir.exists() && !dir.canRead()) -> ScanProblem.NO_PERMISSION
+                    !dir.isDirectory -> ScanProblem.NOT_FOUND
+                    else -> null
+                }
+                if (problem != null) {
+                    run.problems += problem
+                    keep(run, "${Uri.fromFile(dir)}/")
+                } else {
+                    walk(run, dir, dir.name, 0)
                 }
                 continue
             }
             val tree = Uri.parse(root)
             val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()
             if (rootId == null) {
-                run.inaccessible = true
+                run.problems += ScanProblem.NOT_FOUND
                 keep(run, "$root/")
                 continue
             }
@@ -71,16 +88,25 @@ class Scanner {
         }
         val extras = run.extras.values.toList()
         val snapshot = Snapshot(LibraryBuilder.attachSubtitles(run.tracks.values.toList(), extras), extras)
-        return ScanResult(snapshot, run.inaccessible)
+        return ScanResult(snapshot, run.problems)
     }
 
     private fun walk(run: Run, tree: Uri, dirId: String, path: String, depth: Int) {
         if (depth > 8 || !run.visited.add("$tree|$dirId")) return
-        val entries = children(run.context, tree, dirId)
-        if (entries == null) {
-            // 查询抛异常（多半是授权被收回）：根目录读不了时保留上次结果
-            run.inaccessible = true
+        val entries = try {
+            children(run.context, tree, dirId)
+        } catch (e: Exception) {
+            // SecurityException 是授权被收回，FileNotFoundException 是文件夹没了
+            run.problems += if (e is FileNotFoundException) ScanProblem.NOT_FOUND else ScanProblem.NO_PERMISSION
             if (depth == 0) keep(run, "$tree/")
+            return
+        }
+        if (entries == null) {
+            // 查询返回空游标：根目录文档查不到按不存在处理，子目录直接跳过
+            if (depth == 0) {
+                run.problems += ScanProblem.NOT_FOUND
+                keep(run, "$tree/")
+            }
             return
         }
         for (entry in entries) {
@@ -200,7 +226,7 @@ class Scanner {
         Uri.fromFile(image).toString()
     }.getOrNull()
 
-    private fun children(context: Context, tree: Uri, dirId: String): List<Entry>? = runCatching {
+    private fun children(context: Context, tree: Uri, dirId: String): List<Entry>? {
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
         val columns = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
@@ -209,7 +235,7 @@ class Scanner {
             Document.COLUMN_SIZE,
             Document.COLUMN_LAST_MODIFIED,
         )
-        context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+        return context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     val id = cursor.getString(0) ?: continue
@@ -219,7 +245,7 @@ class Scanner {
                 }
             }
         }
-    }.getOrNull()
+    }
 
     private fun displayName(context: Context, tree: Uri, id: String): String? = runCatching {
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
