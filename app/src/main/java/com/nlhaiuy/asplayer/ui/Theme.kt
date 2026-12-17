@@ -57,7 +57,6 @@ internal fun unifiedTitleStyle(
     fontSizeSp: Float = 20f,
     lineHeightSp: Float = 26f,
 ): TextStyle {
-    if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) return original
     val base = MaterialTheme.typography.titleLarge
     return base.copy(
         fontSize = base.fontSize * (fontSizeSp / 22f),
