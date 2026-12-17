@@ -61,6 +61,12 @@ jobs:
         with:
           name: asplayer-apk
           path: dist/*.apk
+      # R8 混淆映射：崩溃日志里的类名是混淆后的，要靠它还原（按构建保留，不发布到 Release）
+      - uses: actions/upload-artifact@v7
+        with:
+          name: asplayer-mapping
+          path: app/build/outputs/mapping/*/mapping.txt
+          if-no-files-found: ignore
       - name: Publish release
         if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.event_name != 'pull_request'
         env:

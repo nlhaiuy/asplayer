@@ -250,7 +250,10 @@ private fun SiteGrid(
         }
     }
     // 加载状态翻译给共用网格：刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）
-    val empty = page.items.isEmpty()
+    // 页面的作品列表是会被直接改写的 SnapshotStateList：网格的 key/内容回调在重新测量时才被调用，
+    // 那时列表可能已被清空（刷新替换），直接读会下标越界。这里取一份快照，条数和回调读的是同一份。
+    val posts = page.items.toList()
+    val empty = posts.isEmpty()
     val load = WorksGridLoad(
         refreshing = page.loading && (page.refreshing || empty),
         appending = page.loading && !page.refreshing && !empty,
@@ -261,9 +264,9 @@ private fun SiteGrid(
     val retry = { if (tab != null) list.refresh(tab) else list.more() }
     WorksGrid(
         state = state,
-        count = page.items.size,
-        itemKey = { page.items[it].key },
-        itemAt = { page.items.getOrNull(it) },
+        count = posts.size,
+        itemKey = { posts[it].key },
+        itemAt = { posts.getOrNull(it) },
         collapse = collapse,
         onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
         load = load,
