@@ -13,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +69,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -236,6 +238,7 @@ fun LibraryScreen(
                             WorkGrid(
                                 library, playback, navigator, shown, if (query.isBlank()) recent else emptyList(),
                                 collapse, refreshing, onPull,
+                                isCurrent = page == pagerState.currentPage,
                                 empty = {
                                     when {
                                         works.isNotEmpty() -> Hint("没有匹配的作品")
@@ -422,11 +425,41 @@ private fun WorkGrid(
     collapse: CollapsingHeaderState,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    isCurrent: Boolean = true,
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     onGrid: (LazyGridState?) -> Unit = {},
 ) {
     // 滚动状态按目的地保存（Navigation 3 entry saved state），返回时恢复原位置
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    // 不满屏上滑按 iOS 短列表：不收快捷卡片，整片橡皮筋跟手拉开、松手弹回，
+    // 只有一段。内容装得下时关掉头部收起，上滑量全进网格橡皮筋；装不下时
+    // 恢复先收卡片再滚网格。是否装得下只在网格停在顶部时判定并锁存，
+    // 作品数或继续收听有无变化时重新判定。折叠头是五个页签共用的，
+    // 只在本页是当前页时关，切走立刻恢复，不影响其他页签。
+    var shortContent by remember(works.size, recent.isNotEmpty()) { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bottomInset = LocalBottomInset.current
+    LaunchedEffect(gridState, density, bottomInset) {
+        val baseBottomPx = with(density) { (bottomInset + 16.dp).roundToPx() }
+        snapshotFlow { gridState.layoutInfo }.collect { info ->
+            if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+                val items = info.visibleItemsInfo
+                shortContent = contentFitsViewport(
+                    info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset.y + it.size.height } ?: 0,
+                    info.viewportSize.height, baseBottomPx,
+                )
+            }
+        }
+    }
+    LaunchedEffect(shortContent, isCurrent) {
+        val disable = shortContent && isCurrent
+        if (disable) collapse.open()
+        collapse.collapseEnabled = !disable
+    }
+    DisposableEffect(collapse) {
+        onDispose { collapse.collapseEnabled = true }
+    }
     WorksGrid(
         state = gridState,
         count = works.size,

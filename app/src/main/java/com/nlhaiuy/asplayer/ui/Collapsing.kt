@@ -80,6 +80,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private object NoCollapseConnection : NestedScrollConnection {}
+
 /**
  * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
  * 上滑先收头部再滚列表，下滑先把列表滚回顶再展开头部，松手停在一半时自动吸附。
@@ -95,7 +97,14 @@ internal class CollapsingHeaderState(
         private set
     private var job: Job? = null
 
-    val connection: NestedScrollConnection get() = behavior.nestedScrollConnection
+    /**
+     * 内容不满屏时关掉收起：上滑量不进头部，整片进列表橡皮筋跟手拉开、松手弹回，
+     * 和 iOS 短列表一致，而不是先 1:1 收卡片再进阻力递增的橡皮筋两段。
+     */
+    var collapseEnabled by androidx.compose.runtime.mutableStateOf(true)
+
+    val connection: NestedScrollConnection
+        get() = if (collapseEnabled) behavior.nestedScrollConnection else NoCollapseConnection
 
     /** 头部完全展开时的高度，同时作为滚动行为的收起上限。 */
     fun measured(px: Int) {
@@ -109,6 +118,7 @@ internal class CollapsingHeaderState(
 
     /** 手动拖动头部时用：负数是收起，返回实际用掉的量，符号和传入一致。 */
     fun collapseBy(delta: Float): Float {
+        if (!collapseEnabled) return 0f
         job?.cancel()
         val bar = behavior.state
         val before = bar.heightOffset

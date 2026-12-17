@@ -1477,6 +1477,20 @@ internal fun pullFillExtraPx(
     return (viewportPx - baseBottomPx - contentEndPx).coerceAtLeast(0) + slackPx
 }
 
+/**
+ * 内容是否一屏装得下（全部条目可见且内容末端没超出视口去掉底部内边距的范围）。
+ * 本地作品页用它决定上滑方式：装得下时不收快捷卡片，整片橡皮筋跟手拉开、
+ * 松手弹回（iOS 短列表的做法）；装不下时先收卡片再滚网格。
+ */
+internal fun contentFitsViewport(
+    totalItems: Int,
+    visibleItems: Int,
+    contentEndPx: Int,
+    viewportPx: Int,
+    baseBottomPx: Int,
+): Boolean =
+    totalItems > 0 && visibleItems >= totalItems && contentEndPx + baseBottomPx <= viewportPx
+
 private fun PaddingValues.plusBottom(extra: androidx.compose.ui.unit.Dp, direction: androidx.compose.ui.unit.LayoutDirection) =
     PaddingValues.Absolute(
         left = calculateLeftPadding(direction),
