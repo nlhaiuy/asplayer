@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
@@ -39,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,33 +303,16 @@ internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, t
     }
 }
 
-/** 操作行最右边的“更多”：只留三点图标，与 ActionPill 同高同形，省宽度防折行。 */
+/** 操作行最右边的“更多”：40×32dp 纯图标按钮，图标居中，与操作行同高，省宽度防折行。 */
 @Composable
 internal fun MorePill(onClick: () -> Unit) {
-    CompositionLocalProvider(
-        LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    Box(
+        Modifier.width(40.dp).height(TabTokens.height)
+            .clip(TabTokens.shape)
+            .clickable { onClick() }
+            .semantics { contentDescription = "更多"; role = Role.Button },
+        contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.FilterChip(
-            selected = false,
-            onClick = onClick,
-            label = {},
-            modifier = Modifier.height(TabTokens.height)
-                .semantics { contentDescription = "更多" },
-            shape = TabTokens.shape,
-            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                containerColor = TabTokens.unselectedContainer,
-                labelColor = TabTokens.unselectedContent,
-                selectedContainerColor = TabTokens.selectedContainer,
-                selectedLabelColor = TabTokens.selectedContent,
-            ),
-            border = null,
-            leadingIcon = {
-                Icon(
-                    Icons.Rounded.MoreVert,
-                    null,
-                    Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize),
-                )
-            },
-        )
+        Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = TabTokens.unselectedContent)
     }
 }
