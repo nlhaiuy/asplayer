@@ -29,8 +29,8 @@ interface Site {
     suspend fun detail(post: SitePost): SiteDetail?
 }
 
-class Sites(client: JapaneseClient) {
-    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client))
+class Sites(client: JapaneseClient, http: Http) {
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
@@ -107,4 +107,29 @@ class Asmr18Site(private val client: JapaneseClient) : Site {
 
     override suspend fun detail(post: SitePost): SiteDetail? =
         client.html(post.url)?.let { Asmr18Parser.parseDetail(it, post.url) }
+}
+
+class JasmrSite(private val client: JasmrClient) : Site {
+    override val key = "jasmr"
+    override val name = PartitionNames.JASMR
+    override val searchHint = "标题、RJ 号、社团、标签（+必含 -排除）"
+    override val tabs = listOf(
+        SiteTab("uploadDateDescending", "最新"),
+        SiteTab("viewsDescending", "播放量"),
+        SiteTab("likesDescending", "点赞"),
+    )
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
+        val text = when (query) {
+            SiteQuery.Home -> ""
+            is SiteQuery.Search -> query.text
+            is SiteQuery.Term -> query.path
+        }
+        return client.search(text, tab.key, page)
+    }
+
+    override suspend fun detail(post: SitePost): SiteDetail? {
+        val code = post.code ?: post.key.removePrefix("jasmr:")
+        return client.detail(code)
+    }
 }

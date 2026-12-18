@@ -57,6 +57,7 @@ object MediaReferer {
     fun forHost(host: String?): String? = when {
         Japanese.isMediaHost(host) -> Japanese.REFERER
         Asmr18.isMediaHost(host) -> Asmr18.REFERER
+        host == "www.jasmr.net" || host == "jasmr.net" -> "https://www.jasmr.net/"
         else -> null
     }
 }

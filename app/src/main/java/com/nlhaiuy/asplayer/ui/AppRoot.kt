@@ -236,9 +236,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey as NavKey)
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
     val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18") as NavKey)
-    val navigator = remember(localStack, asmrStack, jpStack, a18Stack) {
+    val jasmrStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jasmr") as NavKey)
+    val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack) {
         Navigator(
-            mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack),
+            mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack),
             initialTop = if (onlineState.online) onlineState.site else "local",
         )
     }
@@ -246,6 +247,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "asmr" -> asmrStack
         "jp" -> jpStack
         "a18" -> a18Stack
+        "jasmr" -> jasmrStack
         else -> localStack
     }
     // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
