@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -480,6 +481,7 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             DropdownMenuItem(
                 { Text("查看全名") },
                 { menu = false; fullName = true },
+                leadingIcon = { Icon(Icons.Rounded.Info, null) },
             )
         }
     }
@@ -488,11 +490,20 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             onDismissRequest = { fullName = false },
             title = { Text("章节全名") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (chinese) chapter.titleAlt ?: chapter.title else chapter.title)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
+                        Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                    )
                     // 有译文时原文也一并显示
                     chapter.titleAlt?.takeIf { it != chapter.title }?.let {
-                        Text(if (chinese) chapter.title else it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (chinese) chapter.title else it,
+                            Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                        )
                     }
                 }
             },
