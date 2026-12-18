@@ -101,11 +101,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.launch
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -160,7 +155,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
-import kotlin.random.Random
 import kotlinx.coroutines.flow.collectLatest
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
@@ -789,91 +783,6 @@ private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): M
             return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(radius)))
         }
     })
-}
-
-/**
- * 读取中微光占位，按 Sona 的机制重写：条本身不透明，微光是 alpha 遮罩
- * （整条压到 0x4C/255，亮带全不透明、倾斜 20°、1000ms 扫过，DstIn），
- * 只在绘制阶段跑不重组；系统关动画时静止变暗。
- */
-@Composable
-internal fun ShimmerHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier = modifier
-            .shimmerMask()
-            .graphicsLayer(alpha = 0.99f)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent)),
-                    blendMode = BlendMode.DstIn,
-                )
-            },
-    ) {
-        content()
-    }
-}
-
-/** 一条占位：高 16、宽随机 25%–75%、不透明 onSurface（Sona TextPlaceholder 同规格）。 */
-@Composable
-internal fun TextPlaceholder() {
-    Box(
-        Modifier.padding(vertical = 4.dp).height(16.dp)
-            .fillMaxWidth(remember { 0.25f + Random.nextFloat() * 0.5f })
-            .clip(RoundedCornerShape(0.dp))
-            .background(MaterialTheme.colorScheme.onSurface),
-    )
-}
-
-private fun Modifier.shimmerMask(): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen } then ShimmerMaskElement
-
-private data object ShimmerMaskElement : ModifierNodeElement<ShimmerMaskNode>() {
-    override fun create() = ShimmerMaskNode()
-    override fun update(node: ShimmerMaskNode) = Unit
-}
-
-private class ShimmerMaskNode : Modifier.Node(), DrawModifierNode {
-    private var progress = 0f
-    private val gradientMatrix = android.graphics.Matrix()
-    private var gradient: androidx.compose.ui.graphics.Shader? = null
-    private var gradientBrush: Brush? = null
-    private var gradientWidth = -1f
-
-    override fun onAttach() {
-        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
-        coroutineScope.launch {
-            val startMillis = androidx.compose.animation.core.withInfiniteAnimationFrameMillis { it }
-            while (true) {
-                androidx.compose.animation.core.withInfiniteAnimationFrameMillis { frameMillis ->
-                    progress = (frameMillis - startMillis) % 1_000L / 1_000f
-                }
-                invalidateDraw()
-            }
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        drawContent()
-        if (gradientWidth != size.width) {
-            val base = Color.White.copy(alpha = 0x4C / 255f)
-            val shader = androidx.compose.ui.graphics.LinearGradientShader(
-                from = androidx.compose.ui.geometry.Offset.Zero,
-                to = androidx.compose.ui.geometry.Offset(size.width, 0f),
-                colors = listOf(base, Color.White, Color.White, base),
-                colorStops = listOf(0.25f, 0.4995f, 0.5005f, 0.75f),
-            )
-            gradient = shader
-            gradientBrush = androidx.compose.ui.graphics.ShaderBrush(shader)
-            gradientWidth = size.width
-        }
-        val tiltTan = kotlin.math.tan(Math.toRadians(20.0)).toFloat()
-        val travel = size.width + tiltTan * size.height
-        gradientMatrix.setRotate(20f, size.width / 2f, size.height / 2f)
-        gradientMatrix.preTranslate(-travel + 2f * travel * progress, 0f)
-        gradient?.setLocalMatrix(gradientMatrix)
-        gradientBrush?.let { drawRect(brush = it, blendMode = BlendMode.DstIn) }
-    }
 }
 
 /** 预览行三行窗口：当前步与前后步，700ms 滑动、alpha 随距离衰减、上下半行渐隐。 */

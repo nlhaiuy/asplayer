@@ -16,7 +16,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Bookmark
@@ -1004,11 +1003,15 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                         DropdownMenuItem(
                             { Text(label) },
                             { menu = false; online.setProgress(work, key) },
-                            trailingIcon = { if (marks.progress == key) Icon(Icons.Rounded.Check, null) },
+                            leadingIcon = { SelectedCheck(marks.progress == key) },
                         )
                     }
                     if (marks.progress != null) {
-                        DropdownMenuItem({ Text("清除进度") }, { menu = false; online.setProgress(work, null) })
+                        DropdownMenuItem(
+                            { Text("清除进度") },
+                            { menu = false; online.setProgress(work, null) },
+                            leadingIcon = { SelectedCheck(false) },
+                        )
                     }
                 }
             }
