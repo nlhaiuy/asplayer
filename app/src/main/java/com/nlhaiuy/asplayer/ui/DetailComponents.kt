@@ -206,7 +206,7 @@ internal fun DetailEmptyHint(text: String) = Hint(text)
 
 /** 目录组头：组名 + 曲目数 + 折叠箭头（本地文件夹、ASMRONE 文件组共用）。 */
 @Composable
-internal fun DirectoryGroupHeader(title: String, open: Boolean, onToggle: (() -> Unit)?) {
+internal fun DirectoryGroupHeader(title: String, open: Boolean, onToggle: (() -> Unit)?, trailing: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
             .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier)
@@ -221,6 +221,7 @@ internal fun DirectoryGroupHeader(title: String, open: Boolean, onToggle: (() ->
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        trailing?.invoke()
         // 不能折叠的组没有箭头
         if (onToggle != null) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
     }

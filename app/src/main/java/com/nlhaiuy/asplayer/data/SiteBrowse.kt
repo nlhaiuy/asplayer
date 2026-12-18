@@ -66,6 +66,9 @@ class SiteBrowse(
     fun allItems(): List<SitePost> = rootList.allItems() + searchLists.values.flatMap { it.allItems() }
 
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
+    /** JASMR 标题/章节显示中文译文（默认日文原文），页签与详情共用。 */
+    var chineseTitle by mutableStateOf(false)
+
     var shelf by mutableStateOf("home")
         private set
     /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */

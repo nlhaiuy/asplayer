@@ -57,6 +57,7 @@ class JasmrClient(private val http: Http) {
             .addQueryParameter("code", code).build()
         val d = getJson(url.toString()) ?: return null
         val title = d.localized("title") ?: return null
+        val titleAlt = d.obj("title")?.str("chinese")
         val circle = d.obj("circle")
         val circleName = circle?.str("romaji") ?: circle?.str("kana")
         val tags = d.arr("tags").mapNotNull { it as? JsonObject }
@@ -71,11 +72,12 @@ class JasmrClient(private val http: Http) {
             val track = el as? JsonObject ?: return@mapNotNull null
             val length = track["length"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
             val name = track.obj("title")?.localized() ?: "章节"
-            JpChapter(name, start).also { start += length }
+            JpChapter(name, start, track.obj("title")?.str("chinese")).also { start += length }
         }
         val source = d.str("source")?.takeIf { it.isNotBlank() }
         return SiteDetail(
             title = title,
+            titleAlt = titleAlt,
             code = d.str("rjCode") ?: code,
             cover = d.str("thumbnail")?.let(::absolute),
             date = "",
@@ -103,6 +105,7 @@ class JasmrClient(private val http: Http) {
             key = "jasmr:$code",
             url = "$BASE/watch/$code",
             title = title,
+            titleAlt = o.obj("title")?.str("chinese"),
             date = o.str("duration").orEmpty(),
             code = code,
             cv = null,
@@ -131,12 +134,12 @@ class JasmrClient(private val http: Http) {
 private fun JsonObject.str(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
-/** 五语字段取中文优先，其次日文、英文。 */
+/** 五语字段取日文原文优先，其次中文、英文；中文译文另存 titleAlt 切换。 */
 private fun JsonObject.localized(key: String): String? =
     (this[key] as? JsonObject)?.localized()
 
 private fun JsonObject.localized(): String? =
-    str("chinese") ?: str("japanese") ?: str("english") ?: str("korean") ?: str("spanish")
+    str("japanese") ?: str("chinese") ?: str("english") ?: str("korean") ?: str("spanish")
 
 /** 字段类型不保证时安全取：不是数组/对象就当没有，不让一个字段拖垮整个详情。 */
 private fun JsonObject.arr(key: String): JsonArray = when (val v = this[key]) {

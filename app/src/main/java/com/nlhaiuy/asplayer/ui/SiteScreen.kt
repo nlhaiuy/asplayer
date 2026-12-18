@@ -180,7 +180,13 @@ private fun SiteList(
         tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
-                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
+                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
+                    if (browse.site.key == "jasmr") {
+                        TextButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
+                            Text(if (browse.chineseTitle) "原文" else "中文")
+                        }
+                    }
+                })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf != "home" -> item { SonaTab("清空历史", false) { browse.clearHistory() } }
@@ -281,7 +287,7 @@ private fun SiteGrid(
             WorkCardModel(
                 coverKey = siteCoverKey(browse.site.key, post.key),
                 cover = post.cover,
-                title = post.title,
+                title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
                 ageTag = "R18".takeIf { post.adult },
@@ -367,7 +373,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         cover = detail?.cover ?: post.cover,
         coverPlaceholder = post.cover,
         coverKey = siteCoverKey(browse.site.key, post.key),
-        title = detail?.title?.ifEmpty { null } ?: post.title,
+        title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
         onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
         link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
@@ -414,8 +420,17 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 trackGroups(
                     listOf(
-                        TrackGroup(key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false) {
-                            items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
+                        TrackGroup(
+                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
+                            trailing = if (browse.site.key == "jasmr") ({
+                                TextButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
+                                    Text(if (browse.chineseTitle) "原文" else "中文")
+                                }
+                            }) else null,
+                        ) {
+                            items(detail.chapters) { chapter ->
+                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) }
+                            }
                         },
                     ),
                     chapterGroups,
@@ -426,11 +441,11 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
 }
 
 @Composable
-private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
+private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: () -> Unit) {
     var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
     Box {
         TrackRow(
-            title = chapter.title,
+            title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
             subtitle = null,
             state = TrackState.Normal,
             leading = {

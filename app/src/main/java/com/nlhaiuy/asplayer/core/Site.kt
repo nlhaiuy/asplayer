@@ -21,6 +21,8 @@ data class SitePost(
     val key: String = "",
     val url: String = "",
     val title: String = "",
+    /** 译文标题（JASMR 中文），界面切换显示用。 */
+    val titleAlt: String? = null,
     val date: String = "",
     val code: String? = null,
     val cv: String? = null,
@@ -35,6 +37,7 @@ data class SiteStream(val label: String, val url: String)
 
 data class SiteDetail(
     val title: String,
+    val titleAlt: String? = null,
     val code: String?,
     val cover: String?,
     val date: String,
