@@ -187,7 +187,7 @@ private fun SiteList(
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
                     if (browse.site.key == "jasmr") {
-                        IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
+                        IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }, shapes = IconButtonDefaults.shapes()) {
                             Icon(
                                 Icons.Rounded.Translate, "翻译",
                                 tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -431,7 +431,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                         TrackGroup(
                             key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
-                                IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
+                                IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }, shapes = IconButtonDefaults.shapes()) {
                                     Icon(
                                         Icons.Rounded.Translate, "翻译",
                                         tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
