@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.JpChapter
+import com.nlhaiuy.asplayer.core.SiteChapterGroup
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePage
 import com.nlhaiuy.asplayer.core.SitePost
@@ -56,28 +57,8 @@ class EmoeClient(private val http: Http) {
         val w = getJson("$BASE/api/work/$id") ?: return null
         val title = w.str("title") ?: return null
         val tracks = getJsonArray("$BASE/api/tracks/$id")
-        val audios = mutableListOf<JsonObject>()
-        fun collect(nodes: JsonArray) {
-            for (node in nodes) {
-                val o = node as? JsonObject ?: continue
-                if (o.str("type") == "audio" && o.str("mediaStreamUrl") != null) audios += o
-                (o["children"] as? JsonArray)?.let(::collect)
-            }
-        }
-        collect(tracks)
-        var start = 0
-        val chapters = audios.map { o ->
-            val duration = o["duration"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: 0
-            val seekStart = o["seekStart"]?.jsonPrimitive?.doubleOrNull?.toInt()
-            val chapter = JpChapter(
-                title = o.str("title") ?: "音轨",
-                startSeconds = seekStart ?: start,
-                titleAlt = (o["_ai"] as? JsonObject)?.str("title"),
-                url = o.str("mediaStreamUrl")?.let(::absolute),
-            )
-            start = (seekStart ?: start) + duration
-            chapter
-        }
+        val groups = chapterGroups(tracks)
+        val chapters = groups.firstOrNull()?.chapters.orEmpty()
         val code = "RJ" + id.toString().padStart(8, '0')
         return SiteDetail(
             title = title,
@@ -90,11 +71,94 @@ class EmoeClient(private val http: Http) {
             illustrators = emptyList(),
             tags = w.strings("tagNames").map { SiteTerm(it, SiteQuery.Search(it)) },
             images = emptyList(),
-            streams = chapters.mapNotNull { c -> c.url?.let { SiteStream(c.title, it) } },
+            streams = groups.flatMap { g -> g.chapters }.mapNotNull { c -> c.url?.let { SiteStream(c.title, it) } },
             chapters = chapters,
+            chapterGroups = if (groups.size > 1) groups else emptyList(),
             pageUrl = "$BASE/work/$id",
             downloadUrl = null,
         )
+    }
+
+    /**
+     * 音轨树按版本分组：一部作品常有 MP3/WAV × 有/无音效多套重复文件，
+     * 不能平铺成一条队列。先按文件夹分，同一文件夹里再按文件名变体前缀
+     * （如 "MP3-无音效-01.xxx" 的 "MP3-无音效"）拆；HLS 章节分片自成一组。
+     * 排序：有音效在前；同等条件下压缩格式在前、WAV 最后（流播体积太大，
+     * 不作默认），默认播放第一组。
+     */
+    private fun chapterGroups(tracks: JsonArray): List<SiteChapterGroup> {
+        data class Node(val path: String, val o: JsonObject)
+        val audios = mutableListOf<Node>()
+        val subtitles = mutableListOf<Node>()
+        fun collect(nodes: JsonArray, path: String) {
+            for (node in nodes) {
+                val o = node as? JsonObject ?: continue
+                when (o.str("type")) {
+                    "folder" -> (o["children"] as? JsonArray)?.let {
+                        collect(it, if (path.isEmpty()) o.str("title").orEmpty() else "$path/${o.str("title").orEmpty()}")
+                    }
+                    "audio" -> if (o.str("mediaStreamUrl") != null) audios += Node(path, o)
+                    "text" -> subtitles += Node(path, o)
+                }
+            }
+        }
+        collect(tracks, "")
+        fun subtitleOf(node: Node): String? {
+            val title = node.o.str("title") ?: return null
+            val base = title.substringBeforeLast('.')
+            return subtitles.firstOrNull { it.path == node.path && it.o.str("title") == "$title.vtt" }
+                ?.o?.str("mediaStreamUrl")?.let(::absolute)
+                ?: subtitles.firstOrNull {
+                    it.path == node.path && it.o.str("title")?.substringBeforeLast('.')?.substringBeforeLast('.') == base
+                }?.o?.str("mediaStreamUrl")?.let(::absolute)
+        }
+        fun variantPrefix(title: String): String {
+            val base = title.substringBeforeLast('.')
+            val m = Regex("""^(.*?)[-_ ]?\d{1,3}(?:[._\- ]|$)""").find(base) ?: return ""
+            return m.groupValues[1].trim('-', '_', ' ')
+        }
+        val byFolder = audios.groupBy { it.path }
+        val groups = mutableListOf<SiteChapterGroup>()
+        for ((path, nodes) in byFolder) {
+            val prefixes = nodes.groupBy { variantPrefix(it.o.str("title").orEmpty()) }
+            val split = prefixes.size > 1 && prefixes.values.all { it.size >= 2 }
+            val parts = if (split) prefixes.entries.map { (prefix, ns) ->
+                (listOf(path, prefix).filter { it.isNotEmpty() }.joinToString(" · ")) to ns
+            } else listOf(path to nodes)
+            for ((label, ns) in parts) {
+                var start = 0
+                val chapters = ns.map { node ->
+                    val o = node.o
+                    val duration = o["duration"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: 0
+                    val seekStart = o["seekStart"]?.jsonPrimitive?.doubleOrNull?.toInt()
+                    val chapter = JpChapter(
+                        title = o.str("title") ?: "音轨",
+                        startSeconds = seekStart ?: start,
+                        titleAlt = (o["_ai"] as? JsonObject)?.str("title"),
+                        url = o.str("mediaStreamUrl")?.let(::absolute),
+                        subtitleUrl = subtitleOf(node),
+                    )
+                    start = (seekStart ?: start) + duration
+                    chapter
+                }
+                groups += SiteChapterGroup(label, chapters)
+            }
+        }
+        fun streamRank(g: SiteChapterGroup): Int {
+            val exts = g.chapters.mapNotNull { it.title.substringAfterLast('.', "").lowercase() }.toSet()
+            return when {
+                exts.any { it in setOf("mp3", "m4a", "aac", "opus", "ogg") } -> 0
+                exts.any { it == "flac" } -> 1
+                exts.any { it in setOf("wav", "wave") } -> 2
+                else -> 0
+            }
+        }
+        fun effectsRank(g: SiteChapterGroup): Int = when {
+            g.title.contains("无音效") || g.title.contains("無音效") -> 2
+            g.title.contains("有音效") -> 0
+            else -> 1
+        }
+        return groups.sortedWith(compareBy({ effectsRank(it) }, { streamRank(it) }, { it.title }))
     }
 
     private fun cover(id: Long): String = "$BASE/api/cover/$id?type=main"

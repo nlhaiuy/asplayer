@@ -422,19 +422,28 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.chapters.isNotEmpty() -> {
+                // 多版本（EMOE 的 MP3/WAV、有/无音效）各一组，点哪组播哪组；单组就是原来的章节列表
+                val groups = detail.chapterGroups.ifEmpty {
+                    listOf(com.nlhaiuy.asplayer.core.SiteChapterGroup("", detail.chapters))
+                }
                 trackGroups(
-                    listOf(
+                    groups.mapIndexed { gi, group ->
                         TrackGroup(
-                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
-                            trailing = if (browse.site.key == "jasmr" || browse.site.key == "emoe") ({
+                            key = "chapters-$gi",
+                            title = if (group.title.isEmpty()) "章节 · ${group.chapters.size}"
+                                else "${group.title} · ${group.chapters.size}",
+                            collapsible = groups.size > 1 && gi > 0,
+                            trailing = if (gi == 0 && (browse.site.key == "jasmr" || browse.site.key == "emoe")) ({
                                 TranslateToggle(browse)
                             }) else null,
                         ) {
-                            items(detail.chapters) { chapter ->
-                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
+                            items(group.chapters) { chapter ->
+                                ChapterRow(chapter, browse.chineseTitle) {
+                                    online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle, group.chapters)
+                                }
                             }
-                        },
-                    ),
+                        }
+                    },
                     chapterGroups,
                 )
             }

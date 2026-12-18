@@ -10,6 +10,7 @@ import com.nlhaiuy.asplayer.PlaybackController
 import com.nlhaiuy.asplayer.PlaybackUiState
 import com.nlhaiuy.asplayer.PlayerState
 import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.JpChapter
 import com.nlhaiuy.asplayer.core.OnlineGroup
 import com.nlhaiuy.asplayer.core.OnlineTracks
 import com.nlhaiuy.asplayer.core.OnlineWork
@@ -209,13 +210,13 @@ class PlaybackRepository(
      * 同一地址按 Media3 ClippingConfiguration 裁剪起止，下一首/上一首即下一章/上一章；
      * [startSeconds] 落在哪章就从哪章开头播。没有可播放音频返回 false。
      */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false): Boolean {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, groupChapters: List<JpChapter>? = null): Boolean {
         if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
         detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
         if (detail.chapters.isNotEmpty() && (detail.streams.size == 1 || detail.chapters.all { it.url != null })) {
             val stream = detail.streams.singleOrNull()
-            val chapters = detail.chapters.sortedBy { it.startSeconds }
+            val chapters = (groupChapters ?: detail.chapters).sortedBy { it.startSeconds }
             val tracks = chapters.mapIndexed { i, chapter ->
                 // 章节自带地址（EMOE 文件/HLS 分片）整段播放；单流章节用裁剪定位
                 val uri = chapter.url ?: stream!!.url
@@ -230,6 +231,7 @@ class PlaybackRepository(
                     trackNo = i + 1,
                     clipStartMs = if (clipped) chapter.startSeconds * 1000L else -1,
                     clipEndMs = if (clipped) chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1 else -1,
+                    subtitleUri = chapter.subtitleUrl,
                 )
             }
             library.register(tracks)

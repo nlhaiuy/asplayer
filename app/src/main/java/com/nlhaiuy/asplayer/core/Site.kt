@@ -35,6 +35,9 @@ data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
 
 data class SiteStream(val label: String, val url: String)
 
+/** 同一版本的章节组（EMOE 的 MP3/WAV、有/无音效等变体各一组，队列只播一组）。 */
+data class SiteChapterGroup(val title: String, val chapters: List<JpChapter>)
+
 data class SiteDetail(
     val title: String,
     val code: String?,
@@ -51,6 +54,7 @@ data class SiteDetail(
     val pageUrl: String,
     val downloadUrl: String?,
     val titleAlt: String? = null,
+    val chapterGroups: List<SiteChapterGroup> = emptyList(),
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }
