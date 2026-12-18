@@ -803,12 +803,19 @@ internal fun RubberBandPullToRefreshBox(
 @Composable
 private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val collapse = LocalCollapsingHeader.current
     var peakStretchPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var peakPullPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    androidx.compose.runtime.LaunchedEffect(overscroll) {
-        androidx.compose.runtime.snapshotFlow { overscroll.stretch to overscroll.debugPullPx }.collect { (stretch, pull) ->
+    var peakTotalPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // 总位移 = 橡皮筋位移 - 已收起的快捷卡片高度（上滑为负），慢滑收卡片那段也算进去
+    val totalPx = overscroll.stretch - (collapse?.offsetPx ?: 0f)
+    androidx.compose.runtime.LaunchedEffect(overscroll, collapse) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(overscroll.stretch, overscroll.debugPullPx, overscroll.stretch - (collapse?.offsetPx ?: 0f))
+        }.collect { (stretch, pull, total) ->
             if (stretch < peakStretchPx) peakStretchPx = stretch
             if (pull < peakPullPx) peakPullPx = pull
+            if (total < peakTotalPx) peakTotalPx = total
         }
     }
     fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
@@ -816,13 +823,14 @@ private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier:
     val oldPeakPx = rubberBandStretch(peakPullPx, oldLimitPx)
     Text(
         "测试工具 点我清零\n" +
-            "位移 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
+            "总位移 ${dp(totalPx)}dp 峰值 ${dp(peakTotalPx)}dp\n" +
+            "橡皮筋 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
             "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
             "封顶 ${dp(overscroll.debugBottomCapPx)}dp 旧峰值 ${dp(oldPeakPx)}dp\n" +
             "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp 旧上限 ${dp(oldLimitPx)}dp",
         modifier = modifier
             .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
-            .clickable { peakStretchPx = 0f; peakPullPx = 0f }
+            .clickable { peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelMedium.copy(
             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
