@@ -30,6 +30,7 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.Job
@@ -39,10 +40,15 @@ import kotlinx.coroutines.launch
 /**
  * 橡皮筋 overscroll（照 Sona 的数值与结构自写实现，GPL 只借参数不抄代码）：
  * 全应用滚动列表拉过端点时内容跟手指、阻力递增，替代系统拉伸。
- * 拉伸上限为列表长度的 30%，松手 240ms 减速弹回（张力 1.6）。
+ * 顶端下拉上限为列表长度的 30%（要拉过刷新阈值），松手 240ms 减速弹回（张力 1.6）。
+ * 底端上滑是与 Sona 的一处偏离：没有新内容时只限制移动一小段（见 [BOTTOM_STRETCH_MAX_DP]），
+ * 松手回弹，不整片滑过顶部。
  */
 internal const val RUBBER_BAND_REACH = 0.3f
 internal const val RUBBER_BAND_SETTLE_MS = 240
+
+/** 底端上滑内容位移的上限（dp）：前一半 1:1 跟手，之后阻力递增、渐近这个上限。 */
+internal const val BOTTOM_STRETCH_MAX_DP = 48
 private const val MOVEMENT_THRESHOLD = 0.5f
 
 private val RubberBandSettleEasing = Easing(DecelerateInterpolator(1.6f)::getInterpolation)
@@ -59,6 +65,30 @@ internal fun rubberBandPullFor(stretch: Float, limit: Float): Float {
     if (limit <= 0f) return 0f
     val distance = abs(stretch).coerceAtMost(limit * 0.99f)
     return stretch.sign * (limit * distance / (limit - distance))
+}
+
+/**
+ * 纵向列表的位移换算：顶端下拉（[pull] 为正）同 [rubberBandStretch]；
+ * 底端上滑（[pull] 为负）位移渐近 [capPx]，前一半行程 1:1 跟手，
+ * 超过后双曲线阻力，手指滑再远内容也不超过 [capPx]，松手回弹。
+ */
+internal fun rubberBandStretchCapped(pull: Float, limit: Float, capPx: Float): Float {
+    if (pull >= 0f || capPx <= 0f) return rubberBandStretch(pull, limit)
+    val arm = capPx / 2f
+    val distance = -pull
+    if (distance <= arm) return pull
+    val over = distance - arm
+    return -(arm + arm * over / (over + arm))
+}
+
+/** [rubberBandStretchCapped] 的逆函数，底端回弹动画按它反推行程，不跳变。 */
+internal fun rubberBandPullForCapped(stretch: Float, limit: Float, capPx: Float): Float {
+    if (stretch >= 0f || capPx <= 0f) return rubberBandPullFor(stretch, limit)
+    val arm = capPx / 2f
+    val distance = -stretch
+    if (distance <= arm) return stretch
+    val over = (distance - arm).coerceAtMost(arm * 0.99f)
+    return -(arm + arm * over / (arm - over))
 }
 
 /** 下拉刷新进度：0 静止，1 到达触发阈值，超过 1 继续拉。 */
@@ -100,6 +130,9 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     private var isHorizontal = false
     private var widthPx = 0
     private var heightPx = 0
+
+    /** 底端上滑位移上限（像素），测量时按密度换算 [BOTTOM_STRETCH_MAX_DP]。 */
+    private var bottomCapPx = 0f
     private var releaseJob: Job? = null
 
     /** 被撑开停住时不算进行中：列表照常响应点按与横滑，不被橡皮筋抢走手势。 */
@@ -114,9 +147,10 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     private val stretchLimit: Float
         get() = (if (isHorizontal) widthPx else heightPx) * RUBBER_BAND_REACH
 
-    /** 内容当前被拉开的位移（像素）：正为拉过顶端，负为拉过底端。 */
+    /** 内容当前被拉开的位移（像素）：正为拉过顶端，负为拉过底端（纵向底端封顶，见 [BOTTOM_STRETCH_MAX_DP]）。 */
     val stretch: Float
-        get() = rubberBandStretch(pull, stretchLimit)
+        get() = if (isHorizontal) rubberBandStretch(pull, stretchLimit)
+        else rubberBandStretchCapped(pull, stretchLimit, bottomCapPx)
 
     override val isInProgress: Boolean
         get() = pull != 0f && !isRestingOpen
@@ -192,7 +226,10 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
             initialValue = stretch,
             targetValue = to,
             animationSpec = tween(RUBBER_BAND_SETTLE_MS, easing = RubberBandSettleEasing),
-        ) { value, _ -> pull = rubberBandPullFor(value, stretchLimit) }
+        ) { value, _ ->
+            pull = if (isHorizontal) rubberBandPullFor(value, stretchLimit)
+            else rubberBandPullForCapped(value, stretchLimit, bottomCapPx)
+        }
         isRestingOpen = to != 0f
     }
 
@@ -215,6 +252,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
             val placeable = measurable.measure(constraints)
             widthPx = placeable.width
             heightPx = placeable.height
+            bottomCapPx = BOTTOM_STRETCH_MAX_DP.dp.toPx()
             return layout(placeable.width, placeable.height) {
                 // 在 layer 块里读 stretch，拉伸变化只更新 layer，不重新测量/绘制内容
                 placeable.placeWithLayer(0, 0) {

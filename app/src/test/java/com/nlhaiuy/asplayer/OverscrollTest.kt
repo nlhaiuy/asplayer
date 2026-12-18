@@ -3,7 +3,9 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.pullRefreshArmed
 import com.nlhaiuy.asplayer.ui.pullRefreshFraction
 import com.nlhaiuy.asplayer.ui.rubberBandPullFor
+import com.nlhaiuy.asplayer.ui.rubberBandPullForCapped
 import com.nlhaiuy.asplayer.ui.rubberBandStretch
+import com.nlhaiuy.asplayer.ui.rubberBandStretchCapped
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +31,23 @@ class OverscrollTest {
         val limit = 600f
         for (pull in listOf(0f, 50f, 200f, 600f, 2000f, -200f)) {
             assertEquals(pull, rubberBandPullFor(rubberBandStretch(pull, limit), limit), 0.01f)
+        }
+    }
+
+    @Test
+    fun bottomStretchCapsAt48dpTopUnchanged() {
+        val limit = 600f
+        val cap = 144f // 48dp @3x
+        // 顶端下拉不变：仍渐近列表长度 30%
+        assertEquals(300f, rubberBandStretchCapped(600f, limit, cap), 0.001f)
+        // 底端前一半（24dp）1:1 跟手
+        assertEquals(-72f, rubberBandStretchCapped(-72f, limit, cap), 0.001f)
+        // 手指滑 48dp，内容到 36dp；滑再远也不超过 48dp
+        assertEquals(-108f, rubberBandStretchCapped(-144f, limit, cap), 0.001f)
+        assertTrue(rubberBandStretchCapped(-100_000f, limit, cap) > -cap)
+        // 逆函数往返一致，回弹不跳变
+        for (pull in listOf(0f, -50f, -144f, -600f, 200f)) {
+            assertEquals(pull, rubberBandPullForCapped(rubberBandStretchCapped(pull, limit, cap), limit, cap), 0.01f)
         }
     }
 
