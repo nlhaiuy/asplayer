@@ -1560,7 +1560,12 @@ internal fun rememberPullFillPadding(
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val slackPx = with(density) { EmptyFillSlack.roundToPx() }
     val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
-    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+    // 补白量只在列表停在顶部时重算并锁住：滚动中按可见条目位置重算会越滚补得越多，
+    // 慢拖被无限滚动余量吃掉、快滑才漏进橡皮筋，正是快慢区别的来源
+    var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.mutableIntStateOf(0)
+    }
+    val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.derivedStateOf {
             val info = state.layoutInfo
             val items = info.visibleItemsInfo
@@ -1571,6 +1576,9 @@ internal fun rememberPullFillPadding(
             )
         }
     }.value
+    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+        androidx.compose.runtime.SideEffect { extraPx = candidatePx }
+    }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
 }
 
@@ -1584,7 +1592,11 @@ internal fun rememberPullFillPadding(
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val slackPx = with(density) { EmptyFillSlack.roundToPx() }
     val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
-    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+    // 同网格版：补白量只在顶部重算并锁住，滚动中不随可见位置增长
+    var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.mutableIntStateOf(0)
+    }
+    val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.derivedStateOf {
             val info = state.layoutInfo
             val items = info.visibleItemsInfo
@@ -1595,6 +1607,9 @@ internal fun rememberPullFillPadding(
             )
         }
     }.value
+    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+        androidx.compose.runtime.SideEffect { extraPx = candidatePx }
+    }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
 }
 
