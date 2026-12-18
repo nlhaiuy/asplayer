@@ -849,8 +849,11 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val syncProvider = { positionMs + playbackState.lyricOffset }
     val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
+    // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，
+    // scrolled 永远停在首步，后面的行 alpha 全算成 0 —— 必须经 rememberUpdatedState 转手
+    val currentStepIndex by rememberUpdatedState(stepIndex)
     LaunchedEffect(scrolled) {
-        snapshotFlow { stepIndex }.collectLatest { target ->
+        snapshotFlow { currentStepIndex }.collectLatest { target ->
             val distance = target - scrolled.value
             when {
                 // 跳远了（seek）：先落到目标旁一格，只滑一行（Sona 同做法）
