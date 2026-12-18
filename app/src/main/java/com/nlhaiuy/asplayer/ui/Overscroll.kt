@@ -202,6 +202,9 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
         isDragged = false
+        if (!isHorizontal) {
+            DebugLog.log("swipe") { "松手 速度=${velocity.y.toInt()}px/s 行程=${pull.toInt()}px 橡皮筋=${stretch.toInt()}px" }
+        }
         if (pull != 0f) {
             performFling(Velocity.Zero)
             val hold = if (pull > 0f) startHold else endHold
