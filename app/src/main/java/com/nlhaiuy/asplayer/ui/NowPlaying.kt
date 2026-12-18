@@ -159,6 +159,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
@@ -761,8 +762,13 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen:
             ),
     ) {
         when (playbackState.subtitleState) {
-            SubtitleState.LOADING -> Box(Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset)) {
-                ShimmerPlaceholder(trackUri)
+            SubtitleState.LOADING -> {
+                // 切歌后字幕通常很快读完，延迟出现微光占位，避免闪一下
+                var showShimmer by remember(trackUri) { mutableStateOf(false) }
+                LaunchedEffect(trackUri) { delay(300); showShimmer = true }
+                if (showShimmer) Box(Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset)) {
+                    ShimmerPlaceholder(trackUri)
+                }
             }
             SubtitleState.NONE -> Text(
                 "暂无歌词",
