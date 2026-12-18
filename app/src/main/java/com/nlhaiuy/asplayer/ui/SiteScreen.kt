@@ -442,7 +442,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     }
 }
 
-/** 翻译切换小按钮：36dp 触控 + 20dp 图标，比默认 IconButton 小一号，与页签行相称。 */
+/** 翻译切换小按钮：36dp 触控 + 18dp 图标，比默认 IconButton 小一号，与页签行相称。 */
 @Composable
 private fun TranslateToggle(browse: SiteBrowse) {
     Box(
@@ -451,7 +451,7 @@ private fun TranslateToggle(browse: SiteBrowse) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.Translate, "翻译", Modifier.size(20.dp),
+            Icons.Rounded.Translate, "翻译", Modifier.size(18.dp),
             tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
