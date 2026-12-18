@@ -213,20 +213,23 @@ class PlaybackRepository(
         if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
         detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
-        if (detail.streams.size == 1 && detail.chapters.isNotEmpty()) {
-            val stream = detail.streams.single()
+        if (detail.chapters.isNotEmpty() && (detail.streams.size == 1 || detail.chapters.all { it.url != null })) {
+            val stream = detail.streams.singleOrNull()
             val chapters = detail.chapters.sortedBy { it.startSeconds }
             val tracks = chapters.mapIndexed { i, chapter ->
+                // 章节自带地址（EMOE 文件/HLS 分片）整段播放；单流章节用裁剪定位
+                val uri = chapter.url ?: stream!!.url
+                val clipped = chapter.url == null
                 Track(
-                    uri = stream.url,
-                    fileName = stream.url.substringAfterLast('/'),
+                    uri = uri,
+                    fileName = uri.substringAfterLast('/'),
                     folderPath = folder,
                     title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
                     artist = detail.artist,
                     album = detail.title,
                     trackNo = i + 1,
-                    clipStartMs = chapter.startSeconds * 1000L,
-                    clipEndMs = chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1,
+                    clipStartMs = if (clipped) chapter.startSeconds * 1000L else -1,
+                    clipEndMs = if (clipped) chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1 else -1,
                 )
             }
             library.register(tracks)

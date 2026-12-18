@@ -18,7 +18,8 @@ object Japanese {
 
 data class JpTerm(val name: String, val slug: String)
 
-data class JpChapter(val title: String, val startSeconds: Int, val titleAlt: String? = null)
+/** [url] 非空时这一章是独立音频地址（EMOE 的文件/分片），为空时是单流里的时间点。 */
+data class JpChapter(val title: String, val startSeconds: Int, val titleAlt: String? = null, val url: String? = null)
 
 data class JpPost(
     val id: Int,

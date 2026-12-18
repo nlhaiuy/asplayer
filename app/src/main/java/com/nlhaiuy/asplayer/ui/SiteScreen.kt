@@ -187,7 +187,7 @@ private fun SiteList(
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
-                    if (browse.site.key == "jasmr") {
+                    if (browse.site.key == "jasmr" || browse.site.key == "emoe") {
                         TranslateToggle(browse)
                     }
                 })
@@ -421,12 +421,12 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail == null -> Unit
             detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
-            detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
+            detail.chapters.isNotEmpty() -> {
                 trackGroups(
                     listOf(
                         TrackGroup(
                             key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
-                            trailing = if (browse.site.key == "jasmr") ({
+                            trailing = if (browse.site.key == "jasmr" || browse.site.key == "emoe") ({
                                 TranslateToggle(browse)
                             }) else null,
                         ) {
@@ -442,7 +442,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     }
 }
 
-/** 翻译切换小按钮：36dp 触控 + 20dp 图标，比默认 IconButton 小一号，与页签行相称。 */
+/** 翻译切换小按钮：36dp 触控 + 18dp 图标，比默认 IconButton 小一号，与页签行相称。 */
 @Composable
 private fun TranslateToggle(browse: SiteBrowse) {
     Box(
@@ -451,7 +451,7 @@ private fun TranslateToggle(browse: SiteBrowse) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.Translate, "翻译", Modifier.size(20.dp),
+            Icons.Rounded.Translate, "翻译", Modifier.size(18.dp),
             tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

@@ -61,6 +61,7 @@ object MediaReferer {
         Japanese.isMediaHost(host) -> Japanese.REFERER
         Asmr18.isMediaHost(host) -> Asmr18.REFERER
         host == "www.jasmr.net" || host == "jasmr.net" -> "https://www.jasmr.net/"
+        host == "asmr.emoe.top" -> "https://asmr.emoe.top/"
         else -> null
     }
 }

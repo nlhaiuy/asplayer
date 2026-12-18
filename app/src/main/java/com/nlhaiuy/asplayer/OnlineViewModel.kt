@@ -295,7 +295,7 @@ class OnlineViewModel(
 
     /** 下拉账号图标只在在线站点之间换；切到下一个站点，返回目标站点，界面层据此 showOnline。 */
     fun switchToNextWebsite(): String {
-        val sites = listOf("asmr", "jp", "a18", "jasmr")
+        val sites = listOf("asmr", "jp", "a18", "jasmr", "emoe")
         val next = if (!state.online) state.site else sites[(sites.indexOf(state.site) + 1) % sites.size]
         switchEnter = true
         selectSource(next)
