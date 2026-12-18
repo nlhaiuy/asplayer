@@ -21,14 +21,14 @@ data class SitePost(
     val key: String = "",
     val url: String = "",
     val title: String = "",
-    /** 译文标题（JASMR 中文），界面切换显示用。 */
-    val titleAlt: String? = null,
     val date: String = "",
     val code: String? = null,
     val cv: String? = null,
     val circle: String? = null,
     val cover: String? = null,
     val adult: Boolean = false,
+    /** 译文标题（JASMR 中文），界面切换显示用。 */
+    val titleAlt: String? = null,
 )
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
@@ -37,7 +37,6 @@ data class SiteStream(val label: String, val url: String)
 
 data class SiteDetail(
     val title: String,
-    val titleAlt: String? = null,
     val code: String?,
     val cover: String?,
     val date: String,
@@ -51,6 +50,7 @@ data class SiteDetail(
     val chapters: List<JpChapter>,
     val pageUrl: String,
     val downloadUrl: String?,
+    val titleAlt: String? = null,
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }
