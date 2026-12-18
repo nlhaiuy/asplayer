@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -187,12 +188,7 @@ private fun SiteList(
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
                     if (browse.site.key == "jasmr") {
-                        IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }, shapes = IconButtonDefaults.shapes()) {
-                            Icon(
-                                Icons.Rounded.Translate, "翻译",
-                                tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        TranslateToggle(browse)
                     }
                 })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
@@ -431,12 +427,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                         TrackGroup(
                             key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
-                                IconButton(onClick = { browse.chineseTitle = !browse.chineseTitle }, shapes = IconButtonDefaults.shapes()) {
-                                    Icon(
-                                        Icons.Rounded.Translate, "翻译",
-                                        tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                TranslateToggle(browse)
                             }) else null,
                         ) {
                             items(detail.chapters) { chapter ->
@@ -448,6 +439,21 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 )
             }
         }
+    }
+}
+
+/** 翻译切换小按钮：36dp 触控 + 20dp 图标，比默认 IconButton 小一号，与页签行相称。 */
+@Composable
+private fun TranslateToggle(browse: SiteBrowse) {
+    Box(
+        Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable { browse.chineseTitle = !browse.chineseTitle },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Translate, "翻译", Modifier.size(20.dp),
+            tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
