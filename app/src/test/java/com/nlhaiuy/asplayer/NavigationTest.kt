@@ -28,7 +28,7 @@ class NavigationTest {
     private fun navigator(initial: String = "local"): Navigator {
         val stacks = mapOf<String, NavBackStack<NavKey>>(
             "local" to NavBackStack(LibraryKey),
-            "asmr" to NavBackStack(OnlineRootKey),
+            "asmr" to NavBackStack(OnlineRootKey()),
             "jp" to NavBackStack(SiteKey("jp")),
             "a18" to NavBackStack(SiteKey("a18")),
         )
@@ -140,7 +140,7 @@ class NavigationTest {
         assertEquals(OnlinePlaylistKey("pl1", "我的列表"), nav.top)
         assertEquals(2, nav.stack.size)
         assertEquals(OnlinePlaylistKey("pl1", "我的列表"), nav.popTop())
-        assertEquals(OnlineRootKey, nav.top)
+        assertEquals(OnlineRootKey(), nav.top)
         assertTrue(nav.atRoot)
     }
 
@@ -151,7 +151,7 @@ class NavigationTest {
         nav.pushOnlinePlaylist("pl1", "我的列表")
         // 在播放列表里点快捷卡片切小分区：弹回分区根单层，无转场，不留子层级
         nav.popToPartitionRoot("asmr")
-        assertEquals(listOf(OnlineRootKey), nav.stack)
+        assertEquals(listOf(OnlineRootKey()), nav.stack)
         assertTrue(nav.atRoot)
         assertTrue(nav.instantTransition)
 

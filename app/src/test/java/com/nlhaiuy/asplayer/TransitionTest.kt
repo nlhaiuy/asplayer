@@ -22,7 +22,7 @@ class TransitionTest {
     fun partitionSwitchIsInstantDrillDownIsNot() {
         val stacks = mapOf(
             "local" to NavBackStack<NavKey>(LibraryKey),
-            "asmr" to NavBackStack<NavKey>(OnlineRootKey),
+            "asmr" to NavBackStack<NavKey>(OnlineRootKey()),
         )
         val navigator = Navigator(stacks, "local")
         navigator.showTop("asmr")
