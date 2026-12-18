@@ -159,7 +159,6 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.random.Random
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
@@ -274,7 +273,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
                         // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
-                        LyricsPreview(playback, track.uri) { lyrics = true }
+                        LyricsPreview(playback) { lyrics = true }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
                         Spacer(Modifier.height(SectionGap - BarEdgeGap))
@@ -742,7 +741,7 @@ internal fun previewSteps(cues: List<Cue>): List<LyricStep> = lyricSteps(cuesToL
  * 字幕无逐字时间，整行点亮（Sona 整行计时同此）；翻译行不显示（同 Sona 预览）。
  */
 @Composable
-private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen: () -> Unit) {
+private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val lineHeight = with(LocalDensity.current) { (PREVIEW_TEXT_SIZE * PREVIEW_LINE_HEIGHT).sp.toDp() }
     val fadeHeight = lineHeight / 2
@@ -762,14 +761,8 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen:
             ),
     ) {
         when (playbackState.subtitleState) {
-            SubtitleState.LOADING -> {
-                // 切歌后字幕通常很快读完，延迟出现微光占位，避免闪一下
-                var showShimmer by remember(trackUri) { mutableStateOf(false) }
-                LaunchedEffect(trackUri) { delay(300); showShimmer = true }
-                if (showShimmer) Box(Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset)) {
-                    ShimmerPlaceholder(trackUri)
-                }
-            }
+            // 读取中空白：槽位固定高不移位，读完直接出歌词/暂无歌词，不闪微光占位
+            SubtitleState.LOADING -> Unit
             SubtitleState.NONE -> Text(
                 "暂无歌词",
                 style = MaterialTheme.typography.bodyLarge,
