@@ -42,3 +42,4 @@ class OverscrollTest {
         assertFalse(pullRefreshArmed(300f, threshold, isRefreshing = false, isDragged = false))
     }
 }
+

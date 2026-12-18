@@ -788,7 +788,73 @@ internal fun RubberBandPullToRefreshBox(
                 }
             }
         }
+        if (LocalSwipeHudEnabled.current) OverscrollDebugHud(
+            overscroll,
+            Modifier.align(Alignment.BottomStart)
+                .padding(start = 12.dp, bottom = LocalBottomInset.current + 12.dp),
+        )
     }
+}
+
+/**
+ * 测试工具（临时，定位底端封顶为何看不出区别）：左下角实时显示橡皮筋位移与手指行程，
+ * 并按同一行程算出旧版（30% 上限）位移对照；峰值保留到点按清零，松手后也能读数、截图。
+ */
+/** 上滑测试工具开关，设置「诊断」里控制，默认关。 */
+internal val LocalSwipeHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
+
+@Composable
+private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val collapse = LocalCollapsingHeader.current
+    var peakStretchPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var peakPullPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var peakTotalPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // 总位移 = 橡皮筋位移 - 已收起的快捷卡片高度（上滑为负），慢滑收卡片那段也算进去
+    val totalPx = overscroll.stretch - (collapse?.offsetPx ?: 0f)
+    androidx.compose.runtime.LaunchedEffect(overscroll, collapse) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(overscroll.stretch, overscroll.debugPullPx, overscroll.stretch - (collapse?.offsetPx ?: 0f))
+        }.collect { (stretch, pull, total) ->
+            if (stretch < peakStretchPx) peakStretchPx = stretch
+            if (pull < peakPullPx) peakPullPx = pull
+            if (total < peakTotalPx) peakTotalPx = total
+        }
+    }
+    fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
+    // 每次上滑结束（等回弹走完）把峰值写进调试日志，设置→诊断里可查看/分享，不用截图描述
+    val isCurrentPage = LocalSharedCoverEnabled.current
+    androidx.compose.runtime.LaunchedEffect(overscroll, isCurrentPage) {
+        androidx.compose.runtime.snapshotFlow { overscroll.isDragged }.collect { dragged ->
+            if (!dragged && peakTotalPx < 0f) {
+                kotlinx.coroutines.delay(700)
+                if (!overscroll.isDragged && peakTotalPx < 0f) {
+                    // 相邻预组合页的工具不写日志，避免同一笔上滑记两遍
+                    if (isCurrentPage) com.nlhaiuy.asplayer.diagnostics.DebugLog.log("swipe") {
+                        "峰值 总位移=${dp(peakTotalPx)}dp 收卡片=${dp(peakTotalPx - peakStretchPx)}dp " +
+                            "橡皮筋=${dp(peakStretchPx)}dp 行程=${dp(peakPullPx)}dp"
+                    }
+                    peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f
+                }
+            }
+        }
+    }
+    Text(
+        "测试工具 点我清零\n" +
+            "总位移 ${dp(totalPx)}dp 峰值 ${dp(peakTotalPx)}dp\n" +
+            "橡皮筋 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
+            "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
+            "上限 ${dp(overscroll.debugBottomCapPx)}dp\n" +
+            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp",
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+            .clickable { peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        ),
+        color = MaterialTheme.colorScheme.inverseOnSurface,
+    )
 }
 
 @Composable
@@ -1495,7 +1561,12 @@ internal fun rememberPullFillPadding(
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val slackPx = with(density) { EmptyFillSlack.roundToPx() }
     val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
-    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+    // 补白量只在列表停在顶部时重算并锁住：滚动中按可见条目位置重算会越滚补得越多，
+    // 慢拖被无限滚动余量吃掉、快滑才漏进橡皮筋，正是快慢区别的来源
+    var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.mutableIntStateOf(0)
+    }
+    val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.derivedStateOf {
             val info = state.layoutInfo
             val items = info.visibleItemsInfo
@@ -1506,6 +1577,9 @@ internal fun rememberPullFillPadding(
             )
         }
     }.value
+    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+        androidx.compose.runtime.SideEffect { extraPx = candidatePx }
+    }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
 }
 
@@ -1519,7 +1593,11 @@ internal fun rememberPullFillPadding(
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val slackPx = with(density) { EmptyFillSlack.roundToPx() }
     val baseBottomPx = with(density) { base.calculateBottomPadding().roundToPx() }
-    val extraPx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+    // 同网格版：补白量只在顶部重算并锁住，滚动中不随可见位置增长
+    var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
+        androidx.compose.runtime.mutableIntStateOf(0)
+    }
+    val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.derivedStateOf {
             val info = state.layoutInfo
             val items = info.visibleItemsInfo
@@ -1530,6 +1608,9 @@ internal fun rememberPullFillPadding(
             )
         }
     }.value
+    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+        androidx.compose.runtime.SideEffect { extraPx = candidatePx }
+    }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
 }
 

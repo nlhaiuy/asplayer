@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
  */
 internal const val RUBBER_BAND_REACH = 0.3f
 internal const val RUBBER_BAND_SETTLE_MS = 240
+
 private const val MOVEMENT_THRESHOLD = 0.5f
 
 private val RubberBandSettleEasing = Easing(DecelerateInterpolator(1.6f)::getInterpolation)
@@ -100,6 +101,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     private var isHorizontal = false
     private var widthPx = 0
     private var heightPx = 0
+
     private var releaseJob: Job? = null
 
     /** 被撑开停住时不算进行中：列表照常响应点按与横滑，不被橡皮筋抢走手势。 */
@@ -121,6 +123,14 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     override val isInProgress: Boolean
         get() = pull != 0f && !isRestingOpen
 
+    /** 测试工具读数：手指行程、位移上限、列表高（像素）。 */
+    val debugPullPx: Float get() = pull
+    val debugBottomCapPx: Float get() = stretchLimit
+    val debugHeightPx: Int get() = heightPx
+    /** 本次拖动手指总行程与列表/折叠头吃掉的量（像素），测试日志用。 */
+    private var debugDragPx = 0f
+    private var debugConsumedPx = 0f
+
     override fun applyToScroll(
         delta: Offset,
         source: NestedScrollSource,
@@ -136,6 +146,8 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
             if (delta.x != 0f) isHorizontal = true else if (delta.y != 0f) isHorizontal = false
         }
         val scroll = delta.along()
+        if (dragStart) { debugDragPx = 0f; debugConsumedPx = 0f }
+        if (source == NestedScrollSource.UserInput && !isHorizontal) debugDragPx += scroll
         // 每次拖动只记一笔：这个列表有没有挂刷新壳（顶端/底端），用来区分“手势没到刷新壳”和“到了但没触发”
         if (dragStart && !isHorizontal) {
             DebugLog.log("pull") { "拖动开始 刷新壳=${startHold != null} 端点余量=${pull.toInt()} 下拉=${scroll > 0f}" }
@@ -150,6 +162,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         pull += released
 
         val consumed = performScroll(axisOffset(scroll - released))
+        if (source == NestedScrollSource.UserInput && !isHorizontal) debugConsumedPx += consumed.along()
         // 列表吃不下的余量拉开橡皮筋；只认手指拖动，甩动的余量按速度回弹处理
         val leftover = scroll - released - consumed.along()
         if (source == NestedScrollSource.UserInput && abs(leftover) > MOVEMENT_THRESHOLD && stretchLimit > 0f) {
@@ -163,6 +176,12 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
         isDragged = false
+        if (!isHorizontal) {
+            DebugLog.log("swipe") {
+                "松手 速度=${velocity.y.toInt()}px/s 手指总行程=${debugDragPx.toInt()}px " +
+                    "被吃掉=${debugConsumedPx.toInt()}px 行程=${pull.toInt()}px 橡皮筋=${stretch.toInt()}px"
+            }
+        }
         if (pull != 0f) {
             performFling(Velocity.Zero)
             val hold = if (pull > 0f) startHold else endHold

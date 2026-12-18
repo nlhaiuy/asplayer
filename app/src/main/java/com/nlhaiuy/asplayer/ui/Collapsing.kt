@@ -3,7 +3,6 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.core.animate
-import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.unit.constrainHeight
@@ -40,6 +39,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -189,27 +190,6 @@ internal class Tile(
     val shape: androidx.graphics.shapes.RoundedPolygon,
     val onClick: () -> Unit,
 )
-
-/** 拖动头部等于拖动它下面的列表：上拖先收头部再滚列表，下拖先把列表滚回顶再展开头部。 */
-@Composable
-internal fun Modifier.collapsingHeaderDrag(state: CollapsingHeaderState, list: () -> androidx.compose.foundation.gestures.ScrollableState?): Modifier {
-    val drag = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
-        fun scrollList(amount: Float) = if (amount == 0f) 0f else -(list()?.dispatchRawDelta(-amount) ?: 0f)
-        if (delta < 0f) {
-            val collapsed = state.collapseBy(delta)
-            scrollList(delta - collapsed)
-        } else {
-            val scrolled = scrollList(delta)
-            state.collapseBy(delta - scrolled)
-        }
-    }
-    // 用 draggable 而不是 scrollable：scrollable 会让里面的按下反馈延迟，卡片的按钮组效果就看不到了
-    return this.draggable(
-        state = drag,
-        orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
-        onDragStopped = { state.settle() },
-    )
-}
 
 /**
  * Sona 首页的一排快捷入口，按 Material 3 的标准按钮组：每张卡片 customItem + weight + animateWidth，
@@ -498,10 +478,15 @@ internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", Icons.Outlined.
 internal fun listTile(onClick: () -> Unit) = Tile("列表", Icons.AutoMirrored.Outlined.QueueMusic, ShortcutShapes.list, onClick)
 internal fun historyTile(onClick: () -> Unit) = Tile("历史", Icons.Outlined.History, ShortcutShapes.history, onClick)
 
+/** 当前折叠头状态，测试工具算总位移（收卡片 + 橡皮筋）用。 */
+internal val LocalCollapsingHeader = compositionLocalOf<CollapsingHeaderState?> { null }
+
 /**
- * 折叠列表页脚手架（音声库/在线/站点共用一套）：纵向 nestedScroll 收起快捷卡片，
- * 内容区常驻折叠拖拽——空状态、列表不够长时上滑也能收起、下拉也能展开，
- * 不因某个界面没组合可滚动内容而失效。状态（折叠、当前列表）由调用方提升传入。
+ * 折叠列表页脚手架（音声库/在线/站点共用一套）：纵向 nestedScroll 收起快捷卡片。
+ * 内容区不再套常驻折叠拖拽：那层拖拽会抢走慢滑、把收完卡片后的余量丢弃，
+ * 慢滑不进橡皮筋、快滑靠惯性回弹，快慢走两条路径。统一走列表自己的
+ * scrollable + nestedScroll + overscroll，慢滑余量和快滑惯性都进同一套橡皮筋。
+ * 状态（折叠、当前列表）由调用方提升传入。
  */
 @Composable
 internal fun CollapsingListPage(
@@ -515,7 +500,9 @@ internal fun CollapsingListPage(
             .nestedScroll(collapse.connection),
     ) {
         Box(Modifier.fadesForDetail()) { header() }
-        Box(Modifier.weight(1f).fillMaxWidth().collapsingHeaderDrag(collapse, list)) { content() }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CompositionLocalProvider(LocalCollapsingHeader provides collapse) { content() }
+        }
     }
 }
 
