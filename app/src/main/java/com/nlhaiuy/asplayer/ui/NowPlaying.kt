@@ -13,12 +13,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -158,7 +155,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
-import kotlin.random.Random
 import kotlinx.coroutines.flow.collectLatest
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
@@ -273,7 +269,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
                         // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
-                        LyricsPreview(playback, track.uri) { lyrics = true }
+                        LyricsPreview(playback) { lyrics = true }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
                         Spacer(Modifier.height(SectionGap - BarEdgeGap))
@@ -741,7 +737,7 @@ internal fun previewSteps(cues: List<Cue>): List<LyricStep> = lyricSteps(cuesToL
  * 字幕无逐字时间，整行点亮（Sona 整行计时同此）；翻译行不显示（同 Sona 预览）。
  */
 @Composable
-private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen: () -> Unit) {
+private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val lineHeight = with(LocalDensity.current) { (PREVIEW_TEXT_SIZE * PREVIEW_LINE_HEIGHT).sp.toDp() }
     val fadeHeight = lineHeight / 2
@@ -761,9 +757,8 @@ private fun LyricsPreview(playback: PlaybackViewModel, trackUri: String, onOpen:
             ),
     ) {
         when (playbackState.subtitleState) {
-            SubtitleState.LOADING -> Box(Modifier.fillMaxWidth().padding(horizontal = LyricsTextInset)) {
-                ShimmerPlaceholder(trackUri)
-            }
+            // 读取中空白：槽位固定高不移位，读完直接出歌词/暂无歌词，不闪微光占位
+            SubtitleState.LOADING -> Unit
             SubtitleState.NONE -> Text(
                 "暂无歌词",
                 style = MaterialTheme.typography.bodyLarge,
@@ -790,43 +785,6 @@ private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): M
     })
 }
 
-/** 读取中微光占位（Sona TextPlaceholder + ShimmerHost）：高 16、宽随机 25%–75%、纵向渐隐、微光扫过。 */
-@Composable
-internal fun ShimmerPlaceholder(key: Any) {
-    val widthFraction = remember(key) { 0.25f + Random.nextFloat() * 0.5f }
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val sweep by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
-        label = "shimmerSweep",
-    )
-    val base = MaterialTheme.colorScheme.onSurface
-    Box(
-        Modifier.padding(vertical = 4.dp).height(16.dp).fillMaxWidth(widthFraction)
-            .graphicsLayer { alpha = 0.99f }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent)),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            .background(base.copy(alpha = 0.18f))
-            .drawWithContent {
-                drawContent()
-                val w = size.width
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, base.copy(alpha = 0.25f), Color.Transparent),
-                        startX = w * sweep - w,
-                        endX = w * sweep,
-                    ),
-                )
-            },
-    )
-}
-
 /** 预览行三行窗口：当前步与前后步，700ms 滑动、alpha 随距离衰减、上下半行渐隐。 */
 @Composable
 private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight: Dp, content: Color) {
@@ -850,8 +808,11 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val syncProvider = { positionMs + playbackState.lyricOffset }
     val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
+    // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，
+    // scrolled 永远停在首步，后面的行 alpha 全算成 0 —— 必须经 rememberUpdatedState 转手
+    val currentStepIndex by rememberUpdatedState(stepIndex)
     LaunchedEffect(scrolled) {
-        snapshotFlow { stepIndex }.collectLatest { target ->
+        snapshotFlow { currentStepIndex }.collectLatest { target ->
             val distance = target - scrolled.value
             when {
                 // 跳远了（seek）：先落到目标旁一格，只滑一行（Sona 同做法）

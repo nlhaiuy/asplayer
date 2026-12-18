@@ -229,13 +229,8 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
 
     val cues = playbackState.cues
     if (playbackState.subtitleState == SubtitleState.LOADING) {
-        // Sona 歌词页读取中：六行微光占位（TextPlaceholder ×6），文本左缘对齐 keyline
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            repeat(6) { ShimmerPlaceholder(it) }
-        }
+        // 读取中空白，不闪占位也不误报暂无歌词
+        Box(Modifier.fillMaxSize())
         return
     }
     if (cues.isEmpty()) {
