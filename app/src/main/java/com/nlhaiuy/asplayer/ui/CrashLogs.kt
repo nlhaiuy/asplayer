@@ -32,7 +32,12 @@ import java.io.File
 
 /** 设置页「诊断」一节：崩溃日志列表/详情、复制、分享、清空。 */
 @Composable
-internal fun CrashLogSection(debugEnabled: Boolean, onDebugEnabledChange: (Boolean) -> Unit) {
+internal fun CrashLogSection(
+    debugEnabled: Boolean,
+    onDebugEnabledChange: (Boolean) -> Unit,
+    hudEnabled: Boolean,
+    onHudEnabledChange: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val logs = remember(tick) { CrashLog.logs(context) }
@@ -46,6 +51,11 @@ internal fun CrashLogSection(debugEnabled: Boolean, onDebugEnabledChange: (Boole
             onClick = { showList = true },
         )
         DebugLogRows(debugEnabled, onDebugEnabledChange)
+        SwitchRow(
+            "上滑测试工具",
+            hudEnabled,
+            detail = "列表左下角显示总位移、橡皮筋与行程读数",
+        ) { v -> onHudEnabledChange(v) }
     }
 
     if (showList) {

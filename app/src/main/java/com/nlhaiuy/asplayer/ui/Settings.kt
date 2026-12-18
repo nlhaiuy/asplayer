@@ -107,9 +107,12 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
             }
         }
         item {
-            CrashLogSection(settings.debugLog) { v ->
-                library.updateSettings { it.copy(debugLog = v) }
-            }
+            CrashLogSection(
+                settings.debugLog,
+                { v -> library.updateSettings { it.copy(debugLog = v) } },
+                settings.swipeHud,
+                { v -> library.updateSettings { it.copy(swipeHud = v) } },
+            )
         }
         item { Section("软件更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
     }

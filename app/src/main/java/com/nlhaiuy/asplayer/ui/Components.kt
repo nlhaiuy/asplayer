@@ -788,7 +788,7 @@ internal fun RubberBandPullToRefreshBox(
                 }
             }
         }
-        OverscrollDebugHud(
+        if (LocalSwipeHudEnabled.current) OverscrollDebugHud(
             overscroll,
             Modifier.align(Alignment.BottomStart)
                 .padding(start = 12.dp, bottom = LocalBottomInset.current + 12.dp),
@@ -800,6 +800,9 @@ internal fun RubberBandPullToRefreshBox(
  * 测试工具（临时，定位底端封顶为何看不出区别）：左下角实时显示橡皮筋位移与手指行程，
  * 并按同一行程算出旧版（30% 上限）位移对照；峰值保留到点按清零，松手后也能读数、截图。
  */
+/** 上滑测试工具开关，设置「诊断」里控制，默认关。 */
+internal val LocalSwipeHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
     val density = androidx.compose.ui.platform.LocalDensity.current

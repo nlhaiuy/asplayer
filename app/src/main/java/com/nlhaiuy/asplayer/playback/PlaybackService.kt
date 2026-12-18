@@ -8,9 +8,11 @@ import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -25,11 +27,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nlhaiuy.asplayer.MainActivity
+import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +48,7 @@ import kotlinx.coroutines.launch
 
 /** 定时关闭前的淡出时长；停止后进度退回淡出起点。 */
 private const val SLEEP_FADE_MS = 30_000L
+private const val ACTION_FLOATING_LYRICS = "com.nlhaiuy.asplayer.FLOATING_LYRICS"
 
 /** 开启高解析度时以 32 位浮点输出 24/32 位音源，倍速交给 AudioTrack 处理。 */
 @OptIn(UnstableApi::class)
@@ -91,6 +98,38 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(activity)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): MediaSession.ConnectionResult =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(mediaSession)
+                        .setAvailableSessionCommands(
+                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                                .add(lyricsCommand)
+                                .build()
+                        )
+                        .build()
+
+                override fun onCustomCommand(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction != ACTION_FLOATING_LYRICS) {
+                        return super.onCustomCommand(mediaSession, controller, customCommand, args)
+                    }
+                    val enabled = PlaybackBus.floating.value.enabled
+                    if (!enabled && !Settings.canDrawOverlays(this@PlaybackService)) {
+                        Toast.makeText(this@PlaybackService, "未获得悬浮窗权限，请在应用内开启", Toast.LENGTH_LONG).show()
+                    } else {
+                        PlaybackBus.updateFloating(store) {
+                            it.copy(enabled = !enabled, locked = if (enabled) it.locked else false)
+                        }
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+
                 // 跨进程传递时 URI 会被剥离，这里用 mediaId 还原
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
@@ -102,10 +141,29 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
+        updateLyricsButton()
+        scope.launch { PlaybackBus.floating.collect { updateLyricsButton() } }
         scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         scope.launch { monitor() }
         scope.launch { watchEnd() }
+    }
+
+    private val lyricsCommand = SessionCommand(ACTION_FLOATING_LYRICS, Bundle.EMPTY)
+
+    /** 通知最右侧的悬浮歌词开关，图标随开关状态刷新。 */
+    private fun updateLyricsButton() {
+        val enabled = PlaybackBus.floating.value.enabled
+        session?.setMediaButtonPreferences(
+            listOf(
+                CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(if (enabled) R.drawable.ic_lyrics_on else R.drawable.ic_lyrics_off)
+                    .setDisplayName(if (enabled) "关闭悬浮歌词" else "开启悬浮歌词")
+                    .setSessionCommand(lyricsCommand)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
+                    .build()
+            )
+        )
     }
 
     private fun createPlayer(hiRes: Boolean): ExoPlayer {
