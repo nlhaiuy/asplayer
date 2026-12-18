@@ -820,13 +820,16 @@ private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier:
     }
     fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
     // 每次上滑结束（等回弹走完）把峰值写进调试日志，设置→诊断里可查看/分享，不用截图描述
-    androidx.compose.runtime.LaunchedEffect(overscroll) {
+    val isCurrentPage = LocalSharedCoverEnabled.current
+    androidx.compose.runtime.LaunchedEffect(overscroll, isCurrentPage) {
         androidx.compose.runtime.snapshotFlow { overscroll.isDragged }.collect { dragged ->
             if (!dragged && peakTotalPx < 0f) {
                 kotlinx.coroutines.delay(700)
                 if (!overscroll.isDragged && peakTotalPx < 0f) {
-                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("swipe") {
-                        "峰值 总位移=${dp(peakTotalPx)}dp 橡皮筋=${dp(peakStretchPx)}dp 行程=${dp(peakPullPx)}dp"
+                    // 相邻预组合页的工具不写日志，避免同一笔上滑记两遍
+                    if (isCurrentPage) com.nlhaiuy.asplayer.diagnostics.DebugLog.log("swipe") {
+                        "峰值 总位移=${dp(peakTotalPx)}dp 收卡片=${dp(peakTotalPx - peakStretchPx)}dp " +
+                            "橡皮筋=${dp(peakStretchPx)}dp 行程=${dp(peakPullPx)}dp"
                     }
                     peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f
                 }
