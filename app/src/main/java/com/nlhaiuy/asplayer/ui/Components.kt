@@ -836,15 +836,13 @@ private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier:
             }
         }
     }
-    val oldLimitPx = overscroll.debugHeightPx * RUBBER_BAND_REACH
-    val oldPeakPx = rubberBandStretch(peakPullPx, oldLimitPx)
     Text(
         "测试工具 点我清零\n" +
             "总位移 ${dp(totalPx)}dp 峰值 ${dp(peakTotalPx)}dp\n" +
             "橡皮筋 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
             "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
-            "封顶 ${dp(overscroll.debugBottomCapPx)}dp 旧峰值 ${dp(oldPeakPx)}dp\n" +
-            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp 旧上限 ${dp(oldLimitPx)}dp",
+            "上限 ${dp(overscroll.debugBottomCapPx)}dp\n" +
+            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp",
         modifier = modifier
             .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
             .clickable { peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f }
