@@ -18,7 +18,7 @@ object Japanese {
 
 data class JpTerm(val name: String, val slug: String)
 
-data class JpChapter(val title: String, val startSeconds: Int)
+data class JpChapter(val title: String, val startSeconds: Int, val titleAlt: String? = null)
 
 data class JpPost(
     val id: Int,

@@ -161,6 +161,7 @@ class PlaybackController(
             ended = c.playbackState == Player.STATE_ENDED,
             speed = c.playbackParameters.speed,
             queueIndex = c.currentMediaItemIndex,
+            clipStartMs = track?.clipStartMs?.coerceAtLeast(0) ?: 0,
         )
         _uiState.update { it.copy(playerState = newState, resolved = true) }
         if (track?.uri != trackKey) {
@@ -211,19 +212,19 @@ class PlaybackController(
 
     fun startPosition(uri: String) = if (resumeEnabled()) store.position(uri) else 0L
 
-    fun play(list: List<Track>, index: Int) {
+    fun play(list: List<Track>, index: Int, startMs: Long? = null) {
         val c = controller ?: return
         val track = list.getOrNull(index) ?: return
-        if (c.currentMediaItem?.mediaId == track.uri && queue == list.map { it.uri } &&
+        if (startMs == null && c.currentMediaItem?.mediaId == track.mediaId && queue == list.map { it.mediaId } &&
             c.playbackState != Player.STATE_IDLE
         ) {
             c.play()
             return
         }
         c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
-        store.queue = list.map { it.uri }
-        store.lastTrack = track.uri
-        c.setMediaItems(list.map(mediaItem), index, startPosition(track.uri))
+        store.queue = list.map { it.mediaId }
+        store.lastTrack = track.mediaId
+        c.setMediaItems(list.map(mediaItem), index, startMs ?: startPosition(track.mediaId))
         c.prepare()
         c.play()
     }

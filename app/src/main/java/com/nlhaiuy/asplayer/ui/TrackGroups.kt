@@ -32,6 +32,7 @@ internal class TrackGroup(
     val key: String,
     val title: String,
     val collapsible: Boolean = true,
+    val trailing: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     val rows: LazyListScope.() -> Unit,
 )
 
@@ -43,7 +44,7 @@ internal fun LazyListScope.trackGroups(groups: List<TrackGroup>, opened: Snapsho
     groups.forEach { group ->
         val open = !group.collapsible || opened[group.key] == true
         item(key = "group:${group.key}") {
-            DirectoryGroupHeader(group.title, open, if (group.collapsible) ({ opened[group.key] = !open }) else null)
+            DirectoryGroupHeader(group.title, open, if (group.collapsible) ({ opened[group.key] = !open }) else null, group.trailing)
         }
         if (open) group.rows(this)
     }

@@ -25,7 +25,13 @@ data class Track(
     @SerialName("cover") val embeddedCover: String? = null,
     @SerialName("sub") val subtitleUri: String? = null,
     @SerialName("subName") val subtitleName: String? = null,
+    /** 章节裁剪（站点单音频带章节时一章一队列项，Media3 ClippingConfiguration）；-1 表示不裁剪。 */
+    @Transient val clipStartMs: Long = -1,
+    @Transient val clipEndMs: Long = -1,
 ) {
+    /** 队列/播放器里的唯一标识：章节项与整曲同 uri，靠裁剪起点区分。 */
+    @Transient val mediaId: String get() = if (clipStartMs >= 0) "$uri#chapter=$clipStartMs" else uri
+
     @Transient val code: String? get() = WorkCode.find(folderPath) ?: WorkCode.find(fileName) ?: album?.let(WorkCode::find)
     /** 同一编号的各个子目录归为一个作品，没有编号时按目录归类。 */
     @Transient val workKey: String get() = code ?: "dir:$folderPath"

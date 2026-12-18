@@ -31,7 +31,7 @@ class AppContainer(context: Context) {
     val http: Http by lazy { Http(app) }
     val onlineClient: OnlineClient by lazy { OnlineClient(http) }
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
-    val sites: Sites by lazy { Sites(japaneseClient) }
+    val sites: Sites by lazy { Sites(japaneseClient, http) }
     val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(http, onlineDb) }
     val scanner: Scanner by lazy { Scanner() }
     val audioCache: AudioCache by lazy { AudioCache() }

@@ -97,8 +97,18 @@ class PlaybackRepository(
     private fun mediaItem(track: Track): MediaItem {
         val item = library.workOf(track.uri)
         return MediaItem.Builder()
-            .setMediaId(track.uri)
+            .setMediaId(track.mediaId)
             .setUri(track.uri)
+            .apply {
+                if (track.clipStartMs >= 0) {
+                    setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(track.clipStartMs)
+                            .apply { if (track.clipEndMs > track.clipStartMs) setEndPositionMs(track.clipEndMs) }
+                            .build()
+                    )
+                }
+            }
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -173,7 +183,7 @@ class PlaybackRepository(
 
     // ---- 从浏览页面发起播放 ----
 
-    fun play(list: List<Track>, index: Int) = controller.play(list, index)
+    fun play(list: List<Track>, index: Int, startMs: Long? = null) = controller.play(list, index, startMs)
 
     fun shufflePlay(list: List<Track>) = controller.shufflePlay(list)
 
@@ -194,11 +204,37 @@ class PlaybackRepository(
         play(group.tracks, index)
     }
 
-    /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。没有可播放音频返回 false。 */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0): Boolean {
+    /**
+     * 播放网页站点的作品。单音频带章节时队列就是章节目录：一章一个队列项，
+     * 同一地址按 Media3 ClippingConfiguration 裁剪起止，下一首/上一首即下一章/上一章；
+     * [startSeconds] 落在哪章就从哪章开头播。没有可播放音频返回 false。
+     */
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false): Boolean {
+        if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
+        detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
+        if (detail.streams.size == 1 && detail.chapters.isNotEmpty()) {
+            val stream = detail.streams.single()
+            val chapters = detail.chapters.sortedBy { it.startSeconds }
+            val tracks = chapters.mapIndexed { i, chapter ->
+                Track(
+                    uri = stream.url,
+                    fileName = stream.url.substringAfterLast('/'),
+                    folderPath = folder,
+                    title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
+                    artist = detail.artist,
+                    album = detail.title,
+                    trackNo = i + 1,
+                    clipStartMs = chapter.startSeconds * 1000L,
+                    clipEndMs = chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1,
+                )
+            }
+            library.register(tracks)
+            val index = chapters.indexOfLast { it.startSeconds <= startSeconds }.coerceAtLeast(0)
+            play(tracks, index, startMs = 0)
+            return true
+        }
         val tracks = detail.streams.mapIndexed { i, stream ->
-            library.registerSiteTrack(stream.url, detail.cover, siteKey, post)
             val suffix = stream.label.ifEmpty { "${i + 1}" }
             Track(
                 uri = stream.url,
@@ -210,7 +246,6 @@ class PlaybackRepository(
                 trackNo = i + 1,
             )
         }
-        if (tracks.isEmpty()) return false
         library.register(tracks)
         play(tracks, 0)
         if (startSeconds > 0) seekTo(startSeconds * 1000L)

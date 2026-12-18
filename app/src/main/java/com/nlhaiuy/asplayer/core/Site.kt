@@ -27,6 +27,8 @@ data class SitePost(
     val circle: String? = null,
     val cover: String? = null,
     val adult: Boolean = false,
+    /** 译文标题（JASMR 中文），界面切换显示用。 */
+    val titleAlt: String? = null,
 )
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
@@ -48,6 +50,7 @@ data class SiteDetail(
     val chapters: List<JpChapter>,
     val pageUrl: String,
     val downloadUrl: String?,
+    val titleAlt: String? = null,
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }
@@ -57,6 +60,7 @@ object MediaReferer {
     fun forHost(host: String?): String? = when {
         Japanese.isMediaHost(host) -> Japanese.REFERER
         Asmr18.isMediaHost(host) -> Asmr18.REFERER
+        host == "www.jasmr.net" || host == "jasmr.net" -> "https://www.jasmr.net/"
         else -> null
     }
 }

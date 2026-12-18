@@ -906,6 +906,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 val webUrl = when (partitionKey) {
                     "jp" -> Japanese.BASE
                     "a18" -> Asmr18.BASE
+                    "jasmr" -> "https://www.jasmr.net"
                     else -> ASMR_SITE.removeSuffix("work/")
                 }
                 IconButton({ runCatching { uriHandler.openUri(webUrl) } }, IconButtonDefaults.shapes()) {

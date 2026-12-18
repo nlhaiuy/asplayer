@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,8 +38,12 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,7 +186,11 @@ private fun SiteList(
         tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
-                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop)
+                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
+                    if (browse.site.key == "jasmr") {
+                        TranslateToggle(browse)
+                    }
+                })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf != "home" -> item { SonaTab("清空历史", false) { browse.clearHistory() } }
@@ -281,7 +291,7 @@ private fun SiteGrid(
             WorkCardModel(
                 coverKey = siteCoverKey(browse.site.key, post.key),
                 cover = post.cover,
-                title = post.title,
+                title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
                 ageTag = "R18".takeIf { post.adult },
@@ -367,8 +377,8 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         cover = detail?.cover ?: post.cover,
         coverPlaceholder = post.cover,
         coverKey = siteCoverKey(browse.site.key, post.key),
-        title = detail?.title?.ifEmpty { null } ?: post.title,
-        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail) },
+        title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
+        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
         link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
         meta = DetailMeta(age = "R18".takeIf { post.adult }, release = date.ifEmpty { null }),
@@ -414,8 +424,15 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 trackGroups(
                     listOf(
-                        TrackGroup(key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false) {
-                            items(detail.chapters) { chapter -> ChapterRow(chapter) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) } }
+                        TrackGroup(
+                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
+                            trailing = if (browse.site.key == "jasmr") ({
+                                TranslateToggle(browse)
+                            }) else null,
+                        ) {
+                            items(detail.chapters) { chapter ->
+                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
+                            }
                         },
                     ),
                     chapterGroups,
@@ -425,17 +442,35 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     }
 }
 
+/** 翻译切换小按钮：36dp 触控 + 20dp 图标，比默认 IconButton 小一号，与页签行相称。 */
 @Composable
-private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
+private fun TranslateToggle(browse: SiteBrowse) {
+    Box(
+        Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable { browse.chineseTitle = !browse.chineseTitle },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Translate, "翻译", Modifier.size(20.dp),
+            tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: () -> Unit) {
     var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
+    var fullName by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
     Box {
         TrackRow(
-            title = chapter.title,
+            title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
             subtitle = null,
             state = TrackState.Normal,
             leading = {
+                // 时间戳固定宽度列，章节名左对齐（JPASMR/ASMR18/JASMR 共用此行）
                 Text(
                     TextRules.time(chapter.startSeconds * 1000L),
+                    Modifier.width(56.dp),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -449,7 +484,37 @@ private fun ChapterRow(chapter: JpChapter, onClick: () -> Unit) {
                 { menu = false; onClick() },
                 leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
             )
+            DropdownMenuItem(
+                { Text("查看全名") },
+                { menu = false; fullName = true },
+                leadingIcon = { Icon(Icons.Rounded.Info, null) },
+            )
         }
+    }
+    if (fullName) {
+        AlertDialog(
+            onDismissRequest = { fullName = false },
+            title = { Text("章节全名") },
+            text = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
+                        Modifier.fillMaxWidth(),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                    )
+                    // 有译文时原文也一并显示
+                    chapter.titleAlt?.takeIf { it != chapter.title }?.let {
+                        Text(
+                            if (chinese) chapter.title else it,
+                            Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { fullName = false }) { Text("关闭") } },
+        )
     }
 }
 

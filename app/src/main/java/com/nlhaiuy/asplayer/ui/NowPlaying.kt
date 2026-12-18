@@ -803,9 +803,9 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
             withFrameMillis { positionMs = base + (SystemClock.elapsedRealtime() - start) }
         }
     }
-    val syncMs = positionMs + playbackState.lyricOffset
+    val syncMs = positionMs + state.clipStartMs + playbackState.lyricOffset
     // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
-    val syncProvider = { positionMs + playbackState.lyricOffset }
+    val syncProvider = { positionMs + state.clipStartMs + playbackState.lyricOffset }
     val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
     // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，

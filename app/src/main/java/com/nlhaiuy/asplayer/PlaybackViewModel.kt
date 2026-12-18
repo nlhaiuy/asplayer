@@ -30,6 +30,8 @@ data class PlayerState(
     val ended: Boolean = false,
     val speed: Float = 1f,
     val queueIndex: Int = 0,
+    /** 章节裁剪起点：歌词同步位置 = positionMs + clipStartMs。 */
+    val clipStartMs: Long = 0,
 )
 
 /**
