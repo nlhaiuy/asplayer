@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -183,7 +184,7 @@ private fun SiteList(
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
                     if (browse.site.key == "jasmr") {
                         TextButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
-                            Text(if (browse.chineseTitle) "原文" else "中文")
+                            Text("翻译")
                         }
                     }
                 })
@@ -424,7 +425,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                             key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
                                 TextButton(onClick = { browse.chineseTitle = !browse.chineseTitle }) {
-                                    Text(if (browse.chineseTitle) "原文" else "中文")
+                                    Text("翻译")
                                 }
                             }) else null,
                         ) {
@@ -449,8 +450,10 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             subtitle = null,
             state = TrackState.Normal,
             leading = {
+                // 时间戳固定宽度列，章节名左对齐（JPASMR/ASMR18/JASMR 共用此行）
                 Text(
                     TextRules.time(chapter.startSeconds * 1000L),
+                    Modifier.width(56.dp),
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary,
                 )
