@@ -187,7 +187,7 @@ private fun SiteList(
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
-                    if (browse.site.key == "jasmr" || browse.site.key == "emoe") {
+                    if (browse.site.key == "jasmr") {
                         TranslateToggle(browse)
                     }
                 })
@@ -421,29 +421,20 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             detail == null -> Unit
             detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
-            detail.chapters.isNotEmpty() -> {
-                // 多版本（EMOE 的 MP3/WAV、有/无音效）各一组，点哪组播哪组；单组就是原来的章节列表
-                val groups = detail.chapterGroups.ifEmpty {
-                    listOf(com.nlhaiuy.asplayer.core.SiteChapterGroup("", detail.chapters))
-                }
+            detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 trackGroups(
-                    groups.mapIndexed { gi, group ->
+                    listOf(
                         TrackGroup(
-                            key = "chapters-$gi",
-                            title = if (group.title.isEmpty()) "章节 · ${group.chapters.size}"
-                                else "${group.title} · ${group.chapters.size}",
-                            collapsible = groups.size > 1 && gi > 0,
-                            trailing = if (gi == 0 && (browse.site.key == "jasmr" || browse.site.key == "emoe")) ({
+                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
+                            trailing = if (browse.site.key == "jasmr") ({
                                 TranslateToggle(browse)
                             }) else null,
                         ) {
-                            items(group.chapters) { chapter ->
-                                ChapterRow(chapter, browse.chineseTitle) {
-                                    online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle, group.chapters)
-                                }
+                            items(detail.chapters) { chapter ->
+                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
                             }
-                        }
-                    },
+                        },
+                    ),
                     chapterGroups,
                 )
             }

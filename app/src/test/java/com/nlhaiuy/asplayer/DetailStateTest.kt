@@ -20,9 +20,9 @@ class DetailStateTest {
 
     @Test
     fun onlineDetailsArePerWork() {
-        var details = mapOf(1L to OnlineWorkDetail(work(1), images = listOf("a")))
+        var details = mapOf(1L to OnlineWorkDetail(work = work(1), images = listOf("a")))
         // 系列跳到另一部：新增一份，旧的不动
-        details = details + (2L to OnlineWorkDetail(work(2)))
+        details = details + (2L to OnlineWorkDetail(work = work(2)))
         assertEquals(listOf("a"), details[1L]?.images)
         assertEquals(2L, details[2L]?.work?.id)
         // onPop 只清被弹掉的那份

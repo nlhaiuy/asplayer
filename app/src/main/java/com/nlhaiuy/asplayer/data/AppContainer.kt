@@ -30,6 +30,7 @@ class AppContainer(context: Context) {
     val onlineDb: OnlineDb by lazy { OnlineDb.build(app) }
     val http: Http by lazy { Http(app) }
     val onlineClient: OnlineClient by lazy { OnlineClient(http) }
+    val emoeClient: OnlineClient by lazy { OnlineClient(http, KikoeruConfig.EMOE) }
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
     val sites: Sites by lazy { Sites(japaneseClient, http) }
     val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(http, onlineDb) }
@@ -44,7 +45,7 @@ class AppContainer(context: Context) {
     }
     val library: LibraryRepository by lazy { LibraryRepository(app, store, scanner, workInfo, onlineDb) }
     val online: OnlineRepository by lazy {
-        OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope)
+        OnlineRepository(app, store, onlineClient, emoeClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope)
     }
     val playback: PlaybackRepository by lazy {
         PlaybackRepository(app, store, library, online, settings, scanner, releaseClient, appScope)

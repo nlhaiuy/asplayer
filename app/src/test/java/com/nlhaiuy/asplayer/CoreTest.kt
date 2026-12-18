@@ -10,6 +10,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import com.nlhaiuy.asplayer.core.LibraryBuilder
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineTracks
 import com.nlhaiuy.asplayer.core.PcmDsp
 import com.nlhaiuy.asplayer.core.SampleType
@@ -213,5 +214,45 @@ class CoreTest {
             """.trimIndent(),
         )
         assertEquals(listOf("台本.txt", "说明.txt"), OnlineTracks.texts(nodes).map { it.title })
+    }
+
+    @Test
+    fun splitsEmoeVariantGroupsWithoutTruncatingMp3() {
+        // EMOE 根目录平铺四套版本：前缀不能在 MP3 的 3 处截断成 "MP" 把有/无音效并组；
+        // 默认组有音效+压缩格式，WAV 最后；字幕同名关联；HLS 章节（无扩展名）也成组
+        fun audio(title: String, url: String = "https://example.com/$title") =
+            OnlineNode.File(title, "audio", url, 0, 60)
+        val work = OnlineWork(
+            id = 1414690, title = "t", code = "RJ01414690", circle = null, voices = emptyList(),
+            tags = emptyList(), release = null, downloads = 0, rating = 0.0,
+            ratingCount = 0, hasSubtitle = false, durationSec = 0, editions = emptyList(),
+        )
+        val nodes = listOf(
+            audio("MP3-无音效-01.相遇.mp3"), audio("MP3-无音效-02.诊察.mp3"),
+            OnlineNode.File("MP3-无音效-01.相遇.mp3.vtt", "text", "https://example.com/1.vtt", 0, 60),
+            audio("MP3-有音效-01.相遇.mp3"), audio("MP3-有音效-02.诊察.mp3"),
+            audio("WAV-无音效-01.相遇.wav"), audio("WAV-无音效-02.诊察.wav"),
+            audio("WAV-有音效-01.相遇.wav"), audio("WAV-有音效-02.诊察.wav"),
+        )
+        val groups = OnlineTracks.groups(work, nodes, "cover", splitVariants = true, streamFirst = true)
+        assertEquals(
+            listOf("MP3-有音效", "WAV-有音效", "MP3-无音效", "WAV-无音效"),
+            groups.map { it.path },
+        )
+        assertTrue(groups.all { it.tracks.size == 2 })
+        assertEquals(
+            "https://example.com/1.vtt",
+            groups.first { it.path == "MP3-无音效" }.tracks[0].subtitleUri,
+        )
+        val hls = OnlineTracks.groups(
+            work,
+            listOf(
+                audio("トラック0", "https://asmr.emoe.top/api/online/hls/1789808/0"),
+                audio("トラック1", "https://asmr.emoe.top/api/online/hls/1789808/1"),
+            ),
+            "cover", splitVariants = true, streamFirst = true,
+        )
+        assertEquals(1, hls.size)
+        assertEquals(2, hls[0].tracks.size)
     }
 }

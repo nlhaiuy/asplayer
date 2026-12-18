@@ -207,7 +207,7 @@ private fun BottomInsetProvider(
 internal fun Page(key: NavKey, content: @Composable () -> Unit) {
     val coverKey = when (key) {
         is WorkKey -> localCoverKey(key.key)
-        is OnlineWorkKey -> onlineCoverKey(key.id)
+        is OnlineWorkKey -> onlineCoverKey(key.id, key.site)
         is SiteWorkKey -> siteCoverKey(key.site, key.postKey)
         else -> null
     }
@@ -233,11 +233,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 分区内小分区是页内状态；搜索/详情/播放列表是下钻目的地。
     // 四分区根部与小分区不注册返回拦截，系统返回直接退出。
     val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey as NavKey)
-    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey as NavKey)
+    val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey("asmr") as NavKey)
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
     val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18") as NavKey)
     val jasmrStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jasmr") as NavKey)
-    val emoeStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("emoe") as NavKey)
+    val emoeStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey("emoe") as NavKey)
     val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack, emoeStack) {
         Navigator(
             mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack, "emoe" to emoeStack),
@@ -384,8 +384,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                     when (val ck = contentKey as? String) {
                                         null -> Unit
                                         else -> when {
-                                            ck.startsWith("onlineWork:") ->
-                                                ck.removePrefix("onlineWork:").toLongOrNull()?.let { online.closeOnlineWork(it) }
+                                            ck.startsWith("onlineWork:") -> {
+                                                val rest = ck.removePrefix("onlineWork:")
+                                                rest.substringAfter(":", "").toLongOrNull()?.let {
+                                                    online.closeOnlineWork(rest.substringBefore(":"), it)
+                                                }
+                                            }
                                             ck.startsWith("siteWork:") -> {
                                                 val rest = ck.removePrefix("siteWork:")
                                                 val site = rest.substringBefore(":")
@@ -413,7 +417,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             entry<LibrarySearchKey> { key ->
                                 Page(key) { LibraryScreen(library, online, playback, navigator, onSettings = { navigator.openSettings() }, searchQuery = key.query) { navigator.openPicker() } }
                             }
-                            entry<OnlineRootKey> { key -> Page(key) { OnlineHost(online, playback, navigator) { navigator.openSettings() } } }
+                            entry<OnlineRootKey> { key -> Page(key) { OnlineHost(online, playback, navigator, key.site) { navigator.openSettings() } } }
                             entry<OnlineSearchKey>(clazzContentKey = { "onlineSearch:${it.id}" }) { key ->
                                 Page(key) { OnlineSearchHost(online, navigator, key) { navigator.openSettings() } }
                             }
@@ -423,7 +427,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }) { key ->
                                 Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
                             }
-                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
+                            entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.site}:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.site, key.id) } }
                             entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                             entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
                                 Page(key) {
@@ -446,7 +450,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                         onOpenOnline = {
                                             playbackState.playerState.track?.let { track ->
                                                 online.openOnlineFromTrack(track.uri)?.let { target ->
-                                                    target.workId?.let { navigator.openOnlineWork(it) }
+                                                    target.workId?.let { navigator.openOnlineWork(it, target.site) }
                                                     target.postKey?.let { navigator.openSiteWork(target.site, it) }
                                                 }
                                             }

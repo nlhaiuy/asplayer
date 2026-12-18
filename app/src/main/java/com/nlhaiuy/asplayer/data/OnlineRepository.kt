@@ -84,9 +84,9 @@ internal fun seriesLookupCacheable(result: SeriesLookupResult): Boolean = when (
     is SeriesLookupResult.Unsure -> false
 }
 
-/** 上次在线播放的存档：作品与所在目录。 */
+/** 上次在线播放的存档：站点、作品与所在目录。 */
 @Serializable
-private data class OnlineResumeDto(val work: OnlineWorkDto, val group: String = "")
+private data class OnlineResumeDto(val work: OnlineWorkDto, val group: String = "", val site: String = "asmr")
 
 /**
  * 在线浏览的单一数据源：ASMRONE 客户端、Room 列表缓存、网页站点浏览状态、
@@ -96,6 +96,7 @@ class OnlineRepository(
     private val context: Context,
     private val store: Store,
     val client: OnlineClient,
+    private val emoeClient: OnlineClient,
     private val japaneseClient: JapaneseClient,
     private val sites: Sites,
     private val db: OnlineDb,
@@ -114,6 +115,10 @@ class OnlineRepository(
 
     fun browse(key: String): SiteBrowse? = browses[key]
 
+    /** Kikoeru 站（asmr / emoe）的客户端与配置；其余 key 回退 ASMRONE。 */
+    fun client(site: String): OnlineClient = if (site == "emoe") emoeClient else client
+    fun config(site: String): KikoeruConfig = client(site).config
+
     fun refilterBrowses() = browses.values.forEach { it.refilter() }
 
     /** 站点列表里的作品是否被全局黑白名单挡掉：列表里只有标题、编号、社团、声优，没有标签。 */
@@ -131,10 +136,11 @@ class OnlineRepository(
 
     var onlineSite: String
         // 旧存档站点值异常时回退 ASMRONE，避免启动恢复到不存在的站点
-        get() = store.onlineSite.takeIf { it == "asmr" || browses.containsKey(it) } ?: "asmr"
+        get() = store.onlineSite.takeIf { it == "asmr" || it == "emoe" || browses.containsKey(it) } ?: "asmr"
         set(value) { store.onlineSite = value }
 
     fun cover(id: Long): String = client.cover(id)
+    fun cover(site: String, id: Long): String = client(site).cover(id)
 
     fun toast(text: String) {
         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
@@ -159,32 +165,35 @@ class OnlineRepository(
 
     // ---- 历史与在线恢复存档 ----
 
-    fun historyWorks(): List<OnlineWork> =
-        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory) }
+    fun historyWorks(site: String = "asmr"): List<OnlineWork> =
+        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory(site)) }
             .getOrDefault(emptyList()).mapNotNull { it.toWork() }.distinctBy { it.id }
 
-    fun recordHistory(work: OnlineWork): List<OnlineWork> {
-        val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
-        store.onlineHistory = AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) })
-        noteTileCover("history", list.firstOrNull()?.id)
+    fun recordHistory(site: String, work: OnlineWork): List<OnlineWork> {
+        val list = (listOf(work) + historyWorks(site).filter { it.id != work.id }).take(100)
+        store.saveOnlineHistory(site, AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) }))
+        noteTileCover(tileKey(site, "history"), list.firstOrNull()?.id)
         return list
     }
 
-    fun clearHistory() {
-        store.onlineHistory = "[]"
+    fun clearHistory(site: String = "asmr") {
+        store.saveOnlineHistory(site, "[]")
     }
 
-    fun saveResume(work: OnlineWork, group: String) {
-        store.onlineResume = AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(work), group))
+    /** 快捷卡片封面键：ASMRONE 沿用来源名，其余站加站点前缀互不覆盖。 */
+    fun tileKey(site: String, source: String): String = if (site == "asmr") source else "$site:$source"
+
+    fun saveResume(site: String, work: OnlineWork, group: String) {
+        store.onlineResume = AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(work), group, site))
     }
 
-    /** 上次在线播放的作品与所在目录；没有存档返回 null。 */
-    fun resume(): Pair<OnlineWork, String>? {
+    /** 上次在线播放的站点、作品与所在目录；没有存档返回 null。 */
+    fun resume(): Triple<String, OnlineWork, String>? {
         val saved = store.onlineResume?.let {
             runCatching { AppJson.decodeFromString<OnlineResumeDto>(it) }.getOrNull()
         } ?: return null
         val work = saved.work.toWork() ?: return null
-        return work to saved.group
+        return Triple(saved.site, work, saved.group)
     }
 
     fun hasOnlineQueue(): Boolean = store.queue.any { it.startsWith("http") }

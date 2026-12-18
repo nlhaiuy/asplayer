@@ -117,13 +117,13 @@ data object LibraryKey : NavKey
 @Serializable
 data class LibrarySearchKey(val query: String) : NavKey
 
-/** ASMRONE 分区根：发现/进度/列表/历史小分区是页内状态，不换目的地。 */
+/** Kikoeru 分区根（ASMRONE / EMOE）：发现/进度/列表/历史小分区是页内状态，不换目的地。 */
 @Serializable
-data object OnlineRootKey : NavKey
+data class OnlineRootKey(val site: String = "asmr") : NavKey
 
-/** ASMRONE 搜索下钻目的地，自带搜索词；[id] 区分嵌套搜索各自的当前词。 */
+/** Kikoeru 搜索下钻目的地，自带搜索词；[id] 区分嵌套搜索各自的当前词。 */
 @Serializable
-data class OnlineSearchKey(val id: Long, val query: String) : NavKey
+data class OnlineSearchKey(val id: Long, val query: String, val site: String = "asmr") : NavKey
 
 /** ASMRONE 某个播放列表下钻目的地，叠在全部列表（分区根的列表小分区）上。 */
 @Serializable
@@ -158,9 +158,9 @@ data class SiteSearchKey(
     val termLabel: String? = null,
 ) : NavKey
 
-/** ASMRONE 作品详情目的地。 */
+/** Kikoeru 作品详情目的地（ASMRONE / EMOE 编号同为 RJ 数字，靠 [site] 区分）。 */
 @Serializable
-data class OnlineWorkKey(val id: Long) : NavKey
+data class OnlineWorkKey(val id: Long, val site: String = "asmr") : NavKey
 
 /** 网页站点作品详情目的地。 */
 @Serializable
@@ -285,9 +285,9 @@ class Navigator(
     }
 
     /** ASMRONE 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
-    fun pushOnlineSearch(query: String): OnlineSearchKey {
-        // 跨分区详情（本地栈里的 ASMRONE 详情）点标签也压当前栈，返回弹回该详情。
-        val key = OnlineSearchKey(nextSearchId++, query)
+    fun pushOnlineSearch(query: String, site: String = "asmr"): OnlineSearchKey {
+        // 跨分区详情（本地栈里的在线详情）点标签也压当前栈，返回弹回该详情。
+        val key = OnlineSearchKey(nextSearchId++, query, site)
         backStack.add(key)
         logNav("pushOnlineSearch")
         return key
@@ -312,11 +312,11 @@ class Navigator(
         logNav("pushOnlinePlaylist")
     }
 
-    fun openOnlineWork(id: Long) {
+    fun openOnlineWork(id: Long, site: String = "asmr") {
         // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
-        // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 ASMRONE 栈）。
+        // 返回逐层弹回原详情；同分区打开行为不变（当前栈即该站的栈）。
         backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
-        backStack.add(OnlineWorkKey(id))
+        backStack.add(OnlineWorkKey(id, site))
         logNav("openOnlineWork")
     }
 
@@ -358,7 +358,7 @@ internal fun describeKey(key: NavKey?): String = when (key) {
     is OnlineKey -> "Online旧(source=${key.source},search=${key.search})"
     is OnlineSearchKey -> "OnlineSearch"
     is OnlinePlaylistKey -> "OnlinePlaylist"
-    is OnlineWorkKey -> "OnlineWork(id=${key.id})"
+    is OnlineWorkKey -> "OnlineWork(site=${key.site},id=${key.id})"
     is SiteKey -> "Site(site=${key.site})"
     is SiteSearchKey -> "SiteSearch(site=${key.site})"
     is SiteWorkKey -> "SiteWork(site=${key.site})"

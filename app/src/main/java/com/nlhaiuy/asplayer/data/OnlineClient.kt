@@ -27,16 +27,80 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class OnlineException(message: String, val httpCode: Int? = null) : Exception(message)
 
 /**
- * ASMRONE 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
- * 成功的那个记作首选。须在后台线程调用。请求/响应均为 @Serializable 类型化模型。
+ * Kikoeru 站点的配置：ASMRONE 与 EMOE（asmr.emoe.top）共用一套客户端/列表/详情，
+ * 差异全收在这里（2026-12-18 实测 EMOE：搜索 /api/search?keyword=、封面不带 .jpg、
+ * 每页固定 12 部、无播放列表/账号/热门、字幕参数无效、不支持 $va: 搜索语法、
+ * 音轨混直连文件与 HLS 章节分片、标题带 AI 中文译文）。
  */
-class OnlineClient(private val http: Http) {
-    val defaults = listOf(
-        "https://api.asmr-200.com/api",
-        "https://api.asmr.one/api",
-        "https://api.asmr-100.com/api",
-        "https://api.asmr-300.com/api",
-    )
+data class KikoeruConfig(
+    val key: String,
+    val name: String,
+    val bases: List<String>,
+    val webUrl: String,
+    /** 搜索走 /api/search?keyword=（EMOE）；否则 /api/search/{词}（ASMRONE）。 */
+    val searchByKeyword: Boolean = false,
+    val coverSuffix: String = ".jpg",
+    val pageSize: Int = 20,
+    val hasAccount: Boolean = true,
+    val hasPopular: Boolean = true,
+    /** 页签排序集：接口 order 值 → 显示名。 */
+    val orders: List<Pair<String, String>>,
+    /** RJ 号补零到 8 位（EMOE 无 source_id，id 即 RJ 数字）。 */
+    val padCode: Boolean = false,
+    /** 目录按文件名变体拆组、WAV 不作默认（EMOE 多版本平铺）。 */
+    val splitVariants: Boolean = false,
+    /** 有 AI 中文标题，列表/详情给翻译切换。 */
+    val translate: Boolean = false,
+) {
+    companion object {
+        val ASMR = KikoeruConfig(
+            key = "asmr",
+            name = com.nlhaiuy.asplayer.core.PartitionNames.ASMR,
+            bases = listOf(
+                "https://api.asmr-200.com/api",
+                "https://api.asmr.one/api",
+                "https://api.asmr-100.com/api",
+                "https://api.asmr-300.com/api",
+            ),
+            webUrl = "https://asmr.one/",
+            orders = listOf(
+                "release" to "最新",
+                "popular" to "热门",
+                "dl_count" to "销量",
+                "rate_average_2dp" to "评分",
+            ),
+        )
+        val EMOE = KikoeruConfig(
+            key = "emoe",
+            name = com.nlhaiuy.asplayer.core.PartitionNames.EMOE,
+            bases = listOf("https://asmr.emoe.top/api"),
+            webUrl = "https://asmr.emoe.top/",
+            searchByKeyword = true,
+            coverSuffix = "",
+            pageSize = 12,
+            hasAccount = false,
+            hasPopular = false,
+            orders = listOf(
+                "release" to "最新",
+                "dl_count" to "销量",
+                "rate_average_2dp" to "评分",
+            ),
+            padCode = true,
+            splitVariants = true,
+            translate = true,
+        )
+        val ALL = listOf(ASMR, EMOE)
+        fun of(key: String): KikoeruConfig = ALL.firstOrNull { it.key == key } ?: ASMR
+    }
+}
+
+/**
+ * Kikoeru 接口客户端（ASMRONE / EMOE 共用，差异见 [KikoeruConfig]）。
+ * 几个镜像域名返回相同内容，请求失败时依次尝试，成功的那个记作首选。
+ * 须在后台线程调用。请求/响应均为 @Serializable 类型化模型。
+ */
+class OnlineClient(private val http: Http, val config: KikoeruConfig = KikoeruConfig.ASMR) {
+    val defaults = config.bases
 
     @Volatile var preferred: String? = null
     @Volatile var token: String? = null
@@ -44,7 +108,7 @@ class OnlineClient(private val http: Http) {
     private fun bases(): List<String> = listOfNotNull(preferred) + defaults.filter { it != preferred }
 
     /** 封面图片地址，随首选域名变化。 */
-    fun cover(id: Long): String = "${bases().first()}/cover/$id.jpg?type=main"
+    fun cover(id: Long): String = "${bases().first()}/cover/$id${config.coverSuffix}?type=main"
 
     private fun call(path: String, method: String = "GET", body: String? = null): String {
         var failure: Exception = OnlineException("无法连接服务器")
@@ -111,7 +175,7 @@ class OnlineClient(private val http: Http) {
             ?: throw OnlineException("返回内容无法识别")
         val works = dto.works.mapNotNull { element ->
             runCatching { AppJson.decodeFromJsonElement(OnlineWorkDto.serializer(), element) }
-                .getOrNull()?.toWork()
+                .getOrNull()?.toWork()?.let(::fixCode)
         }
         return OnlinePage(works, dto.pagination?.totalCount?.toInt() ?: works.size)
     }
@@ -261,7 +325,17 @@ class OnlineClient(private val http: Http) {
             )
             return page(call("/recommender/popular", "POST", body))
         }
-        val query = "order=$order&sort=desc&page=$page&pageSize=20&subtitle=${if (subtitleOnly) 1 else 0}" +
+        if (config.searchByKeyword) {
+            // EMOE：不支持 $va:名字$ 等站内语法，词条降级为纯名字；筛选词条直接去掉
+            val plain = keyword.replace(Regex("""\$(rate|sell|duration|age):[^$]*\$"""), " ")
+                .replace(Regex("""\$\w+:([^$]+)\$"""), "$1")
+                .trim().replace(Regex("""\s+"""), " ")
+            val query = "order=$order&sort=desc&page=$page"
+            val path = if (plain.isBlank()) "/works?$query"
+                else "/search?keyword=${Uri.encode(plain)}&$query"
+            return page(call(path))
+        }
+        val query = "order=$order&sort=desc&page=$page&pageSize=${config.pageSize}&subtitle=${if (subtitleOnly) 1 else 0}" +
             "&includeTranslationWorks=true"
         val path = if (keyword.isBlank()) "/works?$query" else "/search/${Uri.encode(keyword.trim())}?$query"
         return page(call(path))
@@ -298,9 +372,27 @@ class OnlineClient(private val http: Http) {
     }
 
     private fun decodeWork(text: String): OnlineWork? =
-        runCatching { AppJson.decodeFromString<OnlineWorkDto>(text) }.getOrNull()?.toWork()
+        runCatching { AppJson.decodeFromString<OnlineWorkDto>(text) }.getOrNull()?.toWork()?.let(::fixCode)
 
-    fun tracks(id: Long): List<OnlineNode> = OnlineNode.parse(call("/tracks/$id"))
+    /** EMOE 无 source_id，编号由 id 补零拼 RJ 号；ASMRONE 原样。 */
+    private fun fixCode(work: OnlineWork): OnlineWork =
+        if (config.padCode && work.code == "RJ${work.id}")
+            work.copy(code = "RJ" + work.id.toString().padStart(8, '0'))
+        else work
+
+    fun tracks(id: Long): List<OnlineNode> {
+        val nodes = OnlineNode.parse(call("/tracks/$id"))
+        // EMOE 的 HLS 章节分片是站内相对路径，补上站点域名
+        val origin = bases().first().removeSuffix("/api")
+        fun absolutize(list: List<OnlineNode>): List<OnlineNode> = list.map { node ->
+            when (node) {
+                is OnlineNode.Folder -> node.copy(children = absolutize(node.children))
+                is OnlineNode.File ->
+                    if (node.url.startsWith("/")) node.copy(url = origin + node.url) else node
+            }
+        }
+        return absolutize(nodes)
+    }
 
     class Login(val token: String, val name: String)
 

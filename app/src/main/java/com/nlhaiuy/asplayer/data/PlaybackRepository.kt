@@ -10,7 +10,6 @@ import com.nlhaiuy.asplayer.PlaybackController
 import com.nlhaiuy.asplayer.PlaybackUiState
 import com.nlhaiuy.asplayer.PlayerState
 import com.nlhaiuy.asplayer.WorkItem
-import com.nlhaiuy.asplayer.core.JpChapter
 import com.nlhaiuy.asplayer.core.OnlineGroup
 import com.nlhaiuy.asplayer.core.OnlineTracks
 import com.nlhaiuy.asplayer.core.OnlineWork
@@ -160,11 +159,16 @@ class PlaybackRepository(
     /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
     private fun restoreOnline() {
         if (restoreJob?.isActive == true || !online.hasOnlineQueue()) return
-        val (work, path) = online.resume() ?: return
+        val (site, work, path) = online.resume() ?: return
         restoreJob = scope.launch {
             try {
+                val client = online.client(site)
                 val groups = withContext(Dispatchers.IO) {
-                    OnlineTracks.groups(work, online.client.tracks(work.id), online.client.cover(work.id))
+                    OnlineTracks.groups(
+                        work, client.tracks(work.id), client.cover(work.id),
+                        splitVariants = client.config.splitVariants,
+                        streamFirst = client.config.splitVariants,
+                    )
                 }
                 val group = groups.firstOrNull { it.path == path } ?: return@launch
                 val c: MediaController = controller.controller ?: return@launch
@@ -199,9 +203,9 @@ class PlaybackRepository(
         play(folder, folder.indexOf(list[index]))
     }
 
-    fun playOnline(work: OnlineWork?, group: OnlineGroup, index: Int) {
+    fun playOnline(site: String, work: OnlineWork?, group: OnlineGroup, index: Int) {
         library.register(group.tracks)
-        work?.let { online.saveResume(it, group.path) }
+        work?.let { online.saveResume(site, it, group.path) }
         play(group.tracks, index)
     }
 
@@ -210,28 +214,24 @@ class PlaybackRepository(
      * 同一地址按 Media3 ClippingConfiguration 裁剪起止，下一首/上一首即下一章/上一章；
      * [startSeconds] 落在哪章就从哪章开头播。没有可播放音频返回 false。
      */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, groupChapters: List<JpChapter>? = null): Boolean {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false): Boolean {
         if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
         detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
-        if (detail.chapters.isNotEmpty() && (detail.streams.size == 1 || detail.chapters.all { it.url != null })) {
-            val stream = detail.streams.singleOrNull()
-            val chapters = (groupChapters ?: detail.chapters).sortedBy { it.startSeconds }
+        if (detail.streams.size == 1 && detail.chapters.isNotEmpty()) {
+            val stream = detail.streams.single()
+            val chapters = detail.chapters.sortedBy { it.startSeconds }
             val tracks = chapters.mapIndexed { i, chapter ->
-                // 章节自带地址（EMOE 文件/HLS 分片）整段播放；单流章节用裁剪定位
-                val uri = chapter.url ?: stream!!.url
-                val clipped = chapter.url == null
                 Track(
-                    uri = uri,
-                    fileName = uri.substringAfterLast('/'),
+                    uri = stream.url,
+                    fileName = stream.url.substringAfterLast('/'),
                     folderPath = folder,
                     title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
                     artist = detail.artist,
                     album = detail.title,
                     trackNo = i + 1,
-                    clipStartMs = if (clipped) chapter.startSeconds * 1000L else -1,
-                    clipEndMs = if (clipped) chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1 else -1,
-                    subtitleUri = chapter.subtitleUrl,
+                    clipStartMs = chapter.startSeconds * 1000L,
+                    clipEndMs = chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1,
                 )
             }
             library.register(tracks)
@@ -266,7 +266,9 @@ class PlaybackRepository(
         }
         val code = library.find(uri)?.let { WorkCode.find(it.folderPath) } ?: return null
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return null
-        return OnlineTarget("asmr", workId = id)
+        // 上次在线播放存档记着站点：编号对得上就回那个站（EMOE/ASMRONE 编号同为 RJ 数字）
+        val site = online.resume()?.takeIf { it.second.id == id }?.first ?: "asmr"
+        return OnlineTarget(site, workId = id)
     }
 
     // ---- 传输控制与字幕（转发 PlaybackController） ----

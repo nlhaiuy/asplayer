@@ -48,7 +48,7 @@ internal val LocalInstantTransition = compositionLocalOf { false }
 internal val LocalDetailFlight = compositionLocalOf { false }
 
 internal fun localCoverKey(workKey: String) = "cover_local_$workKey"
-internal fun onlineCoverKey(id: Long) = "cover_asmr_$id"
+internal fun onlineCoverKey(id: Long, site: String = "asmr") = "cover_${site}_$id"
 internal fun siteCoverKey(site: String, postKey: String) = "cover_${site}_$postKey"
 
 private val DETAIL_CORNER = 20.dp

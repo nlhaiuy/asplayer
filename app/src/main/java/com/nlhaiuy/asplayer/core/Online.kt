@@ -34,6 +34,8 @@ data class OnlineWork(
     val circleId: String? = null,
     val voiceIds: Map<String, String> = emptyMap(),
     val tagIds: Map<String, String> = emptyMap(),
+    /** 站方 AI 中文译文标题（EMOE 的 _ai.title），界面翻译切换用；ASMRONE 没有。 */
+    val titleAlt: String? = null,
 ) {
     /** 界面上显示的分级。 */
     val ageLabel: String? get() = when (age?.lowercase()) {
@@ -176,14 +178,39 @@ object OnlineTracks {
             }
         }
 
-    /** 把文件树整理成按目录分组的曲目，并按同名关联字幕。 */
-    fun groups(work: OnlineWork, nodes: List<OnlineNode>, cover: String): List<OnlineGroup> {
+    /**
+     * 文件名里的变体前缀：如 "MP3-无音效-01.xxx" → "MP3-无音效"。
+     * 编号段取最后一个（贪婪），不能在 MP3 的 3 处截断成 "MP"。
+     * 没有编号段或编号在开头时返回空。
+     */
+    internal fun variantPrefix(title: String): String {
+        val base = title.substringBeforeLast('.')
+        val m = Regex("""^(.*\D)[-_ ]?\d{1,3}(?:[._\- ]|$)""").find(base) ?: return ""
+        return m.groupValues[1].trim('-', '_', ' ')
+    }
+
+    /**
+     * 把文件树整理成按目录分组的曲目，并按同名关联字幕。
+     * [splitVariants] 时同一目录里再按文件名变体前缀拆组（EMOE 根目录平铺
+     * MP3/WAV×有/无音效四套重复文件，不能平铺成一条队列）；
+     * [streamFirst] 时排序改为有音效优先、压缩格式优先、WAV 最后（流播体积大，不作默认），
+     * 否则保持 ASMRONE 的音质优先。
+     */
+    fun groups(
+        work: OnlineWork,
+        nodes: List<OnlineNode>,
+        cover: String,
+        splitVariants: Boolean = false,
+        streamFirst: Boolean = false,
+    ): List<OnlineGroup> {
         val result = ArrayList<OnlineGroup>()
         fun visit(level: List<OnlineNode>, path: String) {
             val files = level.filterIsInstance<OnlineNode.File>()
             val subtitles = files.filter { Files.isSubtitle(it.title) }
             // 视频：站内标成 video，或扩展名是视频格式且没被标成音频（mp4 既可能是音频也可能是视频）
-            fun isAudioFile(f: OnlineNode.File) = f.kind == "audio" && Files.isAudio(f.title)
+            // HLS 章节分片（EMOE）标题没有扩展名，靠 kind 与地址认
+            fun isAudioFile(f: OnlineNode.File) =
+                f.kind == "audio" && (Files.isAudio(f.title) || '.' !in f.title || "/hls/" in f.url)
             fun isVideoFile(f: OnlineNode.File) = !isAudioFile(f) && (f.kind == "video" || Files.isVideo(f.title))
             fun tracksOf(media: List<OnlineNode.File>) = media
                 .sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
@@ -205,8 +232,17 @@ object OnlineTracks {
                         subtitleName = subtitle?.title,
                     )
                 }
-            val tracks = tracksOf(files.filter(::isAudioFile))
-            if (tracks.isNotEmpty()) result += OnlineGroup(path, tracks)
+            val audioFiles = files.filter(::isAudioFile)
+            val prefixes = if (splitVariants) audioFiles.groupBy { variantPrefix(it.title) } else emptyMap()
+            if (prefixes.size > 1 && prefixes.values.all { it.size >= 2 }) {
+                prefixes.forEach { (prefix, media) ->
+                    val label = listOf(path, prefix).filter { it.isNotEmpty() }.joinToString(" · ")
+                    result += OnlineGroup(label, tracksOf(media))
+                }
+            } else {
+                val tracks = tracksOf(audioFiles)
+                if (tracks.isNotEmpty()) result += OnlineGroup(path, tracks)
+            }
             val videos = tracksOf(files.filter(::isVideoFile))
             if (videos.isNotEmpty()) result += OnlineGroup(if (path.isEmpty()) "视频" else "$path · 视频", videos, video = true)
             level.filterIsInstance<OnlineNode.Folder>().forEach {
@@ -214,6 +250,15 @@ object OnlineTracks {
             }
         }
         visit(nodes, "")
+        if (streamFirst) {
+            // EMOE：有音效在前；同等条件下压缩格式在前、WAV 最后不作默认
+            return result.sortedWith(
+                compareBy<OnlineGroup> { it.video }
+                    .thenBy { effects(it.path) }
+                    .thenBy { streamRank(it) }
+                    .thenComparator { x, y -> Text.naturalOrder.compare(x.path, y.path) },
+            )
+        }
         // 音质高的在前；同样音质先有音效、再没标注的、最后没音效；默认先播最前面的版本
         return result.sortedWith(
             // 音频在前、视频在后；默认播放的是最前面的音频版本
@@ -238,6 +283,17 @@ object OnlineTracks {
             "m4a" -> 3
             "aac" -> 2
             else -> 1
+        }
+    }
+
+    /** 流播体积档：0 压缩格式，1 flac，2 wav。 */
+    private fun streamRank(group: OnlineGroup): Int {
+        val exts = group.tracks.map { it.fileName.substringAfterLast('.', "").lowercase() }.toSet()
+        return when {
+            exts.any { it in setOf("mp3", "m4a", "aac", "opus", "ogg") } -> 0
+            exts.any { it == "flac" } -> 1
+            exts.any { it in setOf("wav", "wave") } -> 2
+            else -> 0
         }
     }
 
@@ -270,7 +326,11 @@ data class OnlineWorkDto(
     val progress: String? = null,
     @SerialName("age_category_string") val ageCategory: String? = null,
     val age: String? = null,
+    /** EMOE 的站方 AI 中文译文。 */
+    @SerialName("_ai") val ai: AiDto? = null,
 ) {
+    @Serializable
+    data class AiDto(val title: String? = null)
     @Serializable
     data class NameIdDto(
         val name: String? = null,
@@ -318,6 +378,7 @@ data class OnlineWorkDto(
             tagKeys = tagItems.associate { it.first to it.second },
             lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
             age = ageCategory?.takeIf { it.isNotBlank() } ?: age?.takeIf { it.isNotBlank() },
+            titleAlt = ai?.title?.takeIf { it.isNotBlank() && it != title },
             circleId = circle?.id,
             voiceIds = vas.mapNotNull { v -> v.name?.takeIf { it.isNotBlank() }?.let { n -> v.id?.let { n to it } } }.toMap(),
             tagIds = tags.mapNotNull { t -> t.name?.takeIf { it.isNotBlank() }?.let { n -> t.id?.let { n to it } } }.toMap(),
@@ -341,6 +402,7 @@ data class OnlineWorkDto(
             editions = w.editions.map { EditionDto(it.second, it.first) },
             progress = w.progress,
             ageCategory = w.age,
+            ai = w.titleAlt?.let { AiDto(it) },
         )
     }
 }
