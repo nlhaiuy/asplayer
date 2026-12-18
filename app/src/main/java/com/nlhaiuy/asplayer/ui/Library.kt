@@ -5,7 +5,6 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.FloatingActionButton
@@ -207,7 +206,7 @@ fun LibraryScreen(
                             DropdownMenuItem(
                                 { Text(mode.label) },
                                 { sort = mode; sortMenu = false },
-                                trailingIcon = { if (mode == sort) Icon(Icons.Rounded.Check, "已选") },
+                                leadingIcon = { SelectedCheck(mode == sort) },
                             )
                         }
                     }

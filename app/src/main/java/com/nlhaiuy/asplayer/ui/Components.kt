@@ -152,6 +152,24 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
     }
 }
 
+/**
+ * 选中勾，全应用统一：Rounded.Check、24dp、primary，行首固定占位。
+ * 未选中时留同宽空位，文字左缘对齐、菜单宽度不随选中项跳。
+ * 已听的 CheckCircle 是状态标记，单独算，不用这个。
+ */
+@Composable
+internal fun SelectedCheck(selected: Boolean) {
+    if (selected) {
+        Icon(
+            Icons.Rounded.Check, "已选",
+            Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    } else {
+        Spacer(Modifier.size(24.dp))
+    }
+}
+
 /** 各类标签的源色色相（HCT 色相角），彼此隔开 90° 左右，保证主题偏灰时也分得开。 */
 private fun kindHue(kind: String): Double? = when (kind) {
     "circle" -> 235.0 // 蓝
@@ -579,8 +597,7 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (key == state.currentSource) Icon(Icons.Rounded.Check, null, Modifier.size(24.dp))
-                        else Spacer(Modifier.size(24.dp))
+                        SelectedCheck(key == state.currentSource)
                         Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -953,7 +970,7 @@ internal fun <T> PickRow(
                     DropdownMenuItem(
                         { Text(text(option)) },
                         { onSelect(option); open = false },
-                        trailingIcon = { if (option == selected) Icon(Icons.Rounded.Check, "已选") },
+                        leadingIcon = { SelectedCheck(option == selected) },
                     )
                 }
             }
