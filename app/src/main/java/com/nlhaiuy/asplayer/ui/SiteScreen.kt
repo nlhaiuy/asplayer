@@ -382,7 +382,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         coverPlaceholder = post.cover,
         coverKey = siteCoverKey(browse.site.key, post.key),
         title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
-        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail) },
+        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
         link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
         meta = DetailMeta(age = "R18".takeIf { post.adult }, release = date.ifEmpty { null }),
@@ -440,7 +440,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                             }) else null,
                         ) {
                             items(detail.chapters) { chapter ->
-                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds) }
+                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
                             }
                         },
                     ),

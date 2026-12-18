@@ -63,14 +63,16 @@ class FloatingLyricsController(
             return
         }
         load(item.mediaId)
-        val position = player.currentPosition + store.lyricOffset(item.mediaId)
+        val track = library.find(item.mediaId)
+        val position = player.currentPosition + (track?.clipStartMs?.coerceAtLeast(0) ?: 0) +
+            store.lyricOffset(track?.uri ?: item.mediaId)
         val line = Subtitles.floatingLine(cues, position)
         if (line == null) window.hide() else window.show(config, line)
     }
 
     private fun load(id: String) {
         val track = library.find(id)
-        val source = store.manualSubtitle(id)
+        val source = store.manualSubtitle(track?.uri ?: id)
             ?: track?.subtitleUri?.let { it to (track.subtitleName ?: "subtitle.vtt") }
         val key = "$id|${source?.first}"
         if (key == loadedKey) return

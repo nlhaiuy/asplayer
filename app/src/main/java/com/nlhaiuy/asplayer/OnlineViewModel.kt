@@ -843,8 +843,8 @@ class OnlineViewModel(
         playbackRepo.playOnline(work, group, index)
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0) {
-        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds)) {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false) {
+        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese)) {
             setMessage("这部作品没有可播放的音频")
         }
     }

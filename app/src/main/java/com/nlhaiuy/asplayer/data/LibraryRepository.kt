@@ -154,21 +154,24 @@ class LibraryRepository(
     /** 网页站点的曲目地址 → 所属站点与作品，播放页的“作品页”按钮用。 */
     private val sitePosts = java.util.concurrent.ConcurrentHashMap<String, Pair<String, SitePost>>()
 
-    fun register(tracks: List<Track>) = tracks.forEach { online[it.uri] = it }
+    fun register(tracks: List<Track>) = tracks.forEach {
+        online[it.mediaId] = it
+        if (it.clipStartMs < 0) online[it.uri] = it
+    }
 
     fun registerSiteTrack(uri: String, cover: String?, siteKey: String, post: SitePost) {
         cover?.let { siteCovers[uri] = it }
         sitePosts[uri] = siteKey to post
     }
 
-    fun sitePost(uri: String): Pair<String, SitePost>? = sitePosts[uri]
+    fun sitePost(uri: String): Pair<String, SitePost>? = sitePosts[uri] ?: sitePosts[uri.substringBefore("#chapter=")]
 
     fun find(uri: String): Track? = snapshot.value.byUri[uri] ?: online[uri]
 
     fun workOf(uri: String): WorkItem? = _catalog.value.workByTrack[uri]
 
     fun coverOf(uri: String): String? =
-        _catalog.value.trackCovers[uri] ?: siteCovers[uri]
+        _catalog.value.trackCovers[uri] ?: siteCovers[uri] ?: siteCovers[uri.substringBefore("#chapter=")]
             ?: find(uri)?.takeIf { it.uri.startsWith("http") }?.embeddedCover
 
     fun work(key: String): WorkItem? = _catalog.value.works.firstOrNull { it.key == key }
