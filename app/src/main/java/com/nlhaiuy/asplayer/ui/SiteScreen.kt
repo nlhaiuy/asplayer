@@ -40,7 +40,9 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -451,6 +453,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
 @Composable
 private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: () -> Unit) {
     var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
+    var fullName by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
     Box {
         TrackRow(
             title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
@@ -474,7 +477,27 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
                 { menu = false; onClick() },
                 leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
             )
+            DropdownMenuItem(
+                { Text("查看全名") },
+                { menu = false; fullName = true },
+            )
         }
+    }
+    if (fullName) {
+        AlertDialog(
+            onDismissRequest = { fullName = false },
+            title = { Text("章节全名") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (chinese) chapter.titleAlt ?: chapter.title else chapter.title)
+                    // 有译文时原文也一并显示
+                    chapter.titleAlt?.takeIf { it != chapter.title }?.let {
+                        Text(if (chinese) chapter.title else it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { fullName = false }) { Text("关闭") } },
+        )
     }
 }
 
