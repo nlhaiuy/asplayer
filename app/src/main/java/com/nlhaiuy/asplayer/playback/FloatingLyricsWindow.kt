@@ -33,8 +33,8 @@ private val palette = intArrayOf(
 )
 private const val PANEL_TIMEOUT_MS = 5_000L
 
-/** 歌词略透，不挡住下面的内容；Android 12 起这也是触摸穿透允许的上限。 */
-private const val LYRICS_ALPHA = 0.95f
+/** 歌词不透明（林原 2026-12-18 定）。 */
+private const val LYRICS_ALPHA = 1f
 
 /** 悬浮窗视图：平时只显示带阴影的歌词，点按后展开深色圆角控制面板。 */
 class FloatingLyricsWindow(private val context: Context, private val actions: Actions) {
