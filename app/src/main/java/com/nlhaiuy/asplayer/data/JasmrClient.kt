@@ -139,5 +139,12 @@ private fun JsonObject.localized(): String? =
     str("chinese") ?: str("japanese") ?: str("english") ?: str("korean") ?: str("spanish")
 
 /** 字段类型不保证时安全取：不是数组/对象就当没有，不让一个字段拖垮整个详情。 */
-private fun JsonObject.arr(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
+private fun JsonObject.arr(key: String): JsonArray = when (val v = this[key]) {
+    is JsonArray -> v
+    // tracks/tags/images 等字段是 JSON 编码的字符串，需二次 parse
+    is JsonPrimitive -> v.contentOrNull
+        ?.let { runCatching { AppJson.parseToJsonElement(it) as? JsonArray }.getOrNull() }
+        ?: JsonArray(emptyList())
+    else -> JsonArray(emptyList())
+}
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
