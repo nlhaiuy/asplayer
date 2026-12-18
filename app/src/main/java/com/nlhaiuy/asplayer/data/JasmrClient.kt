@@ -15,8 +15,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -49,9 +47,9 @@ class JasmrClient(private val http: Http) {
             .addQueryParameter("all", "true")
             .build()
         val root = getJson(url.toString()) ?: return SitePage(emptyList(), false)
-        val results = root["results"]?.jsonArray.orEmpty()
+        val results = root.arr("results")
         val total = root["totalCount"]?.jsonPrimitive?.intOrNull ?: 0
-        return SitePage(results.mapNotNull { post(it.jsonObject) }, page * PAGE_SIZE < total)
+        return SitePage(results.mapNotNull { (it as? JsonObject)?.let(::post) }, page * PAGE_SIZE < total)
     }
 
     suspend fun detail(code: String): SiteDetail? {
@@ -59,9 +57,9 @@ class JasmrClient(private val http: Http) {
             .addQueryParameter("code", code).build()
         val d = getJson(url.toString()) ?: return null
         val title = d.localized("title") ?: return null
-        val circle = d["circle"]?.jsonObject
+        val circle = d.obj("circle")
         val circleName = circle?.str("romaji") ?: circle?.str("kana")
-        val tags = d["tags"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject }
+        val tags = d.arr("tags").mapNotNull { it as? JsonObject }
         val voices = tags.filter { it.str("type") == "va" }
             .mapNotNull { it.localized() }
             .map { SiteTerm(it, SiteQuery.Search(it)) }
@@ -69,10 +67,10 @@ class JasmrClient(private val http: Http) {
             .mapNotNull { it.localized() }
             .map { SiteTerm(it, SiteQuery.Search("+$it")) }
         var start = 0
-        val chapters = d["tracks"]?.jsonArray.orEmpty().mapNotNull { el ->
-            val track = el.jsonObject
+        val chapters = d.arr("tracks").mapNotNull { el ->
+            val track = el as? JsonObject ?: return@mapNotNull null
             val length = track["length"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val name = track["title"]?.jsonObject?.localized() ?: "章节"
+            val name = track.obj("title")?.localized() ?: "章节"
             JpChapter(name, start).also { start += length }
         }
         val source = d.str("source")?.takeIf { it.isNotBlank() }
@@ -85,8 +83,8 @@ class JasmrClient(private val http: Http) {
             voices = voices,
             illustrators = emptyList(),
             tags = tagTerms,
-            images = d["images"]?.jsonArray.orEmpty()
-                .mapNotNull { it.jsonObject.str("source")?.let(::absolute) },
+            images = d.arr("images")
+                .mapNotNull { (it as? JsonObject)?.str("source")?.let(::absolute) },
             streams = listOfNotNull(source?.let { SiteStream("", absolute(it)) }),
             chapters = chapters,
             pageUrl = "$BASE/watch/${d.str("rjCode") ?: code}",
@@ -99,7 +97,7 @@ class JasmrClient(private val http: Http) {
         val title = o.localized("title") ?: return null
         // 搜索结果的 circle 是 JSON 编码的字符串，需二次 parse
         val circle = o.str("circle")?.let { raw ->
-            runCatching { AppJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+            runCatching { AppJson.parseToJsonElement(raw) as JsonObject }.getOrNull()
         }
         return SitePost(
             key = "jasmr:$code",
@@ -123,7 +121,7 @@ class JasmrClient(private val http: Http) {
             if (response.code == 404) return@use null
             if (response.code !in 200..299) throw JapaneseException("网站返回 ${response.code}")
             val body = response.body?.string().orEmpty()
-            runCatching { AppJson.parseToJsonElement(body).jsonObject }.getOrNull()
+            runCatching { AppJson.parseToJsonElement(body) as JsonObject }.getOrNull()
         }
     }
 
@@ -139,3 +137,7 @@ private fun JsonObject.localized(key: String): String? =
 
 private fun JsonObject.localized(): String? =
     str("chinese") ?: str("japanese") ?: str("english") ?: str("korean") ?: str("spanish")
+
+/** 字段类型不保证时安全取：不是数组/对象就当没有，不让一个字段拖垮整个详情。 */
+private fun JsonObject.arr(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
+private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
