@@ -788,7 +788,47 @@ internal fun RubberBandPullToRefreshBox(
                 }
             }
         }
+        OverscrollDebugHud(
+            overscroll,
+            Modifier.align(Alignment.BottomStart)
+                .padding(start = 12.dp, bottom = LocalBottomInset.current + 12.dp),
+        )
     }
+}
+
+/**
+ * 测试工具（临时，定位底端封顶为何看不出区别）：左下角实时显示橡皮筋位移与手指行程，
+ * 并按同一行程算出旧版（30% 上限）位移对照；峰值保留到点按清零，松手后也能读数、截图。
+ */
+@Composable
+private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var peakStretchPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var peakPullPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(overscroll) {
+        androidx.compose.runtime.snapshotFlow { overscroll.stretch to overscroll.debugPullPx }.collect { (stretch, pull) ->
+            if (stretch < peakStretchPx) peakStretchPx = stretch
+            if (pull < peakPullPx) peakPullPx = pull
+        }
+    }
+    fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
+    val oldLimitPx = overscroll.debugHeightPx * RUBBER_BAND_REACH
+    val oldPeakPx = rubberBandStretch(peakPullPx, oldLimitPx)
+    Text(
+        "测试工具 点我清零\n" +
+            "位移 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
+            "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
+            "封顶 ${dp(overscroll.debugBottomCapPx)}dp 旧峰值 ${dp(oldPeakPx)}dp\n" +
+            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp 旧上限 ${dp(oldLimitPx)}dp",
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+            .clickable { peakStretchPx = 0f; peakPullPx = 0f }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        ),
+        color = MaterialTheme.colorScheme.inverseOnSurface,
+    )
 }
 
 @Composable

@@ -155,6 +155,11 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     override val isInProgress: Boolean
         get() = pull != 0f && !isRestingOpen
 
+    /** 测试工具读数：手指行程、底端封顶、列表高（像素）。 */
+    val debugPullPx: Float get() = pull
+    val debugBottomCapPx: Float get() = bottomCapPx
+    val debugHeightPx: Int get() = heightPx
+
     override fun applyToScroll(
         delta: Offset,
         source: NestedScrollSource,
