@@ -29,7 +29,7 @@ internal val LocalTabHudEnabled = androidx.compose.runtime.compositionLocalOf { 
 /** 诊断消融模式（点 HUD 切换）：0 正常 1 无封面图 2 无卡片动画项 3 空页。哪档不卡，卡因就在被关掉的那部分。 */
 internal object TabDiagMode {
     var mode by androidx.compose.runtime.mutableIntStateOf(0)
-    val names = listOf("正常", "无封面图", "无卡片动画项", "空页")
+    val names = listOf("正常", "无封面图", "无卡片动画项", "空页", "无共享元素")
 }
 
 /**
