@@ -456,13 +456,12 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     // 锚点是标题区域在窗口里的位置：只在手势事件时读，用普通持有者存，
     // 不进 snapshot 状态，布局变化不触发重组（官方 onPlaced + 事件时按需取）
     val anchorHolder = remember { object { var rect = androidx.compose.ui.geometry.Rect.Zero } }
-    val anchor get() = anchorHolder.rect
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
     fun rawIndexAt(y: Float): Int? =
-        kotlin.math.floor((y - anchor.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
+        kotlin.math.floor((y - anchorHolder.rect.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
     // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
     // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
     var hovered by remember { mutableStateOf<Int?>(null) }
@@ -513,11 +512,11 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                             dragging = true
                             sliding = true
                             heading = 1f
-                            lastY = anchor.top + change.position.y
+                            lastY = anchorHolder.rect.top + change.position.y
                         }
                         if (dragging) {
                             change.consume()
-                            track(anchor.top + change.position.y)
+                            track(anchorHolder.rect.top + change.position.y)
                         }
                     }
                     sliding = false
