@@ -3,6 +3,8 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -246,13 +248,15 @@ internal fun DirectoryTrackRow(
     minHeight: Dp = 60.dp,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit = {},
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(containerColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .pointerInput(onClick, onLongClick) {
+                detectTapGestures(onTap = { onClick() }, onLongPress = { offset -> onLongClick?.invoke(offset) })
+            }
             .heightIn(min = minHeight).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

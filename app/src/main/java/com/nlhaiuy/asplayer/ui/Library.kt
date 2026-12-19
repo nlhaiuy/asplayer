@@ -502,6 +502,8 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     val state = trackStateOf(playing, track.uri in libraryState.finished)
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val work = library.workOf(track.uri)
     val details = listOfNotNull(
         // 跨作品的列表显示声优，作品页内显示格式
@@ -524,9 +526,12 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
             // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
             number = if (showCover) null else index + 1,
             leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
-            onLongClick = { menu = true },
+            onLongClick = { offset -> menuOffset = offset; menu = true },
         ) { playback.play(list, index) }
-        DropdownMenu(menu, { menu = false }) {
+        DropdownMenu(
+            menu, { menu = false },
+            offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
+        ) {
             TrackQueueMenuItems(playback, track) { menu = false }
             DropdownMenuItem(
                 { Text("歌曲信息") },

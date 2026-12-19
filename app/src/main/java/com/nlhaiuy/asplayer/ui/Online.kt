@@ -25,7 +25,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -896,6 +897,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
                         var menu by remember(track.uri) { mutableStateOf(false) }
+                        var menuOffset by remember(track.uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                        val density = androidx.compose.ui.platform.LocalDensity.current
                         Box {
                             TrackRow(
                                 title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
@@ -904,9 +907,14 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 video = group.video,
                                 hasSubtitle = track.subtitleUri != null,
                                 number = index + 1,
-                                onLongClick = { menu = true },
+                                onLongClick = { offset -> menuOffset = offset; menu = true },
                             ) { online.playOnline(work, group, index) }
-                            DropdownMenu(menu, { menu = false }) {
+                            DropdownMenu(
+                                menu, { menu = false },
+                                offset = with(density) {
+                                    androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp())
+                                },
+                            ) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
                             }
                         }
@@ -1168,6 +1176,8 @@ private fun PlaylistList(
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
+    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
     val lists = state.playlists?.sortedBy {
@@ -1200,14 +1210,19 @@ private fun PlaylistList(
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .combinedClickable(
-                        onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
-                        onLongClick = {
-                            if (list.system) {
-                                android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
-                            } else menuFor = list
-                        },
-                    )
+                    .pointerInput(list.id) {
+                        detectTapGestures(
+                            onTap = { online.selectPlaylist(list); onOpen(list.id to list.label) },
+                            onLongPress = { offset ->
+                                if (list.system) {
+                                    android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    menuOffset = offset
+                                    menuFor = list
+                                }
+                            },
+                        )
+                    }
                     .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1233,7 +1248,10 @@ private fun PlaylistList(
                     Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
+            DropdownMenu(
+                menuFor?.id == list.id, { menuFor = null },
+                offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
+            ) {
                 DropdownMenuItem({ Text("编辑") }, { menuFor = null; edit = list })
                 DropdownMenuItem({ Text("删除") }, { menuFor = null; delete = list })
             }

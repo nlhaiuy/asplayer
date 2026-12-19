@@ -471,6 +471,10 @@ private fun TranslateToggle(browse: SiteBrowse) {
 @Composable
 private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: () -> Unit) {
     var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
+    var menuOffset by remember(chapter.startSeconds, chapter.title) {
+        mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     var fullName by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
     Box {
         TrackRow(
@@ -486,10 +490,13 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
                     color = MaterialTheme.colorScheme.primary,
                 )
             },
-            onLongClick = { menu = true },
+            onLongClick = { offset -> menuOffset = offset; menu = true },
             onClick = onClick,
         )
-        DropdownMenu(menu, { menu = false }) {
+        DropdownMenu(
+            menu, { menu = false },
+            offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
+        ) {
             DropdownMenuItem(
                 { Text("从此处播放") },
                 { menu = false; onClick() },

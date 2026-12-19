@@ -81,7 +81,7 @@ internal fun TrackRow(
     number: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
-    onLongClick: (() -> Unit)? = null,
+    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
