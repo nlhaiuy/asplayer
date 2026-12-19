@@ -62,9 +62,9 @@ internal fun TabDiagHud(
                 val now = System.nanoTime()
                 if (now - frameStamp.get() > 20_000_000L && now - lastCapture > 15_000_000L) {
                     lastCapture = now
+                    // R8 混淆后类名不是包名，不能按包过滤，取栈顶 14 帧原样记录
                     val frames = main.stackTrace
-                        .filter { it.className.startsWith("com.nlhaiuy") }
-                        .take(6)
+                        .take(14)
                         .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
                     if (frames.isNotEmpty() && stallStacks.size < 12) stallStacks.add(frames)
                 }
