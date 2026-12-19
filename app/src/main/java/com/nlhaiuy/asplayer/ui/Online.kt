@@ -390,16 +390,16 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         searching = searching,
         onSearch = { toggleSearch() },
         drilled = !mode.isRoot,
+        searchField = {
+            if (discover) SearchField(
+                text,
+                focus = text.isEmpty(),
+                hint = "标题、RJ 号、社团、声优、标签",
+                trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
+            ) { text = it }
+        },
         searchArea = {
-            if (searching && discover) {
-                SearchField(
-                    text,
-                    focus = text.isEmpty(),
-                    hint = "标题、RJ 号、社团、声优、标签",
-                    trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
-                ) { text = it }
-                SearchAssist(online, text) { text = it }
-            }
+            if (searching && discover) SearchAssist(online, text) { text = it }
         },
         tiles = TILES.map { source ->
             PartitionTile(

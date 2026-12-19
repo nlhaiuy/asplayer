@@ -617,16 +617,26 @@ internal fun Header(
     sources: com.nlhaiuy.asplayer.OnlineViewModel? = null,
     navigator: Navigator? = null,
     collapse: CollapsingHeaderState? = null,
+    // 搜索模式（照 Sona 顶栏变身）：标题行原地变成返回箭头+无框输入框，不再在标题下展开带框搜索框
+    search: (@Composable RowScope.() -> Unit)? = null,
+    onCloseSearch: (() -> Unit)? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
     Surface {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
+                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null || search != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                if (sources == null) {
+                if (search != null) {
+                    IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "关闭搜索")
+                    }
+                    search()
+                } else if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                if (search != null) {
+                    // 搜索模式不显示标题与右侧按钮组
+                } else if (sources == null) {
                     Text(
                         title,
                         Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
@@ -637,7 +647,7 @@ internal fun Header(
                 } else {
                     SourceTitle(title, sources, navigator!!, Modifier.weight(1f))
                 }
-                actions()
+                if (search == null) actions()
             }
             Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
         }

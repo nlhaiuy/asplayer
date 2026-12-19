@@ -72,6 +72,7 @@ internal fun PartitionPage(
     modifier: Modifier = Modifier,
     drilled: Boolean = searching,
     busy: Boolean = false,
+    searchField: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     searchArea: @Composable () -> Unit = {},
     tabs: @Composable () -> Unit,
     content: @Composable () -> Unit,
@@ -85,6 +86,8 @@ internal fun PartitionPage(
                 sourceLabel(partitionKey),
                 sources = online,
                 navigator = navigator,
+                search = if (searching) searchField else null,
+                onCloseSearch = onSearch,
                 actions = {
                     HeaderActions(
                         busy = busy,

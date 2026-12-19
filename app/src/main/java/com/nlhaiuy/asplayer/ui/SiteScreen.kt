@@ -172,8 +172,8 @@ private fun SiteList(
         searching = searching,
         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
         onSearch = { if (searching) navigator.popTop() else navigator.pushSiteSearch(browse.site.key) },
-        searchArea = {
-            if (searching) SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
+        searchField = {
+            SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
                 text = it
                 typed = true
             }

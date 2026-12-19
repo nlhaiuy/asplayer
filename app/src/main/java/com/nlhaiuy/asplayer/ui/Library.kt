@@ -189,7 +189,7 @@ fun LibraryScreen(
         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
         onSearch = { if (searching) navigator.popTop() else navigator.openLibrarySearch("") },
         busy = (state.scanning && !pulled) || state.fetching,
-        searchArea = { if (searching) SearchField(query, focus = query.isEmpty()) { query = it } },
+        searchField = { SearchField(query, focus = query.isEmpty()) { query = it } },
         tiles = listOf(
             PartitionTile({ discoverTile("全部", it) }) { library.setShelf("all") },
             PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
@@ -293,6 +293,7 @@ fun LibraryScreen(
 @Composable
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     val syntax = com.nlhaiuy.asplayer.core.SearchSyntax
     val chips = syntax.typedTokens(query)
@@ -300,14 +301,14 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
     // 外部改了内容（比如点联想填入词条）时，光标放到末尾，方便接着输入
     var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))) }
     if (value.text != plain) value = androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (trailing == null) 16.dp else 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     androidx.compose.foundation.text.BasicTextField(
         value = value,
         onValueChange = {
             value = it
             if (it.text != plain) onChange(syntax.compose(chips, it.text))
         },
-        modifier = Modifier.weight(1f).height(40.dp).focusRequester(requester)
+        modifier = Modifier.weight(1f).height(56.dp).focusRequester(requester)
             .onPreviewKeyEvent { event ->
                 // 输入框是空的、光标在最前面时按退格，删掉最后一个芯片
                 val backspace = event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
@@ -318,15 +319,14 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                 } else false
             },
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
-            // 浅一层的底色加细描边：灰色的标签芯片放进来才看得出形状
+            // 照 Sona：无底色无描边，标题变可编辑文本；词条芯片自带底色仍看得出形状
             Row(
-                Modifier.fillMaxWidth().height(40.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(start = 6.dp, end = 4.dp),
+                Modifier.fillMaxWidth().height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 芯片和输入位置在同一个横向滚动的行里：加芯片、打字时自动滚到末尾，输入位置始终看得到；两端有渐隐提示还能滑
@@ -342,7 +342,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                         SearchChip(term) { onChange(syntax.remove(query, token)) }
                     }
                     Box(Modifier.widthIn(min = 120.dp), Alignment.CenterStart) {
-                        if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        if (value.text.isEmpty() && chips.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         inner()
                     }
                 }
