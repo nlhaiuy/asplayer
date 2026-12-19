@@ -142,7 +142,8 @@ internal fun <T : Any> WorksGrid(
     // 网格和刷新壳不能卸载，否则指示器会随之消失
     var pulled by remember(scrollKey) { mutableStateOf(false) }
     LaunchedEffect(load.refreshing) { if (!load.refreshing) pulled = false }
-    val kind = listLoadOf(hasItems = count > 0, replacing = load.refreshing, appending = load.appending, userPulled = pulled)
+    val effectiveCount = count
+    val kind = listLoadOf(hasItems = effectiveCount > 0, replacing = load.refreshing, appending = load.appending, userPulled = pulled)
     // 首次加载数据还没回来时不组合空网格（避免滚动索引被钳到顶部）：整页居中一个加载指示器
     if (kind == ListLoad.Initial) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
@@ -160,7 +161,7 @@ internal fun <T : Any> WorksGrid(
         refreshing = load.refreshing,
         onRefresh = onRefresh?.let { refresh -> { pulled = true; refresh() } },
     ) {
-        if (count == 0) {
+        if (effectiveCount == 0) {
             // 空状态是撑满视口的一项：错误可重试，其余由分区自己决定显示什么
             emptyFillItem(state) {
                 val error = load.refreshError

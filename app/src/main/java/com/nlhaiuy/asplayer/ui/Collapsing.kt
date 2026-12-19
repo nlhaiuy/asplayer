@@ -424,16 +424,23 @@ internal fun SonaTabs(
                 // 不用 Tab 本体：它的 indication 状态层按整格页签 bounds 画矩形，
                 // 选中时胶囊外套一圈方形底。改官方 selectable + indication 接口：
                 // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
-                // 涟漪 clip 成 CircleShape，范围与胶囊指示器一致，无方形底。
+                // 无涟漪（indication = null），胶囊滑动本身即点击反馈。
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val scale by androidx.compose.animation.core.animateFloatAsState(
+                        if (pressed) 0.95f else 1f,
+                        label = "tabPressScale",
+                    )
                     Box(
                         Modifier
                             .height(TabTokens.height)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .clip(TabTokens.shape)
                             .selectable(
                                 selected = index == selected,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = androidx.compose.material3.ripple(),
+                                interactionSource = source,
+                                indication = null,
                                 role = Role.Tab,
                             ) {
                                 if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
@@ -540,12 +547,21 @@ internal fun rememberSyncedPagerState(
         initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
         pageCount = { pageCount },
     )
-    val page = pagerState.currentPage
-    // 只在页真的变化时回调：启用切换/外部改选中不算滑动，避免旧页覆盖外部状态
-    var previousPage by remember { mutableIntStateOf(page) }
-    LaunchedEffect(page, enabled, selectedIndex) {
-        if (enabled && page != previousPage && page != selectedIndex) onPageSelected(page)
-        previousPage = page
+    // 页真的变化且停稳后才回调外部状态：动画中途回调会触发整屏状态更新+新页装载，
+    // 正好卡在色块移动的那一帧（诊断实测单帧 33-75ms、色块跳 56-197px）。
+    // 每页数据独立预组合，延迟同步不影响页面内容，只影响外部选中记录的时机。
+    var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
+    val selectedNow by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
+    val enabledNow by androidx.compose.runtime.rememberUpdatedState(enabled)
+    LaunchedEffect(pagerState) {
+        androidx.compose.runtime.snapshotFlow {
+            if (pagerState.isScrollInProgress) null else pagerState.currentPage
+        }.collect { settled ->
+            if (settled != null) {
+                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelected(settled)
+                previousPage = settled
+            }
+        }
     }
     LaunchedEffect(selectedIndex, enabled) {
         pagerSyncTarget(selectedIndex, pagerState.currentPage, pageCount, pagerState.isScrollInProgress, enabled)

@@ -74,6 +74,7 @@ data class Settings(
     val debugLog: Boolean = false,
     /** 上滑测试工具开关（诊断用，默认关）：开启后列表左下角显示位移读数。 */
     val swipeHud: Boolean = false,
+    /** 页签诊断工具开关（诊断用，默认关）：开启后页签行下方显示帧/轨迹读数。 */
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
 )

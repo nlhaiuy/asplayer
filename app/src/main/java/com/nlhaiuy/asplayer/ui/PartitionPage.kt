@@ -144,12 +144,14 @@ internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
  */
 @Composable
 internal fun TabPager(state: PagerState, userScrollEnabled: Boolean = true, content: @Composable (page: Int) -> Unit) {
+    // 全部页预组合：只预组合相邻页时，动画过半会现场组合再下一页的网格，
+    // 单帧卡 33-75ms、色块跳变（页签诊断实测）。页签数少，全预组合换动画顺滑。
     HorizontalPager(
         state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
         userScrollEnabled = userScrollEnabled,
     ) { page ->
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalSharedCoverEnabled provides (page == state.currentPage)) { content(page) }
+            CompositionLocalProvider(LocalSharedCoverEnabled provides true) { content(page) }
         }
     }
 }
