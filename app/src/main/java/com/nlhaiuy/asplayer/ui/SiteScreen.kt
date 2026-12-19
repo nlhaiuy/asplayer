@@ -190,9 +190,19 @@ private fun SiteList(
             }
         },
         tiles = listOf(
-            PartitionTile({ discoverTile("发现", it) }) { browse.show(SiteQuery.Home) },
-            PartitionTile({ favoritesTile(it) }) { browse.showShelf("favorites") },
-            PartitionTile({ historyTile(it) }) { browse.showShelf("history") },
+            // 搜索展开时点卡片先退出搜索再切小分区，避免画面与状态错位
+            PartitionTile({ discoverTile("发现", it) }) {
+                if (searching) onToggleSearch?.invoke()
+                browse.show(SiteQuery.Home)
+            },
+            PartitionTile({ favoritesTile(it) }) {
+                if (searching) onToggleSearch?.invoke()
+                browse.showShelf("favorites")
+            },
+            PartitionTile({ historyTile(it) }) {
+                if (searching) onToggleSearch?.invoke()
+                browse.showShelf("history")
+            },
         ),
         tabs = {
             val q = list.query
