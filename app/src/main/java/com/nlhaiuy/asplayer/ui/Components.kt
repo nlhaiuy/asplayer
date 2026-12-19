@@ -1170,6 +1170,11 @@ internal fun Sheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     val scope = rememberCoroutineScope()
+    // 输入法弹起时表单全展开：半展开高度不变，ime 让位只会把内容顶出可视区，输入框仍被键盘挡
+    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) sheetState.expand()
+    }
     // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
     // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
     val backState = androidx.navigationevent.compose.rememberNavigationEventState(
