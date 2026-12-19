@@ -50,6 +50,31 @@ internal fun TabDiagHud(
     val recompNow by androidx.compose.runtime.rememberUpdatedState(recompositions)
     val boundsNow by androidx.compose.runtime.rememberUpdatedState(boundsUpdates)
     val clicksNow by androidx.compose.runtime.rememberUpdatedState(clickCount)
+    // 卡帧栈采样：后台线程盯主线程帧间隔，超 20ms 就抓主线程栈（只留应用帧），
+    // 汇总时附上，定位卡帧到底卡在哪个函数，不靠猜。
+    val frameStamp = remember { java.util.concurrent.atomic.AtomicLong(System.nanoTime()) }
+    val stallStacks = remember { java.util.Collections.synchronizedList(mutableListOf<String>()) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val main = android.os.Looper.getMainLooper().thread
+        val sampler = Thread {
+            var lastCapture = 0L
+            while (!Thread.currentThread().isInterrupted) {
+                val now = System.nanoTime()
+                if (now - frameStamp.get() > 20_000_000L && now - lastCapture > 15_000_000L) {
+                    lastCapture = now
+                    val frames = main.stackTrace
+                        .filter { it.className.startsWith("com.nlhaiuy") }
+                        .take(6)
+                        .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                    if (frames.isNotEmpty() && stallStacks.size < 12) stallStacks.add(frames)
+                }
+                Thread.sleep(3)
+            }
+        }
+        sampler.isDaemon = true
+        sampler.start()
+        onDispose { sampler.interrupt() }
+    }
     LaunchedEffect(pagerState) {
         var recording = false
         var startNanos = 0L
@@ -73,6 +98,7 @@ internal fun TabDiagHud(
         val trace = StringBuilder()
         while (true) {
             val now = withFrameNanos { it }
+            frameStamp.set(System.nanoTime())
             val page = pagerState.currentPage + pagerState.currentPageOffsetFraction
             val active = pagerState.isScrollInProgress || kotlin.math.abs(page - page.roundToInt()) > 0.001f
             if (active && !recording) {
@@ -84,6 +110,7 @@ internal fun TabDiagHud(
                 lastCapsule = capsuleCenter ?: 0f; maxCapsuleStep = 0f; capsuleTravel = 0f
                 startRecomp = recompNow; startBounds = boundsNow; startClicks = clicksNow
                 trace.clear()
+                stallStacks.clear()
                 idleSince = 0L
             }
             if (recording) {
@@ -127,7 +154,8 @@ internal fun TabDiagHud(
                             "色块行程 ${capsuleTravel.roundToInt()}px 最大单帧位移 ${maxCapsuleStep.roundToInt()}px\n" +
                             "页签行重组 ${recompNow - startRecomp} 次 边界更新 ${boundsNow - startBounds} 次"
                         report = summary
-                        DebugLog.log("tabs") { "$summary\n轨迹 $trace" }
+                        val stacks = synchronized(stallStacks) { stallStacks.toList() }
+                        DebugLog.log("tabs") { "$summary\n卡帧栈:\n${stacks.joinToString("\n")}\n轨迹 $trace" }
                     }
                 } else {
                     idleSince = 0L
