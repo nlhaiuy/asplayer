@@ -69,6 +69,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -195,9 +196,14 @@ private fun BottomInsetProvider(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val inset by remember(sheet, clearance, navigation, enabled) {
+    // 输入法弹起时列表底部让位到键盘上方（edge-to-edge 下 adjustResize 不缩窗口，靠 ime insets）
+    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val inset by remember(sheet, clearance, navigation, enabled, ime) {
         derivedStateOf {
-            navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
+            maxOf(
+                navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp,
+                ime,
+            )
         }
     }
     CompositionLocalProvider(LocalBottomInset provides inset, content = content)
