@@ -379,6 +379,10 @@ internal fun SonaTabs(
     onReselect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // 页签诊断计数（工具关时只是三个整数自增）
+    val diagRecomp = remember { intArrayOf(0) }; diagRecomp[0]++
+    val diagBounds = remember { intArrayOf(0) }
+    val diagClicks = remember { intArrayOf(0) }
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     // 组合阶段读滑动进度，胶囊随每帧重组跟手移动
     val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
@@ -436,6 +440,7 @@ internal fun SonaTabs(
                                 indication = androidx.compose.material3.ripple(),
                                 role = Role.Tab,
                             ) {
+                                diagClicks[0]++
                                 if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
                                 else scope.launch { pagerState.animateScrollToPage(index) }
                             }
@@ -452,6 +457,7 @@ internal fun SonaTabs(
                                 val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
                                 val entry = center to coords.size.width.toFloat()
                                 if (index < bounds.size && bounds[index] != entry) {
+                                    diagBounds[0]++
                                     bounds = bounds.toMutableList().also { it[index] = entry }
                                 }
                             },
@@ -460,6 +466,9 @@ internal fun SonaTabs(
                 }
             }
         }
+        if (LocalTabHudEnabled.current) TabDiagHud(
+            labels, pagerState, geometry?.first, diagRecomp[0], diagBounds[0], diagClicks[0],
+        )
     }
 }
 

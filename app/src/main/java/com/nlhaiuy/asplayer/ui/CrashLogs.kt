@@ -37,6 +37,8 @@ internal fun CrashLogSection(
     onDebugEnabledChange: (Boolean) -> Unit,
     hudEnabled: Boolean,
     onHudEnabledChange: (Boolean) -> Unit,
+    tabHudEnabled: Boolean,
+    onTabHudEnabledChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -56,6 +58,11 @@ internal fun CrashLogSection(
             hudEnabled,
             detail = "显示滑动位移读数",
         ) { v -> onHudEnabledChange(v) }
+        SwitchRow(
+            "页签诊断工具",
+            tabHudEnabled,
+            detail = "页签行下方显示帧间隔与滑动轨迹",
+        ) { v -> onTabHudEnabledChange(v) }
     }
 
     if (showList) {

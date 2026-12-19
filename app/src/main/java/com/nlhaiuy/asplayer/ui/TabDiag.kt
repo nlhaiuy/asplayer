@@ -1,0 +1,133 @@
+package com.nlhaiuy.asplayer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.nlhaiuy.asplayer.diagnostics.DebugLog
+import kotlin.math.roundToInt
+
+/** 页签诊断开关，设置「诊断」里控制，默认关。 */
+internal val LocalTabHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * 页签滑动/点击诊断工具：记录一次页签动画（点击 animateScrollToPage 或手势滑动+落定）
+ * 全程的帧间隔、页位置轨迹、选中切换时刻、胶囊位置、页签行重组次数与边界更新次数，
+ * 落定后汇总写调试日志（标签 tabs）并在页签行下方显示读数，点按清零。
+ * 判读：帧间隔大且集中在动画前段=相邻页组合/数据加载卡主线程；
+ * 全程均匀偏大=每帧重组太重；帧正常但轨迹跳变=状态接法问题（选中/胶囊与页位置不同步）。
+ */
+@Composable
+internal fun TabDiagHud(
+    labels: List<String>,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    capsuleCenterPx: Float?,
+    recompositions: Int,
+    boundsUpdates: Int,
+    clickCount: Int,
+) {
+    var report by remember { mutableStateOf("页签诊断：滑或点一次页签") }
+    LaunchedEffect(pagerState) {
+        var recording = false
+        var startNanos = 0L
+        var lastFrame = 0L
+        var frames = 0
+        var sumMs = 0.0
+        var maxMs = 0.0
+        var over16 = 0
+        var over33 = 0
+        var lastPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+        var maxStep = 0f
+        var selectedSwitches = 0
+        var lastSelected = pagerState.currentPage
+        var startRecomp = 0
+        var startBounds = 0
+        var startClicks = 0
+        var idleSince = 0L
+        val trace = StringBuilder()
+        while (true) {
+            val now = withFrameNanos { it }
+            val page = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            val active = pagerState.isScrollInProgress || kotlin.math.abs(page - page.roundToInt()) > 0.001f
+            if (active && !recording) {
+                recording = true
+                startNanos = now
+                lastFrame = now
+                frames = 0; sumMs = 0.0; maxMs = 0.0; over16 = 0; over33 = 0
+                maxStep = 0f; selectedSwitches = 0; lastSelected = pagerState.currentPage
+                startRecomp = recompositions; startBounds = boundsUpdates; startClicks = clickCount
+                trace.clear()
+                idleSince = 0L
+            }
+            if (recording) {
+                val frameMs = (now - lastFrame) / 1_000_000.0
+                lastFrame = now
+                if (frames > 0) {
+                    sumMs += frameMs
+                    if (frameMs > maxMs) maxMs = frameMs
+                    if (frameMs > 16.7) over16++
+                    if (frameMs > 33.4) over33++
+                }
+                frames++
+                val step = kotlin.math.abs(page - lastPage)
+                if (step > maxStep) maxStep = step
+                if (pagerState.currentPage != lastSelected) {
+                    selectedSwitches++
+                    lastSelected = pagerState.currentPage
+                }
+                if (frames % 6 == 0) {
+                    trace.append(
+                        "${(now - startNanos) / 1_000_000}ms 页${"%.2f".format(page)} " +
+                            "选${pagerState.currentPage} 胶囊${capsuleCenterPx?.roundToInt() ?: -1}px; ",
+                    )
+                }
+                if (!active) {
+                    if (idleSince == 0L) idleSince = now
+                    if (now - idleSince > 300_000_000L) {
+                        recording = false
+                        val durationMs = (now - startNanos) / 1_000_000
+                        val avg = if (frames > 1) sumMs / (frames - 1) else 0.0
+                        val summary = "页签 ${labels.joinToString("/")}\n" +
+                            "时长 ${durationMs}ms 帧 $frames 平均 ${"%.1f".format(avg)}ms 最大 ${"%.1f".format(maxMs)}ms\n" +
+                            "超16.7ms $over16 帧 超33.4ms $over33 帧 最大单帧页位移 ${"%.3f".format(maxStep)}\n" +
+                            "选中切换 $selectedSwitches 次 点击 ${clickCount - startClicks} 次\n" +
+                            "页签行重组 ${recompositions - startRecomp} 次 边界更新 ${boundsUpdates - startBounds} 次"
+                        report = summary
+                        DebugLog.log("tabs") { "$summary\n轨迹 $trace" }
+                    }
+                } else {
+                    idleSince = 0L
+                }
+            }
+            lastPage = page
+        }
+    }
+    Box(
+        Modifier.offset(y = 44.dp).zIndex(10f)
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
+            .clickable { report = "页签诊断：滑或点一次页签" }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            report,
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+        )
+    }
+}

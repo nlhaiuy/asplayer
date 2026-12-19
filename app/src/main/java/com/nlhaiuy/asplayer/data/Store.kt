@@ -74,6 +74,8 @@ data class Settings(
     val debugLog: Boolean = false,
     /** 上滑测试工具开关（诊断用，默认关）：开启后列表左下角显示位移读数。 */
     val swipeHud: Boolean = false,
+    /** 页签诊断工具开关（诊断用，默认关）：开启后页签行下方显示帧/轨迹读数。 */
+    val tabHud: Boolean = false,
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
 )
@@ -173,6 +175,7 @@ class Store(context: Context) {
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
                 swipeHud = prefs.getBoolean("swipeHud", d.swipeHud),
+                tabHud = prefs.getBoolean("tabHud", d.tabHud),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
             )
         }
@@ -193,6 +196,7 @@ class Store(context: Context) {
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
             it[booleanPreferencesKey("debugLog")] = v.debugLog
             it[booleanPreferencesKey("swipeHud")] = v.swipeHud
+            it[booleanPreferencesKey("tabHud")] = v.tabHud
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
         }
 
