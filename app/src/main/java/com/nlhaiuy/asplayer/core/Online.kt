@@ -176,20 +176,39 @@ object OnlineTracks {
             }
         }
 
-    /** 把文件树整理成按目录分组的曲目，并按同名关联字幕。 */
+    /** 把文件树整理成按目录分组的曲目，并按同名关联字幕（字幕可在其他文件夹）。 */
     fun groups(work: OnlineWork, nodes: List<OnlineNode>, cover: String): List<OnlineGroup> {
+        // 先收集整棵树的字幕（带所在目录）：同目录优先，其次其他目录；
+        // 多个同名时优先路径带中文/字幕字样的，避免配错语言
+        val allSubtitles = ArrayList<Pair<String, OnlineNode.File>>()
+        fun collect(level: List<OnlineNode>, path: String) {
+            level.forEach { node ->
+                when (node) {
+                    is OnlineNode.Folder -> collect(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
+                    is OnlineNode.File -> if (Files.isSubtitle(node.title)) allSubtitles += path to node
+                }
+            }
+        }
+        collect(nodes, "")
+        fun subtitleFor(path: String, audioName: String): OnlineNode.File? {
+            fun pick(candidates: List<Pair<String, OnlineNode.File>>): OnlineNode.File? {
+                val name = Files.matchSubtitle(audioName, candidates.map { it.second.title }) ?: return null
+                val same = candidates.filter { it.second.title == name }
+                return (same.firstOrNull { (dir, _) -> listOf("中", "简", "字幕", "chs", "zh").any { dir.contains(it, true) } }
+                    ?: same.first()).second
+            }
+            return pick(allSubtitles.filter { it.first == path }) ?: pick(allSubtitles)
+        }
         val result = ArrayList<OnlineGroup>()
         fun visit(level: List<OnlineNode>, path: String) {
             val files = level.filterIsInstance<OnlineNode.File>()
-            val subtitles = files.filter { Files.isSubtitle(it.title) }
             // 视频：站内标成 video，或扩展名是视频格式且没被标成音频（mp4 既可能是音频也可能是视频）
             fun isAudioFile(f: OnlineNode.File) = f.kind == "audio" && Files.isAudio(f.title)
             fun isVideoFile(f: OnlineNode.File) = !isAudioFile(f) && (f.kind == "video" || Files.isVideo(f.title))
             fun tracksOf(media: List<OnlineNode.File>) = media
                 .sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
                 .mapIndexed { index, file ->
-                    val subtitle = subtitles.firstOrNull { it.title.substringBeforeLast('.') == file.title }
-                        ?: subtitles.firstOrNull { Files.base(it.title) == Files.base(file.title) }
+                    val subtitle = subtitleFor(path, file.title)
                     Track(
                         uri = file.url,
                         fileName = file.title,
