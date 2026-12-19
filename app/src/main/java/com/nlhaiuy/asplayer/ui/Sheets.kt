@@ -295,7 +295,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         },
     ) {
         LazyColumn(Modifier.weight(1f), state = list) {
-            itemsIndexed(rows, key = { _, row -> row.first }) { position, (key, uri) ->
+            itemsIndexed(rows, key = { _, row -> row.first }, contentType = { _, _ -> "queue" }) { position, (key, uri) ->
                 ReorderableItem(
                     state = reorderableState,
                     key = key,

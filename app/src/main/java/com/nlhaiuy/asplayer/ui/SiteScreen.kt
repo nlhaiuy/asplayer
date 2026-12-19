@@ -214,10 +214,10 @@ private fun SiteList(
                 })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
-                    browse.shelf != "home" -> item { SonaTab("清空历史", false) { browse.clearHistory() } }
+                    browse.shelf != "home" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
-                        item { SonaTab(q.label, true) { scrollTop() } }
+                        item(key = "term", contentType = "tab") { SonaTab(q.label, true) { scrollTop() } }
                     }
                     else -> Unit
                 }
@@ -435,12 +435,12 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         ),
     ) {
         when {
-            browse.challenge != null -> item { ChallengeHint(onVerify) }
-            detailState.error != null -> item {
+            browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
+            detailState.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detailState.error.orEmpty()) { browse.reloadDetail(post.key) }
             }
             detail == null -> Unit
-            detail.streams.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
+            detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 trackGroups(
@@ -451,7 +451,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                                 TranslateToggle(browse)
                             }) else null,
                         ) {
-                            items(detail.chapters) { chapter ->
+                            items(detail.chapters, key = { "${it.startSeconds}:${it.title}" }, contentType = { "chapter" }) { chapter ->
                                 ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
                             }
                         },

@@ -67,7 +67,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.offset
@@ -380,40 +379,52 @@ internal fun SonaTabs(
 ) {
     val scope = rememberCoroutineScope()
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
-    // 组合阶段读滑动进度，胶囊随每帧重组跟手移动
-    val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
     val density = androidx.compose.ui.platform.LocalDensity.current
     val padPx = with(density) { (TabTokens.horizontalPadding * 2).toPx() }
-    // 实测边界：行原点 + 每个页签文字的中心/宽（相对行左边缘，px）
-    var rowOriginX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var rowWidthPx by remember { mutableIntStateOf(0) }
-    var bounds by remember(labels.size) {
-        androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>?>>(List(labels.size) { null })
+    val capsuleHeightPx = with(density) { TabTokens.height.roundToPx() }
+    // 实测边界存普通持有者（行原点/行宽 + 每页签文字中心/宽，相对行左边缘 px）：
+    // onPlaced 在 layout 阶段写入不触发重组；boundsVersion 只在边界真变化时自增，
+    // 胶囊在 layout 阶段读它和 pager 滑动进度算几何——跟手滑动只重排胶囊，不重组页签行。
+    val measured = remember(labels.size) {
+        object {
+            var rowOriginX = 0f
+            var rowWidthPx = 0
+            val bounds = arrayOfNulls<Pair<Float, Float>>(labels.size)
+        }
     }
-    val geometry = if (bounds.all { it != null }) {
-        tabCapsuleGeometry(
-            bounds.map { it!!.first },
-            bounds.map { it!!.second + padPx },
-            indicatorPage,
-        )
-    } else null
+    val boundsVersion = remember { mutableIntStateOf(0) }
     Box(
-        modifier.onGloballyPositioned {
-            rowOriginX = it.positionInRoot().x
-            rowWidthPx = it.size.width
+        modifier.onPlaced {
+            val origin = it.positionInRoot().x
+            if (measured.rowOriginX != origin || measured.rowWidthPx != it.size.width) {
+                measured.rowOriginX = origin
+                measured.rowWidthPx = it.size.width
+                boundsVersion.intValue++
+            }
         },
     ) {
-        if (geometry != null && rowWidthPx > 0) {
-            val widthPx = geometry.second.toInt().coerceAtMost(rowWidthPx)
-            val xPx = tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx)
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { androidx.compose.ui.unit.IntOffset(xPx, 0) }
-                    .size(with(density) { widthPx.toDp() }, TabTokens.height)
-                    .background(TabTokens.selectedContainer, TabTokens.shape),
-            )
-        }
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .layout { measurable, constraints ->
+                    // layout 阶段读：边界版本 + pager 当前页/偏移，滑动每帧只重排这一层
+                    boundsVersion.intValue
+                    val rowWidthPx = measured.rowWidthPx
+                    val bounds = measured.bounds
+                    val geometry = if (rowWidthPx > 0 && bounds.all { it != null }) {
+                        tabCapsuleGeometry(
+                            bounds.map { it!!.first },
+                            bounds.map { it!!.second + padPx },
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                        )
+                    } else null
+                    val widthPx = geometry?.second?.toInt()?.coerceAtMost(rowWidthPx) ?: 0
+                    val xPx = if (geometry != null) tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx) else 0
+                    val placeable = measurable.measure(Constraints.fixed(widthPx, capsuleHeightPx))
+                    layout(constraints.maxWidth, capsuleHeightPx) { placeable.place(xPx, 0) }
+                }
+                .background(TabTokens.selectedContainer, TabTokens.shape),
+        )
         androidx.compose.material3.PrimaryTabRow(
             selectedTabIndex = selected,
             containerColor = Color.Transparent,
@@ -455,11 +466,12 @@ internal fun SonaTabs(
                             style = TabTokens.labelStyle,
                             color = if (index == selected) TabTokens.selectedContent
                                 else TabTokens.unselectedContent,
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
+                            modifier = Modifier.onPlaced { coords ->
+                                val center = coords.positionInRoot().x - measured.rowOriginX + coords.size.width / 2f
                                 val entry = center to coords.size.width.toFloat()
-                                if (index < bounds.size && bounds[index] != entry) {
-                                    bounds = bounds.toMutableList().also { it[index] = entry }
+                                if (index < measured.bounds.size && measured.bounds[index] != entry) {
+                                    measured.bounds[index] = entry
+                                    boundsVersion.intValue++
                                 }
                             },
                         )

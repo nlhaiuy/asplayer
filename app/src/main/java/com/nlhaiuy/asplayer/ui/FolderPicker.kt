@@ -251,7 +251,7 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(crumbs.size) { index ->
+        items(crumbs.size, key = { crumbs[it].second }, contentType = { "crumb" }) { index ->
             val (name, target) = crumbs[index]
             val last = index == crumbs.lastIndex
             if (index > 0) {
@@ -273,11 +273,11 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
 private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
         } else if (listing.folders.isEmpty() && listing.audio.isEmpty()) {
-            item { Hint("这里没有文件夹或音频") }
+            item(key = "hint", contentType = "hint") { Hint("这里没有文件夹或音频") }
         }
-        items(listing.folders, key = { it.dir.path }) { folder ->
+        items(listing.folders, key = { it.dir.path }, contentType = { "folder" }) { folder ->
             val work = WorkCode.find(folder.dir.name) != null
             Row(
                 Modifier.fillMaxWidth().clickable { onOpen(folder.dir) }
@@ -318,7 +318,7 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
             }
         }
         // 音频只作预览，帮助确认是否进对了文件夹
-        items(listing.audio) { name ->
+        items(listing.audio, key = { it }, contentType = { "audio" }) { name ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -353,7 +353,7 @@ private fun VolumeTabs(volumes: List<Storage.Volume>, volume: Storage.Volume, on
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(volumes) { SonaTab(it.name, it == volume) { onSelect(it) } }
+            items(volumes, key = { it.dir.path }, contentType = { "volume" }) { SonaTab(it.name, it == volume) { onSelect(it) } }
         }
     }
 }
@@ -513,11 +513,11 @@ private fun AppFileList(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
         } else if (listing.folders.isEmpty() && listing.files.isEmpty()) {
-            item { Hint(emptyHint) }
+            item(key = "hint", contentType = "hint") { Hint(emptyHint) }
         }
-        items(listing.folders, key = { it.dir.path }) { folder ->
+        items(listing.folders, key = { it.dir.path }, contentType = { "folder" }) { folder ->
             val work = WorkCode.find(folder.dir.name) != null
             Row(
                 Modifier.fillMaxWidth().clickable { onOpen(folder.dir) }
@@ -555,7 +555,7 @@ private fun AppFileList(
                 Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
             }
         }
-        items(listing.files) { name ->
+        items(listing.files, key = { it }, contentType = { "file" }) { name ->
             Row(
                 Modifier.fillMaxWidth().clickable { onPick(name) }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),

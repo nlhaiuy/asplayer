@@ -263,7 +263,7 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(items) { (kind, name, id) ->
+        items(items, key = { "${it.first}:${it.third}:${it.second}" }, contentType = { "suggest" }) { (kind, name, id) ->
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 kindContainer(kind),
@@ -433,7 +433,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         },
         tabs = {
             if (source == "lists") SonaTabStrip {
-                item { SonaTab("＋ 新建列表", false) { createListSheet = true } }
+                item(key = "new-playlist", contentType = "tab") { SonaTab("＋ 新建列表", false) { createListSheet = true } }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
@@ -463,19 +463,19 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     else -> SonaTabStrip {
                         when (source) {
                             "playlist" -> {
-                                item {
+                                item(key = "all-playlists", contentType = "tab") {
                                     SonaTab("‹ 全部列表", false) {
                                         if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
                                     }
                                 }
-                                item {
+                                item(key = "playlist-name", contentType = "tab") {
                                     SonaTab(
                                         mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label.orEmpty() },
                                         true,
                                     ) { scrollTop() }
                                 }
                             }
-                            "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                            "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
                             else -> Unit
                         }
                     }
@@ -874,11 +874,11 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方
         textsGroup(detail?.texts.orEmpty(), opened) { document = it }
         when {
-            detail?.error != null -> item {
+            detail?.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
             }
             groups == null -> Unit
-            groups.isEmpty() -> item { DetailEmptyHint("这部作品没有可播放的音频") }
+            groups.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
             else -> trackGroups(
                 groups.map { group ->
                     TrackGroup(
@@ -886,7 +886,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         title = trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName })),
                     ) {
                         val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
-                        items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }) { index ->
+                        items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }, contentType = { "track" }) { index ->
                         val track = group.tracks[index]
                         val playing = track.uri == current
                         val finished = !playing && track.uri in state.finishedTracks
@@ -1205,7 +1205,7 @@ private fun PlaylistList(
             else -> null
         },
     ) {
-        items(lists.orEmpty(), key = { it.id }) { list ->
+        items(lists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { list ->
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))

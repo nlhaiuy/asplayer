@@ -184,10 +184,10 @@ internal fun WorkDetailPage(
         refreshing = refreshing,
         listState = listState,
     ) {
-        item {
+        item(key = "detail-cover", contentType = "detail-cover") {
             DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder)
         }
-        item {
+        item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailTitleRow(title, coverKey) {
                     if (link != null) {

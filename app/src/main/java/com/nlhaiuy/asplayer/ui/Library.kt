@@ -126,6 +126,7 @@ fun LibraryScreen(
     onAddFolder: () -> Unit,
 ) {
     val state by library.uiState.collectAsStateWithLifecycle()
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -209,7 +210,7 @@ fun LibraryScreen(
             when (shelf) {
                 "favorites" -> Unit
                 "history" -> SonaTabStrip {
-                    item { SonaTab("清除历史", false) { library.clearHistory() } }
+                    item(key = "clear-history", contentType = "tab") { SonaTab("清除历史", false) { library.clearHistory() } }
                 }
                 else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
@@ -281,7 +282,7 @@ fun LibraryScreen(
                 PullListPage(
                     list, collapse, refreshing, onPull, listPadding,
                     emptyContent = if (matched.isEmpty()) ({ Hint("没有匹配的曲目") }) else null,
-                ) { tracks(library, playback, matched) }
+                ) { tracks(library, playback, matched, playbackState.playerState.track?.uri, state.finished) }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
@@ -290,7 +291,7 @@ fun LibraryScreen(
                     list, collapse, refreshing, onPull, listPadding,
                     emptyContent = if (groups.isEmpty()) ({ Hint("获取到作品资料后在这里分类") }) else null,
                 ) {
-                    items(groups) { (name, count) ->
+                    items(groups, key = { it.first }, contentType = { "facet" }) { (name, count) ->
                         SettingRow(
                             name,
                             padding = 24.dp,
@@ -458,7 +459,7 @@ private fun WorkGrid(
                     Column {
                         SectionTitle("继续收听")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(recent, key = { it.key }) { item ->
+                            items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
                                 Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
                                     Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
                                     Text(
@@ -494,12 +495,10 @@ private fun WorkGrid(
 }
 
 @Composable
-internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, index: Int, showCover: Boolean = true, stripNumber: Boolean = false) {
-    val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val libraryState by library.uiState.collectAsStateWithLifecycle()
+internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, index: Int, playing: Boolean, finished: Boolean, showCover: Boolean = true, stripNumber: Boolean = false) {
+    // 播放/已听状态由父级 collect 一次传入布尔值，行内不再各自订阅全量 StateFlow
     val track = list[index]
-    val playing = playbackState.playerState.track?.uri == track.uri
-    val state = trackStateOf(playing, track.uri in libraryState.finished)
+    val state = trackStateOf(playing, finished)
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -543,8 +542,10 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     if (info) TrackInfoSheet(library, track) { info = false }
 }
 
-private fun LazyListScope.tracks(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>) {
-    itemsIndexed(list, key = { _, t -> t.uri }) { index, _ -> TrackItem(library, playback, list, index) }
+private fun LazyListScope.tracks(library: LibraryViewModel, playback: PlaybackViewModel, list: List<Track>, playingUri: String?, finished: Set<String>) {
+    itemsIndexed(list, key = { _, t -> t.uri }, contentType = { _, _ -> "track" }) { index, track ->
+        TrackItem(library, playback, list, index, playing = track.uri == playingUri, finished = track.uri in finished)
+    }
 }
 
 /** 横向滚动内容两端的渐隐：还能往那个方向滑时，那一端的内容淡出。 */

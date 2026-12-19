@@ -40,7 +40,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
     Page("设置", onBack) {
-        item {
+        item(key = "settings-外观", contentType = "settings-section") {
             Section("外观") {
                 Choices("主题", ThemeMode.entries.toList(), settings.theme, { it.label }) { v ->
                     library.updateSettings { it.copy(theme = v) }
@@ -50,7 +50,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 }
             }
         }
-        item {
+        item(key = "settings-播放", contentType = "settings-section") {
             Section("播放") {
                 SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "未连接耳机时暂停并提示") { v ->
                     library.updateSettings { it.copy(pauseOnSpeaker = v) }
@@ -65,7 +65,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 ) { v -> library.updateSettings { it.copy(preloadNext = v) } }
             }
         }
-        item {
+        item(key = "settings-歌词", contentType = "settings-section") {
             Section("歌词") {
                 PickRow(
                     "歌词字号",
@@ -78,7 +78,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 }
             }
         }
-        item {
+        item(key = "settings-悬浮歌词", contentType = "settings-section") {
             Section("悬浮歌词") {
                 SwitchRow("显示", floating.enabled, detail = "在其他应用上层显示歌词") { v ->
                     toggleFloating(v)
@@ -101,7 +101,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 SettingRow("重置位置", onClick = { library.updateFloating { it.copy(y = -1) } })
             }
         }
-        item {
+        item(key = "settings-资料库", contentType = "settings-section") {
             Section("资料库") {
                 val context = LocalContext.current
                 val access = rememberStorageAccess(library, playback)
@@ -126,15 +126,15 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 }
             }
         }
-        item {
+        item(key = "settings-在线", contentType = "settings-section") {
             Section("在线") {
                 FilterWordsRows(online)
             }
         }
-        item {
+        item(key = "settings-cache", contentType = "settings-section") {
             CacheSection(library)
         }
-        item {
+        item(key = "settings-diagnostics", contentType = "settings-section") {
             CrashLogSection(
                 settings.debugLog,
                 { v -> library.updateSettings { it.copy(debugLog = v) } },
@@ -142,7 +142,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 { v -> library.updateSettings { it.copy(swipeHud = v) } },
             )
         }
-        item { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
+        item(key = "settings-update", contentType = "settings-section") { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
     }
 }
 

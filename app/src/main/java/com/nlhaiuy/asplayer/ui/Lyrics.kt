@@ -393,7 +393,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 state = listState,
                 contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
             ) {
-                itemsIndexed(steps) { index, step ->
+                itemsIndexed(steps, key = { index, _ -> index }, contentType = { _, step -> if (step is LyricStep.Pause) "pause" else "line" }) { index, step ->
                     val distance = abs(index - currentStep)
                     val active = index == currentStep
                     val alpha by animateFloatAsState(

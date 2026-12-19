@@ -83,6 +83,7 @@ import com.nlhaiuy.asplayer.core.WorkCode
 fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: PlaybackViewModel, entry: WorkItem, navigator: Navigator) {
     val onlineState by online.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val info = entry.info
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
@@ -173,11 +174,11 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         refreshing = libraryState.fetching,
     ) {
         if (entry.work.images.isNotEmpty()) {
-            item {
+            item(key = "images", contentType = "images") {
                 Column {
                     SectionTitle("图片 ${entry.work.images.size}")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(entry.work.images) { index, extra ->
+                        itemsIndexed(entry.work.images, key = { _, extra -> extra.uri }, contentType = { _, _ -> "image" }) { index, extra ->
                             Cover(extra.uri, Modifier.size(96.dp).clickable { image = index })
                         }
                     }
@@ -192,8 +193,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     title = trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName),
                 ) {
                     val strip = groupTitlesStripNumbers(tracks.map { it.title })
-                    itemsIndexed(tracks, key = { _, t -> t.uri }) { index, _ ->
-                        TrackItem(library, playback, tracks, index, showCover = false, stripNumber = strip)
+                    itemsIndexed(tracks, key = { _, t -> t.uri }, contentType = { _, _ -> "track" }) { index, track ->
+                        TrackItem(library, playback, tracks, index, playing = track.uri == playbackState.playerState.track?.uri, finished = track.uri in libraryState.finished, showCover = false, stripNumber = strip)
                     }
                 }
             },
@@ -258,7 +259,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     trackGroups(
         listOf(
             TrackGroup(key = "texts", title = "台本与说明 · ${texts.size}") {
-                items(texts, key = { it.uri }) { extra ->
+                items(texts, key = { it.uri }, contentType = { "text" }) { extra ->
                     TextButton({ onOpen(extra) }, ButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Description, null)
                         Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -278,7 +279,7 @@ internal fun DocumentViewer(extra: Extra, onClose: () -> Unit, load: suspend () 
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 16.dp),
         ) {
-            items(lines.orEmpty()) { Text(it) }
+            itemsIndexed(lines.orEmpty(), key = { index, _ -> index }, contentType = { _, _ -> "line" }) { _, line -> Text(line) }
         }
     }
 }
@@ -375,7 +376,7 @@ internal fun SeriesSection(
                     .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
             }
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(works, key = { it.code }) { work ->
+                items(works, key = { it.code }, contentType = { "series-work" }) { work ->
                     val current = work.code == info.code
                     Column(Modifier.width(120.dp).clickable(enabled = !current) { onOpen(work.code) }) {
                         Box {

@@ -22,7 +22,6 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
@@ -33,7 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.isActive
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,6 +62,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.layout
@@ -453,8 +453,10 @@ private val SourceMenuGap = 4.dp
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
-    // 锚点是标题区域在窗口里的位置
-    var anchor by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // 锚点是标题区域在窗口里的位置：只在手势事件时读，用普通持有者存，
+    // 不进 snapshot 状态，布局变化不触发重组（官方 onPlaced + 事件时按需取）
+    val anchorHolder = remember { object { var rect = androidx.compose.ui.geometry.Rect.Zero } }
+    val anchor get() = anchorHolder.rect
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
@@ -487,7 +489,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     }
     Box(
         modifier.fillMaxHeight()
-            .onGloballyPositioned { anchor = it.boundsInWindow() }
+            .onPlaced { anchorHolder.rect = it.boundsInWindow() }
             // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又触发点击
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
@@ -563,7 +565,7 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
     // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
     var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == state.currentSource }.coerceAtLeast(0)) }
     if (hovered != null) last = hovered
-    val slideY by androidx.compose.animation.core.animateDpAsState(
+    val slideYState = androidx.compose.animation.core.animateDpAsState(
         SourceItemHeight * last,
         androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
         label = "menuHighlightY",
@@ -588,7 +590,7 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
     ) {
         Box(Modifier.width(220.dp).padding(SourceMenuPadding)) {
             Box(
-                Modifier.fillMaxWidth().height(SourceItemHeight).offset(y = slideY)
+                Modifier.fillMaxWidth().height(SourceItemHeight).offset { androidx.compose.ui.unit.IntOffset(0, slideYState.value.roundToPx()) }
                     .graphicsLayer { alpha = glow }
                     .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
             )
@@ -1065,7 +1067,7 @@ internal fun ValueSlider(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val dragged by interaction.collectIsDraggedAsState()
-    val thumbWidth by animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
+    val thumbWidthState = animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
     SideEffect { slider.value = value }
     // Sona PlayerSliderColors：激活色为播放器 button 色，未播放段同色 alpha 0.22
     val active = activeColor ?: MaterialTheme.colorScheme.primary
@@ -1088,6 +1090,7 @@ internal fun ValueSlider(
             }
         }
     }
+    val wavePath = remember { Path() }
     Slider(
         state = slider,
         onValueChange = onChange,
@@ -1100,12 +1103,24 @@ internal fun ValueSlider(
                 Box(Modifier.size(width = 4.dp, height = 20.dp).background(active, CircleShape))
             } else {
                 Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
-                    Box(Modifier.size(width = thumbWidth, height = 22.dp).background(active, CircleShape))
+                    Box(
+                        Modifier.layout { measurable, constraints ->
+                            // 宽度动画值在 layout 阶段读，不逐帧重组拇指
+                            val w = thumbWidthState.value.roundToPx()
+                            val h = 22.dp.roundToPx()
+                            val placeable = measurable.measure(
+                                androidx.compose.ui.unit.Constraints.fixed(w, h),
+                            )
+                            layout(w, h) { placeable.place(0, 0) }
+                        }.background(active, CircleShape),
+                    )
                 }
             }
         },
         track = {
-            Canvas(Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp).drawWithCache {
+                    onDrawBehind {
                 val stroke = 4.dp.toPx()
                 val middle = size.height / 2
                 if (sona) {
@@ -1117,7 +1132,7 @@ internal fun ValueSlider(
                     if (end > inset) {
                         val height = 3.dp.toPx() * amplitude
                         val length = 28.dp.toPx()
-                        val path = Path()
+                        val path = wavePath.apply { rewind() }
                         var at = inset
                         while (true) {
                             val y = middle + height * sin(((at - inset) / length - phase) * 2f * PI.toFloat())
@@ -1141,7 +1156,7 @@ internal fun ValueSlider(
                     if (end > 0f) {
                         val height = 3.dp.toPx() * amplitude
                         val length = 28.dp.toPx()
-                        val path = Path()
+                        val path = wavePath.apply { rewind() }
                         var at = 0f
                         while (true) {
                             val y = middle + height * sin((at / length - phase) * 2f * PI.toFloat())
@@ -1155,7 +1170,9 @@ internal fun ValueSlider(
                         drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
                     }
                 }
-            }
+                    }
+                },
+            )
         },
     )
 }

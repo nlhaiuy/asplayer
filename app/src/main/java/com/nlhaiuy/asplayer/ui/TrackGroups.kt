@@ -43,7 +43,7 @@ internal class TrackGroup(
 internal fun LazyListScope.trackGroups(groups: List<TrackGroup>, opened: SnapshotStateMap<String, Boolean>) {
     groups.forEach { group ->
         val open = !group.collapsible || opened[group.key] == true
-        item(key = "group:${group.key}") {
+        item(key = "group:${group.key}", contentType = "group-header") {
             DirectoryGroupHeader(group.title, open, if (group.collapsible) ({ opened[group.key] = !open }) else null, group.trailing)
         }
         if (open) group.rows(this)

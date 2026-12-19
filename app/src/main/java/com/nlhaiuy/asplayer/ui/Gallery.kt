@@ -45,7 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(urls) { index, url ->
+        itemsIndexed(urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
             Box(
                 Modifier.size(104.dp).clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer)
