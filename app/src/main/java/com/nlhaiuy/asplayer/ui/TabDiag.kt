@@ -37,13 +37,19 @@ internal val LocalTabHudEnabled = androidx.compose.runtime.compositionLocalOf { 
 internal fun TabDiagHud(
     labels: List<String>,
     pagerState: androidx.compose.foundation.pager.PagerState,
-    capsuleCenterPx: Float?,
-    capsuleWidthPx: Float?,
+    capsuleCenter: Float?,
+    capsuleWidth: Float?,
     recompositions: Int,
     boundsUpdates: Int,
     clickCount: Int,
 ) {
     var report by remember { mutableStateOf("页签诊断：滑或点一次页签") }
+    // LaunchedEffect 只启动一次，参数必须经 rememberUpdatedState 读最新值，否则色块/计数永远是初始值
+    val capsuleCenter by androidx.compose.runtime.rememberUpdatedState(capsuleCenterPx)
+    val capsuleWidth by androidx.compose.runtime.rememberUpdatedState(capsuleWidthPx)
+    val recompNow by androidx.compose.runtime.rememberUpdatedState(recompositions)
+    val boundsNow by androidx.compose.runtime.rememberUpdatedState(boundsUpdates)
+    val clicksNow by androidx.compose.runtime.rememberUpdatedState(clickCount)
     LaunchedEffect(pagerState) {
         var recording = false
         var startNanos = 0L
@@ -55,7 +61,7 @@ internal fun TabDiagHud(
         var over33 = 0
         var lastPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
         var maxStep = 0f
-        var lastCapsule = capsuleCenterPx ?: 0f
+        var lastCapsule = capsuleCenter ?: 0f
         var maxCapsuleStep = 0f
         var capsuleTravel = 0f
         var selectedSwitches = 0
@@ -75,8 +81,8 @@ internal fun TabDiagHud(
                 lastFrame = now
                 frames = 0; sumMs = 0.0; maxMs = 0.0; over16 = 0; over33 = 0
                 maxStep = 0f; selectedSwitches = 0; lastSelected = pagerState.currentPage
-                lastCapsule = capsuleCenterPx ?: 0f; maxCapsuleStep = 0f; capsuleTravel = 0f
-                startRecomp = recompositions; startBounds = boundsUpdates; startClicks = clickCount
+                lastCapsule = capsuleCenter ?: 0f; maxCapsuleStep = 0f; capsuleTravel = 0f
+                startRecomp = recompNow; startBounds = boundsNow; startClicks = clicksNow
                 trace.clear()
                 idleSince = 0L
             }
@@ -92,7 +98,7 @@ internal fun TabDiagHud(
                 frames++
                 val step = kotlin.math.abs(page - lastPage)
                 if (step > maxStep) maxStep = step
-                val capsule = capsuleCenterPx ?: lastCapsule
+                val capsule = capsuleCenter ?: lastCapsule
                 val capsuleStep = kotlin.math.abs(capsule - lastCapsule)
                 if (capsuleStep > maxCapsuleStep) maxCapsuleStep = capsuleStep
                 capsuleTravel += capsuleStep
@@ -104,22 +110,22 @@ internal fun TabDiagHud(
                 // 色块逐帧记录：中心/宽/左边缘，残影看它有没有跳变或停滞后猛追
                 trace.append(
                     "${(now - startNanos) / 1_000_000}ms 帧${"%.1f".format(frameMs)} 页${"%.3f".format(page)} " +
-                        "选${pagerState.currentPage} 色块中心${capsuleCenterPx?.roundToInt() ?: -1} " +
-                        "宽${capsuleWidthPx?.roundToInt() ?: -1} " +
-                        "左${((capsuleCenterPx ?: 0f) - (capsuleWidthPx ?: 0f) / 2).roundToInt()}; ",
+                        "选${pagerState.currentPage} 色块中心${capsuleCenter?.roundToInt() ?: -1} " +
+                        "宽${capsuleWidth?.roundToInt() ?: -1} " +
+                        "左${((capsuleCenter ?: 0f) - (capsuleWidth ?: 0f) / 2).roundToInt()}; ",
                 )
                 if (!active) {
                     if (idleSince == 0L) idleSince = now
-                    if (now - idleSince > 300_000_000L) {
+                    if (now - idleSince > 120_000_000L) {
                         recording = false
                         val durationMs = (now - startNanos) / 1_000_000
                         val avg = if (frames > 1) sumMs / (frames - 1) else 0.0
                         val summary = "页签 ${labels.joinToString("/")}\n" +
                             "时长 ${durationMs}ms 帧 $frames 平均 ${"%.1f".format(avg)}ms 最大 ${"%.1f".format(maxMs)}ms\n" +
                             "超16.7ms $over16 帧 超33.4ms $over33 帧 最大单帧页位移 ${"%.3f".format(maxStep)}\n" +
-                            "选中切换 $selectedSwitches 次 点击 ${clickCount - startClicks} 次\n" +
+                            "选中切换 $selectedSwitches 次 点击 ${clicksNow - startClicks} 次\n" +
                             "色块行程 ${capsuleTravel.roundToInt()}px 最大单帧位移 ${maxCapsuleStep.roundToInt()}px\n" +
-                            "页签行重组 ${recompositions - startRecomp} 次 边界更新 ${boundsUpdates - startBounds} 次"
+                            "页签行重组 ${recompNow - startRecomp} 次 边界更新 ${boundsNow - startBounds} 次"
                         report = summary
                         DebugLog.log("tabs") { "$summary\n轨迹 $trace" }
                     }
