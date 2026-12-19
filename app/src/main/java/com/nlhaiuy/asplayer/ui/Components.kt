@@ -1195,7 +1195,15 @@ internal fun Sheet(
         sheetState = sheetState,
         // 容器收缩变换：modifier 位于 M3 位移层外侧，原点公式换算见
         // sheetBackTransformOriginY，与 M3 内置层渲染到同一窗口坐标。
-        modifier = Modifier.padding(bottom = imeBottom).graphicsLayer {
+        modifier = Modifier.graphicsLayer {
+            // 键盘同步：整表刚性上移贴键盘顶边（不用 padding，padding 会把表拉高变形）；
+            // 上移量不超过距全展开的距离，表顶不冲出屏幕
+            val sheetOffset = runCatching { sheetState.requireOffset() }.getOrNull()
+            translationY = if (sheetOffset != null && !sheetOffset.isNaN()) {
+                -minOf(imeBottom.toPx(), sheetOffset)
+            } else {
+                -imeBottom.toPx()
+            }
             val progress = backProgress.value
             if (progress > 0f && size.width > 0f && size.height > 0f) {
                 val offset = runCatching { sheetState.requireOffset() }.getOrNull()
