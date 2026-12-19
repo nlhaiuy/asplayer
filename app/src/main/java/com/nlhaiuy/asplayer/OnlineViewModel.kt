@@ -933,6 +933,23 @@ class OnlineViewModel(
         }
     }
 
+    fun editPlaylist(list: OnlinePlaylist, name: String, description: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { onlineRepo.client.editPlaylist(list.id, name.trim(), description) }
+                update {
+                    it.copy(playlists = it.playlists?.map { p ->
+                        if (p.id == list.id) p.copy(name = name.trim(), description = description) else p
+                    })
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setMessage(e.message ?: "编辑失败")
+            }
+        }
+    }
+
     fun deletePlaylist(list: OnlinePlaylist) {
         viewModelScope.launch {
             try {

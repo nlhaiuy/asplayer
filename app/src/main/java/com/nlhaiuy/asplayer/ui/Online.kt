@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1163,6 +1164,8 @@ private fun PlaylistList(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
+    var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
+    var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     val lists = state.playlists
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -1184,9 +1187,13 @@ private fun PlaylistList(
         },
     ) {
         items(lists.orEmpty(), key = { it.id }) { list ->
+            Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .clickable { online.selectPlaylist(list); onOpen(list.id to list.label) }
+                    .combinedClickable(
+                        onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
+                        onLongClick = { if (!list.system) menuFor = list },
+                    )
                     .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1211,7 +1218,11 @@ private fun PlaylistList(
                     Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (!list.system) IconButton({ delete = list }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Delete, "删除列表") }
+            }
+            DropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
+                DropdownMenuItem({ Text("编辑") }, { menuFor = null; edit = list })
+                DropdownMenuItem({ Text("删除") }, { menuFor = null; delete = list })
+            }
             }
         }
     }
@@ -1223,6 +1234,39 @@ private fun PlaylistList(
             confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text("删除") } },
             dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text("取消") } },
         )
+    }
+    edit?.let { list -> EditPlaylistSheet(online, list) { edit = null } }
+}
+
+@Composable
+private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(list.name) }
+    var description by remember { mutableStateOf(list.description) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun save() {
+        if (name.isBlank()) return
+        keyboard?.hide()
+        online.editPlaylist(list, name, description)
+        onDismiss()
+    }
+    Sheet("编辑列表", onDismiss, skipPartiallyExpanded = true) {
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("列表名") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            description, { description = it }, Modifier.fillMaxWidth(),
+            label = { Text("简介") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save() }),
+        )
+        Button(
+            { save() }, ButtonDefaults.shapes(),
+            Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+            enabled = name.isNotBlank(),
+        ) { Text("保存") }
     }
 }
 
