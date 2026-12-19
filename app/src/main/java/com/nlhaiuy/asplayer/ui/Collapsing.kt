@@ -422,9 +422,10 @@ internal fun SonaTabs(
         ) {
             labels.forEachIndexed { index, label ->
                 // 不用 Tab 本体：它的 indication 状态层按整格页签 bounds 画矩形，
-                // 选中时胶囊外套一圈方形底。改官方 selectable + indication 接口：
-                // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
-                // 涟漪 clip 成 CircleShape，范围与胶囊指示器一致，无方形底。
+                // 选中时胶囊外套一圈方形底。改官方 selectable 接口：
+                // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊。
+                // 不带涟漪（indication = null）：涟漪在胶囊已经移走后仍在原处淡出，
+                // 点击切换时会留下一块残影；切换反馈由胶囊自身的移动承担。
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
@@ -433,7 +434,7 @@ internal fun SonaTabs(
                             .selectable(
                                 selected = index == selected,
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = androidx.compose.material3.ripple(),
+                                indication = null,
                                 role = Role.Tab,
                             ) {
                                 if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
