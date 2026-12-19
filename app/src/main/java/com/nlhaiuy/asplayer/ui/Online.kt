@@ -769,7 +769,7 @@ private fun WorkGrid(
                 code = work.code,
                 onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
             ),
-            Modifier.animateItem(),
+            if (TabDiagMode.mode == 2) Modifier else Modifier.animateItem(),
         )
     }
 }

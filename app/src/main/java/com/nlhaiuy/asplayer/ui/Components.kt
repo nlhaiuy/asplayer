@@ -226,6 +226,10 @@ internal fun RemoteImage(
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
+    if (TabDiagMode.mode == 1) {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
+        return
+    }
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
             .data(uri)

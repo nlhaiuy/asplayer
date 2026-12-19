@@ -26,6 +26,12 @@ import kotlin.math.roundToInt
 /** 页签诊断开关，设置「诊断」里控制，默认关。 */
 internal val LocalTabHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
 
+/** 诊断消融模式（点 HUD 切换）：0 正常 1 无封面图 2 无卡片动画项 3 空页。哪档不卡，卡因就在被关掉的那部分。 */
+internal object TabDiagMode {
+    var mode by androidx.compose.runtime.mutableIntStateOf(0)
+    val names = listOf("正常", "无封面图", "无卡片动画项", "空页")
+}
+
 /**
  * 页签滑动/点击诊断工具：记录一次页签动画（点击 animateScrollToPage 或手势滑动+落定）
  * 全程的帧间隔、页位置轨迹、选中切换时刻、胶囊位置、页签行重组次数与边界更新次数，
@@ -147,7 +153,7 @@ internal fun TabDiagHud(
                         recording = false
                         val durationMs = (now - startNanos) / 1_000_000
                         val avg = if (frames > 1) sumMs / (frames - 1) else 0.0
-                        val summary = "页签 ${labels.joinToString("/")}\n" +
+                        val summary = "页签 ${labels.joinToString("/")} 模式=${TabDiagMode.names[TabDiagMode.mode]}\n" +
                             "时长 ${durationMs}ms 帧 $frames 平均 ${"%.1f".format(avg)}ms 最大 ${"%.1f".format(maxMs)}ms\n" +
                             "超16.7ms $over16 帧 超33.4ms $over33 帧 最大单帧页位移 ${"%.3f".format(maxStep)}\n" +
                             "选中切换 $selectedSwitches 次 点击 ${clicksNow - startClicks} 次\n" +
@@ -171,7 +177,10 @@ internal fun TabDiagHud(
             layout(0, 0) { placeable.place(0, 44.dp.roundToPx()) }
         }.zIndex(10f)
             .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
-            .clickable { report = "页签诊断：滑或点一次页签" }
+            .clickable {
+                TabDiagMode.mode = (TabDiagMode.mode + 1) % TabDiagMode.names.size
+                report = "诊断模式：${TabDiagMode.names[TabDiagMode.mode]}（点此切换）\n滑或点一次页签"
+            }
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Text(

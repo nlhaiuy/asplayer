@@ -488,7 +488,7 @@ private fun WorkGrid(
                 code = item.code,
                 onClick = { library.openWork(item.key); navigator.openWork(item.key) },
             ),
-            Modifier.animateItem(),
+            if (TabDiagMode.mode == 2) Modifier else Modifier.animateItem(),
         )
     }
 }

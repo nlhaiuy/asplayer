@@ -319,7 +319,7 @@ private fun SiteGrid(
                 code = post.code,
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ),
-            Modifier.animateItem(),
+            if (TabDiagMode.mode == 2) Modifier else Modifier.animateItem(),
         )
     }
 }
