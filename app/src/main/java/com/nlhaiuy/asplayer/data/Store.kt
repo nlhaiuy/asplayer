@@ -257,6 +257,7 @@ class Store(context: Context) {
 
     fun markPlayed(workKey: String) = played.edit { it[longPreferencesKey(workKey)] = System.currentTimeMillis(); }
     fun playedTimes(): Map<String, Long> = played.all.mapValues { (it.value as? Long) ?: 0L }
+    fun clearPlayed() = played.edit { it.clear() }
 
     fun lyricOffset(uri: String): Long = prefs.getLong("offset:$uri", 0L)
     fun saveLyricOffset(uri: String, ms: Long) = edit { it[longPreferencesKey("offset:$uri")] = ms; }

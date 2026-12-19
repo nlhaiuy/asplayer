@@ -198,6 +198,8 @@ class LibraryViewModel(
 
     fun setShelf(shelf: String) = update { it.copy(shelf = shelf) }
 
+    fun clearHistory() = library.clearPlayed()
+
     fun openWork(key: String) = update { it.copy(openWorks = it.openWorks - key + key) }
 
     /** 本地详情目的地移除后（onPop）才清打开记录，退场动画期间不提前动状态。 */

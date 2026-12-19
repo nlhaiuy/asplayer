@@ -143,8 +143,11 @@ internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
  * 每页独立的数据和滚动状态由 [content] 自己管；纵向的下拉刷新和折叠头与横向滑动不冲突。
  */
 @Composable
-internal fun TabPager(state: PagerState, content: @Composable (page: Int) -> Unit) {
-    HorizontalPager(state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+internal fun TabPager(state: PagerState, userScrollEnabled: Boolean = true, content: @Composable (page: Int) -> Unit) {
+    HorizontalPager(
+        state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+        userScrollEnabled = userScrollEnabled,
+    ) { page ->
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalSharedCoverEnabled provides (page == state.currentPage)) { content(page) }
         }

@@ -99,6 +99,11 @@ class LibraryRepository(
         _playedAt.value = store.playedTimes()
     }
 
+    fun clearPlayed() {
+        store.clearPlayed()
+        _playedAt.value = emptyMap()
+    }
+
     /** 收藏的本地作品 key。 */
     private val _localFavorites = MutableStateFlow(
         runCatching { AppJson.decodeFromString<List<String>>(store.localFavorites).toSet() }

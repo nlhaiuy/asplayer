@@ -205,7 +205,13 @@ fun LibraryScreen(
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
         tabs = {
-            SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
+            // 与其他分区统一：全部显示视图页签，收藏不显示，历史只显示清除历史
+            when (shelf) {
+                "favorites" -> Unit
+                "history" -> SonaTabStrip {
+                    item { SonaTab("清除历史", false) { library.clearHistory() } }
+                }
+                else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
@@ -221,10 +227,12 @@ fun LibraryScreen(
                     }
                 }
             }
+            }
         },
     ) {
-        // 空状态只是页内覆盖提示，Pager 常驻：没作品也能滑页签、收快捷卡片
-        TabPager(pagerState) { page ->
+        // 收藏/历史只看作品网格：回作品页并禁横滑，与其他分区一致
+        LaunchedEffect(shelf) { if (shelf != "all") view = LibraryView.WORKS }
+        TabPager(pagerState, userScrollEnabled = shelf == "all") { page ->
                 val pageView = LibraryView.entries[page]
                 when (pageView) {
             LibraryView.WORKS -> {
