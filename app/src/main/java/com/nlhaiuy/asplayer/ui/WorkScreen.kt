@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
@@ -202,13 +203,28 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
 
     if (binding) {
         var input by remember { mutableStateOf(entry.code.orEmpty()) }
+        val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+        fun confirm() { library.bindCode(entry, input); binding = false }
         AlertDialog(
             onDismissRequest = { binding = false },
             title = { Text("指定 RJ 号") },
             text = {
-                TextField(input, { input = it }, singleLine = true, placeholder = { Text("例如 RJ299717") })
+                // 放在对话框内容里：对话框是独立窗口，外层请求聚焦时输入框还没挂上
+                LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+                TextField(
+                    input, { input = it },
+                    Modifier.focusRequester(requester),
+                    singleLine = true, placeholder = { Text("例如 RJ299717") },
+                    // 编号是大写字母+数字：给大写、不联想；回车直接确定
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { confirm() }),
+                )
             },
-            confirmButton = { TextButton({ library.bindCode(entry, input); binding = false }, ButtonDefaults.shapes()) { Text("确定") } },
+            confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text("确定") } },
             dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
         )
     }

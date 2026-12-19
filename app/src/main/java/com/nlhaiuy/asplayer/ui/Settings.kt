@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.rounded.Close
@@ -169,7 +170,10 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         onDismissRequest = { editing = null },
         title = { Text(if (isBlock) "黑名单" else "白名单") },
         text = {
-            androidx.compose.foundation.layout.Column {
+            // 键盘弹起时对话框可用高度变小：整块可滚动，说明文字不会被挤没
+            androidx.compose.foundation.layout.Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
                 androidx.compose.material3.OutlinedTextField(
                     draft,
                     { draft = it },

@@ -49,7 +49,18 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -887,6 +898,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
  * 账号面板。[partitionKey] 是打开面板时所在分区：在线分区显示跳该站点主页的按钮，
  * 本地音声库没有网页，不显示。
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -896,11 +908,45 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(state.onlineHost) }
+    var hostError by remember { mutableStateOf<String?>(null) }
+    var showPassword by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val canLogin = !busy && name.isNotBlank() && password.isNotEmpty()
+
+    // 键盘回车、点按钮走同一条提交路径；提交时先收键盘，免得错误提示和按钮被挡住
+    fun login() {
+        if (!canLogin) return
+        keyboard?.hide()
+        focus.clearFocus()
+        busy = true
+        error = null
+        scope.launch {
+            error = online.login(name, password)
+            busy = false
+            if (error == null) onDismiss()
+        }
+    }
+
+    // 地址必须以 http 开头，否则 setHost 会静默当成“恢复默认”，这里先提示
+    fun applyHost() {
+        val value = host.trim()
+        if (value.isNotEmpty() && !value.startsWith("http")) {
+            hostError = "地址需以 http:// 或 https:// 开头"
+            return
+        }
+        hostError = null
+        keyboard?.hide()
+        focus.clearFocus()
+        host = online.setOnlineHost(value)
+    }
 
     val uriHandler = LocalUriHandler.current
     Sheet(
         if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号",
         onDismiss,
+        // 含输入框：不要半展开。半展开时表单只露出下半屏，键盘一弹，输入框落在键盘后面
+        skipPartiallyExpanded = true,
         headerActions = {
             if (partitionKey != "local") {
                 val webUrl = when (partitionKey) {
@@ -927,27 +973,41 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 modifier = Modifier.padding(bottom = 12.dp),
             )
             OutlinedTextField(
-                name, { name = it }, Modifier.fillMaxWidth(), label = { Text("用户名") }, singleLine = true,
+                name, { name = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
+                enabled = !busy,
+                label = { Text("用户名") }, singleLine = true,
+                // 账号名不要自动更正/联想；回车跳到密码框
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next,
+                ),
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                password, { password = it }, Modifier.fillMaxWidth(), label = { Text("密码") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                password, { password = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
+                enabled = !busy,
+                label = { Text("密码") }, singleLine = true,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            if (showPassword) "隐藏密码" else "显示密码",
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { login() }),
             )
             error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(
-                {
-                    busy = true
-                    error = null
-                    scope.launch {
-                        error = online.login(name, password)
-                        busy = false
-                        if (error == null) onDismiss()
-                    }
-                }, ButtonDefaults.shapes(),
+                { login() }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                enabled = !busy && name.isNotBlank() && password.isNotEmpty()) { Text(if (busy) "登录中…" else "登录") }
+                enabled = canLogin) { Text(if (busy) "登录中…" else "登录") }
         }
         Text(
             "接口地址",
@@ -956,12 +1016,21 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
             color = MaterialTheme.colorScheme.primary,
         )
         OutlinedTextField(
-            host, { host = it }, Modifier.fillMaxWidth(), singleLine = true,
-            supportingText = { Text("默认自动选用可用的镜像；无法连接时可手动填写") },
+            host, { host = it; hostError = null }, Modifier.fillMaxWidth(), singleLine = true,
+            isError = hostError != null,
+            supportingText = { Text(hostError ?: "默认自动选用可用的镜像；无法连接时可手动填写") },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { applyHost() }),
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            TextButton({ online.setOnlineHost(""); host = state.onlineHost }, ButtonDefaults.shapes()) { Text("恢复默认") }
-            TextButton({ online.setOnlineHost(host) }, ButtonDefaults.shapes()) { Text("应用") }
+            // 先设置、再用返回的实际地址回显：state 要等下一次重组才更新，直接读会拿到旧地址
+            TextButton({ hostError = null; host = online.setOnlineHost("") }, ButtonDefaults.shapes()) { Text("恢复默认") }
+            TextButton({ applyHost() }, ButtonDefaults.shapes()) { Text("应用") }
         }
     }
 }
@@ -1027,7 +1096,15 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
 private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
-    Sheet("加入播放列表", onDismiss) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun create() {
+        if (name.isBlank()) return
+        keyboard?.hide()
+        online.createPlaylist(name, work)
+        name = ""
+    }
+    // 含输入框：不要半展开（半展开时键盘会盖住输入框）
+    Sheet("加入播放列表", onDismiss, skipPartiallyExpanded = true) {
         state.onlineDetails[work.id]?.marks?.lists.orEmpty().forEach { (list, exist) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { online.toggleList(work, list) }
@@ -1042,8 +1119,10 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
         OutlinedTextField(
             name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
             label = { Text("新建播放列表") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { create() }),
             trailingIcon = {
-                IconButton({ online.createPlaylist(name, work); name = "" }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
+                IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
                     Icon(Icons.Rounded.Add, "创建并加入")
                 }
             },
@@ -1127,15 +1206,27 @@ private fun PlaylistList(
 @Composable
 private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
-    Sheet("新建播放列表", onDismiss) {
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun create() {
+        if (name.isBlank()) return
+        keyboard?.hide()
+        online.createPlaylist(name, null)
+        onDismiss()
+    }
+    // 只有一个输入框：打开就聚焦弹键盘；且不要半展开（半展开时键盘会盖住输入框）
+    Sheet("新建播放列表", onDismiss, skipPartiallyExpanded = true) {
+        // 必须放在弹窗内容里：弹窗是独立窗口，内容晚于外层组合，外面请求聚焦时输入框还没挂上
+        LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
         OutlinedTextField(
-            name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+            name, { name = it }, Modifier.fillMaxWidth().focusRequester(requester), singleLine = true,
             label = { Text("列表名") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { create() }),
             trailingIcon = {
-                IconButton(
-                    { online.createPlaylist(name, null); onDismiss() },
-                    IconButtonDefaults.shapes(), enabled = name.isNotBlank(),
-                ) { Icon(Icons.Rounded.Add, "创建") }
+                IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.isNotBlank()) {
+                    Icon(Icons.Rounded.Add, "创建")
+                }
             },
         )
     }

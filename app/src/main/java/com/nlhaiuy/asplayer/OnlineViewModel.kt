@@ -969,10 +969,12 @@ class OnlineViewModel(
         if (state.onlineSource != "discover") onlineShow("discover")
     }
 
-    fun setOnlineHost(address: String) {
+    /** 设置接口地址（空串=恢复默认），返回实际生效的地址，供输入框立刻回显。 */
+    fun setOnlineHost(address: String): String {
         accountRepo.setHost(address)
         update { it.copy(onlineHost = accountRepo.host) }
         expireOnline()
+        return accountRepo.host
     }
 
     companion object {
