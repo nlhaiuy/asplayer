@@ -151,7 +151,7 @@ internal fun TabPager(state: PagerState, userScrollEnabled: Boolean = true, cont
         userScrollEnabled = userScrollEnabled,
     ) { page ->
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalSharedCoverEnabled provides (TabDiagMode.mode != 4 && page == state.currentPage)) { content(page) }
+            CompositionLocalProvider(LocalSharedCoverEnabled provides (TabDiagMode.mode != 4 && page == state.currentPage && !state.isScrollInProgress)) { content(page) }
         }
     }
 }
