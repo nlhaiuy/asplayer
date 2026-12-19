@@ -68,7 +68,7 @@ internal fun TabDiagHud(
                         .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
                     if (frames.isNotEmpty() && stallStacks.size < 12) stallStacks.add(frames)
                 }
-                Thread.sleep(3)
+                try { Thread.sleep(3) } catch (e: InterruptedException) { break }
             }
         }
         sampler.isDaemon = true
