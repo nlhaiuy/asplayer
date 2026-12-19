@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
@@ -92,6 +93,20 @@ private fun boundsTransform(): BoundsTransform {
 @Composable
 private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current && (detail || LocalDetailFlight.current)
 
+/**
+ * 官方延迟挂载：只给进入视口的项挂共享修饰符（onVisibilityChanged），
+ * 预组合的屏外页/屏外卡片不付实例化与状态观察开销。详情端恒可见，直接挂。
+ */
+@Composable
+private fun Modifier.deferSharedUntilVisible(detail: Boolean): Pair<Modifier, Boolean> {
+    if (detail) return this to true
+    var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val m = this.then(
+        Modifier.onVisibilityChanged(minFractionVisible = 0.001f) { visible = it },
+    )
+    return m to visible
+}
+
 /** 整张卡片与整个详情页。[detail] 区分两端。 */
 @Composable
 internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
@@ -103,10 +118,12 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
+    val (base, visible) = deferSharedUntilVisible(detail)
+    if (!visible) return base
     return with(shared) {
         val state = rememberSharedContentState(key, config = sharedConfig())
         if (detail) {
-            this@sharedContainer.sharedBounds(
+            base.sharedBounds(
                 sharedContentState = state,
                 animatedVisibilityScope = scope,
                 enter = enter,
@@ -116,7 +133,7 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(DETAIL_CORNER)),
             )
         } else {
-            this@sharedContainer.sharedBounds(
+            base.sharedBounds(
                 sharedContentState = state,
                 animatedVisibilityScope = scope,
                 enter = enter,
@@ -136,8 +153,10 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
+    val (base, visible) = deferSharedUntilVisible(detail)
+    if (!visible) return base
     return with(shared) {
-        this@sharedTitle.sharedBounds(
+        base.sharedBounds(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
@@ -160,8 +179,13 @@ internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, con
     val scope = LocalNavAnimatedContentScope.current
     val key = sharedKey(work, detail, SharedPart.Image)
     val transform = boundsTransform()
+    val (base, visible) = Modifier.deferSharedUntilVisible(detail)
+    if (!visible) {
+        Box(modifier, propagateMinConstraints = true) { content() }
+        return
+    }
     val element = with(shared) {
-        Modifier.sharedElement(
+        base.sharedElement(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
             boundsTransform = transform,
