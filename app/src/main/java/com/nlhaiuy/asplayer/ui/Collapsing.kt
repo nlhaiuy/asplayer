@@ -291,7 +291,7 @@ private fun ButtonGroupScope.tileItem(
 )
 
 /**
- * 页签外观令牌单一来源：[SonaTabs]（PrimaryTabRow+Pager+横向胶囊）、
+ * 页签外观令牌单一来源：[SonaTabs]（PrimaryTabRow+Pager+逐页签胶囊底色渐变）、
  * [SonaTab]（FilterChip 单动作）、ConnectedTabs（分段单选）共用同一套
  * 高度、内边距、圆角、选中/未选中色与字号令牌；语义不同不强行合成一个组件。
  */
@@ -340,36 +340,23 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 /**
- * 胶囊几何（纯函数，可测）：按实测的每个页签文字中心/宽度插值。
- * 不用 TabRow indicator 插槽的坐标：各界面页签数、行宽、内边距不同，
- * tabIndicatorLayout 的 constraints/放置原点随界面变化，胶囊曾错位、
- * 被左边缘截断、停在最左。统一改为实测文字边界后，所有界面同一套算法。
- * 返回 (中心px, 宽px)；宽 = 文字宽 + 左右各 16dp（调用方换算 px 传入）。
+ * 页签选中程度（纯函数，可测）：[page] 是 Pager 的连续页码（当前页 + 偏移），
+ * 与第 [index] 个页签相距 1 页以上为 0，正好停在它上面为 1，中间线性过渡。
+ * 每个页签按它给自己的色块/文字色做渐变，不再有一块单独移动的胶囊，
+ * 也就不依赖任何实测坐标；页码越界、NaN 都按"没有页签被选中"处理，不会索引数组。
  */
-internal fun tabCapsuleGeometry(
-    centersPx: List<Float>,
-    widthsPx: List<Float>,
-    page: Float,
-): Pair<Float, Float>? {
-    if (centersPx.isEmpty() || centersPx.size != widthsPx.size) return null
-    val floor = kotlin.math.floor(page).toInt()
-    val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(floor, page - floor, centersPx.size)
-    fun lerp(a: Float, b: Float) = a + (b - a) * interp.fraction
-    return lerp(centersPx[interp.from], centersPx[interp.to]) to
-        lerp(widthsPx[interp.from], widthsPx[interp.to])
-}
-
-/** 胶囊左偏移：中心对齐，钳制在整行内不被边缘截断。 */
-internal fun tabIndicatorCapsuleX(centerPx: Int, widthPx: Int, rowWidthPx: Int): Int =
-    (centerPx - widthPx / 2).coerceIn(0, (rowWidthPx - widthPx).coerceAtLeast(0))
+internal fun tabSelectionFraction(page: Float, index: Int): Float =
+    if (page.isNaN()) 0f else (1f - kotlin.math.abs(page - index)).coerceIn(0f, 1f)
 
 /**
  * 页签行，完全按官方做法：[androidx.compose.material3.PrimaryTabRow] 与
  * HorizontalPager 共用同一个 [androidx.compose.foundation.pager.PagerState]，
  * 点页签 animateScrollToPage、滑页面同步选中，选中状态以 PagerState 为唯一来源。
- * 唯一例外是指示器用横向胶囊：胶囊不走 indicator 插槽坐标，而是按实测的
- * 页签文字边界统一插值定位（见 [tabCapsuleGeometry]），每个界面同一套算法，
- * 不受页签数/行宽/内边距差异影响。点当前页签回调 [onReselect]（回顶部）。
+ * 选中样式是每个页签自己的胶囊底色 + 文字色，随 Pager 连续页码做颜色渐变
+ * （见 [tabSelectionFraction]）：点击时旧页签淡出、新页签淡入，滑动时跟手。
+ * 点击区是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，不带涟漪：
+ * 涟漪会在胶囊已经换位后继续在原处淡出，留下一块残影，页签的切换反馈就是色块渐变本身。
+ * 点当前页签回调 [onReselect]（回顶部）。
  */
 @Composable
 internal fun SonaTabs(
@@ -380,83 +367,45 @@ internal fun SonaTabs(
 ) {
     val scope = rememberCoroutineScope()
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
-    // 组合阶段读滑动进度，胶囊随每帧重组跟手移动
-    val indicatorPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val padPx = with(density) { (TabTokens.horizontalPadding * 2).toPx() }
-    // 实测边界：行原点 + 每个页签文字的中心/宽（相对行左边缘，px）
-    var rowOriginX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var rowWidthPx by remember { mutableIntStateOf(0) }
-    var bounds by remember(labels.size) {
-        androidx.compose.runtime.mutableStateOf<List<Pair<Float, Float>?>>(List(labels.size) { null })
-    }
-    val geometry = if (bounds.all { it != null }) {
-        tabCapsuleGeometry(
-            bounds.map { it!!.first },
-            bounds.map { it!!.second + padPx },
-            indicatorPage,
-        )
-    } else null
-    Box(
-        modifier.onGloballyPositioned {
-            rowOriginX = it.positionInRoot().x
-            rowWidthPx = it.size.width
-        },
+    // 组合阶段读滑动进度，色块随每帧重组跟手渐变
+    val page = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    androidx.compose.material3.PrimaryTabRow(
+        selectedTabIndex = selected,
+        modifier = modifier,
+        containerColor = Color.Transparent,
+        divider = {},
+        indicator = {},
     ) {
-        if (geometry != null && rowWidthPx > 0) {
-            val widthPx = geometry.second.toInt().coerceAtMost(rowWidthPx)
-            val xPx = tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx)
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .offset { androidx.compose.ui.unit.IntOffset(xPx, 0) }
-                    .size(with(density) { widthPx.toDp() }, TabTokens.height)
-                    .background(TabTokens.selectedContainer, TabTokens.shape),
-            )
-        }
-        androidx.compose.material3.PrimaryTabRow(
-            selectedTabIndex = selected,
-            containerColor = Color.Transparent,
-            divider = {},
-            indicator = {},
-        ) {
-            labels.forEachIndexed { index, label ->
-                // 不用 Tab 本体：它的 indication 状态层按整格页签 bounds 画矩形，
-                // 选中时胶囊外套一圈方形底。改官方 selectable + indication 接口：
-                // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
-                // 涟漪 clip 成 CircleShape，范围与胶囊指示器一致，无方形底。
-                Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .height(TabTokens.height)
-                            .clip(TabTokens.shape)
-                            .selectable(
-                                selected = index == selected,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = androidx.compose.material3.ripple(),
-                                role = Role.Tab,
-                            ) {
-                                if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
-                                else scope.launch { pagerState.animateScrollToPage(index) }
-                            }
-                            .padding(horizontal = TabTokens.horizontalPadding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label,
-                            maxLines = 1,
-                            style = TabTokens.labelStyle,
-                            color = if (index == selected) TabTokens.selectedContent
-                                else TabTokens.unselectedContent,
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
-                                val entry = center to coords.size.width.toFloat()
-                                if (index < bounds.size && bounds[index] != entry) {
-                                    bounds = bounds.toMutableList().also { it[index] = entry }
-                                }
-                            },
-                        )
-                    }
+        labels.forEachIndexed { index, label ->
+            val fraction = tabSelectionFraction(page, index)
+            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .height(TabTokens.height)
+                        .clip(TabTokens.shape)
+                        .background(TabTokens.selectedContainer.copy(alpha = fraction))
+                        .selectable(
+                            selected = index == selected,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                        ) {
+                            if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
+                            else scope.launch { pagerState.animateScrollToPage(index) }
+                        }
+                        .padding(horizontal = TabTokens.horizontalPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        maxLines = 1,
+                        style = TabTokens.labelStyle,
+                        color = androidx.compose.ui.graphics.lerp(
+                            TabTokens.unselectedContent,
+                            TabTokens.selectedContent,
+                            fraction,
+                        ),
+                    )
                 }
             }
         }
