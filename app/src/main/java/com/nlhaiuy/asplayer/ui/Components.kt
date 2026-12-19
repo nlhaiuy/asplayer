@@ -631,10 +631,17 @@ internal fun Header(
                 targetState = searching,
                 transitionSpec = {
                     val spec = androidx.compose.animation.core.tween<Float>(durationMillis = 180)
+                    // 缩放原点钉右端：右端按钮（账号/标签收藏）同位置对齐交叉淡入，不错位重影
                     (androidx.compose.animation.fadeIn(spec) +
-                        androidx.compose.animation.scaleIn(spec, initialScale = 0.92f)) togetherWith
+                        androidx.compose.animation.scaleIn(
+                            spec, initialScale = 0.92f,
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
+                        )) togetherWith
                         (androidx.compose.animation.fadeOut(spec) +
-                            androidx.compose.animation.scaleOut(spec, targetScale = 0.92f)) using
+                            androidx.compose.animation.scaleOut(
+                                spec, targetScale = 0.92f,
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f),
+                            )) using
                         androidx.compose.animation.SizeTransform(clip = false)
                 },
                 label = "headerSearchMode",
