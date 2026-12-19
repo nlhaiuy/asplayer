@@ -129,8 +129,11 @@ fun LibraryScreen(
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var sortMenu by remember { mutableStateOf(false) }
-    val searching = searchQuery != null
+    // 根部搜索照 Sona 原地展开：页内状态，不压栈；下钻目的地（系列/标签跳转）仍自带搜索词
+    var localSearch by rememberSaveable { mutableStateOf(false) }
+    val searching = searchQuery != null || localSearch
     var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
+    Nav3Back(enabled = localSearch) { localSearch = false; query = "" }
     // 快捷卡片小分区：全部 / 收藏 / 历史（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
@@ -187,7 +190,13 @@ fun LibraryScreen(
         list = currentList,
         searching = searching,
         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
-        onSearch = { if (searching) navigator.popTop() else navigator.openLibrarySearch("") },
+        onSearch = {
+            when {
+                searchQuery != null -> navigator.popTop()
+                localSearch -> { localSearch = false; query = "" }
+                else -> localSearch = true
+            }
+        },
         busy = (state.scanning && !pulled) || state.fetching,
         searchField = { SearchField(query, focus = query.isEmpty()) { query = it } },
         tiles = listOf(

@@ -277,11 +277,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     val state by online.uiState.collectAsStateWithLifecycle()
     // 本页来源：根部读页内小分区状态，下钻目的地用自带来源，不互相覆盖
     val source = mode.sourceOverride ?: state.onlineSource
-    val searching = mode.searchId != null
+    // 根部搜索照 Sona 原地展开：页内状态，关键词走共享 onlineQuery；下钻目的地仍独立
+    var localSearch by rememberSaveable { mutableStateOf(false) }
+    val searching = mode.searchId != null || localSearch
+    Nav3Back(enabled = localSearch) { localSearch = false }
     val discover = source == "discover"
     // 搜索词：根部发现小分区用共享词，搜索下钻用目的地自己的词（嵌套互不覆盖）
     var committedQuery by rememberSaveable(mode.searchId) { mutableStateOf(mode.initialQuery) }
-    val effectiveQuery = if (searching) committedQuery else state.onlineQuery
+    val effectiveQuery = if (mode.searchId != null) committedQuery else state.onlineQuery
     // 排序/字幕/筛选：搜索下钻用目的地自己那份（首次打开以发现根部当前值快照初始化，
     // 之后改动只写自己那份并记回 ViewModel，嵌套搜索互不覆盖、返回不污染根部）；
     // 根部发现小分区用共享状态。
@@ -294,9 +297,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     var searchFilters by remember(mode.searchId) {
         mutableStateOf(mode.searchId?.let { online.peekSearchState(it)?.filters } ?: state.onlineFilters)
     }
-    val effectiveOrder = if (searching) searchOrder else state.onlineOrder
-    val effectiveSubtitle = if (searching) searchSubtitle else state.onlineSubtitleOnly
-    val effectiveFilters = if (searching) searchFilters else state.onlineFilters
+    val effectiveOrder = if (mode.searchId != null) searchOrder else state.onlineOrder
+    val effectiveSubtitle = if (mode.searchId != null) searchSubtitle else state.onlineSubtitleOnly
+    val effectiveFilters = if (mode.searchId != null) searchFilters else state.onlineFilters
     fun updateSearch(transform: (OnlineSearchState) -> OnlineSearchState) {
         val id = mode.searchId ?: return
         val next = online.updateSearchState(
@@ -313,7 +316,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(state.onlineQuery) }
     LaunchedEffect(state.onlineQuery) {
-        if (!searching && state.onlineQuery != sent) {
+        if (mode.searchId == null && state.onlineQuery != sent) {
             sent = state.onlineQuery
             text = state.onlineQuery
         }
@@ -337,7 +340,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     LaunchedEffect(text) {
         if (discover && text != effectiveQuery) {
             delay(450)
-            if (searching) {
+            if (mode.searchId != null) {
                 committedQuery = text
                 online.noteSearchQuery(mode.searchId!!, text)
             } else {
@@ -356,7 +359,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         selectedIndex = ORDERS.indexOfFirst { it.first == effectiveOrder },
         enabled = source == "discover",
     ) {
-        if (searching) updateSearch { s -> s.copy(order = ORDERS[it].first) }
+        if (mode.searchId != null) updateSearch { s -> s.copy(order = ORDERS[it].first) }
         else online.onlineFilter(order = ORDERS[it].first)
     }
     val marksPagerState = rememberSyncedPagerState(
@@ -377,8 +380,15 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     }
     // 搜索图标：根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
     fun toggleSearch() {
-        if (!searching) navigator.pushOnlineSearch(if (state.onlineSource == "discover") state.onlineQuery else "")
-        else navigator.popTop()
+        when {
+            mode.searchId != null -> navigator.popTop()
+            localSearch -> localSearch = false
+            else -> {
+                if (!discover) online.onlineShow("discover")
+                text = state.onlineQuery
+                localSearch = true
+            }
+        }
     }
     PartitionPage(
         partitionKey = "asmr",
@@ -422,7 +432,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     // 只看有字幕、筛选：固定在最右
                     val on = effectiveSubtitle
                     val toggle = {
-                        if (searching) updateSearch { s -> s.copy(subtitleOnly = !on) }
+                        if (mode.searchId != null) updateSearch { s -> s.copy(subtitleOnly = !on) }
                         else online.onlineFilter(subtitleOnly = !on)
                     }
                     if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）") }
@@ -491,7 +501,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         }
     }
     if (filterSheet) FilterSheet(effectiveFilters, { next ->
-        if (searching) updateSearch { s -> s.copy(filters = next) }
+        if (mode.searchId != null) updateSearch { s -> s.copy(filters = next) }
         else online.onlineFilter(filters = next)
     }) { filterSheet = false }
     if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }

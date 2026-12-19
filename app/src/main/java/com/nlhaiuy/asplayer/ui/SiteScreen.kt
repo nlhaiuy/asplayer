@@ -85,12 +85,22 @@ import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val LOCAL_SEARCH_ID = -1L
+
 /** 在线页里按网页抓取的站点（JPASMR、ASMR18…）：分区根，快捷小分区页内切换。 */
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    // 分区根与小分区不注册返回拦截：系统返回直接退出
-    SiteList(online, browse, browse.rootList, searching = false, initialText = "", navigator, onSettings) { verifying = true }
+    // 根部搜索照 Sona 原地展开：页内状态，搜索列表与根列表同页切换，不压栈
+    var localSearch by remember { mutableStateOf(false) }
+    val searchList = remember { browse.searchList(LOCAL_SEARCH_ID, SiteQuery.Home) }
+    Nav3Back(enabled = localSearch) { localSearch = false }
+    SiteList(
+        online, browse,
+        if (localSearch) searchList else browse.rootList,
+        searching = localSearch, initialText = "", navigator, onSettings,
+        onToggleSearch = { localSearch = !localSearch },
+    ) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
@@ -139,6 +149,7 @@ private fun SiteList(
     initialText: String,
     navigator: Navigator,
     onSettings: () -> Unit,
+    onToggleSearch: (() -> Unit)? = null,
     onVerify: () -> Unit,
 ) {
     var text by remember { mutableStateOf(initialText) }
@@ -171,7 +182,7 @@ private fun SiteList(
         list = { list.grid },
         searching = searching,
         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
-        onSearch = { if (searching) navigator.popTop() else navigator.pushSiteSearch(browse.site.key) },
+        onSearch = { onToggleSearch?.invoke() ?: navigator.popTop() },
         searchField = {
             SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
                 text = it
