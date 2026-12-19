@@ -389,6 +389,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             mode.searchId != null -> navigator.popTop()
             localSearch -> localSearch = false
             else -> {
+                // 列表详情里点搜索：先退出详情再进发现搜索，避免顶栏无输入框、返回落点错位
+                openPlaylistId = null
                 if (!discover) online.onlineShow("discover")
                 text = state.onlineQuery
                 localSearch = true
@@ -427,7 +429,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     }
                 },
                 needsAccount = source != "discover" && source != "history",
-            ) { openPlaylistId = null; online.onlineShow(source) }
+            ) { openPlaylistId = null; localSearch = false; online.onlineShow(source) }
         },
         tabs = {
             if (source == "lists") SonaTabStrip {
