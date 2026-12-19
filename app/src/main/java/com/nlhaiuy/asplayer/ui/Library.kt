@@ -248,7 +248,7 @@ fun LibraryScreen(
                 Box(Modifier.fillMaxSize()) {
                     // 空状态也是网格里的一项（可下拉重新扫描）；首次载入完成前不组合空网格
                     if (works.isNotEmpty() || !state.loading) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (TabDiagMode.mode != 4 && page == pagerState.currentPage && !pagerState.isScrollInProgress)) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSharedCoverEnabled provides (TabDiagMode.mode != 4)) {
                             WorkGrid(
                                 library, playback, navigator, shown, if (query.isBlank()) recent else emptyList(),
                                 collapse, refreshing, onPull,
