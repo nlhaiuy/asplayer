@@ -3,7 +3,7 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -131,7 +131,11 @@ internal fun TabDiagHud(
         }
     }
     Box(
-        Modifier.offset(y = 44.dp).zIndex(10f)
+        // 零尺寸布局：不撑高页签行（撑高会把胶囊/页签顶变形），只向下偏移绘制
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(0, 0) { placeable.place(0, 44.dp.roundToPx()) }
+        }.zIndex(10f)
             .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
             .clickable { report = "页签诊断：滑或点一次页签" }
             .padding(horizontal = 10.dp, vertical = 8.dp),
