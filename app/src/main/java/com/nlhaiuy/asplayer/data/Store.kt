@@ -44,7 +44,7 @@ data class FloatingConfig(
     val alpha: Int = 100,
 )
 
-enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色"), BLACK("纯黑") }
+enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
 enum class FontScale(val label: String, val factor: Float) {
@@ -157,7 +157,7 @@ class Store(context: Context) {
                 SearchSyntax.splitLegacy(legacy)
             }
             return Settings(
-                theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
+                theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0).coerceAtMost(ThemeMode.entries.lastIndex)) { d.theme },
                 fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1).coerceAtMost(FontScale.entries.lastIndex)) { d.fontScale },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
                 resume = d.resume,
