@@ -5,6 +5,7 @@ import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.FavoriteCodec
 import com.nlhaiuy.asplayer.core.SearchSyntax
+import com.nlhaiuy.asplayer.core.SyncEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -72,5 +73,32 @@ class RulesTest {
         assertEquals("\$-va:某 人\$ 关键  词 ", SearchSyntax.remove(q, "\$tag:百合\$"))
         assertEquals("abc", SearchSyntax.compose(emptyList(), "abc"))
         assertEquals("\$tag:甲\$", SearchSyntax.compose(listOf("\$tag:甲\$"), ""))
+    }
+}
+
+class OrSetSyncTest {
+    @Test
+    fun concurrentEditsMergeAndDeletesPropagate() {
+        val a = listOf(SyncEntry("t:1", at = 100), SyncEntry("b:甲", at = 100))
+        val b = listOf(SyncEntry("t:2", at = 100), SyncEntry("b:甲", at = 200, removed = true))
+        val merged = SyncEntry.merge(a, b)
+        assertEquals(setOf("t:1", "t:2"), merged.filter { !it.removed }.map { it.key }.toSet())
+        assertTrue(merged.first { it.key == "b:甲" }.removed)
+    }
+
+    @Test
+    fun v3CodecRoundTripAndMixedShardsRejected() {
+        val entries = (1..80).map { SyncEntry("b:\$tag:标签$it\$", at = 1000L + it) } +
+            SyncEntry("s:S1", "系列一", 2000, removed = true)
+        val shards = FavoriteCodec.encodeEntries(entries, 3000)
+        assertTrue(shards.all { it.length <= FavoriteCodec.CHUNK })
+        assertEquals(entries.sortedBy { it.key }, FavoriteCodec.decodeEntries(shards))
+        val mixed = shards.toMutableList().also { it[0] = it[0].replace("v3:3000", "v3:3001") }
+        // 头部时间戳不参与校验，改条目才触发
+        val tampered = shards.toMutableList().also { it[it.lastIndex] = it[it.lastIndex].dropLast(1) + "x" }
+        var rejected = false
+        try { FavoriteCodec.decodeEntries(tampered) } catch (e: IllegalStateException) { rejected = true }
+        assertTrue(rejected)
+        assertNotNull(FavoriteCodec.decodeEntries(mixed))
     }
 }

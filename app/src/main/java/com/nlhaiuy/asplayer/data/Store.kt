@@ -362,6 +362,10 @@ class Store(context: Context) {
     var favoritesDirty: Boolean
         get() = prefs.getBoolean("favoritesDirty", false)
         set(value) = edit { it[booleanPreferencesKey("favoritesDirty")] = value; }
+    /** OR-Set 同步条目（JSON 数组：键、值、时间戳、墓碑标记）。 */
+    var syncEntries: String
+        get() = prefs.getString("syncEntries", "[]") ?: "[]"
+        set(value) = edit { it[stringPreferencesKey("syncEntries")] = value; }
     var favoritesOwner: String?
         get() = prefs.getString("favoritesOwner", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("favoritesOwner")) else it[stringPreferencesKey("favoritesOwner")] = value; }
