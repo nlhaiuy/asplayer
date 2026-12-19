@@ -276,7 +276,11 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
 private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: OnlineListMode, onSettings: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     // 本页来源：根部读页内小分区状态，下钻目的地用自带来源，不互相覆盖
-    val source = mode.sourceOverride ?: state.onlineSource
+    // 列表详情原地展开：页内状态，不压栈；顶栏与快捷卡片不动，只换页签条与内容
+    var openPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openPlaylistLabel by rememberSaveable { mutableStateOf("") }
+    Nav3Back(enabled = openPlaylistId != null && mode.sourceOverride == null) { openPlaylistId = null }
+    val source = mode.sourceOverride ?: if (openPlaylistId != null) "playlist" else state.onlineSource
     // 根部搜索照 Sona 原地展开：页内状态，关键词走共享 onlineQuery；下钻目的地仍独立
     var localSearch by rememberSaveable { mutableStateOf(false) }
     val searching = mode.searchId != null || localSearch
@@ -328,12 +332,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     val listKey = when (source) {
         "history", "lists", "discover", "marks" -> null
         "favorites" -> "fav"
-        "playlist" -> "pl|${mode.playlistId}"
+        "playlist" -> "pl|${mode.playlistId ?: openPlaylistId}"
         else -> null
     }
     // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
     // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k, source, mode.playlistId) }.collectAsLazyPagingItems() }
+    val paging = listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k, source, mode.playlistId ?: openPlaylistId) }.collectAsLazyPagingItems() }
     val count = paging?.itemCount ?: state.onlineWorks.size
 
     // 输入停顿后再搜，避免每个字都请求
@@ -422,7 +426,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     }
                 },
                 needsAccount = source != "discover" && source != "history",
-            ) { online.onlineShow(source) }
+            ) { openPlaylistId = null; online.onlineShow(source) }
         },
         tabs = {
             if (source == "lists") SonaTabStrip {
@@ -456,8 +460,17 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     else -> SonaTabStrip {
                         when (source) {
                             "playlist" -> {
-                                item { SonaTab("‹ 全部列表", false) { navigator.popTop() } }
-                                item { SonaTab(mode.playlistLabel.ifEmpty { state.onlinePlaylist?.label.orEmpty() }, true) { scrollTop() } }
+                                item {
+                                    SonaTab("‹ 全部列表", false) {
+                                        if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
+                                    }
+                                }
+                                item {
+                                    SonaTab(
+                                        mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label.orEmpty() },
+                                        true,
+                                    ) { scrollTop() }
+                                }
                             }
                             "history" -> item { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
                             else -> Unit
@@ -487,7 +500,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
             }
         } else when {
-            source == "lists" -> PlaylistList(online, navigator, collapse) { listRef = it }
+            source == "lists" -> PlaylistList(online, navigator, collapse, onOpen = { openPlaylistId = it.first; openPlaylistLabel = it.second }) { listRef = it }
             else -> WorkGrid(
                 online, navigator, listKey, paging, collapse,
                 when (source) {
@@ -1145,6 +1158,7 @@ private fun PlaylistList(
     online: OnlineViewModel,
     navigator: Navigator,
     collapse: CollapsingHeaderState,
+    onOpen: (Pair<String, String>) -> Unit,
     onListRef: (androidx.compose.foundation.gestures.ScrollableState) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -1172,7 +1186,7 @@ private fun PlaylistList(
         items(lists.orEmpty(), key = { it.id }) { list ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .clickable { online.selectPlaylist(list); navigator.pushOnlinePlaylist(list.id, list.label) }
+                    .clickable { online.selectPlaylist(list); onOpen(list.id to list.label) }
                     .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
