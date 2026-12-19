@@ -37,8 +37,8 @@ internal val LocalTabHudEnabled = androidx.compose.runtime.compositionLocalOf { 
 internal fun TabDiagHud(
     labels: List<String>,
     pagerState: androidx.compose.foundation.pager.PagerState,
-    capsuleCenter: Float?,
-    capsuleWidth: Float?,
+    capsuleCenterPx: Float?,
+    capsuleWidthPx: Float?,
     recompositions: Int,
     boundsUpdates: Int,
     clickCount: Int,
