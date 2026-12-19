@@ -13,7 +13,6 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +63,7 @@ internal fun unifiedTitleStyle(
     )
 }
 
-/** Material 3 Expressive；Android 12 起跟随壁纸取色。纯黑模式适合关灯听音。 */
+/** Material 3 Expressive；Android 12 起跟随壁纸取色。 */
 @Composable
 fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> Unit) {
     val dark = when (mode) {
@@ -78,16 +77,6 @@ fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> 
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme()
         else -> expressiveLightColorScheme()
-    }
-    if (mode == ThemeMode.BLACK) {
-        colors = colors.copy(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color.Black,
-            surfaceContainer = Color(0xFF0D0D10),
-            surfaceContainerHigh = Color(0xFF151519),
-        )
     }
     val view = LocalView.current
     SideEffect {

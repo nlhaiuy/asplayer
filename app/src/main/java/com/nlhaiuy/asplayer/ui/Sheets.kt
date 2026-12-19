@@ -77,7 +77,7 @@ private fun Chips(content: @Composable () -> Unit) {
 }
 
 /**
- * 播放器 … 更多菜单：只收播放器界面没有入口的功能——查看作品、悬浮歌词、
+ * 播放器 … 更多菜单：只收播放器界面没有入口的功能——查看作品、
  * 倍速、音频信息、字幕与歌词偏移。播放列表（底栏右端）、定时关闭（底栏左端）、
  * 随机/循环（队列页顶栏）、声场与音量（顶栏右上）界面已有入口，不再重复。
  */
@@ -91,8 +91,6 @@ internal fun OptionsSheet(
     onDismiss: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
-    val setFloating = rememberFloatingToggle(playback)
     // 菜单绑定打开时的曲目，换曲自动关闭（Sona 歌词菜单同机制）
     LaunchedEffect(playbackState.playerState.track?.uri) {
         val current = playbackState.playerState.track?.uri
@@ -100,8 +98,6 @@ internal fun OptionsSheet(
     }
     Sheet("更多", onDismiss) {
         if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
-        // 两版一致：标题行只留更多，悬浮歌词开关收进这里
-        SwitchRow("悬浮歌词", floating.enabled, padding = 0.dp) { setFloating(it) }
         Choices(
             "播放速度",
             listOf(0.8f, 1f, 1.25f, 1.5f),

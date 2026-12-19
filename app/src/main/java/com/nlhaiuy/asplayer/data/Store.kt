@@ -40,13 +40,15 @@ data class FloatingConfig(
     val textSize: Int = 18,
     val color: Int = 0,
     val y: Int = -1,
+    /** 不透明度百分比，100 为完全不透明。 */
+    val alpha: Int = 100,
 )
 
-enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色"), BLACK("纯黑") }
+enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
 
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
 enum class FontScale(val label: String, val factor: Float) {
-    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f), XLARGE("特大", 1.3f)
+    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f)
 }
 
 data class Settings(
@@ -155,8 +157,8 @@ class Store(context: Context) {
                 SearchSyntax.splitLegacy(legacy)
             }
             return Settings(
-                theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
-                fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1)) { d.fontScale },
+                theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0).coerceAtMost(ThemeMode.entries.lastIndex)) { d.theme },
+                fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1).coerceAtMost(FontScale.entries.lastIndex)) { d.fontScale },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
                 resume = d.resume,
                 rewindSeconds = d.rewindSeconds,
@@ -235,6 +237,7 @@ class Store(context: Context) {
             textSize = prefs.getInt("floatSize", 18),
             color = prefs.getInt("floatColor", 0),
             y = prefs.getInt("floatY", -1),
+            alpha = prefs.getInt("floatAlpha", 100),
         )
         set(v) = edit {
             it[booleanPreferencesKey("floatOn")] = v.enabled
@@ -242,6 +245,7 @@ class Store(context: Context) {
             it[intPreferencesKey("floatSize")] = v.textSize
             it[intPreferencesKey("floatColor")] = v.color
             it[intPreferencesKey("floatY")] = v.y
+            it[intPreferencesKey("floatAlpha")] = v.alpha
         }
 
     fun position(uri: String): Long = positions.getLong(uri, 0L)
