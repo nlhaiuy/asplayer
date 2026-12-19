@@ -1,11 +1,5 @@
-# Baseline Profile 手工规则（官方手工方式：src/main/baseline-prof.txt，AGP 构建时合并
-# 各库 profile 并编译为 assets/dexopt/baseline.prof，ProfileInstaller 已在依赖中）。
-# 无真机/模拟器 Macrobenchmark 生成条件，用通配规则覆盖冷启动与首屏滚动热路径：
-# Application/Activity 启动、全部 UI 组合与布局、根包 ViewModel。
-# 后续有设备时应改用 Baseline Profile Gradle 插件 + Macrobenchmark 生成精确规则替换本文件。
 HSPLcom/nlhaiuy/asplayer/AsplayerApp;->**(**)**
 HSPLcom/nlhaiuy/asplayer/MainActivity;->**(**)**
 HSPLcom/nlhaiuy/asplayer/ui/**->**(**)**
-HPLcom/nlhaiuy/asplayer/*ViewModel;->**(**)**
 Lcom/nlhaiuy/asplayer/MainActivity;
 Lcom/nlhaiuy/asplayer/AsplayerApp;
