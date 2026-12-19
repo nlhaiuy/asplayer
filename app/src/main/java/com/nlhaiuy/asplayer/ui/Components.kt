@@ -77,9 +77,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1170,11 +1168,8 @@ internal fun Sheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     val scope = rememberCoroutineScope()
-    // 输入法弹起时表单全展开：半展开高度不变，ime 让位只会把内容顶出可视区，输入框仍被键盘挡
-    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    LaunchedEffect(imeVisible) {
-        if (imeVisible) sheetState.expand()
-    }
+    // 键盘同步：ime inset 逐帧动画，表单底边贴键盘顶边一起升降，不接力展开
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
     // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
     val backState = androidx.navigationevent.compose.rememberNavigationEventState(
@@ -1200,7 +1195,7 @@ internal fun Sheet(
         sheetState = sheetState,
         // 容器收缩变换：modifier 位于 M3 位移层外侧，原点公式换算见
         // sheetBackTransformOriginY，与 M3 内置层渲染到同一窗口坐标。
-        modifier = Modifier.graphicsLayer {
+        modifier = Modifier.padding(bottom = imeBottom).graphicsLayer {
             val progress = backProgress.value
             if (progress > 0f && size.width > 0f && size.height > 0f) {
                 val offset = runCatching { sheetState.requireOffset() }.getOrNull()
@@ -1254,10 +1249,7 @@ internal fun Sheet(
                     }
                 }
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 20.dp)
-                // 输入法弹起时表单内容让位到键盘上方
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                .padding(bottom = 16.dp),
+                .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = titleStyle ?: MaterialTheme.typography.titleLarge)
