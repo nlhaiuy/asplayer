@@ -33,8 +33,6 @@ private val palette = intArrayOf(
 )
 private const val PANEL_TIMEOUT_MS = 5_000L
 
-/** 歌词略透，不挡住下面的内容；Android 12 起这也是触摸穿透允许的上限。 */
-private const val LYRICS_ALPHA = 0.95f
 
 /** 悬浮窗视图：平时只显示带阴影的歌词，点按后展开深色圆角控制面板。 */
 class FloatingLyricsWindow(private val context: Context, private val actions: Actions) {
@@ -139,7 +137,7 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         if (config.locked) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         params.flags = flags
-        params.alpha = if (expanded) 1f else LYRICS_ALPHA
+        params.alpha = if (expanded) 1f else config.alpha.coerceIn(30, 100) / 100f
         if (!dragging) params.y = defaultY(config)
         update()
     }
@@ -164,7 +162,7 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
         root?.removeCallbacks(collapse)
         // 展开控制面板时不透明
         if (root != null) {
-            params.alpha = if (value) 1f else LYRICS_ALPHA
+            params.alpha = if (value) 1f else (applied?.alpha?.coerceIn(30, 100) ?: 100) / 100f
             update()
         }
         if (value) scheduleCollapse()

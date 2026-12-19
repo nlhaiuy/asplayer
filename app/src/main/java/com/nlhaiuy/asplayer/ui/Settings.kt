@@ -37,7 +37,69 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
+    val toggleFloating = rememberFloatingToggle(playback)
     Page("设置", onBack) {
+        item {
+            Section("外观") {
+                Choices("主题", ThemeMode.entries.toList(), settings.theme, { it.label }) { v ->
+                    library.updateSettings { it.copy(theme = v) }
+                }
+                Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
+                    library.updateSettings { it.copy(fontScale = v) }
+                }
+            }
+        }
+        item {
+            Section("播放") {
+                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
+                    library.updateSettings { it.copy(pauseOnSpeaker = v) }
+                }
+                SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
+                    library.updateSettings { it.copy(hiRes = v) }
+                }
+                SwitchRow(
+                    "预加载下一首",
+                    settings.preloadNext,
+                    detail = "当前这首快播完时，先把下一首的开头下载好；听过的在线音频也会缓存",
+                ) { v -> library.updateSettings { it.copy(preloadNext = v) } }
+            }
+        }
+        item {
+            Section("歌词") {
+                PickRow(
+                    "歌词字号",
+                    listOf(18, 22, 28),
+                    settings.lyricSize,
+                    { if (it == 18) "小" else if (it == 22) "中" else "大" },
+                ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
+                SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
+                    library.updateSettings { it.copy(keepScreenOn = v) }
+                }
+            }
+        }
+        item {
+            Section("悬浮歌词") {
+                SwitchRow("显示悬浮歌词", floating.enabled, detail = "播放时在其他应用上层显示当前歌词") { v ->
+                    toggleFloating(v)
+                }
+                PickRow("字号", listOf(14, 16, 18, 20, 22, 24, 28), floating.textSize, { "$it" }) { v ->
+                    library.updateFloating { it.copy(textSize = v) }
+                }
+                PickRow(
+                    "颜色",
+                    listOf(0, 1, 2, 3, 4),
+                    floating.color,
+                    { listOf("白", "紫", "粉", "绿", "黄")[it] },
+                ) { v -> library.updateFloating { it.copy(color = v) } }
+                PickRow("不透明度", listOf(100, 85, 70, 55), floating.alpha, { "$it%" }) { v ->
+                    library.updateFloating { it.copy(alpha = v) }
+                }
+                SwitchRow("锁定位置", floating.locked, detail = "锁定后触摸穿透，不能拖动") { locked ->
+                    library.updateFloating { it.copy(locked = locked) }
+                }
+                SettingRow("回到默认位置", onClick = { library.updateFloating { it.copy(y = -1) } })
+            }
+        }
         item {
             Section("资料库") {
                 val context = LocalContext.current
@@ -70,41 +132,6 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
         }
         item {
             CacheSection(library)
-        }
-        item {
-            Section("播放") {
-                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
-                    library.updateSettings { it.copy(pauseOnSpeaker = v) }
-                }
-                SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
-                    library.updateSettings { it.copy(hiRes = v) }
-                }
-            }
-        }
-        item {
-            Section("外观与歌词") {
-                Choices("主题", ThemeMode.entries.toList(), settings.theme, { it.label }) { v ->
-                    library.updateSettings { it.copy(theme = v) }
-                }
-                Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
-                    library.updateSettings { it.copy(fontScale = v) }
-                }
-                PickRow(
-                    "歌词字号",
-                    listOf(18, 22, 28),
-                    settings.lyricSize,
-                    { if (it == 18) "小" else if (it == 22) "中" else "大" },
-                ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
-                SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
-                    library.updateSettings { it.copy(keepScreenOn = v) }
-                }
-                if (floating.enabled) {
-                    SwitchRow("锁定悬浮歌词", floating.locked, detail = "触摸穿透") { locked ->
-                        library.updateFloating { it.copy(locked = locked) }
-                    }
-                    SettingRow("悬浮歌词回到默认位置", onClick = { library.updateFloating { it.copy(y = -1) } })
-                }
-            }
         }
         item {
             CrashLogSection(
@@ -184,11 +211,6 @@ private fun CacheSection(library: LibraryViewModel) {
         }
     }
     Section("缓存") {
-        SwitchRow(
-            "预加载下一首",
-            libraryState.settings.preloadNext,
-            detail = "当前这首快播完时，先把下一首的开头下载好；听过的在线音频也会缓存",
-        ) { v -> library.updateSettings { it.copy(preloadNext = v) } }
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
         SettingRow(
             "图片与音频缓存",
