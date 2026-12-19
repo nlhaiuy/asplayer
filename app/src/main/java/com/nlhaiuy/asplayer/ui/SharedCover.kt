@@ -56,6 +56,20 @@ private val CARD_COVER_SHAPE = RoundedCornerShape(topStart = 12.dp, topEnd = 12.
 
 private enum class SharedPart { Bounds, Image, Title }
 
+/**
+ * 官方动态开关（SharedContentConfig.isEnabled）：修饰符常驻，只切是否参与匹配，
+ * 不再整段增删修饰符——增删会让两页所有卡片在选中切换帧同时注销/注册，卡 33-50ms。
+ */
+@Composable
+private fun SharedTransitionScope.sharedConfig(): SharedTransitionScope.SharedContentConfig {
+    val enabled = LocalSharedCoverEnabled.current
+    return androidx.compose.runtime.remember(enabled) {
+        object : SharedTransitionScope.SharedContentConfig {
+            override val SharedTransitionScope.SharedContentState.isEnabled: Boolean get() = enabled
+        }
+    }
+}
+
 private data class SharedKey(val work: String, val origin: String, val part: SharedPart)
 
 @Composable
@@ -82,7 +96,7 @@ private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current &&
 @Composable
 internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
     val shared = LocalSharedScope.current
-    if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
+    if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
     val fades = fades(detail)
     val enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None
@@ -90,7 +104,7 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     return with(shared) {
-        val state = rememberSharedContentState(key)
+        val state = rememberSharedContentState(key, config = sharedConfig())
         if (detail) {
             this@sharedContainer.sharedBounds(
                 sharedContentState = state,
@@ -117,14 +131,14 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
 @Composable
 internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val shared = LocalSharedScope.current
-    if (shared == null || work == null || !LocalSharedCoverEnabled.current) return this
+    if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
     val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
     return with(shared) {
         this@sharedTitle.sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
+            sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
             exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
@@ -138,7 +152,7 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
 internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val shape = if (detail) RoundedCornerShape(DETAIL_CORNER) else CARD_COVER_SHAPE
     val shared = LocalSharedScope.current
-    if (shared == null || work == null || !LocalSharedCoverEnabled.current) {
+    if (shared == null || work == null) {
         // 列表端由 Card 自己裁圆角
         Box(if (detail) modifier.clip(shape) else modifier, propagateMinConstraints = true) { content() }
         return
@@ -148,7 +162,7 @@ internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, con
     val transform = boundsTransform()
     val element = with(shared) {
         Modifier.sharedElement(
-            sharedContentState = rememberSharedContentState(key),
+            sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
             boundsTransform = transform,
             placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
