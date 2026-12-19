@@ -1167,7 +1167,15 @@ private fun PlaylistList(
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
-    val lists = state.playlists
+    // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
+    val lists = state.playlists?.sortedBy {
+        when (it.name) {
+            "__SYS_PLAYLIST_MARKED" -> 0
+            "__SYS_PLAYLIST_LIKED" -> 1
+            else -> 2
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     LaunchedEffect(listState) { onListRef(listState) }
     // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
@@ -1192,7 +1200,11 @@ private fun PlaylistList(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                     .combinedClickable(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
-                        onLongClick = { if (!list.system) menuFor = list },
+                        onLongClick = {
+                            if (list.system) {
+                                android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
+                            } else menuFor = list
+                        },
                     )
                     .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
