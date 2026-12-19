@@ -1436,8 +1436,8 @@ internal fun <T> ConnectedTabs(
 }
 
 /**
- * 右上角的账号按钮：点一下打开账号面板；按住往下拉，图标跟着手指走，
- * 拉到一定距离立刻切到下一个在线站点（不用等松手），新页面的图标从上方滑回原位。
+ * 右上角的账号按钮：点一下打开账号面板；按住往下拉切下一个在线站点、往上滑切上一个，
+ * 图标跟着手指走，拉到一定距离立刻切换（不用等松手），新页面的图标从对应方向滑回原位。
  * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
 internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, onClick: () -> Unit) =
@@ -1459,7 +1459,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
             }
             val offset by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = when {
-                    !entered -> -maxPx
+                    !entered -> online.switchEnterDir * maxPx
                     dragging -> dragged
                     else -> 0f
                 },
@@ -1478,13 +1478,16 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                         onDragCancel = { dragging = false },
                     ) { change, dy ->
                         change.consume()
-                        // 越拉越费劲：手指走得多，图标走得少
-                        val resist = 1f - (dragged / maxPx).coerceIn(0f, 1f) * 0.6f
-                        dragged = (dragged + dy * resist).coerceIn(0f, maxPx)
-                        if (!fired && dragged >= triggerPx) {
+                        // 越拉越费劲：手指走得多，图标走得少（上下对称）
+                        val resist = 1f - (kotlin.math.abs(dragged) / maxPx).coerceIn(0f, 1f) * 0.6f
+                        dragged = (dragged + dy * resist).coerceIn(-maxPx, maxPx)
+                        if (!fired && kotlin.math.abs(dragged) >= triggerPx) {
                             fired = true
                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                            navigator.showTop(online.switchToNextWebsite())
+                            navigator.showTop(
+                                if (dragged > 0) online.switchToNextWebsite()
+                                else online.switchToPreviousWebsite(),
+                            )
                         }
                     }
                 },
@@ -1493,7 +1496,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                 Box(
                     Modifier.graphicsLayer {
                         translationY = offset
-                        val pull = offset.coerceAtLeast(0f) / maxPx
+                        val pull = kotlin.math.abs(offset) / maxPx
                         alpha = 1f - pull * 0.4f
                         scaleX = 1f + pull * 0.2f
                         scaleY = scaleX

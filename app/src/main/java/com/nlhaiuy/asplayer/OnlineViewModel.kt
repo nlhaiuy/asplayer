@@ -203,6 +203,8 @@ class OnlineViewModel(
 
     /** 账号图标下拉切换站点后，新页面的账号图标要从上方滑入，接上手势的动画。 */
     var switchEnter = false
+    /** 切站后图标入场方向：-1 从上方滑下（下拉切下一个），+1 从下方滑上（上滑切上一个）。 */
+    var switchEnterDir = -1f
 
     /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
     var onlineWorkScroll: Pair<Int, Int> = 0 to 0
@@ -294,10 +296,16 @@ class OnlineViewModel(
     }
 
     /** 下拉账号图标只在在线站点之间换；切到下一个站点，返回目标站点，界面层据此 showOnline。 */
-    fun switchToNextWebsite(): String {
+    fun switchToNextWebsite(): String = switchWebsite(1)
+
+    fun switchToPreviousWebsite(): String = switchWebsite(-1)
+
+    private fun switchWebsite(step: Int): String {
         val sites = listOf("asmr", "jp", "a18", "jasmr")
-        val next = if (!state.online) state.site else sites[(sites.indexOf(state.site) + 1) % sites.size]
+        val next = if (!state.online) state.site
+            else sites[(sites.indexOf(state.site) + step).mod(sites.size)]
         switchEnter = true
+        switchEnterDir = if (step > 0) -1f else 1f
         selectSource(next)
         return next
     }
