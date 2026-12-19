@@ -25,8 +25,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1210,19 +1209,15 @@ private fun PlaylistList(
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .pointerInput(list.id) {
-                        detectTapGestures(
-                            onTap = { online.selectPlaylist(list); onOpen(list.id to list.label) },
-                            onLongPress = { offset ->
-                                if (list.system) {
-                                    android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    menuOffset = offset
-                                    menuFor = list
-                                }
-                            },
-                        )
-                    }
+                    .recordPressOffset { menuOffset = it }
+                    .combinedClickable(
+                        onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
+                        onLongClick = {
+                            if (list.system) {
+                                android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
+                            } else menuFor = list
+                        },
+                    )
                     .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

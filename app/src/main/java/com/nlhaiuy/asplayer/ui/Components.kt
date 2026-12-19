@@ -118,6 +118,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
@@ -1750,3 +1752,14 @@ internal fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier
         RetryButton(onRetry)
     }
 }
+
+/** 只记录按下位置、不消费事件：配合 combinedClickable 保留波纹/触感，长按菜单锚定按压点。 */
+internal fun Modifier.recordPressOffset(onDown: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                event.changes.firstOrNull { it.changedToDown() }?.let { onDown(it.position) }
+            }
+        }
+    }
