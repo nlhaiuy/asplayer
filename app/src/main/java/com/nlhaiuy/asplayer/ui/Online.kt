@@ -401,15 +401,16 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         onSearch = { toggleSearch() },
         drilled = !mode.isRoot,
         searchField = {
-            if (discover) SearchField(
-                text,
-                focus = text.isEmpty(),
-                hint = "标题、RJ 号、社团、声优、标签",
-                trailing = { IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") } },
-            ) { text = it }
+            if (discover) SearchField(text, focus = text.isEmpty(), hint = "标题、RJ 号、社团、声优、标签") { text = it }
         },
         searchArea = {
-            if (searching && discover) SearchAssist(online, text) { text = it }
+            // 标签收藏不放顶栏右端：与账号按钮同位置，模式切换交叉淡入会重影；放联想行右侧
+            if (searching && discover) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SearchAssist(online, text) { text = it } }
+                IconButton({ favSheet = true }, Modifier.padding(end = 8.dp)) {
+                    Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏")
+                }
+            }
         },
         tiles = TILES.map { source ->
             PartitionTile(
