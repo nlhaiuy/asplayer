@@ -620,6 +620,7 @@ internal fun Header(
     collapse: CollapsingHeaderState? = null,
     // 搜索模式（照 Sona 顶栏变身）：标题行原地变成返回箭头+无框输入框，不再在标题下展开带框搜索框
     search: (@Composable RowScope.() -> Unit)? = null,
+    searching: Boolean = search != null,
     onCloseSearch: (() -> Unit)? = null,
     below: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -627,7 +628,7 @@ internal fun Header(
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             // 顶栏模式切换照 Sona：旧栏淡出缩到 0.92、新栏从 0.92 放大淡入，180ms 交叉
             androidx.compose.animation.AnimatedContent(
-                targetState = search != null,
+                targetState = searching,
                 transitionSpec = {
                     val spec = androidx.compose.animation.core.tween<Float>(durationMillis = 180)
                     (androidx.compose.animation.fadeIn(spec) +
@@ -645,11 +646,11 @@ internal fun Header(
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (searchingMode && search != null) {
+                    if (searchingMode) {
                         IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "关闭搜索")
                         }
-                        search()
+                        search?.invoke(this)
                     } else {
                         if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")

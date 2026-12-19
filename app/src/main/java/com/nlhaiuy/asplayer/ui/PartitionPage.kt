@@ -86,7 +86,8 @@ internal fun PartitionPage(
                 sourceLabel(partitionKey),
                 sources = online,
                 navigator = navigator,
-                search = if (searching) searchField else null,
+                search = searchField,
+                searching = searching,
                 onCloseSearch = onSearch,
                 actions = {
                     HeaderActions(
