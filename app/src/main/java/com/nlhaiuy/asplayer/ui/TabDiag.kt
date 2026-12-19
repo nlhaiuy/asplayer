@@ -170,12 +170,14 @@ internal fun TabDiagHud(
             lastPage = page
         }
     }
+    // Popup 悬浮绘制：不参与布局（不撑高页签行），也不被头部容器裁剪
+    androidx.compose.ui.window.Popup(
+        alignment = androidx.compose.ui.Alignment.TopStart,
+        offset = androidx.compose.ui.unit.IntOffset(24, 132),
+        properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+    ) {
     Box(
-        // 零尺寸布局：不撑高页签行（撑高会把胶囊/页签顶变形），只向下偏移绘制
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            layout(0, 0) { placeable.place(0, 44.dp.roundToPx()) }
-        }.zIndex(10f)
+        Modifier
             .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
             .clickable {
                 TabDiagMode.mode = (TabDiagMode.mode + 1) % TabDiagMode.names.size
@@ -188,5 +190,6 @@ internal fun TabDiagHud(
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.inverseOnSurface,
         )
+    }
     }
 }
