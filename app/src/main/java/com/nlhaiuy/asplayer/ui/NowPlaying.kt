@@ -187,7 +187,7 @@ private val PressedCornerRadius = 8.dp      // SonaComponentStyle.PressedCornerR
  * （Keyline 24、栏钮 44/图标 22、封面 min(宽-48, 高-32) 圆角 20、标题 titleLarge
  * SemiBold 单行、歌词预览槽位固定 40.5、进度条高 48 轨 4 拇指 4x20、主控制播放
  * 72/跳曲 56/两端 44、底部栏高 44），保证精确对齐，不靠截图目测。用户定制（两版
- * 一致）：标题行右侧只留更多（无曲目收藏，不放爱心；悬浮歌词开关移入更多菜单）；
+ * 一致）：标题行右侧只留更多（无曲目收藏，不放爱心；悬浮歌词开关在设置与通知栏）；
  * 底部栏左端定时、右端依次 AB/播放列表（歌词钮去掉，入口留点封面/点歌词预览行）；
  * 主控制行两端原随机/循环位放快退 5 秒/快进 30 秒，随机/循环移入更多菜单；
  * 定时图标月亮、AB 加粗文字。歌词以覆盖层 sheet 打开（播放器留在下层），
@@ -613,7 +613,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             )
         }
         Spacer(Modifier.width(12.dp))
-        // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多，悬浮歌词开关在更多菜单里
+        // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多
         BarButton(Icons.Rounded.MoreVert, "更多", content, onClick = onMore)
     }
 }
