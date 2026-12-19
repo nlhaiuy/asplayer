@@ -418,58 +418,52 @@ internal fun SonaTabs(
                     .background(TabTokens.selectedContainer, TabTokens.shape),
             )
         }
-        // 标准按钮组（同快捷卡片）：customItem + weight + animateWidth，按住变宽、相邻让位。
-        // 胶囊仍按实测文字边界在后面跟手滑动，按钮底透明、无涟漪，变宽即点击反馈。
-        val sources = remember(labels.size) { List(labels.size) { MutableInteractionSource() } }
-        ButtonGroup(
-            overflowIndicator = {},
-            modifier = Modifier.fillMaxWidth().height(TabTokens.rowHeight),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        androidx.compose.material3.PrimaryTabRow(
+            selectedTabIndex = selected,
+            containerColor = Color.Transparent,
+            divider = {},
+            indicator = {},
         ) {
             labels.forEachIndexed { index, label ->
-                customItem(
-                    buttonGroupContent = {
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight().animateWidth(sources[index]),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier
-                                    .height(TabTokens.height)
-                                    .clip(TabTokens.shape)
-                                    .selectable(
-                                        selected = index == selected,
-                                        interactionSource = sources[index],
-                                        indication = null,
-                                        role = Role.Tab,
-                                    ) {
-                                        diagClicks[0]++
-                                        if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
-                                        else scope.launch { pagerState.animateScrollToPage(index) }
-                                    }
-                                    .padding(horizontal = TabTokens.horizontalPadding),
-                                contentAlignment = Alignment.Center,
+                // 不用 Tab 本体：它的 indication 状态层按整格页签 bounds 画矩形，
+                // 选中时胶囊外套一圈方形底。改官方 selectable + indication 接口：
+                // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
+                // 无涟漪（indication = null），胶囊滑动本身即点击反馈。
+                Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .height(TabTokens.height)
+                            .clip(TabTokens.shape)
+                            .selectable(
+                                selected = index == selected,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab,
                             ) {
-                                Text(
-                                    label,
-                                    maxLines = 1,
-                                    style = TabTokens.labelStyle,
-                                    color = if (index == selected) TabTokens.selectedContent
-                                        else TabTokens.unselectedContent,
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
-                                        val entry = center to coords.size.width.toFloat()
-                                        if (index < bounds.size && bounds[index] != entry) {
-                                            diagBounds[0]++
-                                            bounds = bounds.toMutableList().also { it[index] = entry }
-                                        }
-                                    },
-                                )
+                                diagClicks[0]++
+                                if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
+                                else scope.launch { pagerState.animateScrollToPage(index) }
                             }
-                        }
-                    },
-                    menuContent = {},
-                )
+                            .padding(horizontal = TabTokens.horizontalPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            maxLines = 1,
+                            style = TabTokens.labelStyle,
+                            color = if (index == selected) TabTokens.selectedContent
+                                else TabTokens.unselectedContent,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val center = coords.positionInRoot().x - rowOriginX + coords.size.width / 2f
+                                val entry = center to coords.size.width.toFloat()
+                                if (index < bounds.size && bounds[index] != entry) {
+                                    diagBounds[0]++
+                                    bounds = bounds.toMutableList().also { it[index] = entry }
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         if (LocalTabHudEnabled.current) TabDiagHud(
