@@ -549,12 +549,21 @@ internal fun rememberSyncedPagerState(
         initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
         pageCount = { pageCount },
     )
-    val page = pagerState.currentPage
-    // 只在页真的变化时回调：启用切换/外部改选中不算滑动，避免旧页覆盖外部状态
-    var previousPage by remember { mutableIntStateOf(page) }
-    LaunchedEffect(page, enabled, selectedIndex) {
-        if (enabled && page != previousPage && page != selectedIndex) onPageSelected(page)
-        previousPage = page
+    // 页真的变化且停稳后才回调外部状态：动画中途回调会触发整屏状态更新+新页装载，
+    // 正好卡在色块移动的那一帧（诊断实测单帧 33-75ms、色块跳 56-197px）。
+    // 每页数据独立预组合，延迟同步不影响页面内容，只影响外部选中记录的时机。
+    var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
+    val selectedNow by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
+    val enabledNow by androidx.compose.runtime.rememberUpdatedState(enabled)
+    LaunchedEffect(pagerState) {
+        androidx.compose.runtime.snapshotFlow {
+            if (pagerState.isScrollInProgress) null else pagerState.currentPage
+        }.collect { settled ->
+            if (settled != null) {
+                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelected(settled)
+                previousPage = settled
+            }
+        }
     }
     LaunchedEffect(selectedIndex, enabled) {
         pagerSyncTarget(selectedIndex, pagerState.currentPage, pageCount, pagerState.isScrollInProgress, enabled)
