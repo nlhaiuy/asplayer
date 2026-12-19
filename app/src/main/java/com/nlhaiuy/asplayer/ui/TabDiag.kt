@@ -38,6 +38,7 @@ internal fun TabDiagHud(
     labels: List<String>,
     pagerState: androidx.compose.foundation.pager.PagerState,
     capsuleCenterPx: Float?,
+    capsuleWidthPx: Float?,
     recompositions: Int,
     boundsUpdates: Int,
     clickCount: Int,
@@ -54,6 +55,9 @@ internal fun TabDiagHud(
         var over33 = 0
         var lastPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
         var maxStep = 0f
+        var lastCapsule = capsuleCenterPx ?: 0f
+        var maxCapsuleStep = 0f
+        var capsuleTravel = 0f
         var selectedSwitches = 0
         var lastSelected = pagerState.currentPage
         var startRecomp = 0
@@ -71,6 +75,7 @@ internal fun TabDiagHud(
                 lastFrame = now
                 frames = 0; sumMs = 0.0; maxMs = 0.0; over16 = 0; over33 = 0
                 maxStep = 0f; selectedSwitches = 0; lastSelected = pagerState.currentPage
+                lastCapsule = capsuleCenterPx ?: 0f; maxCapsuleStep = 0f; capsuleTravel = 0f
                 startRecomp = recompositions; startBounds = boundsUpdates; startClicks = clickCount
                 trace.clear()
                 idleSince = 0L
@@ -87,16 +92,22 @@ internal fun TabDiagHud(
                 frames++
                 val step = kotlin.math.abs(page - lastPage)
                 if (step > maxStep) maxStep = step
+                val capsule = capsuleCenterPx ?: lastCapsule
+                val capsuleStep = kotlin.math.abs(capsule - lastCapsule)
+                if (capsuleStep > maxCapsuleStep) maxCapsuleStep = capsuleStep
+                capsuleTravel += capsuleStep
+                lastCapsule = capsule
                 if (pagerState.currentPage != lastSelected) {
                     selectedSwitches++
                     lastSelected = pagerState.currentPage
                 }
-                if (frames % 6 == 0) {
-                    trace.append(
-                        "${(now - startNanos) / 1_000_000}ms 页${"%.2f".format(page)} " +
-                            "选${pagerState.currentPage} 胶囊${capsuleCenterPx?.roundToInt() ?: -1}px; ",
-                    )
-                }
+                // 色块逐帧记录：中心/宽/左边缘，残影看它有没有跳变或停滞后猛追
+                trace.append(
+                    "${(now - startNanos) / 1_000_000}ms 帧${"%.1f".format(frameMs)} 页${"%.3f".format(page)} " +
+                        "选${pagerState.currentPage} 色块中心${capsuleCenterPx?.roundToInt() ?: -1} " +
+                        "宽${capsuleWidthPx?.roundToInt() ?: -1} " +
+                        "左${((capsuleCenterPx ?: 0f) - (capsuleWidthPx ?: 0f) / 2).roundToInt()}; ",
+                )
                 if (!active) {
                     if (idleSince == 0L) idleSince = now
                     if (now - idleSince > 300_000_000L) {
@@ -107,6 +118,7 @@ internal fun TabDiagHud(
                             "时长 ${durationMs}ms 帧 $frames 平均 ${"%.1f".format(avg)}ms 最大 ${"%.1f".format(maxMs)}ms\n" +
                             "超16.7ms $over16 帧 超33.4ms $over33 帧 最大单帧页位移 ${"%.3f".format(maxStep)}\n" +
                             "选中切换 $selectedSwitches 次 点击 ${clickCount - startClicks} 次\n" +
+                            "色块行程 ${capsuleTravel.roundToInt()}px 最大单帧位移 ${maxCapsuleStep.roundToInt()}px\n" +
                             "页签行重组 ${recompositions - startRecomp} 次 边界更新 ${boundsUpdates - startBounds} 次"
                         report = summary
                         DebugLog.log("tabs") { "$summary\n轨迹 $trace" }

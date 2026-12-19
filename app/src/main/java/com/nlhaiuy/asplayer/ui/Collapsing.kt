@@ -467,7 +467,7 @@ internal fun SonaTabs(
             }
         }
         if (LocalTabHudEnabled.current) TabDiagHud(
-            labels, pagerState, geometry?.first, diagRecomp[0], diagBounds[0], diagClicks[0],
+            labels, pagerState, geometry?.first, geometry?.second, diagRecomp[0], diagBounds[0], diagClicks[0],
         )
     }
 }
