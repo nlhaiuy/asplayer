@@ -51,16 +51,16 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
         }
         item {
             Section("播放") {
-                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "没连接耳机或蓝牙时不播放，并提示") { v ->
+                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "未连接耳机时暂停并提示") { v ->
                     library.updateSettings { it.copy(pauseOnSpeaker = v) }
                 }
-                SwitchRow("高解析度 PCM 输出", settings.hiRes, detail = "24/32 bit 以浮点送出；杂音或无声时请关闭") { v ->
+                SwitchRow("高解析度输出", settings.hiRes, detail = "杂音或无声时关闭") { v ->
                     library.updateSettings { it.copy(hiRes = v) }
                 }
                 SwitchRow(
                     "预加载下一首",
                     settings.preloadNext,
-                    detail = "当前这首快播完时，先把下一首的开头下载好；听过的在线音频也会缓存",
+                    detail = "提前下载下一首的开头",
                 ) { v -> library.updateSettings { it.copy(preloadNext = v) } }
             }
         }
@@ -72,14 +72,14 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                     settings.lyricSize,
                     { if (it == 18) "小" else if (it == 22) "中" else "大" },
                 ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
-                SwitchRow("看歌词时屏幕常亮", settings.keepScreenOn) { v ->
+                SwitchRow("屏幕常亮", settings.keepScreenOn) { v ->
                     library.updateSettings { it.copy(keepScreenOn = v) }
                 }
             }
         }
         item {
             Section("悬浮歌词") {
-                SwitchRow("显示悬浮歌词", floating.enabled, detail = "播放时在其他应用上层显示当前歌词") { v ->
+                SwitchRow("显示", floating.enabled, detail = "在其他应用上层显示歌词") { v ->
                     toggleFloating(v)
                 }
                 PickRow("字号", listOf(14, 16, 18, 20, 22, 24, 28), floating.textSize, { "$it" }) { v ->
@@ -94,10 +94,10 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 PickRow("不透明度", listOf(100, 85, 70, 55), floating.alpha, { "$it%" }) { v ->
                     library.updateFloating { it.copy(alpha = v) }
                 }
-                SwitchRow("锁定位置", floating.locked, detail = "锁定后触摸穿透，不能拖动") { locked ->
+                SwitchRow("锁定位置", floating.locked, detail = "触摸穿透") { locked ->
                     library.updateFloating { it.copy(locked = locked) }
                 }
-                SettingRow("回到默认位置", onClick = { library.updateFloating { it.copy(y = -1) } })
+                SettingRow("重置位置", onClick = { library.updateFloating { it.copy(y = -1) } })
             }
         }
         item {
@@ -105,7 +105,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 val context = LocalContext.current
                 val access = rememberStorageAccess(library, playback)
                 if (!access.granted && libraryState.roots.any(Storage::isPath)) {
-                    SettingRow("未获得文件访问权限", detail = "授权后才能扫描和播放已添加的文件夹") {
+                    SettingRow("文件访问权限", detail = "未授权，无法扫描文件夹") {
                         TextButton(access.request, ButtonDefaults.shapes()) { Text("授权") }
                     }
                 }
@@ -141,7 +141,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 { v -> library.updateSettings { it.copy(swipeHud = v) } },
             )
         }
-        item { Section("软件更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
+        item { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
     }
 }
 
@@ -155,12 +155,12 @@ private fun FilterWordsRows(online: OnlineViewModel) {
     fun count(text: String) = com.nlhaiuy.asplayer.core.SearchSyntax.tokens(text).size
     SettingRow(
         "黑名单",
-        detail = if (count(block) == 0) "未设置；长按作品页里的标签、声优、社团也能屏蔽" else "${count(block)} 条",
+        detail = if (count(block) == 0) "未设置" else "${count(block)} 条",
         onClick = { editing = true },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     SettingRow(
         "白名单",
-        detail = if (count(allow) == 0) "未设置；命中白名单的作品不受黑名单影响" else "${count(allow)} 条",
+        detail = if (count(allow) == 0) "未设置" else "${count(allow)} 条",
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     val isBlock = editing ?: return
@@ -178,10 +178,10 @@ private fun FilterWordsRows(online: OnlineViewModel) {
                     placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
                 )
                 Text(
-                    "多个条目用空格分隔，写法与搜索相同：\$tag:\$、\$va:\$、\$circle:\$ 分别按标签、声优、社团匹配，普通关键词匹配标题、编号、社团、声优和标签。" +
-                        (if (isBlock) "命中黑名单的作品不出现在各在线站点的发现和搜索列表里（自己收藏、看过的不受影响）。"
-                        else "命中白名单的作品一律保留，比如黑名单里有 \$tag:A\$，白名单里有 \$tag:B\$，同时带 A、B 的作品仍会显示。") +
-                        "\n黑白名单会同步到登录的 ${com.nlhaiuy.asplayer.core.PartitionNames.ASMR} 账号。",
+                    "空格分隔，写法同搜索：\$tag:\$ 标签、\$va:\$ 声优、\$circle:\$ 社团，普通词匹配标题等。" +
+                        (if (isBlock) "命中的作品不出现在发现和搜索里（收藏、看过的不受影响）。"
+                        else "命中的作品一律保留，不受黑名单影响。") +
+                        "\n会同步到 ${com.nlhaiuy.asplayer.core.PartitionNames.ASMR} 账号。",
                     Modifier.padding(top = 8.dp),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,7 +213,7 @@ private fun CacheSection(library: LibraryViewModel) {
     Section("缓存") {
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
         SettingRow(
-            "图片与音频缓存",
+            "缓存大小",
             detail = sizes?.let { "图片 ${fmt(it.first)} · 音频 ${fmt(it.second)}" } ?: "计算中…",
         ) {
             TextButton({

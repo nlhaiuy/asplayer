@@ -47,14 +47,14 @@ internal fun CrashLogSection(
     Section("诊断") {
         SettingRow(
             "崩溃日志",
-            detail = if (logs.isEmpty()) "暂无崩溃记录" else "最近 ${logs.size} 次，点开查看",
+            detail = if (logs.isEmpty()) "暂无" else "最近 ${logs.size} 次",
             onClick = { showList = true },
         )
         DebugLogRows(debugEnabled, onDebugEnabledChange)
         SwitchRow(
             "上滑测试工具",
             hudEnabled,
-            detail = "列表左下角显示总位移、橡皮筋与行程读数",
+            detail = "显示滑动位移读数",
         ) { v -> onHudEnabledChange(v) }
     }
 
@@ -179,7 +179,7 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     SwitchRow(
         "调试日志",
         enabled,
-        detail = "记录导航与网络事件，排查完请关闭",
+        detail = "排查问题时开启",
     ) { v ->
         onEnabledChange(v)
         tick++
@@ -188,7 +188,7 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
         "查看调试日志",
         detail = remember(tick, show) {
             val size = DebugLog.sizeBytes()
-            if (size == 0L) "暂无记录" else "约 ${size / 1024} KB，点开查看"
+            if (size == 0L) "暂无" else "约 ${size / 1024} KB"
         },
         onClick = { show = true },
     )

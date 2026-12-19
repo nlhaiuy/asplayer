@@ -35,7 +35,7 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
         }
     }
     if (!updates.allGranted) {
-        SettingRow("悬浮窗、通知、安装、后台、文件权限") {
+        SettingRow("应用权限") {
             if (updates.shizuku == ShizukuState.READY) {
                 RowButton(updates.grantResult?.takeIf { it != "已授权" } ?: "一键授权", updates::grantPermissions)
             } else {

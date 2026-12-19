@@ -48,7 +48,7 @@ enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"
 
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
 enum class FontScale(val label: String, val factor: Float) {
-    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f), XLARGE("特大", 1.3f)
+    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f)
 }
 
 data class Settings(
@@ -158,7 +158,7 @@ class Store(context: Context) {
             }
             return Settings(
                 theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0)) { d.theme },
-                fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1)) { d.fontScale },
+                fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1).coerceAtMost(FontScale.entries.lastIndex)) { d.fontScale },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
                 resume = d.resume,
                 rewindSeconds = d.rewindSeconds,
