@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
@@ -624,30 +625,49 @@ internal fun Header(
 ) {
     Surface {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().height(64.dp).padding(start = if (onBack != null || search != null) 8.dp else if (sources != null) 12.dp else 24.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (search != null) {
-                    IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "关闭搜索")
+            // 顶栏模式切换照 Sona：旧栏淡出缩到 0.92、新栏从 0.92 放大淡入，180ms 交叉
+            androidx.compose.animation.AnimatedContent(
+                targetState = search != null,
+                transitionSpec = {
+                    val spec = androidx.compose.animation.core.tween<Float>(durationMillis = 180)
+                    (androidx.compose.animation.fadeIn(spec) +
+                        androidx.compose.animation.scaleIn(spec, initialScale = 0.92f)) togetherWith
+                        (androidx.compose.animation.fadeOut(spec) +
+                            androidx.compose.animation.scaleOut(spec, targetScale = 0.92f)) using
+                        androidx.compose.animation.SizeTransform(clip = false)
+                },
+                label = "headerSearchMode",
+            ) { searchingMode ->
+                Row(
+                    Modifier.fillMaxWidth().height(64.dp).padding(
+                        start = if (onBack != null || searchingMode) 8.dp else if (sources != null) 12.dp else 24.dp,
+                        end = 8.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (searchingMode && search != null) {
+                        IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "关闭搜索")
+                        }
+                        search()
+                    } else {
+                        if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                        }
+                        if (sources == null) {
+                            Text(
+                                title,
+                                Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
+                                style = titleStyle ?: MaterialTheme.typography.headlineSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            SourceTitle(title, sources, navigator!!, Modifier.weight(1f))
+                        }
+                        actions()
                     }
-                    search()
-                } else if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
-                if (search != null) {
-                    // 搜索模式不显示标题与右侧按钮组
-                } else if (sources == null) {
-                    Text(
-                        title,
-                        Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
-                        style = titleStyle ?: MaterialTheme.typography.headlineSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                } else {
-                    SourceTitle(title, sources, navigator!!, Modifier.weight(1f))
                 }
-                if (search == null) actions()
             }
             Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
         }
