@@ -430,13 +430,20 @@ internal fun SonaTabs(
                 // 点击区就是与胶囊同尺寸（文字宽+32dp、高 32dp）的横向胶囊，
                 // 无涟漪（indication = null），胶囊滑动本身即点击反馈。
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val scale by androidx.compose.animation.core.animateFloatAsState(
+                        if (pressed) 0.92f else 1f,
+                        label = "tabPressScale",
+                    )
                     Box(
                         Modifier
                             .height(TabTokens.height)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .clip(TabTokens.shape)
                             .selectable(
                                 selected = index == selected,
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = source,
                                 indication = null,
                                 role = Role.Tab,
                             ) {
