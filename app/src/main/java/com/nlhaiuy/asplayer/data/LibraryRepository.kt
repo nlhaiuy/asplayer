@@ -99,12 +99,17 @@ class LibraryRepository(
     private val _lastTrack = MutableStateFlow(store.lastTrack)
     val lastTrack: StateFlow<String?> = _lastTrack.asStateFlow()
 
+    /** 每部作品自己的上次曲目（作品 key → 曲目 uri），继续收听按它选曲。 */
+    private val _workLastTracks = MutableStateFlow(store.workLastTracks())
+    val workLastTracks: StateFlow<Map<String, String>> = _workLastTracks.asStateFlow()
+
     /** 换曲、回前台时刷新已听、最近播放、进度与上次曲目。 */
     fun refreshProgress() {
         _finished.value = store.finishedSet()
         _playedAt.value = store.playedTimes()
         _positions.value = store.positions()
         _lastTrack.value = store.lastTrack
+        _workLastTracks.value = store.workLastTracks()
     }
 
     /** 清历史：最近播放、进度、已听一并清，界面状态当场归零。 */
@@ -113,6 +118,7 @@ class LibraryRepository(
         _playedAt.value = emptyMap()
         _positions.value = emptyMap()
         _finished.value = emptySet()
+        _workLastTracks.value = emptyMap()
     }
 
     /** 收藏的本地作品 key。 */
@@ -245,6 +251,10 @@ class LibraryRepository(
             !(it.startsWith("file:") || it.startsWith("content:")) || it in validUris
         }.toSet()
         _playedAt.value = _playedAt.value.filterKeys { it in validWorkKeys }
+        _workLastTracks.value = _workLastTracks.value.filter { (workKey, uri) ->
+            workKey in validWorkKeys &&
+                (!(uri.startsWith("file:") || uri.startsWith("content:")) || uri in validUris)
+        }
     }
 
     /** 扫描根目录；须在后台线程调用。 */

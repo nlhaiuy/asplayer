@@ -92,6 +92,8 @@ data class LibraryUiState(
     val playedAt: Map<String, Long> = emptyMap(),
     val positions: Map<String, Long> = emptyMap(),
     val lastTrack: String? = null,
+    /** 每部作品自己的上次曲目（作品 key → 曲目 uri）。 */
+    val workLastTracks: Map<String, String> = emptyMap(),
     /** 收藏的本地作品 key。 */
     val localFavorites: Set<String> = emptySet(),
     /** 分区根小分区：all 全部 / favorites 收藏 / history 历史，页内状态不进导航栈。 */
@@ -124,6 +126,7 @@ class LibraryViewModel(
             playedAt = library.playedAt.value,
             positions = library.positions.value,
             lastTrack = library.lastTrack.value,
+            workLastTracks = library.workLastTracks.value,
             localFavorites = library.localFavorites.value,
         )
     )
@@ -160,6 +163,7 @@ class LibraryViewModel(
         viewModelScope.launch { library.playedAt.collect { v -> update { it.copy(playedAt = v) } } }
         viewModelScope.launch { library.positions.collect { v -> update { it.copy(positions = v) } } }
         viewModelScope.launch { library.lastTrack.collect { v -> update { it.copy(lastTrack = v) } } }
+        viewModelScope.launch { library.workLastTracks.collect { v -> update { it.copy(workLastTracks = v) } } }
         viewModelScope.launch { library.localFavorites.collect { v -> update { it.copy(localFavorites = v) } } }
         viewModelScope.launch {
             var previous: Settings? = null

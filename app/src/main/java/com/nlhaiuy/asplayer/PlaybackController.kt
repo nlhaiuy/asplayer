@@ -173,6 +173,9 @@ class PlaybackController(
     }
 
     private fun onTrackChanged(track: Track?) {
+        // 本地曲目一到当前位就记为该作品的上次曲目（暂停切歌/队列恢复也算），继续收听据此选曲
+        track?.let { library.snapshot.value.byUri[it.uri] }
+            ?.let { store.saveWorkLastTrack(it.workKey, it.uri) }
         onTrackChangedExtra()
         _uiState.update { it.copy(header = null) }
         if (track == null) return

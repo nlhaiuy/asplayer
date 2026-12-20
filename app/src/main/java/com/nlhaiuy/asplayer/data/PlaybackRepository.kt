@@ -191,14 +191,22 @@ class PlaybackRepository(
 
     fun shufflePlay(list: List<Track>) = controller.shufflePlay(list)
 
-    /** 继续收听本地作品：从上次听的那首接着放，无记录才回退有进度/未听完的第一首。 */
+    /**
+     * 继续收听本地作品：按该作品自己的上次曲目记录选曲（多文件夹时定版本），
+     * 无记录才以全局上次曲目（在组内时）为种子，再回退有进度/未听完的第一首。
+     * 记录所在版本全听完则从该版本第一首重播（进度归零起播）。
+     */
     fun resumeWork(item: WorkItem) {
         val list = item.work.tracks
-        val index = Resume.resumeIndex(list.map { it.uri }, store.lastTrack, store::position, store.finishedSet())
+        val finished = store.finishedSet()
+        val index = Resume.resumeIndex(
+            list, store.workLastTrack(item.key) ?: store.lastTrack, store::position, finished,
+        )
         if (index < 0) return
         // 只排当前版本目录，避免 mp3 / wav 两版接连播放
         val folder = list.filter { it.folderPath == list[index].folderPath }
-        play(folder, folder.indexOf(list[index]))
+        val replay = folder.all { it.uri in finished }
+        play(folder, folder.indexOf(list[index]), if (replay) 0L else null)
     }
 
     fun playOnline(work: OnlineWork?, group: OnlineGroup, index: Int) {

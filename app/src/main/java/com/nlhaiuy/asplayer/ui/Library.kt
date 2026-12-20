@@ -243,12 +243,12 @@ fun LibraryScreen(
                 val shown = remember(works, query, sort, state.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, state.playedAt)
                 }
-                // 继续收听实时取数：听完/清历史/新播放后当场更新；只在全部小分区显示，
-                // 全部听完的作品不再入选。行高固定，内容变化只换卡片不改变下方网格位置。
-                val recent = remember(allWorks, shelf, state.playedAt, state.finished) {
+                // 继续收听实时取数：清历史/新播放后当场更新；只在全部小分区显示。
+                // 听完的作品保留（点击重播），入选只看最近播放。行高固定，内容变化不改变下方网格位置。
+                val recent = remember(allWorks, shelf, state.playedAt) {
                     if (shelf != "all") emptyList()
                     else allWorks
-                        .filter { it.key in state.playedAt && !com.nlhaiuy.asplayer.core.Resume.workFinished(it.work.tracks, state.finished) }
+                        .filter { it.key in state.playedAt }
                         .sortedByDescending { state.playedAt[it.key] }
                         .take(10)
                 }
@@ -263,6 +263,7 @@ fun LibraryScreen(
                                 positions = state.positions,
                                 finished = state.finished,
                                 lastTrack = state.lastTrack,
+                                workLastTracks = state.workLastTracks,
                                 playingUri = playbackState.playerState.track?.uri,
                                 playing = playbackState.playerState.playing,
                                 empty = {
@@ -455,6 +456,7 @@ private fun WorkGrid(
     positions: Map<String, Long> = emptyMap(),
     finished: Set<String> = emptySet(),
     lastTrack: String? = null,
+    workLastTracks: Map<String, String> = emptyMap(),
     playingUri: String? = null,
     playing: Boolean = false,
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
@@ -486,8 +488,11 @@ private fun WorkGrid(
                             ) {
                                 items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
                                     val tracks = item.work.tracks
+                                    // 按该作品自己的记录选曲（无记录时全局上次曲目在组内才作种子），
+                                    // 与点击 resumeWork 同一落点，进度条/曲目名与实际续播一致
                                     val resumeIndex = com.nlhaiuy.asplayer.core.Resume.resumeIndex(
-                                        tracks.map { it.uri }, lastTrack, { positions[it] ?: 0L }, finished,
+                                        tracks, workLastTracks[item.key] ?: lastTrack,
+                                        { positions[it] ?: 0L }, finished,
                                     )
                                     val resumeTrack = tracks.getOrNull(resumeIndex)
                                     val fraction = com.nlhaiuy.asplayer.core.Resume.progressFraction(

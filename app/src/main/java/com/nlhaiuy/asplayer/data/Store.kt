@@ -266,11 +266,22 @@ class Store(context: Context) {
     fun markPlayed(workKey: String) = played.edit { it[longPreferencesKey(workKey)] = System.currentTimeMillis(); }
     fun playedTimes(): Map<String, Long> = played.all.mapValues { (it.value as? Long) ?: 0L }
 
-    /** 清历史：最近播放、进度、已听一并清。 */
+    /** 每部作品自己的上次曲目（作品 key → 曲目 uri）：多文件夹作品靠它定续播版本，不与全局上次曲目串扰。 */
+    fun workLastTrack(workKey: String): String? = prefs.getString("workLast:$workKey", null)
+    fun workLastTracks(): Map<String, String> = prefs.all.entries
+        .filter { it.key.startsWith("workLast:") }
+        .mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("workLast:") to it } }
+        .toMap()
+    fun saveWorkLastTrack(workKey: String, uri: String) =
+        edit { it[stringPreferencesKey("workLast:$workKey")] = uri; }
+
+    /** 清历史：最近播放、进度、已听、每部作品的上次曲目一并清。 */
     fun clearHistory() {
         played.edit { it.clear() }
         positions.edit { it.clear() }
         finished.edit { it.clear() }
+        edit { prefs -> prefs.asMap().keys.filter { it.name.startsWith("workLast:") }
+            .forEach { prefs.remove(stringPreferencesKey(it.name)) } }
     }
 
     /**
@@ -283,6 +294,13 @@ class Store(context: Context) {
         positions.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(longPreferencesKey(it)) } }
         finished.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(booleanPreferencesKey(it)) } }
         played.edit { prefs -> prefs.asMap().keys.map { it.name }.filter { it !in validWorkKeys }.forEach { prefs.remove(longPreferencesKey(it)) } }
+        edit { prefs ->
+            prefs.asMap().entries.filter { (key, value) ->
+                key.name.startsWith("workLast:") &&
+                    (key.name.removePrefix("workLast:") !in validWorkKeys ||
+                        (value as? String)?.let(::staleLocal) == true)
+            }.forEach { prefs.remove(stringPreferencesKey(it.key.name)) }
+        }
     }
 
     fun lyricOffset(uri: String): Long = prefs.getLong("offset:$uri", 0L)
@@ -308,6 +326,7 @@ class Store(context: Context) {
         }
         queue = queue.map { moved[it] ?: it }
         lastTrack = lastTrack?.let { moved[it] ?: it }
+        workLastTracks().forEach { (workKey, uri) -> moved[uri]?.let { saveWorkLastTrack(workKey, it) } }
     }
 
     /** 文件夹选择器上次停留的位置。 */

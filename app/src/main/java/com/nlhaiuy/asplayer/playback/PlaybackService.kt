@@ -372,7 +372,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun markPlayed(uri: String) {
-        container.library.find(uri)?.let { store.markPlayed(it.workKey) }
+        // 只记本地曲目：最近播放与该作品的上次曲目一并更新，在线曲目不污染本地记录
+        container.library.snapshot.value.byUri[uri]?.let {
+            store.markPlayed(it.workKey)
+            store.saveWorkLastTrack(it.workKey, uri)
+        }
     }
 
     private fun finish(uri: String) {
