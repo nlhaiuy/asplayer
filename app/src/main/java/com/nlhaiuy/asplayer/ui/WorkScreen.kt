@@ -525,7 +525,6 @@ internal fun SeriesSection(
                                 }
                             }
                             }
-                            }
                         }
                     }
                     DropdownMenu(menu, { menu = false }) {
