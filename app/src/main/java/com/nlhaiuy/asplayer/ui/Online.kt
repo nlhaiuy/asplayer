@@ -19,7 +19,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
@@ -1121,7 +1121,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                 }
             }
             val inList = marks.lists.any { !it.first.system && it.second }
-            ActionPill(if (inList) Icons.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd, "加入列表", inList) { lists = true }
+            ActionPill(if (inList) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd, "加入列表", inList) { lists = true }
         }
     }
     if (account) AccountSheet(online, "asmr") { account = false }
