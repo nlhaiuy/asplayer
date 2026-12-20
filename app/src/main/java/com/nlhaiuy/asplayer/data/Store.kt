@@ -74,6 +74,8 @@ data class Settings(
     val debugLog: Boolean = false,
     /** 上滑测试工具开关（诊断用，默认关）：开启后列表左下角显示位移读数。 */
     val swipeHud: Boolean = false,
+    /** 弹窗收起输入法消融策略（诊断用）：0 当前 1 不处理 2 只收键盘 3 只清焦点 4 窗口隐藏模式 5 系统级收键盘。 */
+    val imeDismissMode: Int = 0,
     /** 页签诊断工具开关（诊断用，默认关）：开启后页签行下方显示帧/轨迹读数。 */
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
@@ -174,6 +176,7 @@ class Store(context: Context) {
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
                 swipeHud = prefs.getBoolean("swipeHud", d.swipeHud),
+                imeDismissMode = prefs.getInt("imeDismissMode", d.imeDismissMode),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
             )
         }
@@ -194,6 +197,7 @@ class Store(context: Context) {
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
             it[booleanPreferencesKey("debugLog")] = v.debugLog
             it[booleanPreferencesKey("swipeHud")] = v.swipeHud
+            it[intPreferencesKey("imeDismissMode")] = v.imeDismissMode
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
         }
 

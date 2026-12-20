@@ -862,6 +862,9 @@ internal fun RubberBandPullToRefreshBox(
 /** 上滑测试工具开关，设置「诊断」里控制，默认关。 */
 internal val LocalSwipeHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
 
+/** 弹窗收起输入法消融策略（诊断）：见 Settings.imeDismissMode。 */
+internal val LocalImeDismissMode = androidx.compose.runtime.compositionLocalOf { 0 }
+
 @Composable
 private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1277,10 +1280,36 @@ internal fun Sheet(
         // 程序直接关闭（不走 hide 动画）时靠销毁回调兜底，赶在窗口移除前清掉。
         val sheetFocus = androidx.compose.ui.platform.LocalFocusManager.current
         val sheetKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val imeMode = LocalImeDismissMode.current
+        val sheetView = androidx.compose.ui.platform.LocalView.current
+        // 策略4：弹窗窗口软键盘模式设为总是隐藏
+        SideEffect {
+            if (imeMode == 4) {
+                (sheetView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    ?.setSoftInputMode(
+                        android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+                            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                    )
+            }
+        }
         SideEffect {
             dismissIme.run = {
-                sheetKeyboard?.hide()
-                sheetFocus.clearFocus(force = true)
+                when (imeMode) {
+                    1 -> Unit
+                    2 -> sheetKeyboard?.hide()
+                    3 -> sheetFocus.clearFocus(force = true)
+                    5 -> {
+                        sheetKeyboard?.hide()
+                        sheetFocus.clearFocus(force = true)
+                        val imm = sheetView.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                            as? android.view.inputmethod.InputMethodManager
+                        imm?.hideSoftInputFromWindow(sheetView.windowToken, 0)
+                    }
+                    else -> {
+                        sheetKeyboard?.hide()
+                        sheetFocus.clearFocus(force = true)
+                    }
+                }
             }
         }
         androidx.compose.runtime.DisposableEffect(Unit) {

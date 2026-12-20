@@ -37,6 +37,8 @@ internal fun CrashLogSection(
     onDebugEnabledChange: (Boolean) -> Unit,
     hudEnabled: Boolean,
     onHudEnabledChange: (Boolean) -> Unit,
+    imeMode: Int = 0,
+    onImeModeChange: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -51,6 +53,12 @@ internal fun CrashLogSection(
             onClick = { showList = true },
         )
         DebugLogRows(debugEnabled, onDebugEnabledChange)
+        SettingRow(
+            "弹窗输入法策略",
+            detail = listOf("0 当前", "1 不处理", "2 只收键盘", "3 只清焦点", "4 窗口隐藏", "5 系统收键盘")
+                .getOrElse(imeMode) { imeMode.toString() } + "（点按切换）",
+            onClick = { onImeModeChange((imeMode + 1) % 6) },
+        )
         SwitchRow(
             "上滑测试工具",
             hudEnabled,
