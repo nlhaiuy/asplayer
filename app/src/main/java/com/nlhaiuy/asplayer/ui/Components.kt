@@ -1219,7 +1219,16 @@ internal fun Sheet(
     skipPartiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    // 弹窗是独立窗口，焦点/键盘控制器必须在弹窗内容里捕获（见下方），
+    // 开始收起时先清焦点收键盘；不清的话窗口移除后输入法会闪出来再收回去。
+    val dismissIme = remember { object { var run: () -> Unit = {} } }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { target ->
+            if (target == androidx.compose.material3.SheetValue.Hidden) dismissIme.run()
+            true
+        },
+    )
     val scope = rememberCoroutineScope()
     // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
     // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
@@ -1264,6 +1273,19 @@ internal fun Sheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        // 在弹窗窗口内捕获焦点/键盘控制器，供收起时清焦点收键盘；
+        // 程序直接关闭（不走 hide 动画）时靠销毁回调兜底，赶在窗口移除前清掉。
+        val sheetFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        val sheetKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        SideEffect {
+            dismissIme.run = {
+                sheetKeyboard?.hide()
+                sheetFocus.clearFocus(force = true)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { dismissIme.run() }
+        }
         // 返回拦截必须在弹窗内容里注册：弹窗是独立窗口，返回分发器是
         // ComponentDialog 的；内容后于 M3 内置 PredictiveBackHandler 组合，
         // 按 navigationevent「最后组合的启用处理器优先」胜出。
