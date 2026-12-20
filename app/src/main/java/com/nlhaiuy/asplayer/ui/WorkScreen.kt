@@ -378,7 +378,9 @@ internal fun SeriesSection(
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }, contentType = { "series-work" }) { work ->
                     val current = work.code == info.code
-                    Column(Modifier.width(120.dp).clickable(enabled = !current) { onOpen(work.code) }) {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                    Column(Modifier.width(120.dp).combinedClickable(onClick = { if (!current) onOpen(work.code) }, onLongClick = { menu = true })) {
                         Box {
                             Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
                             if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
@@ -397,22 +399,25 @@ internal fun SeriesSection(
                             maxLines = 1,
                         )
                     }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("${PartitionNames.ASMR} 搜索") }, { menu = false; navigator.pushOnlineSearch(work.code) })
+                        DropdownMenuItem({ Text("${PartitionNames.JP} 搜索") }, { menu = false; navigator.pushSiteSearch("jp", text = work.code) })
+                        DropdownMenuItem({ Text("${PartitionNames.A18} 搜索") }, { menu = false; navigator.pushSiteSearch("a18", text = work.code) })
+                        DropdownMenuItem({ Text("${PartitionNames.JASMR} 搜索") }, { menu = false; navigator.pushSiteSearch("jasmr", text = work.code) })
+                    }
+                    }
                 }
             }
         }
     }
 }
 
-/** 系列标签的长按菜单：收藏系列、在各在线站点搜系列名、DLsite 系列页。搜索复用各分区搜索下钻，压当前栈。 */
+/** 系列标签的长按菜单：收藏系列、DLsite 系列页。 */
 internal fun seriesActions(online: OnlineViewModel, state: com.nlhaiuy.asplayer.OnlineUiState, info: com.nlhaiuy.asplayer.core.WorkInfo, navigator: Navigator, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
     val id = info.seriesId ?: return emptyList()
     val name = info.series ?: return emptyList()
     return listOf(
         favoriteActionLabel(id in state.seriesFavorites) to { online.toggleSeriesFavorite(id, name) },
-        "${PartitionNames.ASMR} 搜索" to { navigator.pushOnlineSearch(name) },
-        "${PartitionNames.JP} 搜索" to { navigator.pushSiteSearch("jp", text = name) },
-        "${PartitionNames.A18} 搜索" to { navigator.pushSiteSearch("a18", text = name) },
-        "${PartitionNames.JASMR} 搜索" to { navigator.pushSiteSearch("jasmr", text = name) },
         "DLsite 系列页" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }
