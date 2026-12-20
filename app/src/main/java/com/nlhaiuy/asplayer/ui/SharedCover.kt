@@ -220,6 +220,20 @@ internal fun SharedCover(
     Box(modifier.then(element).clip(shape), propagateMinConstraints = true) { content() }
 }
 
+/** 系列卡 overlay（RJ/渐变/标题/声优/日期）：进出详情时快速淡出/淡入，不参与缩放。
+ * 系列跳转只封面单层飞，overlay 若留在容器变换里会被整页缩放放大。 */
+@Composable
+internal fun Modifier.seriesOverlayFade(): Modifier {
+    val scope = LocalNavAnimatedContentScope.current
+    val flight = LocalDetailFlight.current && !LocalInstantTransition.current
+    return with(scope) {
+        this@seriesOverlayFade.animateEnterExit(
+            enter = if (flight) fadeIn(sharedFade()) else EnterTransition.None,
+            exit = if (flight) fadeOut(sharedFade()) else ExitTransition.None,
+        )
+    }
+}
+
 /** 列表顶栏：进出详情时画在展开的容器之上并淡出（示例里搜索栏的做法）。 */
 @Composable
 internal fun Modifier.fadesForDetail(): Modifier {

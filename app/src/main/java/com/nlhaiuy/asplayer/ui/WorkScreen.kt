@@ -425,7 +425,7 @@ internal fun SeriesSection(
                         ?: hit?.work?.let { onlineCoverKey(it.id) }
                         ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
-                    Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false, corner = 20.dp).combinedClickable(
+                    Column(Modifier.width(120.dp).combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         // 当前部点击是空操作，不显示涟漪误导可点；长按全站搜索保留。
                         indication = if (current) null else ripple(),
@@ -456,11 +456,12 @@ internal fun SeriesSection(
                         onLongClick = { menu = true },
                     )) {
                         Box(Modifier.size(120.dp)) {
-                            // overlay 移出共享封面，随容器淡出；封面只飞图片，裁切居中与详情占位一致。
+                            // 系列跳转只封面单层飞：不注册容器（整页缩放会把 overlay 放大成巨字）、标题不飞；
+                            // overlay 快速淡出不缩放，封面裁切居中与详情占位一致。
                             SharedCover(targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
                                 Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp, crossfade = false)
                             }
-                            Box(Modifier.size(120.dp)) {
+                            Box(Modifier.size(120.dp).seriesOverlayFade()) {
                             // RJ 号封面左上；当前部只留「当前」标记，不显示 RJ 号
                             Row(
                                 Modifier.align(Alignment.TopStart).padding(6.dp),
@@ -485,7 +486,6 @@ internal fun SeriesSection(
                                 Column {
                                     Text(
                                         work.title,
-                                        Modifier.sharedTitle(targetCoverKey, detail = false),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = androidx.compose.ui.graphics.Color.White,
                                         minLines = 2,
