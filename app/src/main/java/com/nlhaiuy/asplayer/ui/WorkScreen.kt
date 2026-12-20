@@ -97,6 +97,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
     val ifResumed = rememberIfResumed()
+    val cardOrigins = LocalCardOrigins.current
+    val pageId = LocalPageId.current
     fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
     WorkDetailPage(
@@ -162,7 +164,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
                     val owned = libraryState.works.firstOrNull { it.code == other }
                     ifResumed {
-                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other)
+                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other, cardOrigins, pageId)
                     }
                 }
             }
@@ -305,6 +307,8 @@ internal fun SeriesSection(
     onOpen: (String) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    val sectionOrigins = LocalCardOrigins.current
+    val sectionPageId = LocalPageId.current
     val id = info.seriesId ?: return
     androidx.compose.runtime.LaunchedEffect(id) { online.loadSeries(id, info.code) }
     val works = state.seriesWorks[id]
@@ -342,7 +346,7 @@ internal fun SeriesSection(
                 Column(horizontalAlignment = Alignment.End) {
                     RetryTextButton {
                         online.dismissSeriesUnsure()
-                        openSeries(online, navigator, unsure.code)
+                        openSeries(online, navigator, unsure.code, sectionOrigins, sectionPageId)
                     }
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesUnsure()
@@ -399,7 +403,7 @@ internal fun SeriesSection(
                         ?: hit?.work?.let { onlineCoverKey(it.id) }
                         ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
-                    Column(Modifier.width(120.dp).combinedClickable(
+                    Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false).combinedClickable(
                         onClick = {
                             if (!current) {
                                 if (targetCoverKey != null) origins[targetCoverKey] = pageId
@@ -437,6 +441,7 @@ internal fun SeriesSection(
                                 Column {
                                     Text(
                                         work.title,
+                                        Modifier.sharedTitle(targetCoverKey, detail = false),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = androidx.compose.ui.graphics.Color.White,
                                         maxLines = 2,

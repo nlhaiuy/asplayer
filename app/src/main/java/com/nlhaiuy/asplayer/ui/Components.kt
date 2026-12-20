@@ -434,8 +434,21 @@ internal fun openSeriesHit(
     }
 }
 
-internal fun openSeries(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, code: String) {
+internal fun openSeries(
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    navigator: Navigator,
+    code: String,
+    origins: MutableMap<String, String>? = null,
+    pageId: String? = null,
+) {
     online.openSeriesWork(code) { hit ->
+        // 预查未命中就点按时，系列卡点按处还不知道落点 key、没记 origin；
+        // 查找回来、入栈前在这里补记，目标详情才与系列卡同 origin 配对。
+        if (origins != null && pageId != null) {
+            val key = hit.work?.let { onlineCoverKey(it.id) }
+                ?: hit.post?.let { siteCoverKey(hit.siteKey, it.key) }
+            if (key != null) origins[key] = pageId
+        }
         hit.work?.let { navigator.openOnlineWork(it.id) }
         hit.post?.let { navigator.openSiteWork(hit.siteKey, it.key) }
     }

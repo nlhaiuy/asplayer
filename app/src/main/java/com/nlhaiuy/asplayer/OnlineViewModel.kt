@@ -815,9 +815,13 @@ class OnlineViewModel(
     fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
-            if (state.seriesLookup[code] == null) setMessage("正在查找 $code …")
+            val uncached = state.seriesLookup[code] == null
+            if (uncached) setMessage("正在查找 $code …")
             val result = onlineRepo.lookupSeries(code)
             setMessage(null)
+            // 预查未命中就点按：查找结果刚写进缓存，系列卡要先重组注册共享元素，
+            // 等几帧再入栈，否则目标详情进场时源卡还没注册、没有飞行。
+            if (uncached && result is SeriesLookupResult.Found) kotlinx.coroutines.delay(64)
             when (result) {
                 is SeriesLookupResult.Found -> openSeriesHit(result.hit, onHit)
                 SeriesLookupResult.NotFound -> update { it.copy(seriesNotFound = code) }

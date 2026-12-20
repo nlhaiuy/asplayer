@@ -800,6 +800,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
     val ifResumed = rememberIfResumed()
+    val cardOrigins = LocalCardOrigins.current
+    val pageId = LocalPageId.current
     fun search(token: String) = ifResumed {
         val base = navigator.onlineSearchBase(state.onlineSource, state.onlineQuery, online::searchQueryOf)
         navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))
@@ -857,7 +859,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         },
         series = {
             detail?.info?.let { i ->
-                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other) } }
+                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other, cardOrigins, pageId) } }
             }
         },
         editions = work.editions.map { (label, id) -> DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } } },
