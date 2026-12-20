@@ -478,7 +478,7 @@ private fun WorkGrid(
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                     Column {
                         if (recent.isNotEmpty()) {
-                            SectionTitle("继续收听")
+                            SectionTitle("继续收听", top = 0.dp, start = 0.dp)
                             val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                             val ifResumed = rememberIfResumed()
                             LazyRow(
@@ -571,7 +571,7 @@ private fun WorkGrid(
                                 }
                             }
                         }
-                        if (showAllTitle) SectionTitle("全部作品")
+                        if (showAllTitle) SectionTitle("全部作品", top = if (recent.isNotEmpty()) 16.dp else 0.dp, bottom = 0.dp, start = 0.dp)
                     }
                 }
             }

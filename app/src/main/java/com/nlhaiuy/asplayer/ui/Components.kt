@@ -928,10 +928,10 @@ internal fun Hint(text: String) {
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String, top: Dp = 16.dp, bottom: Dp = 8.dp, start: Dp = 4.dp) {
     Text(
         text,
-        Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp),
+        Modifier.padding(top = top, bottom = bottom, start = start),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
