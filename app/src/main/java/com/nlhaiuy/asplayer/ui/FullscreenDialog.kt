@@ -50,7 +50,12 @@ internal fun FullscreenDialog(
             content()
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .statusBarsPadding().padding(horizontal = 4.dp),
+                    .statusBarsPadding()
+                    // 深色按钮模式（视频全屏）：右边缘距屏 12dp、距顶 12dp，与右下横屏按钮对齐
+                    .padding(
+                        horizontal = if (darkCloseButton) 12.dp else 4.dp,
+                        vertical = if (darkCloseButton) 12.dp else 0.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 左侧占位与关闭按钮等宽，标题真正居中
