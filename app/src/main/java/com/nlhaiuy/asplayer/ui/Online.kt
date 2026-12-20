@@ -3,7 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Flag as OutlinedFlag
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1087,7 +1087,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionPill(Icons.Rounded.BookmarkBorder, "标记", false) {}
-                    ActionPill(Icons.OutlinedFlag, "进度", false) {}
+                    ActionPill(Icons.Outlined.Flag, "进度", false) {}
                     ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", false) {}
                 }
             }
@@ -1099,7 +1099,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             ) { online.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {
                 ActionPill(
-                    if (marks.progress != null) Icons.Rounded.Flag else Icons.OutlinedFlag,
+                    if (marks.progress != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
                     PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
