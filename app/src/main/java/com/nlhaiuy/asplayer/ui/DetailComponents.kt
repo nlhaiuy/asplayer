@@ -281,43 +281,33 @@ internal fun DirectoryTrackRow(
     }
 }
 
-/** 详情页操作按钮：官方 FilterChip 样式，图标加文字。状态只靠图标实心/空心区分，胶囊底色统一中性不随状态变。文案固定不随状态变，免得操作行折行。 */
+/** 详情页操作按钮：无胶囊底色，图标加文字用主色调。状态只靠图标实心/空心区分。文案固定不随状态变，免得操作行折行。 */
 @Composable
-internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
-    // 官方 FilterChip：底色统一中性、文字图标同色，状态看图标实心/空心；去掉 48dp 最小触控高度
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+internal fun ActionPill(icon: ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.height(TabTokens.height)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .semantics { role = Role.Button }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        androidx.compose.material3.FilterChip(
-            selected = active,
-            onClick = onClick,
-            label = { Text(text, style = TabTokens.labelStyle) },
-            modifier = Modifier.height(TabTokens.height),
-            shape = TabTokens.shape,
-            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                labelColor = TabTokens.unselectedContent,
-                selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                selectedLabelColor = TabTokens.unselectedContent,
-                selectedLeadingIconColor = TabTokens.unselectedContent,
-            ),
-            border = null,
-            leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize), tint = TabTokens.unselectedContent) },
-        )
+        Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(text, style = TabTokens.labelStyle, color = MaterialTheme.colorScheme.primary)
     }
 }
 
-/** 操作行最右边的“更多”：40×32dp 纯图标按钮，图标居中，与操作行同高，省宽度防折行。 */
+/** 操作行最右边的“更多”：40×32dp 纯图标按钮，无底色主色调图标，与操作行同高。 */
 @Composable
 internal fun MorePill(onClick: () -> Unit) {
     Box(
         Modifier.width(40.dp).height(TabTokens.height)
-            .clip(TabTokens.shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
             .semantics { contentDescription = "更多"; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = TabTokens.unselectedContent)
+        Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
