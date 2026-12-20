@@ -6,6 +6,8 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
@@ -1086,7 +1088,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             // 状态还在加载：先摆出占位，免得这一行突然冒出来
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(Icons.Rounded.BookmarkBorder, "想听", false) {}
+                    ActionPill(Icons.Outlined.Headphones, "想听", false) {}
                     ActionPill(Icons.Outlined.Flag, "进度", false) {}
                     ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", false) {}
                 }
@@ -1094,7 +1096,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
         } else {
             val want = marks.progress == "marked"
             ActionPill(
-                if (want) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
                 "想听",
                 want,
             ) { online.setProgress(work, if (want) null else "marked") }
