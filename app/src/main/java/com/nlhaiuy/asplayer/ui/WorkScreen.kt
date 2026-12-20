@@ -151,7 +151,14 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         },
         series = {
             info?.let { i ->
-                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other ->
+                SeriesSection(
+                    online, i, navigator,
+                    onSearch = { search(it) },
+                    // 本地已有的系列作品落点是本地详情，共享封面 key 按本地作品给
+                    localCoverKeyFor = { code ->
+                        libraryState.works.firstOrNull { it.code == code }?.let { localCoverKey(it.key) }
+                    },
+                ) { other ->
                     // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
                     val owned = libraryState.works.firstOrNull { it.code == other }
                     ifResumed {
@@ -294,6 +301,7 @@ internal fun SeriesSection(
     info: com.nlhaiuy.asplayer.core.WorkInfo,
     navigator: Navigator,
     onSearch: (String) -> Unit,
+    localCoverKeyFor: (String) -> String? = { null },
     onOpen: (String) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -375,14 +383,35 @@ internal fun SeriesSection(
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
                     .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
             }
+            val origins = LocalCardOrigins.current
+            val pageId = LocalPageId.current
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }, contentType = { "series-work" }) { work ->
                     val current = work.code == info.code
                     var menu by remember { mutableStateOf(false) }
+                    // 共享封面只在落点已知时注册：本地已有用本地 key，在线用预查命中的
+                    // 分区 key（与目标详情同一个），同图不同地址也按 RJ 号对齐。
+                    // 预查还没回来/没收录就不注册，点按走原查找、普通转场。
+                    // 可见卡片约三张、只注册封面一处，且不在标签页选中切换帧，
+                    // 不重演整页卡片同时翻转注册的卡顿；屏外卡片由可见性延迟挂载挡住。
+                    val hit = state.seriesLookup[work.code]?.firstOrNull()
+                    val targetCoverKey = if (current) null else localCoverKeyFor(work.code)
+                        ?: hit?.work?.let { onlineCoverKey(it.id) }
+                        ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
-                    Column(Modifier.width(120.dp).combinedClickable(onClick = { if (!current) onOpen(work.code) }, onLongClick = { menu = true })) {
+                    Column(Modifier.width(120.dp).combinedClickable(
+                        onClick = {
+                            if (!current) {
+                                if (targetCoverKey != null) origins[targetCoverKey] = pageId
+                                onOpen(work.code)
+                            }
+                        },
+                        onLongClick = { menu = true },
+                    )) {
                         Box(Modifier.size(120.dp)) {
-                            Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
+                            SharedCover(targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
+                                Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
+                            }
                             // RJ 号封面左上；当前部与「当前」标记并排，不重叠
                             Row(
                                 Modifier.align(Alignment.TopStart).padding(6.dp),

@@ -168,10 +168,21 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     }
 }
 
-/** 封面。列表端上圆角 12dp（与卡片一致），详情端四角 20dp。[work] 为空时只做静态圆角。 */
+/** 封面。列表端上圆角 12dp（与卡片一致），详情端四角 20dp。[work] 为空时只做静态圆角。
+ * [corner] 给四角等圆角的列表端封面用（系列卡片 20dp），不传走卡片的上圆角。 */
 @Composable
-internal fun SharedCover(work: String?, detail: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    val shape = if (detail) RoundedCornerShape(DETAIL_CORNER) else CARD_COVER_SHAPE
+internal fun SharedCover(
+    work: String?,
+    detail: Boolean,
+    modifier: Modifier,
+    corner: androidx.compose.ui.unit.Dp? = null,
+    content: @Composable () -> Unit,
+) {
+    val shape = when {
+        detail -> RoundedCornerShape(DETAIL_CORNER)
+        corner != null -> RoundedCornerShape(corner)
+        else -> CARD_COVER_SHAPE
+    }
     val shared = LocalSharedScope.current
     if (shared == null || work == null) {
         // 列表端由 Card 自己裁圆角
