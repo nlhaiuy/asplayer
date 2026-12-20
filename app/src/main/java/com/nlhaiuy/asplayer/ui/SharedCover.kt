@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
@@ -61,13 +66,32 @@ private enum class SharedPart { Bounds, Image, Title }
  * 不再整段增删修饰符——增删会让两页所有卡片在选中切换帧同时注销/注册，卡 33-50ms。
  */
 @Composable
-private fun SharedTransitionScope.sharedConfig(): SharedTransitionScope.SharedContentConfig {
-    val enabled = LocalSharedCoverEnabled.current
-    return androidx.compose.runtime.remember(enabled) {
+private fun SharedTransitionScope.sharedConfig(extraEnabled: Boolean = true): SharedTransitionScope.SharedContentConfig {
+    val enabled = LocalSharedCoverEnabled.current && extraEnabled
+    return remember(enabled) {
         object : SharedTransitionScope.SharedContentConfig {
             override val SharedTransitionScope.SharedContentState.isEnabled: Boolean get() = enabled
         }
     }
+}
+
+/**
+ * 详情端封面/标题的离屏门控：上滑到可见不足一半时 isEnabled=false，返回只剩容器变换，
+ * 不再从屏幕上方飞出幽灵封面、也不露出被顶栏裁掉的大半。修饰符常驻不摘，
+ * onVisibilityChanged 只作开关信号。曾经可见过才开始门控：进入方向目标端尚未布局/可见
+ * 回调未到时保持启用，不误杀进入飞行；动画途中禁用由 shouldKeepEnabledForOngoingAnimation
+ * 默认值保住当前飞行。阈值 50%：略微上滑仍飞行，过半离屏才降级。
+ */
+@Composable
+private fun Modifier.detailFlightGate(detail: Boolean): Pair<Modifier, Boolean> {
+    if (!detail) return this to true
+    var seenVisible by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }
+    val gated = this.onVisibilityChanged(minFractionVisible = 0.5f) {
+        visible = it
+        if (it) seenVisible = true
+    }
+    return gated to (!seenVisible || visible)
 }
 
 private data class SharedKey(val work: String, val origin: String, val part: SharedPart)
@@ -140,10 +164,10 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
-    val base = this
+    val (base, flightEnabled) = this.detailFlightGate(detail)
     return with(shared) {
         base.sharedBounds(
-            sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
+            sharedContentState = rememberSharedContentState(key, config = sharedConfig(flightEnabled)),
             animatedVisibilityScope = scope,
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
             exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
@@ -179,9 +203,10 @@ internal fun SharedCover(
     val scope = LocalNavAnimatedContentScope.current
     val key = sharedKey(work, detail, SharedPart.Image)
     val transform = boundsTransform()
+    val (gate, flightEnabled) = Modifier.detailFlightGate(detail)
     val element = with(shared) {
-        Modifier.sharedElement(
-            sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
+        gate.sharedElement(
+            sharedContentState = rememberSharedContentState(key, config = sharedConfig(flightEnabled)),
             animatedVisibilityScope = scope,
             boundsTransform = transform,
             placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
