@@ -791,12 +791,9 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val groups = detail?.groups
     val current = playbackState.playerState.track?.uri
 
-    // 返回时回到离开时的滚动位置
-    val listState = remember(work.id) { androidx.compose.foundation.lazy.LazyListState(online.onlineWorkScroll.first, online.onlineWorkScroll.second) }
-    LaunchedEffect(listState) {
-        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { online.onlineWorkScroll = it }
-    }
+    // 滚动状态按目的地保存（Navigation 3 entry saved state）：系列跳转压入新详情后，
+    // 原详情离开组合，其位置由 saveable 状态持有者保留，返回时还原，不被新详情覆盖。
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
     // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
     val ifResumed = rememberIfResumed()

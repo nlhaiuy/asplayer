@@ -146,7 +146,7 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
  * @param people 社团、声优，以及只有一部作品的系列
  * @param series 系列作品一栏（作品资料里有系列才有）
  * @param editions 其他语言版本
- * @param listState 滚动状态；ASMRONE 要在返回时恢复位置，其余用默认
+ * @param listState 滚动状态；各分区都按目的地 saveable 保存，返回时恢复位置
  * @param body 详情下方的内容：目录、曲目、章节、图片、台本等
  */
 @OptIn(ExperimentalLayoutApi::class)

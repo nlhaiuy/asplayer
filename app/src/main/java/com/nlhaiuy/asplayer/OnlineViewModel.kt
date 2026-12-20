@@ -206,9 +206,6 @@ class OnlineViewModel(
     /** 切站后图标入场方向：-1 从上方滑下（下拉切下一个），+1 从下方滑上（上滑切上一个）。 */
     var switchEnterDir = -1f
 
-    /** 当前作品页的滚动位置（第几项、项内偏移），返回时用来还原。 */
-    var onlineWorkScroll: Pair<Int, Int> = 0 to 0
-
     /**
      * 作品网格的滚动状态按列表分别放在这里：进作品页再回来、切换页面时状态对象一直在，
      * 列表内容又来自缓存、条目 key 稳定，位置就自然停在原处。
@@ -666,7 +663,6 @@ class OnlineViewModel(
             onlineRepo.recordHistory(work)
             if (state.onlineSource == "history") showHistory()
         }
-        onlineWorkScroll = 0 to 0
         update { s ->
             val old = s.onlineDetails[work.id]
             s.copy(onlineDetails = s.onlineDetails + (work.id to OnlineWorkDetail(
