@@ -45,7 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -416,7 +416,7 @@ internal fun SeriesSection(
                         indication = if (current) null else ripple(),
                         onClick = {
                             if (!current) {
-                                // 边缘卡未完整露出时先滚正再进详情，返回落点完整不被横排裁剪；
+                                // 边缘卡未完整露出时后台瞬间滚正（无动画）再进详情，用户看不到滚动，返回落点完整不被横排裁剪；
                                 // 预查命中/未命中都走这里，滚正后才入栈（64ms 路径在入栈前另等注册）。
                                 scope.launch {
                                     val info = listState.layoutInfo
@@ -428,7 +428,7 @@ internal fun SeriesSection(
                                                 item.offset + item.size - info.viewportEndOffset
                                             else -> 0
                                         }
-                                        if (delta != 0) listState.animateScrollBy(delta.toFloat())
+                                        if (delta != 0) listState.scrollBy(delta.toFloat())
                                     }
                                     if (targetCoverKey != null) origins[targetCoverKey] = pageId
                                     onOpen(work.code)
