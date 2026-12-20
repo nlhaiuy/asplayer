@@ -340,6 +340,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                         LocalSwipeHudEnabled provides libraryState.settings.swipeHud,
+                        LocalSeriesReturnAblation provides libraryState.settings.seriesReturnAblation,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。

@@ -37,6 +37,8 @@ internal fun CrashLogSection(
     onDebugEnabledChange: (Boolean) -> Unit,
     hudEnabled: Boolean,
     onHudEnabledChange: (Boolean) -> Unit,
+    seriesReturnAblation: Int = 0,
+    onSeriesReturnAblationChange: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -56,6 +58,12 @@ internal fun CrashLogSection(
             hudEnabled,
             detail = "显示滑动位移读数",
         ) { v -> onHudEnabledChange(v) }
+        PickRow(
+            "系列返回消融",
+            listOf(0, 1, 2, 3),
+            seriesReturnAblation,
+            { listOf("0 当前", "1 关离屏门控", "2 只容器一层", "3 关淡入+预加载")[it] },
+        ) { v -> onSeriesReturnAblationChange(v) }
     }
 
     if (showList) {

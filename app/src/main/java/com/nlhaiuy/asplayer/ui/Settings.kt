@@ -140,6 +140,8 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 { v -> library.updateSettings { it.copy(debugLog = v) } },
                 settings.swipeHud,
                 { v -> library.updateSettings { it.copy(swipeHud = v) } },
+                settings.seriesReturnAblation,
+                { v -> library.updateSettings { it.copy(seriesReturnAblation = v) } },
             )
         }
         item(key = "settings-update", contentType = "settings-section") { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }

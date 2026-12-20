@@ -48,6 +48,9 @@ internal val LocalCardOrigins = staticCompositionLocalOf<MutableMap<String, Stri
 /** 本次切换是否无转场（同级分区切换）。 */
 internal val LocalInstantTransition = compositionLocalOf { false }
 
+/** 系列返回闪烁消融档位（设置→诊断，持久化）：0 当前，1 关离屏门控，2 系列只容器，3 关 crossfade+预加载。 */
+internal val LocalSeriesReturnAblation = compositionLocalOf { 0 }
+
 /** 本次切换是否进出详情页。列表端的淡变和顶栏滑动只在这种切换里生效。 */
 internal val LocalDetailFlight = compositionLocalOf { false }
 
@@ -83,7 +86,8 @@ private fun SharedTransitionScope.sharedConfig(extraEnabled: Boolean = true): Sh
  */
 @Composable
 private fun Modifier.detailFlightGate(detail: Boolean): Pair<Modifier, Boolean> {
-    if (!detail) return this to true
+    // 消融 1：关离屏门控，封面标题离屏也飞，看闪是否来自门控翻转。
+    if (!detail || LocalSeriesReturnAblation.current == 1) return this to true
     var seenVisible by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     val gated = this.onVisibilityChanged(minFractionVisible = 0.5f) {

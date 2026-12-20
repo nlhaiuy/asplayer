@@ -300,7 +300,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
+fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, crossfade: Boolean = true) {
     var failed by remember(uri) { mutableStateOf(false) }
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
@@ -313,7 +313,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (uri != null && !failed) {
-            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, cacheKey = uri, onError = { failed = true })
+            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, crossfade = crossfade, cacheKey = uri, onError = { failed = true })
         }
     }
 }
