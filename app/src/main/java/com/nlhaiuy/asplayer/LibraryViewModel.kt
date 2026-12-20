@@ -90,6 +90,8 @@ data class LibraryUiState(
     val roots: Set<String> = emptySet(),
     val finished: Set<String> = emptySet(),
     val playedAt: Map<String, Long> = emptyMap(),
+    val positions: Map<String, Long> = emptyMap(),
+    val lastTrack: String? = null,
     /** 收藏的本地作品 key。 */
     val localFavorites: Set<String> = emptySet(),
     /** 分区根小分区：all 全部 / favorites 收藏 / history 历史，页内状态不进导航栈。 */
@@ -120,6 +122,8 @@ class LibraryViewModel(
             roots = library.roots.value,
             finished = library.finished.value,
             playedAt = library.playedAt.value,
+            positions = library.positions.value,
+            lastTrack = library.lastTrack.value,
             localFavorites = library.localFavorites.value,
         )
     )
@@ -154,6 +158,8 @@ class LibraryViewModel(
         viewModelScope.launch { library.roots.collect { v -> update { it.copy(roots = v) } } }
         viewModelScope.launch { library.finished.collect { v -> update { it.copy(finished = v) } } }
         viewModelScope.launch { library.playedAt.collect { v -> update { it.copy(playedAt = v) } } }
+        viewModelScope.launch { library.positions.collect { v -> update { it.copy(positions = v) } } }
+        viewModelScope.launch { library.lastTrack.collect { v -> update { it.copy(lastTrack = v) } } }
         viewModelScope.launch { library.localFavorites.collect { v -> update { it.copy(localFavorites = v) } } }
         viewModelScope.launch {
             var previous: Settings? = null
@@ -198,7 +204,7 @@ class LibraryViewModel(
 
     fun setShelf(shelf: String) = update { it.copy(shelf = shelf) }
 
-    fun clearHistory() = library.clearPlayed()
+    fun clearHistory() = library.clearHistory()
 
     fun openWork(key: String) = update { it.copy(openWorks = it.openWorks - key + key) }
 

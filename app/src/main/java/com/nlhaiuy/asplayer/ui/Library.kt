@@ -2,6 +2,7 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -75,6 +76,8 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
@@ -240,12 +243,15 @@ fun LibraryScreen(
                 val shown = remember(works, query, sort, state.playedAt) {
                     sorted(if (query.isBlank()) works else works.filter { it.matches(query) }, sort, state.playedAt)
                 }
-                // 继续收听只取进入音声库时的快照：点进作品播放后返回，行内容变化会让下面整片位移。
-                // 空状态下 Pager 也常驻，快照等有作品时再取（works.isEmpty() 作 key 重新初始化）
-                val recentKeys = rememberSaveable(works.isEmpty()) {
-                    works.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }.take(10).map { it.key }
+                // 继续收听实时取数：听完/清历史/新播放后当场更新；只在全部小分区显示，
+                // 全部听完的作品不再入选。行高固定，内容变化只换卡片不改变下方网格位置。
+                val recent = remember(allWorks, shelf, state.playedAt, state.finished) {
+                    if (shelf != "all") emptyList()
+                    else allWorks
+                        .filter { it.key in state.playedAt && !com.nlhaiuy.asplayer.core.Resume.workFinished(it.work.tracks, state.finished) }
+                        .sortedByDescending { state.playedAt[it.key] }
+                        .take(10)
                 }
-                val recent = remember(works, recentKeys) { recentKeys.mapNotNull { k -> works.firstOrNull { it.key == k } } }
                 Box(Modifier.fillMaxSize()) {
                     // 空状态也是网格里的一项（可下拉重新扫描）；首次载入完成前不组合空网格
                     if (works.isNotEmpty() || !state.loading) {
@@ -253,6 +259,12 @@ fun LibraryScreen(
                             WorkGrid(
                                 library, playback, navigator, shown, if (query.isBlank()) recent else emptyList(),
                                 collapse, refreshing, onPull,
+                                showAllTitle = shelf == "all" && query.isBlank(),
+                                positions = state.positions,
+                                finished = state.finished,
+                                lastTrack = state.lastTrack,
+                                playingUri = playbackState.playerState.track?.uri,
+                                playing = playbackState.playerState.playing,
                                 empty = {
                                     when {
                                         works.isNotEmpty() -> Hint("没有匹配的作品")
@@ -439,6 +451,12 @@ private fun WorkGrid(
     collapse: CollapsingHeaderState,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    showAllTitle: Boolean = false,
+    positions: Map<String, Long> = emptyMap(),
+    finished: Set<String> = emptySet(),
+    lastTrack: String? = null,
+    playingUri: String? = null,
+    playing: Boolean = false,
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     onGrid: (LazyGridState?) -> Unit = {},
 ) {
@@ -454,25 +472,83 @@ private fun WorkGrid(
         load = WorksGridLoad(refreshing = refreshing),
         onList = onGrid,
         header = {
-            if (recent.isNotEmpty()) {
+            if (recent.isNotEmpty() || showAllTitle) {
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                     Column {
-                        SectionTitle("继续收听")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
-                                Column(Modifier.width(120.dp).clickable { playback.resumeWork(item) }) {
-                                    Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
-                                    Text(
-                                        item.title,
-                                        Modifier.padding(top = 4.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                        if (recent.isNotEmpty()) {
+                            SectionTitle("继续收听")
+                            val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                            val ifResumed = rememberIfResumed()
+                            LazyRow(
+                                state = rowState,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) {
+                                items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
+                                    val tracks = item.work.tracks
+                                    val resumeIndex = com.nlhaiuy.asplayer.core.Resume.resumeIndex(
+                                        tracks.map { it.uri }, lastTrack, { positions[it] ?: 0L }, finished,
                                     )
+                                    val resumeTrack = tracks.getOrNull(resumeIndex)
+                                    val fraction = com.nlhaiuy.asplayer.core.Resume.progressFraction(
+                                        tracks, resumeTrack?.uri, { positions[it] ?: 0L }, finished,
+                                    )
+                                    val isPlayingWork = playing && tracks.any { it.uri == playingUri }
+                                    Column(
+                                        Modifier.width(120.dp)
+                                            .clip(RoundedCornerShape(24.dp))
+                                            .clickable(
+                                                role = androidx.compose.ui.semantics.Role.Button,
+                                                onClickLabel = "继续收听 ${item.title}",
+                                            ) { ifResumed { playback.resumeWork(item) } }
+                                            .semantics {
+                                                contentDescription = "继续收听 ${item.title}" +
+                                                    (resumeTrack?.let { "，从 ${it.title} 续播" } ?: "")
+                                            },
+                                    ) {
+                                        Box {
+                                            Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
+                                            if (isPlayingWork) {
+                                                Icon(
+                                                    Icons.Rounded.GraphicEq,
+                                                    "正在播放",
+                                                    Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                        .padding(3.dp),
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                )
+                                            }
+                                        }
+                                        if (fraction > 0f) {
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                progress = { fraction },
+                                                Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp)
+                                                    .clip(RoundedCornerShape(2.dp)),
+                                            )
+                                        }
+                                        Text(
+                                            item.title,
+                                            Modifier.padding(top = 4.dp),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        resumeTrack?.let { track ->
+                                            Text(
+                                                track.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                        SectionTitle("全部作品")
+                        if (showAllTitle) SectionTitle("全部作品")
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
 import android.app.PendingIntent
@@ -421,8 +422,8 @@ class PlaybackService : MediaSessionService() {
         if (player.playbackState != Player.STATE_READY) return
         val position = player.currentPosition
         val duration = player.duration
-        // 距结尾不足 10 秒视为已听完
-        if (duration != C.TIME_UNSET && duration > 20_000 && duration - position < 10_000) finish(item.mediaId)
+        // 距结尾不足 10 秒视为已听完（与控制器切歌存进度同一判断）
+        if (duration != C.TIME_UNSET && Resume.nearEnd(position, duration)) finish(item.mediaId)
         else store.savePosition(item.mediaId, position)
     }
 

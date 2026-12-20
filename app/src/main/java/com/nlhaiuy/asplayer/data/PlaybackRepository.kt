@@ -11,6 +11,7 @@ import com.nlhaiuy.asplayer.PlaybackUiState
 import com.nlhaiuy.asplayer.PlayerState
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.OnlineGroup
+import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.OnlineTracks
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.SiteDetail
@@ -148,8 +149,10 @@ class PlaybackRepository(
         }
         // 权限被收回时先不恢复队列，否则一启动就报错
         if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(app)) return
-        val index = list.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
-        c.setMediaItems(list.map(::mediaItem), index, startPosition(list[index].uri))
+        val found = list.indexOfFirst { it.uri == store.lastTrack }
+        val index = found.coerceAtLeast(0)
+        // 上次曲目已删：从第一首开头播，不带它的旧进度
+        c.setMediaItems(list.map(::mediaItem), index, if (found >= 0) startPosition(list[index].uri) else 0L)
         c.setPlaybackSpeed(store.speed)
         c.prepare()
     }
@@ -169,9 +172,10 @@ class PlaybackRepository(
                 val c: MediaController = controller.controller ?: return@launch
                 if (c.mediaItemCount > 0) return@launch
                 library.register(group.tracks)
-                val index = group.tracks.indexOfFirst { it.uri == store.lastTrack }.coerceAtLeast(0)
+                val found = group.tracks.indexOfFirst { it.uri == store.lastTrack }
+                val index = found.coerceAtLeast(0)
                 store.queue = group.tracks.map { it.uri }
-                c.setMediaItems(group.tracks.map(::mediaItem), index, startPosition(group.tracks[index].uri))
+                c.setMediaItems(group.tracks.map(::mediaItem), index, if (found >= 0) startPosition(group.tracks[index].uri) else 0L)
                 c.setPlaybackSpeed(store.speed)
                 c.prepare()
             } catch (e: CancellationException) {
@@ -187,12 +191,11 @@ class PlaybackRepository(
 
     fun shufflePlay(list: List<Track>) = controller.shufflePlay(list)
 
-    /** 继续收听本地作品：从上次听到一半的曲目（或第一首没听完的）接着放。 */
+    /** 继续收听本地作品：从上次听的那首接着放，无记录才回退有进度/未听完的第一首。 */
     fun resumeWork(item: WorkItem) {
         val list = item.work.tracks
-        val index = list.indexOfFirst { store.position(it.uri) > 0 }
-            .takeIf { it >= 0 }
-            ?: list.indexOfFirst { it.uri !in store.finishedSet() }.coerceAtLeast(0)
+        val index = Resume.resumeIndex(list.map { it.uri }, store.lastTrack, store::position, store.finishedSet())
+        if (index < 0) return
         // 只排当前版本目录，避免 mp3 / wav 两版接连播放
         val folder = list.filter { it.folderPath == list[index].folderPath }
         play(folder, folder.indexOf(list[index]))

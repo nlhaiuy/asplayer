@@ -250,15 +250,40 @@ class Store(context: Context) {
         }
 
     fun position(uri: String): Long = positions.getLong(uri, 0L)
-    fun savePosition(uri: String, ms: Long) = positions.edit { it[longPreferencesKey(uri)] = ms; }
+    fun positions(): Map<String, Long> = positions.all.mapValues { (it.value as? Long) ?: 0L }
+
+    /** 存进度：有进度即取消已听标记（听完重听一半不再打勾）。 */
+    fun savePosition(uri: String, ms: Long) {
+        positions.edit { it[longPreferencesKey(uri)] = ms; }
+        if (ms > 0) unmarkFinished(uri)
+    }
 
     fun isFinished(uri: String): Boolean = finished.getBoolean(uri, false)
     fun markFinished(uri: String) = finished.edit { it[booleanPreferencesKey(uri)] = true; }
+    fun unmarkFinished(uri: String) = finished.edit { it.remove(booleanPreferencesKey(uri)); }
     fun finishedSet(): Set<String> = finished.all.keys.toSet()
 
     fun markPlayed(workKey: String) = played.edit { it[longPreferencesKey(workKey)] = System.currentTimeMillis(); }
     fun playedTimes(): Map<String, Long> = played.all.mapValues { (it.value as? Long) ?: 0L }
-    fun clearPlayed() = played.edit { it.clear() }
+
+    /** 清历史：最近播放、进度、已听一并清。 */
+    fun clearHistory() {
+        played.edit { it.clear() }
+        positions.edit { it.clear() }
+        finished.edit { it.clear() }
+    }
+
+    /**
+     * 扫描后回收失效记录：本地文件（file:/content:）已不存在的进度/已听删掉，
+     * 不存在的作品最近播放删掉；在线地址（http 等）不动。文件搬移迁移须先于本清理。
+     */
+    fun pruneStale(validUris: Set<String>, validWorkKeys: Set<String>) {
+        fun staleLocal(key: String) =
+            (key.startsWith("file:") || key.startsWith("content:")) && key !in validUris
+        positions.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(longPreferencesKey(it)) } }
+        finished.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(booleanPreferencesKey(it)) } }
+        played.edit { prefs -> prefs.asMap().keys.map { it.name }.filter { it !in validWorkKeys }.forEach { prefs.remove(longPreferencesKey(it)) } }
+    }
 
     fun lyricOffset(uri: String): Long = prefs.getLong("offset:$uri", 0L)
     fun saveLyricOffset(uri: String, ms: Long) = edit { it[longPreferencesKey("offset:$uri")] = ms; }

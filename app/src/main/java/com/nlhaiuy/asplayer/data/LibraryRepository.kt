@@ -93,15 +93,26 @@ class LibraryRepository(
     private val _playedAt = MutableStateFlow(store.playedTimes())
     val playedAt: StateFlow<Map<String, Long>> = _playedAt.asStateFlow()
 
-    /** 换曲、回前台时刷新已听与最近播放。 */
+    private val _positions = MutableStateFlow(store.positions())
+    val positions: StateFlow<Map<String, Long>> = _positions.asStateFlow()
+
+    private val _lastTrack = MutableStateFlow(store.lastTrack)
+    val lastTrack: StateFlow<String?> = _lastTrack.asStateFlow()
+
+    /** 换曲、回前台时刷新已听、最近播放、进度与上次曲目。 */
     fun refreshProgress() {
         _finished.value = store.finishedSet()
         _playedAt.value = store.playedTimes()
+        _positions.value = store.positions()
+        _lastTrack.value = store.lastTrack
     }
 
-    fun clearPlayed() {
-        store.clearPlayed()
+    /** 清历史：最近播放、进度、已听一并清，界面状态当场归零。 */
+    fun clearHistory() {
+        store.clearHistory()
         _playedAt.value = emptyMap()
+        _positions.value = emptyMap()
+        _finished.value = emptySet()
     }
 
     /** 收藏的本地作品 key。 */
@@ -223,6 +234,17 @@ class LibraryRepository(
         loaded = true
         snapshot.value = value
         deleteLegacy()
+        // 扫描落库后回收失效记录（搬移迁移在扫描前已完成，不会误删新地址）
+        val validUris = value.tracks.map { it.uri }.toSet()
+        val validWorkKeys = value.tracks.map { it.workKey }.toSet()
+        store.pruneStale(validUris, validWorkKeys)
+        _positions.value = _positions.value.filterKeys {
+            !(it.startsWith("file:") || it.startsWith("content:")) || it in validUris
+        }
+        _finished.value = _finished.value.filter {
+            !(it.startsWith("file:") || it.startsWith("content:")) || it in validUris
+        }.toSet()
+        _playedAt.value = _playedAt.value.filterKeys { it in validWorkKeys }
     }
 
     /** 扫描根目录；须在后台线程调用。 */

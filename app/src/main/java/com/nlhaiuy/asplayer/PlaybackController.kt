@@ -18,6 +18,7 @@ import com.nlhaiuy.asplayer.core.AudioHeader
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -212,6 +213,18 @@ class PlaybackController(
 
     fun startPosition(uri: String) = if (resumeEnabled()) store.position(uri) else 0L
 
+    /** 存当前曲目进度：近结尾算听完（清进度+标记已听），与服务层 savePosition 同一判断。 */
+    private fun saveCurrentPosition(c: MediaController) {
+        val item = c.currentMediaItem ?: return
+        val duration = c.duration
+        if (duration != C.TIME_UNSET && Resume.nearEnd(c.currentPosition, duration)) {
+            store.savePosition(item.mediaId, 0L)
+            store.markFinished(item.mediaId)
+        } else {
+            store.savePosition(item.mediaId, c.currentPosition)
+        }
+    }
+
     fun play(list: List<Track>, index: Int, startMs: Long? = null) {
         val c = controller ?: return
         val track = list.getOrNull(index) ?: return
@@ -221,7 +234,7 @@ class PlaybackController(
             c.play()
             return
         }
-        c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
+        saveCurrentPosition(c)
         store.queue = list.map { it.mediaId }
         store.lastTrack = track.mediaId
         c.setMediaItems(list.map(mediaItem), index, startMs ?: startPosition(track.mediaId))
@@ -284,7 +297,7 @@ class PlaybackController(
     /** 停止并清空队列（迷你栏下拖 dismiss，Sona onStopAndClearQueue）：存位置后停播、清 Media3 队列与持久化队列/恢复记录。 */
     fun stopAndClearQueue() {
         val c = controller ?: return
-        c.currentMediaItem?.let { store.savePosition(it.mediaId, c.currentPosition) }
+        saveCurrentPosition(c)
         c.stop()
         c.clearMediaItems()
         store.queue = emptyList()
