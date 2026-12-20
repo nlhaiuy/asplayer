@@ -1103,7 +1103,8 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             Box {
                 ActionPill(
                     if (marks.progress != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
-                    PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
+                    // 想听已有独立按钮，进度按钮不再重复显示「想听」
+                    if (want) "进度" else PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
