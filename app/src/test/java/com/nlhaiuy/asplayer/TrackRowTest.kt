@@ -45,6 +45,11 @@ class TrackRowTest {
     @Test fun groupStripDecision() {
         assertTrue(groupTitlesStripNumbers(listOf("01 導入", "02 本編", "ex01 特典")))
         assertTrue(groupTitlesStripNumbers(listOf("1. 導入", "2. 本編")))
+        // 从 00 开始连续递增也剥；track 前缀同理
+        assertTrue(groupTitlesStripNumbers(listOf("00_タイトルコール", "01_プロローグ", "02_本編", "ex01_特典")))
+        assertTrue(groupTitlesStripNumbers(listOf("track00_導入", "track01_本編")))
+        // 序号断续不剥
+        assertFalse(groupTitlesStripNumbers(listOf("01 導入", "02 本編", "05 特典", "06 添い寝", "09 後日談")))
         assertFalse(groupTitlesStripNumbers(listOf("導入", "本編", "特典")))
         assertFalse(groupTitlesStripNumbers(listOf("2024年", "2025年")))
         assertFalse(groupTitlesStripNumbers(emptyList()))

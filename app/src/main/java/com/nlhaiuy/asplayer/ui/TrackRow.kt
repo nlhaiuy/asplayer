@@ -49,13 +49,18 @@ internal fun stripLeadingTrackNumber(title: String): String {
 }
 
 /**
- * 整组标题要不要剥序号：大多数标题的开头序号正好等于组内顺序（01、02、03…）才剥，
- * 防止把标题本身的数字（年份、话数以外的数字）误剥；ex01 这类个别对不上的不影响整组。
+ * 整组标题要不要剥序号：大多数标题的开头序号与组内顺序同差值（连续递增，
+ * 如 01、02、03…或从 00 开始的 00、01、02…）才剥，防止把标题本身的数字
+ * （年份等）误剥；ex01 这类个别对不上的不影响整组，序号断续（01、02、05…）不剥。
  */
 internal fun groupTitlesStripNumbers(titles: List<String>): Boolean {
     if (titles.isEmpty()) return false
-    val matched = titles.withIndex().count { (index, title) -> leadingTrackNumber(title) == index + 1 }
-    return matched * 2 > titles.size
+    val offsets = titles.withIndex().mapNotNull { (index, title) ->
+        leadingTrackNumber(title)?.let { it - index }
+    }
+    if (offsets.isEmpty()) return false
+    val matched = offsets.groupingBy { it }.eachCount().values.max()
+    return matched * 2 > titles.size && (matched >= 2 || offsets.single() == 1)
 }
 
 /**
