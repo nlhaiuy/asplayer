@@ -2,6 +2,9 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +42,7 @@ internal fun FullscreenDialog(
     titleStyle: TextStyle? = null,
     closeIcon: ImageVector = Icons.Rounded.Close,
     closeDescription: String = "关闭",
+    darkCloseButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -60,8 +64,17 @@ internal fun FullscreenDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClose) {
-                    Icon(closeIcon, closeDescription, tint = MaterialTheme.colorScheme.onSurface)
+                IconButton(
+                    onClose,
+                    if (darkCloseButton) Modifier.clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                    else Modifier,
+                ) {
+                    Icon(
+                        closeIcon,
+                        closeDescription,
+                        tint = if (darkCloseButton) Color.White else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }

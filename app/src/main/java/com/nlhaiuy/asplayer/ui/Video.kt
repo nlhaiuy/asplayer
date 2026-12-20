@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +32,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 
+private object VideoFullscreenState {
+    val full = mutableStateOf(false)
+    val landscape = mutableStateOf(false)
+}
+
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -43,9 +47,9 @@ private fun Context.findActivity(): Activity? = when (this) {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
-    // 旋转会重建 Activity，全屏/横屏状态要可保存，免得一转就退出全屏
-    var full by rememberSaveable { mutableStateOf(false) }
-    var landscape by rememberSaveable { mutableStateOf(false) }
+    // 旋转可能重建 Activity 且播放页不在组合里，状态放进程级持有者，免得一转就退出全屏
+    var full by VideoFullscreenState.full
+    var landscape by VideoFullscreenState.landscape
     val activity = LocalContext.current.findActivity()
     DisposableEffect(full, landscape, activity) {
         activity?.requestedOrientation = when {
@@ -70,6 +74,7 @@ internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
             onClose = { full = false; landscape = false },
             closeIcon = Icons.Rounded.FullscreenExit,
             closeDescription = "退出全屏",
+            darkCloseButton = true,
         ) {
             ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             IconButton(
