@@ -87,7 +87,9 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -204,6 +206,16 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf(Panel.NONE) }
     var pickingSubtitle by rememberSaveable { mutableStateOf(false) }
+    // 视频全屏状态放这里（横竖分支之上）：旋转切分支时 CoverArea/VideoFrame 组合销毁重建，
+    // 状态不丢；切纯音频或离开播放页时重置，方向锁随 VideoFrame 销毁恢复
+    val videoFull = rememberSaveable { mutableStateOf(false) }
+    val videoLandscape = rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(playbackState.hasVideo) {
+        if (!playbackState.hasVideo) { videoFull.value = false; videoLandscape.value = false }
+    }
+    DisposableEffect(Unit) {
+        onDispose { videoFull.value = false; videoLandscape.value = false }
+    }
     var drag by remember { mutableFloatStateOf(0f) }
     // 拖动进度条时播放键显示波浪转圈（Sona isLoading = 缓冲 || 拖动中）
     var seekDragging by remember { mutableStateOf(false) }
@@ -252,7 +264,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         Row(Modifier.weight(1f).fillMaxWidth()) {
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 header(dismiss)
-                                CoverArea(playback, library, track, Modifier.weight(1f).then(dismiss)) { lyrics = true }
+                                CoverArea(playback, library, track, videoFull, videoLandscape, Modifier.weight(1f).then(dismiss)) { lyrics = true }
                             }
                             Column(
                                 Modifier.weight(1f).fillMaxHeight(),
@@ -265,7 +277,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         }
                     } else {
                         header(dismiss)
-                        CoverArea(playback, library, track, Modifier.weight(1f).then(dismiss)) { lyrics = true }
+                        CoverArea(playback, library, track, videoFull, videoLandscape, Modifier.weight(1f).then(dismiss)) { lyrics = true }
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
                         // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
@@ -497,6 +509,8 @@ private fun CoverArea(
     playback: PlaybackViewModel,
     library: LibraryViewModel,
     track: Track,
+    videoFull: MutableState<Boolean>,
+    videoLandscape: MutableState<Boolean>,
     modifier: Modifier,
     onTap: () -> Unit,
 ) {
@@ -506,7 +520,7 @@ private fun CoverArea(
     BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
         val size = min(maxWidth - Keyline * 2, maxHeight - ArtworkMinGap * 2).coerceAtLeast(0.dp)
         if (playbackState.hasVideo) {
-            VideoFrame(playbackState.player, Modifier.width(size).aspectRatio(16f / 9f))
+            VideoFrame(playbackState.player, videoFull, videoLandscape, Modifier.width(size).aspectRatio(16f / 9f))
         } else {
             val pageCount = queue.size.coerceAtLeast(1)
             val pagerState = rememberPagerState(

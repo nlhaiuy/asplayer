@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,11 +38,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 
-private object VideoFullscreenState {
-    val full = mutableStateOf(false)
-    val landscape = mutableStateOf(false)
-}
-
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -51,10 +47,15 @@ private fun Context.findActivity(): Activity? = when (this) {
 /** 视频画面：Media3 的 Compose 组件按视频尺寸自动留黑边；右下角可切到全屏。 */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
-    // 旋转可能重建 Activity 且播放页不在组合里，状态放进程级持有者，免得一转就退出全屏
-    var full by VideoFullscreenState.full
-    var landscape by VideoFullscreenState.landscape
+internal fun VideoFrame(
+    player: Player?,
+    fullState: MutableState<Boolean>,
+    landscapeState: MutableState<Boolean>,
+    modifier: Modifier = Modifier,
+) {
+    // 全屏状态由 NowPlaying 持有（横竖分支之上），旋转切分支组合销毁重建也不丢
+    var full by fullState
+    var landscape by landscapeState
     val activity = LocalContext.current.findActivity()
     DisposableEffect(full, landscape, activity) {
         activity?.requestedOrientation = when {
@@ -63,7 +64,8 @@ internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
             else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         onDispose {
-            if (!full) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // 切分支销毁重建时新实例会重新设方向；切音频/离开播放页则在此释放方向锁
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
