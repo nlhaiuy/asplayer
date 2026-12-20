@@ -4,10 +4,9 @@ import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 /*
  * 列表卡片到详情页的容器变换，设置照 AndroidX 官方示例 ContainerTransformDemo：
  * 整张卡片与整个详情页是同一个 sharedBounds，详情端按 Crop 缩放、圆角 20dp；
- * 封面是 sharedElement，标题是 sharedBounds；位置与大小用默认弹簧；列表顶栏画在覆盖层里淡出。
+ * 封面是 sharedElement，标题是 sharedBounds；位置与大小用固定时长 100ms 缓动（照谷歌相册观感量测）；列表顶栏画在覆盖层里淡出。
  * 页面切换本身由 NavContent 的 AnimatedContent 完成。
  */
 
@@ -102,15 +101,21 @@ private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKe
     return SharedKey(work, origin, part)
 }
 
-/** 示例用的就是默认弹簧；同级分区切换时直接到位。 */
+/** Material emphasized decelerate 缓动；固定时长 100ms，远近同速。同级分区切换时直接到位。 */
+private val SharedEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private const val SHARED_DURATION_MS = 100
+
 @Composable
 private fun boundsTransform(): BoundsTransform {
     val instant = LocalInstantTransition.current
     return BoundsTransform { _, _ ->
         if (instant) snap<Rect>()
-        else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = Rect.VisibilityThreshold)
+        else tween(durationMillis = SHARED_DURATION_MS, easing = SharedEasing)
     }
 }
+
+/** 淡变与飞行同步：同为 100ms 同曲线，避免淡变拖尾。 */
+private fun <T> sharedFade() = tween<T>(durationMillis = SHARED_DURATION_MS, easing = SharedEasing)
 
 /** 淡变是否参与：列表端只在进出详情时淡，其它页面切换由页面自身的转场负责。 */
 @Composable
@@ -123,8 +128,8 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean, corner: an
     if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
     val fades = fades(detail)
-    val enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None
-    val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
+    val enter = if (fades) fadeIn(sharedFade()) else EnterTransition.None
+    val exit = if (fades) fadeOut(sharedFade()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     val base = this
@@ -169,8 +174,8 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
         base.sharedBounds(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig(flightEnabled)),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
+            enter = if (fades) fadeIn(sharedFade()) else EnterTransition.None,
+            exit = if (fades) fadeOut(sharedFade()) else ExitTransition.None,
             boundsTransform = transform,
             // 重新测量代替缩放：scaleToBounds(Fit) 在两端宽高比差大时取小比例缩放，
             // 双文本交叉淡变叠加，真机文字缩放一顿一顿；RemeasureToBounds 逐帧重排版，
@@ -230,8 +235,8 @@ internal fun Modifier.fadesForDetail(): Modifier {
     }
     return with(scope) {
         overlaid.animateEnterExit(
-            enter = if (flight) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (flight) fadeOut(fadeSpring()) else ExitTransition.None,
+            enter = if (flight) fadeIn(sharedFade()) else EnterTransition.None,
+            exit = if (flight) fadeOut(sharedFade()) else ExitTransition.None,
         )
     }
 }
