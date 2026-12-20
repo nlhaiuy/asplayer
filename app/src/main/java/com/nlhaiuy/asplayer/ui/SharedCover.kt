@@ -14,15 +14,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 
@@ -37,9 +34,6 @@ internal val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?>
 
 /** Pager 预组合的相邻页置为 false：同一作品出现在两页时，只有当前页参与匹配。 */
 internal val LocalSharedCoverEnabled = compositionLocalOf { true }
-
-/** 返回残影消融策略：0 当前延迟挂载+全页启用；1 点过的卡常驻；2 当前页常驻非当前页 isEnabled 关；3 无延迟挂载。 */
-internal val LocalSharedStrategy = compositionLocalOf { 0 }
 
 /** 当前目的地的标识。卡片的 key 带上它，只有点开详情的那一页能和详情配对。 */
 internal val LocalPageId = compositionLocalOf { "" }
@@ -98,26 +92,6 @@ private fun boundsTransform(): BoundsTransform {
 @Composable
 private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current && (detail || LocalDetailFlight.current)
 
-/**
- * 官方延迟挂载：只给进入视口的项挂共享修饰符（onVisibilityChanged），
- * 预组合的屏外页/屏外卡片不付实例化与状态观察开销。详情端恒可见，直接挂。
- */
-@Composable
-private fun Modifier.deferSharedUntilVisible(detail: Boolean, work: String? = null): Pair<Modifier, Boolean> {
-    if (detail) return this to true
-    when (LocalSharedStrategy.current) {
-        // 1：点过的卡（origin 指向本页）常驻注册，返回落点提前就绪；其余仍延迟
-        1 -> if (work != null && LocalCardOrigins.current[work] == LocalPageId.current) return this to true
-        // 2：全卡常驻，参与与否由 isEnabled 按页切；3：无延迟挂载，全页启用
-        2, 3 -> return this to true
-    }
-    var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val m = this.then(
-        Modifier.onVisibilityChanged(minFractionVisible = 0.001f) { visible = it },
-    )
-    return m to visible
-}
-
 /** 整张卡片与整个详情页。[detail] 区分两端。 */
 @Composable
 internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
@@ -129,8 +103,7 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
-    val (base, visible) = deferSharedUntilVisible(detail, work)
-    if (!visible) return base
+    val base = this
     return with(shared) {
         val state = rememberSharedContentState(key, config = sharedConfig())
         if (detail) {
@@ -164,8 +137,7 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
-    val (base, visible) = deferSharedUntilVisible(detail, work)
-    if (!visible) return base
+    val base = this
     return with(shared) {
         base.sharedBounds(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
@@ -201,13 +173,8 @@ internal fun SharedCover(
     val scope = LocalNavAnimatedContentScope.current
     val key = sharedKey(work, detail, SharedPart.Image)
     val transform = boundsTransform()
-    val (base, visible) = Modifier.deferSharedUntilVisible(detail, work)
-    if (!visible) {
-        Box(base.then(modifier), propagateMinConstraints = true) { content() }
-        return
-    }
     val element = with(shared) {
-        base.sharedElement(
+        Modifier.sharedElement(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
             boundsTransform = transform,

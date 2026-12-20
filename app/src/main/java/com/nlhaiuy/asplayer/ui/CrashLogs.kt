@@ -37,8 +37,6 @@ internal fun CrashLogSection(
     onDebugEnabledChange: (Boolean) -> Unit,
     hudEnabled: Boolean,
     onHudEnabledChange: (Boolean) -> Unit,
-    sharedStrategy: Int = 0,
-    onSharedStrategyChange: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -58,16 +56,6 @@ internal fun CrashLogSection(
             hudEnabled,
             detail = "显示滑动位移读数",
         ) { v -> onHudEnabledChange(v) }
-        SettingRow(
-            "共享元素策略",
-            detail = when (sharedStrategy) {
-                1 -> "1 点过的卡常驻注册"
-                2 -> "2 当前页常驻，非当前页关闭"
-                3 -> "3 无延迟挂载"
-                else -> "0 当前：延迟挂载+全页启用"
-            },
-            onClick = { onSharedStrategyChange((sharedStrategy + 1) % 4) },
-        )
     }
 
     if (showList) {
