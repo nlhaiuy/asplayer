@@ -413,6 +413,14 @@ internal fun SeriesSection(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    // 声优在标题与日期之间（DLsite 系列数据 voice_by）
+                                    if (work.voices.isNotEmpty()) Text(
+                                        work.voices.joinToString("、"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     work.releaseDate?.take(7)?.let { date ->
                                         Text(
                                             date,
@@ -424,16 +432,6 @@ internal fun SeriesSection(
                                 }
                             }
                         }
-                        // 封面下方只留声优（DLsite 系列数据 voice_by）；无声优留一行高对齐
-                        Text(
-                            work.voices.joinToString("、"),
-                            Modifier.padding(top = 4.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            minLines = 1,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("全站搜索") }, { menu = false; navigator.pushAllSitesSearch(work.code) })
