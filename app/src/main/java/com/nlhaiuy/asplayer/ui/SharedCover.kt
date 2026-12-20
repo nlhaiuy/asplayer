@@ -30,7 +30,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 /*
  * 列表卡片到详情页的容器变换，设置照 AndroidX 官方示例 ContainerTransformDemo：
  * 整张卡片与整个详情页是同一个 sharedBounds，详情端按 Crop 缩放、圆角 20dp；
- * 封面是 sharedElement，标题是 sharedBounds；位置与大小用固定时长 200ms 缓动（照谷歌相册观感量测）；列表顶栏画在覆盖层里淡出。
+ * 封面是 sharedElement，标题是 sharedBounds；位置与大小用固定时长 150ms 缓动（照谷歌相册观感量测）；列表顶栏画在覆盖层里淡出。
  * 页面切换本身由 NavContent 的 AnimatedContent 完成。
  */
 
@@ -105,9 +105,9 @@ private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKe
     return SharedKey(work, origin, part)
 }
 
-/** Material emphasized decelerate 缓动；固定时长 200ms，远近同速。同级分区切换时直接到位。 */
+/** Material emphasized decelerate 缓动；固定时长 150ms，远近同速。同级分区切换时直接到位。 */
 private val SharedEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-private const val SHARED_DURATION_MS = 200
+private const val SHARED_DURATION_MS = 150
 
 @Composable
 private fun boundsTransform(): BoundsTransform {
@@ -118,7 +118,7 @@ private fun boundsTransform(): BoundsTransform {
     }
 }
 
-/** 淡变与飞行同步：同为 200ms 同曲线，避免淡变拖尾。 */
+/** 淡变与飞行同步：同为 150ms 同曲线，避免淡变拖尾。 */
 private fun <T> sharedFade() = tween<T>(durationMillis = SHARED_DURATION_MS, easing = SharedEasing)
 
 /** 淡变是否参与：列表端只在进出详情时淡，其它页面切换由页面自身的转场负责。 */
