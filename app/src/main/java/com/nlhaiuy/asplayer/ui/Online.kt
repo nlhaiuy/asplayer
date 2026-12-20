@@ -3,6 +3,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Flag as OutlinedFlag
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
@@ -1085,7 +1087,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionPill(Icons.Rounded.BookmarkBorder, "标记", false) {}
-                    ActionPill(Icons.Rounded.Flag, "进度", false) {}
+                    ActionPill(Icons.OutlinedFlag, "进度", false) {}
                     ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", false) {}
                 }
             }
@@ -1097,7 +1099,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             ) { online.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
             Box {
                 ActionPill(
-                    Icons.Rounded.Flag,
+                    if (marks.progress != null) Icons.Rounded.Flag else Icons.OutlinedFlag,
                     PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
@@ -1118,7 +1120,8 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                     }
                 }
             }
-            ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", marks.lists.any { !it.first.system && it.second }) { lists = true }
+            val inList = marks.lists.any { !it.first.system && it.second }
+            ActionPill(if (inList) Icons.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd, "加入列表", inList) { lists = true }
         }
     }
     if (account) AccountSheet(online, "asmr") { account = false }
