@@ -388,8 +388,8 @@ internal fun SeriesSection(
                                 Modifier.align(Alignment.TopStart).padding(6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                CoverTag(work.code)
-                                if (current) CoverTag("当前")
+                                // 当前部只留「当前」标记，不显示 RJ 号
+                                if (current) CoverTag("当前") else CoverTag(work.code)
                             }
                             // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
                             Box(
@@ -413,21 +413,24 @@ internal fun SeriesSection(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    // 声优在标题与日期之间（DLsite 系列数据 voice_by）
-                                    if (work.voices.isNotEmpty()) Text(
-                                        work.voices.joinToString("、"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    work.releaseDate?.take(7)?.let { date ->
+                                    // 声优一行（DLsite 系列数据 voice_by），日期同行右侧
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            date,
+                                            work.voices.joinToString("、"),
+                                            Modifier.weight(1f),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        work.releaseDate?.take(7)?.let { date ->
+                                            Text(
+                                                date,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
