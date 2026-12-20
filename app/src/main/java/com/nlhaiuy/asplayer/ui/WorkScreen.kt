@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -405,6 +407,9 @@ internal fun SeriesSection(
                         ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
                     Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false, corner = 20.dp).combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        // 当前部点击是空操作，不显示涟漪误导可点；长按全站搜索保留。
+                        indication = if (current) null else ripple(),
                         onClick = {
                             if (!current) {
                                 if (targetCoverKey != null) origins[targetCoverKey] = pageId
@@ -414,18 +419,19 @@ internal fun SeriesSection(
                         onLongClick = { menu = true },
                     )) {
                         Box(Modifier.size(120.dp)) {
+                            // 叠加层（RJ 标/渐变/声优/日期）放进共享封面 content 随封面一起飞，
+                            // 不再随容器淡变；标题仍是独立 sharedBounds 飞到详情标题位。
                             SharedCover(targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
+                            Box(Modifier.size(120.dp)) {
                                 Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
-                            }
-                            // RJ 号封面左上；当前部与「当前」标记并排，不重叠
+                            // RJ 号封面左上；当前部只留「当前」标记，不显示 RJ 号
                             Row(
                                 Modifier.align(Alignment.TopStart).padding(6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                // 当前部只留「当前」标记，不显示 RJ 号
                                 if (current) CoverTag("当前") else CoverTag(work.code)
                             }
-                            // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
+                            // 标题/声优/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
                             Box(
                                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                                     .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
@@ -445,19 +451,27 @@ internal fun SeriesSection(
                                         Modifier.sharedTitle(targetCoverKey, detail = false),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = androidx.compose.ui.graphics.Color.White,
+                                        minLines = 2,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    // 声优一行（DLsite 系列数据 voice_by），日期同行右侧
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            work.voices.joinToString("、"),
-                                            Modifier.weight(1f),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    // 声优一行（DLsite 系列数据 voice_by）单行省略，日期同行右侧完整显示，
+                                    // 两者间隔 6dp；无声优时日期左对齐，不留空行感。
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (work.voices.isNotEmpty()) {
+                                            Text(
+                                                work.voices.joinToString("、"),
+                                                Modifier.weight(1f),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         work.releaseDate?.take(7)?.let { date ->
                                             Text(
                                                 date,
@@ -466,8 +480,14 @@ internal fun SeriesSection(
                                                 maxLines = 1,
                                             )
                                         }
+                                        if (work.voices.isEmpty() && work.releaseDate == null) {
+                                            // 两者皆无时保留一行高，与其他卡片渐变高度一致
+                                            Text("", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
                                     }
                                 }
+                            }
+                            }
                             }
                         }
                     }
