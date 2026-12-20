@@ -509,7 +509,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             else -> WorkGrid(
                 online, navigator, listKey, paging, collapse,
                 when (source) {
-                    "favorites" -> "还没有标记，在作品页点“标记”就会出现在这里"
+                    "favorites" -> "还没有标记的作品"
                     "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
                     "history" -> "还没有看过的作品，打开过的作品会记在这里"
@@ -1086,17 +1086,18 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             // 状态还在加载：先摆出占位，免得这一行突然冒出来
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(Icons.Rounded.BookmarkBorder, "标记", false) {}
+                    ActionPill(Icons.Rounded.BookmarkBorder, "想听", false) {}
                     ActionPill(Icons.Outlined.Flag, "进度", false) {}
                     ActionPill(Icons.Rounded.PlaylistAdd, "加入列表", false) {}
                 }
             }
         } else {
+            val want = marks.progress == "marked"
             ActionPill(
-                if (marks.favorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                "标记",
-                marks.favorite,
-            ) { online.toggleSystemList(work, "__SYS_PLAYLIST_MARKED") }
+                if (want) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                "想听",
+                want,
+            ) { online.setProgress(work, if (want) null else "marked") }
             Box {
                 ActionPill(
                     if (marks.progress != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
