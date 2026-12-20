@@ -478,7 +478,8 @@ private fun WorkGrid(
                 item(span = { GridItemSpan(maxLineSpan) }, contentType = "recent") {
                     Column {
                         if (recent.isNotEmpty()) {
-                            SectionTitle("继续收听", top = 0.dp, start = 0.dp)
+                            // 下距 16 与「全部作品」标题到网格卡（bottom 0 + 网格纵距 16）一致
+                            SectionTitle("继续收听", top = 0.dp, bottom = 16.dp, start = 0.dp)
                             val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                             val ifResumed = rememberIfResumed()
                             LazyRow(
@@ -550,6 +551,8 @@ private fun WorkGrid(
                                                                 .clip(RoundedCornerShape(2.dp)),
                                                             color = androidx.compose.ui.graphics.Color.White,
                                                             trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.35f),
+                                                            // 去掉两端小圆点，只留细线
+                                                            drawStopIndicator = {},
                                                         )
                                                     }
                                                 }
