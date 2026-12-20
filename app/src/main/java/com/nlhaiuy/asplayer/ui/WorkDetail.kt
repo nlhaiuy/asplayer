@@ -113,7 +113,7 @@ private fun DetailMetaRow(meta: DetailMeta) {
             )
         }
         meta.release?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -124,7 +124,7 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
         Icon(icon, null, Modifier.size(16.dp), tint = tint)
         Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
         // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
-        if (suffix != null) Text(suffix, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (suffix != null) Text(suffix, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
