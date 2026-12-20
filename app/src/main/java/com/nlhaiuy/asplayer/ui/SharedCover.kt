@@ -94,7 +94,7 @@ private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current &&
 
 /** 整张卡片与整个详情页。[detail] 区分两端。 */
 @Composable
-internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier {
+internal fun Modifier.sharedContainer(work: String?, detail: Boolean, corner: androidx.compose.ui.unit.Dp = 12.dp): Modifier {
     val shared = LocalSharedScope.current
     if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
@@ -123,6 +123,9 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
                 enter = enter,
                 exit = exit,
                 boundsTransform = transform,
+                // 与详情端对称：覆盖层裁剪跟随目的地形状（网格卡 12dp、系列卡 20dp），
+                // 返回时容器缩回卡片圆角，不再方角落地再跳圆角。
+                clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
             )
         }
     }
@@ -145,6 +148,9 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
             exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
             boundsTransform = transform,
+            // 缩放代替重新测量：两端字号/行数不同，RemeasureToBounds 飞行中重排版换行；
+            // scaleToBounds 按边界缩放并交叉淡变，与官方示例标题接法一致。
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.TopStart),
         )
     }
 }
@@ -181,7 +187,8 @@ internal fun SharedCover(
             placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
         )
     }
-    Box(element.then(modifier).clip(shape), propagateMinConstraints = true) { content() }
+    // modifier 在共享修饰符之前：详情封面的 top padding 不算进共享 bounds，与标题接法一致。
+    Box(modifier.then(element).clip(shape), propagateMinConstraints = true) { content() }
 }
 
 /** 列表顶栏：进出详情时画在展开的容器之上并淡出（示例里搜索栏的做法）。 */

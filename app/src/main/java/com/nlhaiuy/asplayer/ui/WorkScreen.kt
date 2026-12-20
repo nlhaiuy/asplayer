@@ -382,7 +382,8 @@ internal fun SeriesSection(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // 屏幕上看得到的几部，后台提前查好“哪个站点有”，点的时候就是现成的（封面不显示标记）
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            // saveable 保存横排位置：从系列作品返回时原卡片仍在视口，共享元素有落点。
+            val listState = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
             LaunchedEffect(works) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
                     .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
@@ -397,13 +398,13 @@ internal fun SeriesSection(
                     // 分区 key（与目标详情同一个），同图不同地址也按 RJ 号对齐。
                     // 预查还没回来/没收录就不注册，点按走原查找、普通转场。
                     // 可见卡片约三张、只注册封面一处，且不在标签页选中切换帧，
-                    // 不重演整页卡片同时翻转注册的卡顿；屏外卡片由可见性延迟挂载挡住。
+                    // 不重演整页卡片同时翻转注册的卡顿；修饰符常驻，isEnabled 按页切参与。
                     val hit = state.seriesLookup[work.code]?.firstOrNull()
                     val targetCoverKey = if (current) null else localCoverKeyFor(work.code)
                         ?: hit?.work?.let { onlineCoverKey(it.id) }
                         ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
-                    Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false).combinedClickable(
+                    Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false, corner = 20.dp).combinedClickable(
                         onClick = {
                             if (!current) {
                                 if (targetCoverKey != null) origins[targetCoverKey] = pageId

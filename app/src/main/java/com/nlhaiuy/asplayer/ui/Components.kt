@@ -263,12 +263,14 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            if (shown == null) {
+            // 详情图未加载完时先垫列表封面（同图不同地址）：bounds 先按列表图比例，
+            // 加载完成替换不跳高度；静态最终布局不变。无垫图才显示 4:3 占位框。
+            val under = shown ?: placeholder?.takeIf { it != uri }
+            if (shown == null && under == null) {
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), Alignment.Center) {
                     Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
-            val under = shown
             if (under != null && under != uri) {
                 RemoteImage(
                     under,
