@@ -172,9 +172,9 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
             enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
             exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
             boundsTransform = transform,
-            // 缩放代替重新测量：两端字号/行数不同，RemeasureToBounds 飞行中重排版换行；
-            // scaleToBounds 按边界缩放并交叉淡变，与官方示例标题接法一致。
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Fit, Alignment.TopStart),
+            // 重新测量代替缩放：scaleToBounds(Fit) 在两端宽高比差大时取小比例缩放，
+            // 双文本交叉淡变叠加，真机文字缩放一顿一顿；RemeasureToBounds 逐帧重排版，
+            // 换行点会变，但字形始终按真实字号栅格，飞行平滑。
         )
     }
 }
