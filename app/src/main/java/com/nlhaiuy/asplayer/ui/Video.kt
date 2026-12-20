@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +82,31 @@ internal fun VideoFrame(player: Player?, modifier: Modifier = Modifier) {
             darkCloseButton = true,
         ) {
             ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            // 双击任意处播放/暂停；暂停时中央显示播放键
+            var playing by remember(player) { mutableStateOf(player?.isPlaying == true) }
+            DisposableEffect(player) {
+                val listener = object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                }
+                player?.addListener(listener)
+                onDispose { player?.removeListener(listener) }
+            }
+            Box(
+                Modifier.fillMaxSize().pointerInput(player) {
+                    detectTapGestures(onDoubleTap = {
+                        if (player?.isPlaying == true) player.pause() else player?.play()
+                    })
+                },
+            )
+            if (!playing) {
+                IconButton(
+                    { player?.play() },
+                    Modifier.align(Alignment.Center).size(72.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, "播放", Modifier.size(40.dp), tint = Color.White)
+                }
+            }
             IconButton(
                 { landscape = !landscape },
                 Modifier.align(Alignment.BottomEnd).padding(12.dp)
