@@ -297,13 +297,12 @@ internal fun ActionPill(icon: androidx.compose.ui.graphics.vector.ImageVector, t
             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 labelColor = TabTokens.unselectedContent,
-                iconColor = TabTokens.unselectedContent,
                 selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 selectedLabelColor = TabTokens.unselectedContent,
                 selectedLeadingIconColor = TabTokens.unselectedContent,
             ),
             border = null,
-            leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize)) },
+            leadingIcon = { Icon(icon, null, Modifier.size(androidx.compose.material3.FilterChipDefaults.IconSize), tint = TabTokens.unselectedContent) },
         )
     }
 }
