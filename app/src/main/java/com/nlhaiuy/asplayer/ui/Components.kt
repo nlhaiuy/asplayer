@@ -138,18 +138,18 @@ import androidx.compose.ui.unit.dp
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
 fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
-    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 半透明白字
+    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(12.dp), tint = Color.White.copy(alpha = 0.85f))
+        if (icon != null) Icon(icon, null, Modifier.size(12.dp), tint = Color.White)
         if (text != null) Text(
             text,
             Modifier.padding(start = if (icon != null) 3.dp else 0.dp),
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.85f),
+            color = Color.White,
             maxLines = 1,
         )
     }
