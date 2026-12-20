@@ -381,22 +381,58 @@ internal fun SeriesSection(
                     var menu by remember { mutableStateOf(false) }
                     Box {
                     Column(Modifier.width(120.dp).combinedClickable(onClick = { if (!current) onOpen(work.code) }, onLongClick = { menu = true })) {
-                        Box {
+                        Box(Modifier.size(120.dp)) {
                             Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
-                            if (current) CoverTag("当前", Modifier.align(Alignment.TopStart).padding(6.dp))
+                            // RJ 号封面左上；当前部与「当前」标记并排，不重叠
+                            Row(
+                                Modifier.align(Alignment.TopStart).padding(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                CoverTag(work.code)
+                                if (current) CoverTag("当前")
+                            }
+                            // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
+                            Box(
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                    .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            listOf(
+                                                androidx.compose.ui.graphics.Color.Transparent,
+                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
+                                            ),
+                                        ),
+                                    )
+                                    .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
+                            ) {
+                                Column {
+                                    Text(
+                                        work.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    work.releaseDate?.take(7)?.let { date ->
+                                        Text(
+                                            date,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
+                        // 封面下方只留声优（DLsite 系列数据 voice_by）；无声优留一行高对齐
                         Text(
-                            work.title,
+                            work.voices.joinToString("、"),
                             Modifier.padding(top = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            listOfNotNull(work.code, work.releaseDate?.take(7)).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            minLines = 1,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     DropdownMenu(menu, { menu = false }) {
