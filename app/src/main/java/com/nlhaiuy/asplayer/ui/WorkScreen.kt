@@ -45,6 +45,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
 import androidx.compose.ui.unit.Dp
@@ -391,9 +394,10 @@ internal fun SeriesSection(
                     .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
             }
             val origins = LocalCardOrigins.current
+            val scope = rememberCoroutineScope()
             val pageId = LocalPageId.current
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(works, key = { it.code }, contentType = { "series-work" }) { work ->
+                itemsIndexed(works, key = { _, it -> it.code }, contentType = { _, _ -> "series-work" }) { index, work ->
                     val current = work.code == info.code
                     var menu by remember { mutableStateOf(false) }
                     // 共享封面只在落点已知时注册：本地已有用本地 key，在线用预查命中的
@@ -412,8 +416,23 @@ internal fun SeriesSection(
                         indication = if (current) null else ripple(),
                         onClick = {
                             if (!current) {
-                                if (targetCoverKey != null) origins[targetCoverKey] = pageId
-                                onOpen(work.code)
+                                // 边缘卡未完整露出时先滚正再进详情，返回落点完整不被横排裁剪；
+                                // 预查命中/未命中都走这里，滚正后才入栈（64ms 路径在入栈前另等注册）。
+                                scope.launch {
+                                    val info = listState.layoutInfo
+                                    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+                                    if (item != null) {
+                                        val delta = when {
+                                            item.offset < info.viewportStartOffset -> item.offset - info.viewportStartOffset
+                                            item.offset + item.size > info.viewportEndOffset ->
+                                                item.offset + item.size - info.viewportEndOffset
+                                            else -> 0
+                                        }
+                                        if (delta != 0) listState.animateScrollBy(delta.toFloat())
+                                    }
+                                    if (targetCoverKey != null) origins[targetCoverKey] = pageId
+                                    onOpen(work.code)
+                                }
                             }
                         },
                         onLongClick = { menu = true },
