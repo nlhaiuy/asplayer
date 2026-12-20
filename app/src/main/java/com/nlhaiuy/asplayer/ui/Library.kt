@@ -138,7 +138,7 @@ fun LibraryScreen(
     val searching = searchQuery != null || localSearch
     var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
     Nav3Back(enabled = localSearch) { localSearch = false; query = "" }
-    // 快捷卡片小分区：全部 / 收藏 / 历史（播放过的，按最近播放排），页内状态
+    // 快捷卡片小分区：发现 / 收藏 / 历史（与在线/站点分区命名一致）（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
     val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
@@ -204,7 +204,7 @@ fun LibraryScreen(
         busy = (state.scanning && !pulled) || state.fetching,
         searchField = { SearchField(query, focus = query.isEmpty()) { query = it } },
         tiles = listOf(
-            PartitionTile({ discoverTile("全部", it) }) { library.setShelf("all") },
+            PartitionTile({ discoverTile("发现", it) }) { library.setShelf("all") },
             PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
@@ -484,7 +484,7 @@ private fun WorkGrid(
                             LazyRow(
                                 state = rowState,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                contentPadding = PaddingValues(horizontal = 0.dp),
                             ) {
                                 items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
                                     val tracks = item.work.tracks
@@ -511,13 +511,54 @@ private fun WorkGrid(
                                                     (resumeTrack?.let { "，从 ${it.title} 续播" } ?: "")
                                             },
                                     ) {
-                                        Box {
+                                        Box(Modifier.size(120.dp)) {
                                             Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
+                                            // 标题/曲目名/进度叠在封面底部，渐变遮罩保可读
+                                            Box(
+                                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                                    .background(
+                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                            listOf(
+                                                                androidx.compose.ui.graphics.Color.Transparent,
+                                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
+                                                            ),
+                                                        ),
+                                                    )
+                                                    .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
+                                            ) {
+                                                Column {
+                                                    Text(
+                                                        item.title,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = androidx.compose.ui.graphics.Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    resumeTrack?.let { track ->
+                                                        Text(
+                                                            track.title,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.8f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    if (fraction > 0f) {
+                                                        androidx.compose.material3.LinearProgressIndicator(
+                                                            progress = { fraction },
+                                                            Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp)
+                                                                .clip(RoundedCornerShape(2.dp)),
+                                                            color = androidx.compose.ui.graphics.Color.White,
+                                                            trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.35f),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             if (isPlayingWork) {
                                                 Icon(
                                                     Icons.Rounded.GraphicEq,
                                                     "正在播放",
-                                                    Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                                    Modifier.align(Alignment.TopEnd).padding(6.dp)
                                                         .size(20.dp)
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.primary)
@@ -525,29 +566,6 @@ private fun WorkGrid(
                                                     tint = MaterialTheme.colorScheme.onPrimary,
                                                 )
                                             }
-                                        }
-                                        if (fraction > 0f) {
-                                            androidx.compose.material3.LinearProgressIndicator(
-                                                progress = { fraction },
-                                                Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp)
-                                                    .clip(RoundedCornerShape(2.dp)),
-                                            )
-                                        }
-                                        Text(
-                                            item.title,
-                                            Modifier.padding(top = 4.dp),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        resumeTrack?.let { track ->
-                                            Text(
-                                                track.title,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
                                     }
                                 }
