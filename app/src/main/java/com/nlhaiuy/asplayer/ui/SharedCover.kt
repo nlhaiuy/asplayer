@@ -203,7 +203,7 @@ internal fun SharedCover(
     val transform = boundsTransform()
     val (base, visible) = Modifier.deferSharedUntilVisible(detail, work)
     if (!visible) {
-        Box(modifier, propagateMinConstraints = true) { content() }
+        Box(base.then(modifier), propagateMinConstraints = true) { content() }
         return
     }
     val element = with(shared) {
