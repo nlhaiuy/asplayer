@@ -151,7 +151,9 @@ internal fun TabPager(state: PagerState, userScrollEnabled: Boolean = true, cont
         userScrollEnabled = userScrollEnabled,
     ) { page ->
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalSharedCoverEnabled provides true) { content(page) }
+            // 消融策略 2：isEnabled 真正按页切（当前页开、非当前页关），修饰符常驻不增删
+            val sharedEnabled = LocalSharedStrategy.current != 2 || page == state.currentPage
+            CompositionLocalProvider(LocalSharedCoverEnabled provides sharedEnabled) { content(page) }
         }
     }
 }

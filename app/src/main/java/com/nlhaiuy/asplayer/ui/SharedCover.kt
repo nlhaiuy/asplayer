@@ -38,6 +38,9 @@ internal val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?>
 /** Pager 预组合的相邻页置为 false：同一作品出现在两页时，只有当前页参与匹配。 */
 internal val LocalSharedCoverEnabled = compositionLocalOf { true }
 
+/** 返回残影消融策略：0 当前延迟挂载+全页启用；1 点过的卡常驻；2 当前页常驻非当前页 isEnabled 关；3 无延迟挂载。 */
+internal val LocalSharedStrategy = compositionLocalOf { 0 }
+
 /** 当前目的地的标识。卡片的 key 带上它，只有点开详情的那一页能和详情配对。 */
 internal val LocalPageId = compositionLocalOf { "" }
 
@@ -100,8 +103,14 @@ private fun fades(detail: Boolean): Boolean = !LocalInstantTransition.current &&
  * 预组合的屏外页/屏外卡片不付实例化与状态观察开销。详情端恒可见，直接挂。
  */
 @Composable
-private fun Modifier.deferSharedUntilVisible(detail: Boolean): Pair<Modifier, Boolean> {
+private fun Modifier.deferSharedUntilVisible(detail: Boolean, work: String? = null): Pair<Modifier, Boolean> {
     if (detail) return this to true
+    when (LocalSharedStrategy.current) {
+        // 1：点过的卡（origin 指向本页）常驻注册，返回落点提前就绪；其余仍延迟
+        1 -> if (work != null && LocalCardOrigins.current[work] == LocalPageId.current) return this to true
+        // 2：全卡常驻，参与与否由 isEnabled 按页切；3：无延迟挂载，全页启用
+        2, 3 -> return this to true
+    }
     var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val m = this.then(
         Modifier.onVisibilityChanged(minFractionVisible = 0.001f) { visible = it },
@@ -120,7 +129,7 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
-    val (base, visible) = deferSharedUntilVisible(detail)
+    val (base, visible) = deferSharedUntilVisible(detail, work)
     if (!visible) return base
     return with(shared) {
         val state = rememberSharedContentState(key, config = sharedConfig())
@@ -155,7 +164,7 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
-    val (base, visible) = deferSharedUntilVisible(detail)
+    val (base, visible) = deferSharedUntilVisible(detail, work)
     if (!visible) return base
     return with(shared) {
         base.sharedBounds(
@@ -192,7 +201,7 @@ internal fun SharedCover(
     val scope = LocalNavAnimatedContentScope.current
     val key = sharedKey(work, detail, SharedPart.Image)
     val transform = boundsTransform()
-    val (base, visible) = Modifier.deferSharedUntilVisible(detail)
+    val (base, visible) = Modifier.deferSharedUntilVisible(detail, work)
     if (!visible) {
         Box(modifier, propagateMinConstraints = true) { content() }
         return
