@@ -851,7 +851,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             }
             detail?.info?.let { i ->
                 i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                    add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+                    add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i, navigator) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                 }
             }
         },
