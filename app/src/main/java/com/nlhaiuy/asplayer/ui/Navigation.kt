@@ -158,6 +158,10 @@ data class SiteSearchKey(
     val termLabel: String? = null,
 ) : NavKey
 
+/** 全站搜索结果目的地：四在线站并发搜一个 RJ 号，按站分组；压当前栈，返回弹回原详情。 */
+@Serializable
+data class AllSitesSearchKey(val code: String) : NavKey
+
 /** ASMRONE 作品详情目的地。 */
 @Serializable
 data class OnlineWorkKey(val id: Long) : NavKey
@@ -312,6 +316,12 @@ class Navigator(
         logNav("pushOnlinePlaylist")
     }
 
+    /** 全站搜索下钻：压当前历史栈，不切分区，返回弹回原详情。 */
+    fun pushAllSitesSearch(code: String) {
+        backStack.add(AllSitesSearchKey(code))
+        logNav("pushAllSitesSearch")
+    }
+
     fun openOnlineWork(id: Long) {
         // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
         // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 ASMRONE 栈）。
@@ -362,6 +372,7 @@ internal fun describeKey(key: NavKey?): String = when (key) {
     is SiteKey -> "Site(site=${key.site})"
     is SiteSearchKey -> "SiteSearch(site=${key.site})"
     is SiteWorkKey -> "SiteWork(site=${key.site})"
+    is AllSitesSearchKey -> "AllSitesSearch"
     else -> key.javaClass.simpleName
 }
 
@@ -383,6 +394,7 @@ val NavSavedStateConfiguration = SavedStateConfiguration {
             subclass(SiteSearchKey::class, SiteSearchKey.serializer())
             subclass(OnlineWorkKey::class, OnlineWorkKey.serializer())
             subclass(SiteWorkKey::class, SiteWorkKey.serializer())
+            subclass(AllSitesSearchKey::class, AllSitesSearchKey.serializer())
             subclass(WorkKey::class, WorkKey.serializer())
             subclass(SettingsKey::class, SettingsKey.serializer())
             subclass(PickerKey::class, PickerKey.serializer())

@@ -47,6 +47,14 @@ class SeriesHit(
     val post: SitePost? = null,
 )
 
+/** 全站搜索里一站的结果：[hit] 非空是收录；[unsure] 是超时/失败没查准；两者皆空是确定无结果。 */
+class AllSiteResult(
+    val siteKey: String,
+    val siteName: String,
+    val hit: SeriesHit? = null,
+    val unsure: Boolean = false,
+)
+
 /** 三站统一的系列查找超时，不各站不同。 */
 internal const val SERIES_LOOKUP_TIMEOUT_MS = 5_000L
 
@@ -350,6 +358,63 @@ class OnlineRepository(
         }
     }
 
+
+    /**
+     * 全站搜索：四在线站并发搜一个 RJ 号，哪站先回先回调哪站，不等全部。
+     * 单站超时与系列查找统一 [SERIES_LOOKUP_TIMEOUT_MS]；ASMRONE 只有 404 算确定没有，
+     * 其余失败/超时算没查准。回调切回主线程，界面可直接写状态。
+     */
+    fun searchAllSites(code: String, onResult: (AllSiteResult) -> Unit) {
+        listOf("asmr").plus(sites.all.map { it.key }).forEach { key ->
+            searchSite(code, key, onResult)
+        }
+    }
+
+    /** 全站搜索查一站（重试未查准的站也走这里）：结果经 [onResult] 主线程回调。 */
+    fun searchSite(code: String, siteKey: String, onResult: (AllSiteResult) -> Unit) {
+        scope.launch {
+            val result = try {
+                withTimeoutOrNull(SERIES_LOOKUP_TIMEOUT_MS) {
+                    if (siteKey == "asmr") {
+                        val id = code.filter { it.isDigit() }.toLongOrNull()
+                        if (id == null) {
+                            AllSiteResult(siteKey, PartitionNames.ASMR)
+                        } else {
+                            val outcome = scope.async(Dispatchers.IO) { runCatching { client.work(id) } }.await()
+                            val work = outcome.getOrNull()
+                            when {
+                                work != null -> AllSiteResult(
+                                    siteKey, PartitionNames.ASMR,
+                                    hit = SeriesHit(code, "asmr", PartitionNames.ASMR, work = work),
+                                )
+                                outcome.isFailure &&
+                                    (outcome.exceptionOrNull() as? OnlineException)?.httpCode == 404 ->
+                                    AllSiteResult(siteKey, PartitionNames.ASMR)
+                                else -> AllSiteResult(siteKey, PartitionNames.ASMR, unsure = true)
+                            }
+                        }
+                    } else {
+                        val site = sites.find(siteKey)
+                        if (site == null) {
+                            AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
+                        } else {
+                            val items = site.list(SiteQuery.Search(code), site.tabs.first(), 1).items
+                            val post = items.firstOrNull { it.code.equals(code, true) }
+                            AllSiteResult(
+                                siteKey, site.name,
+                                hit = post?.let { SeriesHit(code, site.key, site.name, post = it) },
+                            )
+                        }
+                    }
+                } ?: AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
+            }
+            withContext(Dispatchers.Main) { onResult(result) }
+        }
+    }
 
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的（封面不显示查询标记）。 */
     fun prefetchSeries(codes: List<String>) {

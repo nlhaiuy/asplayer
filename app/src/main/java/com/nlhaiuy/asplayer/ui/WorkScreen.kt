@@ -400,10 +400,7 @@ internal fun SeriesSection(
                         )
                     }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("${PartitionNames.ASMR} 搜索") }, { menu = false; navigator.pushOnlineSearch(work.code) })
-                        DropdownMenuItem({ Text("${PartitionNames.JP} 搜索") }, { menu = false; navigator.pushSiteSearch("jp", text = work.code) })
-                        DropdownMenuItem({ Text("${PartitionNames.A18} 搜索") }, { menu = false; navigator.pushSiteSearch("a18", text = work.code) })
-                        DropdownMenuItem({ Text("${PartitionNames.JASMR} 搜索") }, { menu = false; navigator.pushSiteSearch("jasmr", text = work.code) })
+                        DropdownMenuItem({ Text("全站搜索") }, { menu = false; navigator.pushAllSitesSearch(work.code) })
                     }
                     }
                 }

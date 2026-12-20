@@ -804,6 +804,14 @@ class OnlineViewModel(
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
     fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
 
+    /** 全站搜索：四站并发，哪站先回先回调。 */
+    fun searchAllSites(code: String, onResult: (com.nlhaiuy.asplayer.data.AllSiteResult) -> Unit) =
+        onlineRepo.searchAllSites(code, onResult)
+
+    /** 全站搜索重试一站。 */
+    fun searchSite(code: String, siteKey: String, onResult: (com.nlhaiuy.asplayer.data.AllSiteResult) -> Unit) =
+        onlineRepo.searchSite(code, siteKey, onResult)
+
     fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
         workJob?.cancel()
         workJob = viewModelScope.launch {

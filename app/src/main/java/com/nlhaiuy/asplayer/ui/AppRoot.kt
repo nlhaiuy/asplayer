@@ -421,6 +421,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             entry<SiteSearchKey>(clazzContentKey = { "siteSearch:${it.site}:${it.id}" }) { key ->
                                 Page(key) { online.browse(key.site)?.let { browse -> SiteSearchHost(online, browse, key, navigator) { navigator.openSettings() } } }
                             }
+                            entry<AllSitesSearchKey>(clazzContentKey = { "allSitesSearch:${it.code}" }) { key ->
+                                Page(key) { AllSitesSearchScreen(online, navigator, key.code) }
+                            }
                             entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
                             entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
                             entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
