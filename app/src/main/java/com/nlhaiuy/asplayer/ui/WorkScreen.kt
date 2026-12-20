@@ -393,11 +393,10 @@ internal fun SeriesSection(
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
                     .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
             }
-            // 系列返回消融（设置→诊断）：2 只容器一层，3 关 crossfade 并预加载系列图进内存缓存。
-            val seriesAblation = LocalSeriesReturnAblation.current
+            // 系列图预加载进内存缓存，作详情占位时不闪。
             val seriesContext = androidx.compose.ui.platform.LocalContext.current
-            LaunchedEffect(works, seriesAblation) {
-                if (seriesAblation == 3) {
+            LaunchedEffect(works) {
+                run {
                     val loader = coil3.SingletonImageLoader.get(seriesContext)
                     works.forEach { w ->
                         w.coverUrl?.let { url ->
@@ -446,7 +445,10 @@ internal fun SeriesSection(
                                         }
                                         if (delta != 0) listState.scrollBy(delta.toFloat())
                                     }
-                                    if (targetCoverKey != null) origins[targetCoverKey] = pageId
+                                    if (targetCoverKey != null) {
+                                        origins[targetCoverKey] = pageId
+                                        work.coverUrl?.let { SeriesCoverPlaceholders[targetCoverKey] = it }
+                                    }
                                     onOpen(work.code)
                                 }
                             }
@@ -454,11 +456,11 @@ internal fun SeriesSection(
                         onLongClick = { menu = true },
                     )) {
                         Box(Modifier.size(120.dp)) {
-                            // 叠加层（RJ 标/渐变/声优/日期）放进共享封面 content 随封面一起飞，
-                            // 不再随容器淡变；标题仍是独立 sharedBounds 飞到详情标题位。
-                            SharedCover(if (seriesAblation == 2) null else targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
+                            // overlay 移出共享封面，随容器淡出；封面只飞图片，裁切居中与详情占位一致。
+                            SharedCover(targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
+                                Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp, crossfade = false)
+                            }
                             Box(Modifier.size(120.dp)) {
-                                Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp, crossfade = seriesAblation != 3)
                             // RJ 号封面左上；当前部只留「当前」标记，不显示 RJ 号
                             Row(
                                 Modifier.align(Alignment.TopStart).padding(6.dp),
@@ -483,7 +485,7 @@ internal fun SeriesSection(
                                 Column {
                                     Text(
                                         work.title,
-                                        Modifier.sharedTitle(if (seriesAblation == 2) null else targetCoverKey, detail = false),
+                                        Modifier.sharedTitle(targetCoverKey, detail = false),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = androidx.compose.ui.graphics.Color.White,
                                         minLines = 2,

@@ -265,7 +265,8 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         ) {
             // 详情图未加载完时先垫列表封面（同图不同地址）：bounds 先按列表图比例，
             // 加载完成替换不跳高度；静态最终布局不变。无垫图才显示 4:3 占位框。
-            val under = shown ?: placeholder?.takeIf { it != uri }
+            val effectivePlaceholder = coverKey?.let { SeriesCoverPlaceholders[it] } ?: placeholder
+            val under = shown ?: effectivePlaceholder?.takeIf { it != uri }
             if (shown == null && under == null) {
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), Alignment.Center) {
                     Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -289,7 +290,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = uri,
-                    placeholderKey = if (shown == null) placeholder else uri,
+                    placeholderKey = if (shown == null) effectivePlaceholder else uri,
                     onLoaded = { shown = uri },
                     // 新图加载失败就继续显示上一张（或占位），不清空
                 )

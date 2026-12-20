@@ -73,9 +73,9 @@ internal fun playerPopTransform() = ContentTransform(
 /** 进出详情页里的淡变：不回弹、比位移快。示例的 600ms 淡变会让两页长时间叠在一起，看着像残影。 */
 internal fun <T> fadeSpring() = spring<T>(dampingRatio = 1f, stiffness = 1600f)
 
-/** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。 */
+/** 进出详情页：页面淡变与共享飞行同为 150ms 同曲线，展开与收回由共享边界承担。 */
 internal fun detailTransform() = ContentTransform(
-    fadeIn(fadeSpring()),
-    fadeOut(fadeSpring()),
+    fadeIn(tween(150, easing = EmphasizedEnd)),
+    fadeOut(tween(150, easing = EmphasizedEnd)),
     sizeTransform = SizeTransform { _, _ -> spring() },
 )

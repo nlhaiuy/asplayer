@@ -48,8 +48,8 @@ internal val LocalCardOrigins = staticCompositionLocalOf<MutableMap<String, Stri
 /** 本次切换是否无转场（同级分区切换）。 */
 internal val LocalInstantTransition = compositionLocalOf { false }
 
-/** 系列返回闪烁消融档位（设置→诊断，持久化）：0 当前，1 关离屏门控，2 系列只容器，3 关 crossfade+预加载。 */
-internal val LocalSeriesReturnAblation = compositionLocalOf { 0 }
+/** 系列卡封面地址 → 目标详情占位：落地不换图。key 为目标 coverKey。 */
+internal val SeriesCoverPlaceholders = mutableMapOf<String, String>()
 
 /** 本次切换是否进出详情页。列表端的淡变和顶栏滑动只在这种切换里生效。 */
 internal val LocalDetailFlight = compositionLocalOf { false }
@@ -86,8 +86,7 @@ private fun SharedTransitionScope.sharedConfig(extraEnabled: Boolean = true): Sh
  */
 @Composable
 private fun Modifier.detailFlightGate(detail: Boolean): Pair<Modifier, Boolean> {
-    // 消融 1：关离屏门控，封面标题离屏也飞，看闪是否来自门控翻转。
-    if (!detail || LocalSeriesReturnAblation.current == 1) return this to true
+    if (!detail) return this to true
     var seenVisible by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     val gated = this.onVisibilityChanged(minFractionVisible = 0.5f) {
@@ -131,9 +130,9 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean, corner: an
     val shared = LocalSharedScope.current
     if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
-    val fades = fades(detail)
-    val enter = if (fades) fadeIn(sharedFade()) else EnterTransition.None
-    val exit = if (fades) fadeOut(sharedFade()) else ExitTransition.None
+    // 容器只变换不淡变：整页淡变由 detailTransform 同步承担，避免双重淡白。
+    val enter = EnterTransition.None
+    val exit = ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     val base = this
@@ -170,20 +169,16 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
     val shared = LocalSharedScope.current
     if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
-    val fades = fades(detail)
     val key = sharedKey(work, detail, SharedPart.Title)
     val transform = boundsTransform()
     val (base, flightEnabled) = this.detailFlightGate(detail)
     return with(shared) {
-        base.sharedBounds(
+        // sharedElement 只渲染目标端标题，避免双标题重叠（官方行为）。
+        base.sharedElement(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig(flightEnabled)),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(sharedFade()) else EnterTransition.None,
-            exit = if (fades) fadeOut(sharedFade()) else ExitTransition.None,
             boundsTransform = transform,
-            // 重新测量代替缩放：scaleToBounds(Fit) 在两端宽高比差大时取小比例缩放，
-            // 双文本交叉淡变叠加，真机文字缩放一顿一顿；RemeasureToBounds 逐帧重排版，
-            // 换行点会变，但字形始终按真实字号栅格，飞行平滑。
+            placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
         )
     }
 }
