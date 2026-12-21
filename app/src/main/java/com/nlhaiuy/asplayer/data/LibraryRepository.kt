@@ -133,6 +133,18 @@ class LibraryRepository(
         store.localFavorites = AppJson.encodeToString(_localFavorites.value.toList())
     }
 
+    private val _localProgress = MutableStateFlow(
+        runCatching { AppJson.decodeFromString<Map<String, String>>(store.localProgress) }
+            .getOrDefault(emptyMap())
+    )
+    val localProgress: StateFlow<Map<String, String>> = _localProgress.asStateFlow()
+
+    /** 设/清本地作品收听标记（null 清除），档位与 ASMRONE PROGRESS 同一套。 */
+    fun setLocalProgress(key: String, progress: String?) {
+        _localProgress.update { if (progress == null) it - key else it + (key to progress) }
+        store.localProgress = AppJson.encodeToString(_localProgress.value)
+    }
+
     /** 各作品单独选择的资料语言。 */
     private val _locales = MutableStateFlow(store.locales())
     val locales: StateFlow<Map<String, String>> = _locales.asStateFlow()

@@ -128,11 +128,11 @@ class OnlineRepository(
 
     fun refilterBrowses() = browses.values.forEach { it.refilter() }
 
-    /** 站点列表里的作品是否被全局黑白名单挡掉：列表里只有标题、编号、社团、声优，没有标签。 */
+    /** 站点列表里的作品是否被全局黑白名单挡掉：按标题、编号、社团、声优、标签（列表带标签的站）判。 */
     private fun isHidden(post: SitePost): Boolean {
         val block = SearchSyntax.parse(settings.current.blockWords)
         if (block.isEmpty()) return false
-        val fields = Fields(post.title, post.code, post.circle, listOfNotNull(post.cv), emptyList())
+        val fields = Fields(post.title, post.code, post.circle, listOfNotNull(post.cv), post.tags)
         return SearchSyntax.blocked(block, SearchSyntax.parse(settings.current.allowWords), fields)
     }
 

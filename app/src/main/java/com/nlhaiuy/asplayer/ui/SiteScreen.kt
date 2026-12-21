@@ -43,6 +43,9 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.WorkCode
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.nlhaiuy.asplayer.core.Track
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
@@ -185,6 +188,8 @@ private fun SiteList(
     // 只在用户真的输入后才去搜，打开搜索页本身不改变列表（初始词已在目的地键里）
     var typed by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
+    var favSheet by remember { mutableStateOf(false) }
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(text) {
         if (!searching || !typed) return@LaunchedEffect
         delay(450)
@@ -214,9 +219,35 @@ private fun SiteList(
         // 根部打开搜索是叠搜索下钻目的地，搜索页关闭就是弹栈回上一层
         onSearch = { onToggleSearch?.invoke() ?: navigator.popTop() },
         searchField = {
-            SearchField(text, focus = text.isEmpty(), hint = browse.site.searchHint) {
+            SearchField(
+                text, focus = text.isEmpty(), hint = browse.site.searchHint,
+                trailing = {
+                    IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") }
+                },
+            ) {
                 text = it
                 typed = true
+            }
+        },
+        searchArea = {
+            // 联想：本站没有目录接口，用标签收藏的名字匹配输入（与 ASMRONE 联想同位置）
+            if (searching && text.isNotBlank()) {
+                val suggestions = onlineState.favorites
+                    .filter { it.name.isNotBlank() && it.name.contains(text.trim(), ignoreCase = true) }
+                    .distinctBy { it.kind + it.name }.take(8)
+                if (suggestions.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(suggestions, key = { it.kind + ":" + it.name }, contentType = { "suggest" }) { fav ->
+                            Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
+                                text = fav.name
+                                typed = true
+                            }
+                        }
+                    }
+                }
             }
         },
         tiles = listOf(
@@ -262,6 +293,18 @@ private fun SiteList(
                 })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
+                    browse.shelf == "marked" && !searching -> {
+                        // 进度分档与 ASMRONE 进度页签统一：全部 + 五档带计数
+                        item(key = "marked-all", contentType = "tab") {
+                            SonaTab("全部 ${browse.marked.size}", browse.markedFilter == null) { browse.selectMarkedFilter(null) }
+                        }
+                        PROGRESS.forEach { (key, label) ->
+                            item(key = "marked-$key", contentType = "tab") {
+                                val count = browse.marked.count { it.progress == key }
+                                SonaTab("$label $count", browse.markedFilter == key) { browse.selectMarkedFilter(key) }
+                            }
+                        }
+                    }
                     browse.shelf == "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
@@ -316,6 +359,11 @@ private fun SiteList(
             }
         }
     }
+    if (favSheet) FavoritesSheet(
+        online, navigator, "",
+        onDismiss = { favSheet = false },
+        onPick = { text = it; typed = true },
+    )
 }
 
 @Composable
@@ -417,6 +465,10 @@ private fun SiteGrid(
                     { Text("全站搜索") },
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
                 )
+                DropdownMenuItem(
+                    { Text("在 DLsite 打开") },
+                    { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                )
             }
             if (post.url.isNotEmpty()) DropdownMenuItem(
                 { Text("在浏览器打开") },
@@ -487,6 +539,12 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         }
     }
     val pageUrl = detail?.pageUrl ?: post.url
+    // DLsite 资料补系列栏，与本地/ASMRONE 详情统一（有 RJ 号才取）
+    val code = detail?.code ?: post.code
+    LaunchedEffect(code) { code?.let { online.loadSiteInfo(it) } }
+    val info = code?.let { onlineState.siteInfos[it] }
+    val cardOrigins = LocalCardOrigins.current
+    val pageId = LocalPageId.current
     // 文件夹目录默认全部折叠，点组头展开
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
@@ -559,6 +617,20 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
+                    code?.let { c ->
+                        DropdownMenuItem(
+                            { Text("在 ${PartitionNames.ASMR} 打开") },
+                            { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$c") } },
+                        )
+                        DropdownMenuItem(
+                            { Text("在 DLsite 打开") },
+                            { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
+                        )
+                        DropdownMenuItem(
+                            { Text("全站搜索") },
+                            { menu = false; navigator.pushAllSitesSearch(c) },
+                        )
+                    }
                     detail?.downloadUrl?.let { link ->
                         DropdownMenuItem({ Text("打开下载页") }, { menu = false; runCatching { uriHandler.openUri(link) } })
                     }
@@ -566,11 +638,21 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             }
         },
         people = buildList {
-            circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
-            voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
+            // 芯片长按与 ASMRONE 统一：复制/收藏/屏蔽
+            circles.forEach { c -> add(DetailChip(c.name, "circle", actions = online.pillActions("circle", c.name)) { search(c.query) }) }
+            voices.forEach { v -> add(DetailChip(v.name, "va", actions = online.pillActions("va", v.name)) { search(v.query) }) }
             series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
         },
-        tags = detail?.tags.orEmpty().map { t -> DetailChip(t.name) { search(t.query) } },
+        series = {
+            info?.let { i ->
+                SeriesSection(online, i, navigator, onSearch = { search(SiteQuery.Search(it)) }) { other ->
+                    ifResumed { openSeries(online, navigator, other, cardOrigins, pageId) }
+                }
+            }
+        },
+        tags = detail?.tags.orEmpty().map { t ->
+            DetailChip(t.name, actions = online.pillActions("tag", t.name)) { search(t.query) }
+        },
         illust = DetailIllust(
             names = illustrators.map { it.name },
             onName = { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
@@ -615,30 +697,35 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                     onLongClick = { offset -> trackMenuOffset = offset; trackMenu = true },
                                     onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
                                 )
+                                val menuTrack = Track(
+                                    uri = stream.url,
+                                    fileName = stream.url.substringAfterLast('/'),
+                                    folderPath = detail.code ?: post.key,
+                                    title = stream.label,
+                                    artist = detail.artist,
+                                    album = detail.title,
+                                    trackNo = index + 1,
+                                    durationMs = stream.durationSec * 1000,
+                                    size = stream.size,
+                                    embeddedCover = detail.cover,
+                                    subtitleUri = stream.subtitleUrl,
+                                    subtitleName = stream.subtitleName,
+                                )
+                                var trackInfo by remember(stream.url) { mutableStateOf(false) }
                                 DropdownMenu(
                                     trackMenu, { trackMenu = false },
                                     offset = with(trackDensity) {
                                         androidx.compose.ui.unit.DpOffset(trackMenuOffset.x.toDp(), trackMenuOffset.y.toDp())
                                     },
                                 ) {
-                                    TrackQueueMenuItems(
-                                        playback,
-                                        Track(
-                                            uri = stream.url,
-                                            fileName = stream.url.substringAfterLast('/'),
-                                            folderPath = detail.code ?: post.key,
-                                            title = stream.label,
-                                            artist = detail.artist,
-                                            album = detail.title,
-                                            trackNo = index + 1,
-                                            durationMs = stream.durationSec * 1000,
-                                            size = stream.size,
-                                            embeddedCover = detail.cover,
-                                            subtitleUri = stream.subtitleUrl,
-                                            subtitleName = stream.subtitleName,
-                                        ),
-                                    ) { trackMenu = false }
+                                    TrackQueueMenuItems(playback, menuTrack) { trackMenu = false }
+                                    DropdownMenuItem(
+                                        { Text("歌曲信息") },
+                                        { trackInfo = true; trackMenu = false },
+                                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                    )
                                 }
+                                if (trackInfo) TrackInfoSheet(menuTrack, detail.code ?: post.code) { trackInfo = false }
                                 }
                             }
                         }
@@ -756,4 +843,4 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
  * 历史页有“清空历史”；分类页（词条）有分类名；收藏页没有可放的东西，不显示。
  */
 internal fun siteStripShown(shelf: String, isTerm: Boolean): Boolean =
-    if (shelf != "home") shelf == "history" else isTerm
+    if (shelf != "home") shelf == "history" || shelf == "marked" else isTerm

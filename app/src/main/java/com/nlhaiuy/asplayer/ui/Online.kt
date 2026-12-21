@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -231,7 +232,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
-private fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
+internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
     "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
 )
@@ -530,7 +531,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
 @Composable
-private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQuery: String, onDismiss: () -> Unit) {
+internal fun FavoritesSheet(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    baseQuery: String,
+    onDismiss: () -> Unit,
+    /** 点中一项的搜索动作；默认去 ASMRONE 搜索，站点/本地分区传入本分区搜索。 */
+    onPick: ((String) -> Unit)? = null,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
     Sheet("我的标签收藏", onDismiss) {
         val named = state.favorites.filter { it.name.isNotBlank() }
@@ -555,7 +563,8 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
                 state.seriesFavorites.entries.toList().forEach { (id, name) ->
                     Pill(name, kindContainer("series"), actions = listOf(favoriteActionLabel(true) to { online.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
+                        if (onPick != null) onPick(name)
+                        else navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
                     }
                 }
             }
@@ -577,7 +586,8 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
                         actions = online.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name), baseQuery))
+                        if (onPick != null) onPick(fav.name)
+                        else navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name), baseQuery))
                     }
                 }
             }
@@ -761,20 +771,58 @@ private fun WorkGrid(
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { work ->
-        WorkCard(
-            WorkCardModel(
-                coverKey = onlineCoverKey(work.id),
-                cover = online.cover(work.id),
-                title = work.title,
-                subtitle = work.circle.orEmpty(),
-                trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                ageTag = work.ageLabel,
-                hasSubtitle = work.hasSubtitle,
-                code = work.code,
-                onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
-            ),
-            Modifier.animateItem(),
-        )
+        // 卡片长按菜单与站点分区统一：想听/全站搜索/浏览器/DLsite
+        var cardMenu by remember(work.id) { mutableStateOf(false) }
+        var account by remember(work.id) { mutableStateOf(false) }
+        val uriHandler = LocalUriHandler.current
+        // 列表条目的 progress 不随标记即时刷新，长按改过后本地记一份覆盖显示
+        var progressOverride by remember(work.id) { mutableStateOf<String?>(null) }
+        var overridden by remember(work.id) { mutableStateOf(false) }
+        val progress = if (overridden) progressOverride else work.progress
+        Box {
+            WorkCard(
+                WorkCardModel(
+                    coverKey = onlineCoverKey(work.id),
+                    cover = online.cover(work.id),
+                    title = work.title,
+                    subtitle = work.circle.orEmpty(),
+                    trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                    ageTag = work.ageLabel,
+                    hasSubtitle = work.hasSubtitle,
+                    code = work.code,
+                    onLongClick = { cardMenu = true },
+                    onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
+                ),
+                Modifier.animateItem(),
+            )
+            DropdownMenu(cardMenu, { cardMenu = false }) {
+                DropdownMenuItem(
+                    { Text(if (progress == "marked") "取消想听" else "想听") },
+                    {
+                        cardMenu = false
+                        if (state.account == null) account = true else {
+                            val next = if (progress == "marked") null else "marked"
+                            progressOverride = next
+                            overridden = true
+                            online.setProgress(work, next)
+                        }
+                    },
+                )
+                DropdownMenuItem(
+                    { Text("全站搜索") },
+                    { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
+                )
+                DropdownMenuItem(
+                    { Text("在浏览器打开") },
+                    { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                )
+                DropdownMenuItem(
+                    { Text("在 DLsite 打开") },
+                    { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                )
+            }
+        }
+        if (account) AccountSheet(online, "asmr") { account = false }
     }
 }
 
@@ -836,6 +884,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     DropdownMenuItem(
                         { Text("在 DLsite 打开") },
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                    )
+                    DropdownMenuItem(
+                        { Text("全站搜索") },
+                        { menu = false; navigator.pushAllSitesSearch(work.code) },
                     )
                 }
             }
@@ -911,6 +963,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 number = index + 1,
                                 onLongClick = { offset -> menuOffset = offset; menu = true },
                             ) { online.playOnline(work, group, index) }
+                            var trackInfo by remember(track.uri) { mutableStateOf(false) }
                             DropdownMenu(
                                 menu, { menu = false },
                                 offset = with(density) {
@@ -918,7 +971,13 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 },
                             ) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
+                                DropdownMenuItem(
+                                    { Text("歌曲信息") },
+                                    { trackInfo = true; menu = false },
+                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                )
                             }
+                            if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }
                     }
                     }

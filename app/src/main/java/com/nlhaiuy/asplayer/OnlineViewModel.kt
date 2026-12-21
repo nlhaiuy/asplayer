@@ -95,6 +95,8 @@ data class OnlineUiState(
     val progressCounts: Map<String, Int> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
+    /** 站点详情按 RJ 号取的 DLsite 资料（系列栏用）：code → 资料，null 表示查过没有。 */
+    val siteInfos: Map<String, WorkInfo?> = emptyMap(),
     /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
     val seriesLoading: Set<String> = emptySet(),
     /** 系列里的一部三站都确定没有：弹窗提示，可跳转 DLsite 作品页。 */
@@ -774,6 +776,23 @@ class OnlineViewModel(
     fun closeOnlineWork(id: Long) {
         if (pendingWorkId == id) pendingWorkId = null
         update { it.copy(onlineDetails = it.onlineDetails - id) }
+    }
+
+    private val siteInfoLoading = HashSet<String>()
+
+    /** 站点详情补 DLsite 资料（系列栏与本地/ASMRONE 统一）：按 RJ 号取，查过（含没有）不重复取。 */
+    fun loadSiteInfo(code: String) {
+        if (code in state.siteInfos || code in siteInfoLoading) return
+        siteInfoLoading += code
+        viewModelScope.launch {
+            val info = runCatching {
+                withContext(Dispatchers.IO) {
+                    onlineRepo.workInfo(code, library.localeOf(code, state.settings.infoLocale))
+                }
+            }.getOrNull()
+            siteInfoLoading -= code
+            update { it.copy(siteInfos = it.siteInfos + (code to info)) }
+        }
     }
 
     /** DLsite 系列作品列表，详情页的“系列”一栏用。 */

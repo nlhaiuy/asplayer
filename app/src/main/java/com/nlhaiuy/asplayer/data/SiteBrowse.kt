@@ -85,6 +85,19 @@ class SiteBrowse(
 
     fun clearSyncError() { syncError = null }
 
+    /** 进度架当前档位筛选（null 全部），与 ASMRONE 进度页签同语义。 */
+    var markedFilter by mutableStateOf<String?>(null)
+        private set
+
+    fun selectMarkedFilter(progress: String?) {
+        markedFilter = progress
+        if (shelf == "marked") rootList.updateLocal(markedShown())
+    }
+
+    /** 进度架按当前档位筛选后要显示的列表。 */
+    fun markedShown(): List<SitePost> =
+        markedFilter?.let { f -> marked.filter { it.progress == f } } ?: marked.toList()
+
     private var shelvesLoaded = 0
     private var syncing = false
     private var lastSyncAt = 0L
@@ -131,7 +144,7 @@ class SiteBrowse(
         scope.launch {
             db.siteShelfDao().flow(site.key, "marked").collect { rows ->
                 marked.clear(); marked.addAll(rows.map { it.toPost() })
-                if (shelf == "marked") rootList.updateLocal(marked)
+                if (shelf == "marked") rootList.updateLocal(markedShown())
                 shelvesLoaded++
             }
         }
@@ -197,13 +210,13 @@ class SiteBrowse(
                     favorites.clear(); favorites.addAll(prevFavorites)
                     saveShelf("marked", marked)
                     saveShelf("favorites", favorites)
-                    if (shelf == "marked") rootList.updateLocal(marked)
+                    if (shelf == "marked") rootList.updateLocal(markedShown())
                     if (shelf == "favorites") rootList.updateLocal(favorites)
                     syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
                 }
             }
         }
-        if (shelf == "marked") rootList.updateLocal(marked)
+        if (shelf == "marked") rootList.updateLocal(markedShown())
     }
 
     fun clearHistory() {
@@ -273,7 +286,7 @@ class SiteBrowse(
             saveShelf("favorites", favorites)
             saveShelf("history", history)
             when (shelf) {
-                "marked" -> rootList.updateLocal(marked)
+                "marked" -> rootList.updateLocal(markedShown())
                 "favorites" -> rootList.updateLocal(favorites)
                 "history" -> rootList.updateLocal(history)
             }
@@ -291,7 +304,7 @@ class SiteBrowse(
     fun showShelf(name: String) {
         post = null
         shelf = name
-        rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> marked; else -> history })
+        rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> markedShown(); else -> history })
         if (cloud?.loggedIn == true) scope.launch { syncCloud() }
     }
 
