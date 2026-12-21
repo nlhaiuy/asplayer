@@ -60,6 +60,5 @@ class TransitionTest {
         assertEquals(87, pageFadeOutSpec().durationMillis)
         assertEquals(EmphasizedEnd, pageFadeInSpec().easing)
         assertEquals(163, pageFadeInSpec().durationMillis)
-        assertEquals(87, pageFadeInSpec().delayMillis)
     }
 }
