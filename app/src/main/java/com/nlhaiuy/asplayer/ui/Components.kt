@@ -399,6 +399,7 @@ internal val SOURCES = listOf(
     "jp" to com.nlhaiuy.asplayer.core.PartitionNames.JP,
     "a18" to com.nlhaiuy.asplayer.core.PartitionNames.A18,
     "jasmr" to com.nlhaiuy.asplayer.core.PartitionNames.JASMR,
+    "hentai" to com.nlhaiuy.asplayer.core.PartitionNames.HENTAI,
 )
 
 /** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */

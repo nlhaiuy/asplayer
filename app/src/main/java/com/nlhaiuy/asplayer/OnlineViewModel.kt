@@ -298,7 +298,7 @@ class OnlineViewModel(
     fun switchToPreviousWebsite(): String = switchWebsite(-1)
 
     private fun switchWebsite(step: Int): String {
-        val sites = listOf("asmr", "jp", "a18", "jasmr")
+        val sites = listOf("asmr", "jp", "a18", "jasmr", "hentai")
         val next = if (!state.online) state.site
             else sites[(sites.indexOf(state.site) + step).mod(sites.size)]
         switchEnter = true

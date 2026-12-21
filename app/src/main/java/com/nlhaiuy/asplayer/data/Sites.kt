@@ -30,7 +30,7 @@ interface Site {
 }
 
 class Sites(client: JapaneseClient, http: Http) {
-    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)))
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)), HentaiAsmrSite(HentaiAsmrClient(http)))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
@@ -132,4 +132,21 @@ class JasmrSite(private val client: JasmrClient) : Site {
         val code = post.code ?: post.key.removePrefix("jasmr:")
         return client.detail(code)
     }
+}
+
+class HentaiAsmrSite(private val client: HentaiAsmrClient) : Site {
+    override val key = "hentai"
+    override val name = PartitionNames.HENTAI
+    override val searchHint = "标题、RJ 号、声优、标签"
+    override val tabs = listOf(
+        SiteTab("latest", "最新"),
+        SiteTab("popular", "热门"),
+        SiteTab("longest", "最长"),
+        SiteTab("random", "随机"),
+    )
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage =
+        client.list(query, tab.key, page)
+
+    override suspend fun detail(post: SitePost): SiteDetail? = client.detail(post)
 }

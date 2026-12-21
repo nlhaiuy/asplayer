@@ -989,6 +989,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                     "jp" -> Japanese.BASE
                     "a18" -> Asmr18.BASE
                     "jasmr" -> "https://www.jasmr.net"
+                    "hentai" -> "https://hentaiasmr.moe"
                     else -> ASMR_SITE.removeSuffix("work/")
                 }
                 IconButton({ runCatching { uriHandler.openUri(webUrl) } }, IconButtonDefaults.shapes()) {
