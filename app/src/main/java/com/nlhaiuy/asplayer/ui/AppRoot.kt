@@ -329,6 +329,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val miniScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
+    // 分区菜单打开时压在整个页面上的遮罩状态（SourceTitle 写，页面根最上层的 MenuScrimOverlay 画）
+    val menuScrim = remember { MenuScrimState() }
+
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -342,6 +345,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                         LocalSwipeHudEnabled provides libraryState.settings.swipeHud,
+                        LocalMenuScrim provides menuScrim,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
@@ -534,6 +538,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     }
                 }
 
+                // 分区菜单的整屏遮罩：放在迷你栏之上、所有页面内容之后，只画不拦截触摸
+                MenuScrimOverlay(menuScrim)
         }
     }
 

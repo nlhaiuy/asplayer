@@ -124,6 +124,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.nlhaiuy.asplayer.R
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
@@ -468,6 +478,51 @@ internal val SOURCES = listOf(
     "emoe" to com.nlhaiuy.asplayer.core.PartitionNames.EMOE,
 )
 
+/** 分区图标（24dp 线性矢量，颜色由 Icon 的 tint 决定）：菜单行首使用。 */
+@androidx.annotation.DrawableRes
+internal fun sourceIcon(key: String): Int = when (key) {
+    "local" -> R.drawable.ic_partition_local
+    "asmr" -> R.drawable.ic_partition_asmr
+    "jp" -> R.drawable.ic_partition_jp
+    "a18" -> R.drawable.ic_partition_a18
+    "jasmr" -> R.drawable.ic_partition_jasmr
+    "emoe" -> R.drawable.ic_partition_emoe
+    else -> R.drawable.ic_partition_local
+}
+
+/**
+ * 分区菜单打开时压在整个页面上的遮罩状态：SourceTitle 写，AppRoot 里的 [MenuScrimOverlay] 画。
+ * 状态读取只发生在遮罩自己的组合与绘制里，菜单开合不会让整页重组。
+ */
+@Stable
+internal class MenuScrimState {
+    var visible by mutableStateOf(false)
+}
+
+internal val LocalMenuScrim = staticCompositionLocalOf { MenuScrimState() }
+
+/** Material 3 标准 scrim：scrim 色、32% 不透明度。 */
+private const val MENU_SCRIM_ALPHA = 0.32f
+
+/**
+ * 整屏遮罩（含状态栏区域）。只画、不拦截触摸：点遮罩关菜单由菜单 Popup 的 focusable 外部点击处理，
+ * 滑开模式下触摸流仍属于标题。淡入淡出用与页面转场同一条 Emphasized 减速曲线。
+ */
+@Composable
+internal fun MenuScrimOverlay(state: MenuScrimState, modifier: Modifier = Modifier) {
+    val alpha = animateFloatAsState(
+        targetValue = if (state.visible) MENU_SCRIM_ALPHA else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (state.visible) MENU_EXPAND_MS else DETAIL_FADE_MS,
+            easing = EmphasizedEnd,
+        ),
+        label = "menuScrim",
+    )
+    val color = MaterialTheme.colorScheme.scrim
+    // 透明度只在绘制阶段读取：动画逐帧只重绘，不重组
+    Box(modifier.fillMaxSize().drawBehind { if (alpha.value > 0f) drawRect(color.copy(alpha = alpha.value)) })
+}
+
 /** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
 internal fun sourceLabel(key: String): String = com.nlhaiuy.asplayer.core.PartitionNames.label(key)
 
@@ -524,6 +579,8 @@ internal fun openSeries(
 private val SourceItemHeight = 48.dp
 private val SourceMenuPadding = 8.dp
 private val SourceMenuGap = 4.dp
+/** 高亮块跟手滑动的时长：比展开快，跟得上手指。 */
+private const val SOURCE_HIGHLIGHT_MS = 150
 
 /**
  * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
@@ -533,6 +590,20 @@ private val SourceMenuGap = 4.dp
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     var sliding by remember { mutableStateOf(false) }
+    val open = menu || sliding
+    // 菜单（点开或滑开）存在期间，整个页面压一层 scrim；标题离开组合时一并撤掉
+    val scrim = LocalMenuScrim.current
+    if (open) DisposableEffect(Unit) {
+        scrim.visible = true
+        onDispose { scrim.visible = false }
+    }
+    // 展开提示：标题底下淡入一块主色浅底，说明菜单是从这里长出来的
+    val openAmount = animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
+        label = "titleOpen",
+    )
+    val openTint = MaterialTheme.colorScheme.primary
     // 锚点是标题区域在窗口里的位置：只在手势事件时读，用普通持有者存，
     // 不进 snapshot 状态，布局变化不触发重组（官方 onPlaced + 事件时按需取）
     val anchorHolder = remember { object { var rect = androidx.compose.ui.geometry.Rect.Zero } }
@@ -603,8 +674,10 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                     hovered = null
                 }
             }
+            .semantics { stateDescription = if (open) "已展开" else "已收起" }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable { menu = true },
+            .drawBehind { drawRect(openTint.copy(alpha = 0.12f * openAmount.value)) }
+            .clickable(onClickLabel = "切换音声库") { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -628,44 +701,51 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
 }
 
 /**
- * 点开和滑开共用的站点菜单，手感照 iOS 的下拉菜单：
- * 从标题处带弹簧弹开（缩放加淡入）；高亮是一整块，随手指在各项之间弹簧滑动，手指离开菜单时淡出；当前站点打勾。
+ * 点开和滑开共用的站点菜单：容器与菜单项用 Material 3 菜单的令牌和组件（MenuDefaults、DropdownMenuItem），
+ * 行首是分区图标、行尾是当前站点的勾。展开与高亮滑动都是 tween：缩放用 Emphasized，淡入和高亮用
+ * emphasized decelerate，与页面转场同一套曲线，不用弹簧。高亮是一整块，随手指在各项之间滑动，
+ * 手指离开菜单时淡出。
  */
 @Composable
 private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val grow by androidx.compose.animation.core.animateFloatAsState(
+    val scaleIn by androidx.compose.animation.core.animateFloatAsState(
         if (shown) 1f else 0f,
-        androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f),
-        label = "menuGrow",
+        androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEasing),
+        label = "menuScale",
+    )
+    val fadeIn by androidx.compose.animation.core.animateFloatAsState(
+        if (shown) 1f else 0f,
+        androidx.compose.animation.core.tween(DETAIL_FADE_MS, easing = EmphasizedEnd),
+        label = "menuFade",
     )
     // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
     var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == state.currentSource }.coerceAtLeast(0)) }
     if (hovered != null) last = hovered
     val slideYState = androidx.compose.animation.core.animateDpAsState(
         SourceItemHeight * last,
-        androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f),
+        androidx.compose.animation.core.tween(SOURCE_HIGHLIGHT_MS, easing = EmphasizedEnd),
         label = "menuHighlightY",
     )
     val glow by androidx.compose.animation.core.animateFloatAsState(
         if (hovered != null) 1f else 0f,
-        androidx.compose.animation.core.tween(120),
+        androidx.compose.animation.core.tween(120, easing = EmphasizedEnd),
         label = "menuHighlightAlpha",
     )
     Surface(
         modifier = Modifier.graphicsLayer {
-            val scale = 0.8f + 0.2f * grow
+            val scale = 0.8f + 0.2f * scaleIn
             scaleX = scale
             scaleY = scale
-            alpha = grow.coerceIn(0f, 1f)
+            alpha = fadeIn.coerceIn(0f, 1f)
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.12f, 0f)
         },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
+        shape = MenuDefaults.shape,
+        color = MenuDefaults.containerColor,
+        tonalElevation = MenuDefaults.TonalElevation,
+        shadowElevation = MenuDefaults.ShadowElevation,
     ) {
         Box(Modifier.width(220.dp).padding(SourceMenuPadding)) {
             Box(
@@ -675,16 +755,25 @@ private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered
             )
             Column {
                 SOURCES.forEach { (key, label) ->
-                    Row(
-                        Modifier.fillMaxWidth().height(SourceItemHeight)
+                    val selected = key == state.currentSource
+                    DropdownMenuItem(
+                        text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+                        // 滑开模式的菜单不接触摸（触摸流属于标题），点开模式才响应点击
+                        onClick = { onPick?.invoke(key) },
+                        modifier = Modifier.fillMaxWidth().height(SourceItemHeight)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .then(if (onPick != null) Modifier.clickable { onPick(key) } else Modifier)
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SelectedCheck(key == state.currentSource)
-                        Text(label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-                    }
+                            .semantics { this.selected = selected },
+                        leadingIcon = {
+                            Icon(
+                                painterResource(sourceIcon(key)), null,
+                                Modifier.size(24.dp),
+                                tint = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        },
+                        trailingIcon = if (selected) {
+                            { Icon(Icons.Rounded.Check, "已选", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
+                    )
                 }
             }
         }

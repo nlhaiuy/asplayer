@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- ASMRONE：24dp 线性图标，线宽 1.8，颜色由 Icon(tint) 决定 -->
+    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4.5,14 v-2 a7.5,7.5 0 0 1 15,0 v2" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M3.5,14.2 a1.2,1.2 0 0 1 1.2,-1.2 h1.1 a1.2,1.2 0 0 1 1.2,1.2 v3.6 a1.2,1.2 0 0 1 -1.2,1.2 h-1.1 a1.2,1.2 0 0 1 -1.2,-1.2 Z" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M16.5,14.2 a1.2,1.2 0 0 1 1.2,-1.2 h1.1 a1.2,1.2 0 0 1 1.2,1.2 v3.6 a1.2,1.2 0 0 1 -1.2,1.2 h-1.1 a1.2,1.2 0 0 1 -1.2,-1.2 Z" />
+</vector>

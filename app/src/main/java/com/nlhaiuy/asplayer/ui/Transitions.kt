@@ -25,6 +25,9 @@ internal const val TRANSITION_MS = 250
 /** 元素转场（容器/封面/标题 boundsTransform）固定时长，不用弹簧。 */
 internal const val SHARED_BOUNDS_MS = 250
 
+/** 分区菜单展开、标题展开提示与页面遮罩淡入的时长：缩放用 Emphasized，淡变与遮罩用 emphasized decelerate。 */
+internal const val MENU_EXPAND_MS = 200
+
 /** 进出详情两页及共享层淡变固定时长，比元素飞行快。 */
 internal const val DETAIL_FADE_MS = 125
 
