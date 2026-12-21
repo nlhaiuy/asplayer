@@ -70,12 +70,14 @@ data class SiteShelfRow(
     val circle: String?,
     val cover: String?,
     val adult: Boolean,
+    /** 进度架的收听标记档位（PROGRESS 的 key）；收藏/历史行为 null。v4 起存，之前重启会丢档位。 */
+    val progress: String? = null,
 ) {
-    fun toPost() = SitePost(postKey, url, title, date, code, cv, circle, cover, adult)
+    fun toPost() = SitePost(postKey, url, title, date, code, cv, circle, cover, adult, progress = progress)
 
     companion object {
         fun of(site: String, shelf: String, pos: Int, p: SitePost) =
-            SiteShelfRow(site, shelf, p.key, pos, p.url, p.title, p.date, p.code, p.cv, p.circle, p.cover, p.adult)
+            SiteShelfRow(site, shelf, p.key, pos, p.url, p.title, p.date, p.code, p.cv, p.circle, p.cover, p.adult, p.progress)
     }
 }
 
@@ -344,10 +346,17 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** v3→v4：站点架子加 progress 列，进度档位重启不丢；旧行该列为 null。 */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `site_shelf` ADD COLUMN `progress` TEXT")
+    }
+}
+
 @Database(
     entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class,
         LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class OnlineDb : RoomDatabase() {
@@ -361,7 +370,7 @@ abstract class OnlineDb : RoomDatabase() {
         // v2→v3 正式迁移只加新表，不动收藏/历史/资料；更旧版本沿用以往的重建策略
         fun build(context: Context): OnlineDb =
             Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db")
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigrationFrom(true, 1)
                 .build()
     }

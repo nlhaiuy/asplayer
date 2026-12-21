@@ -24,6 +24,7 @@ import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.data.AccountRepository
+import com.nlhaiuy.asplayer.data.EmoeAccountRepository
 import com.nlhaiuy.asplayer.data.AppContainer
 import com.nlhaiuy.asplayer.data.FavoritesRepository
 import com.nlhaiuy.asplayer.data.LibraryRepository
@@ -60,6 +61,8 @@ data class OnlineUiState(
     /** 在线页的站点：asmr（ASMRONE）或 jp、a18。 */
     val site: String = "asmr",
     val account: String? = null,
+    /** EMOE 账号用户名（与 ASMRONE 账号分开）；null 表示未登录 EMOE。 */
+    val emoeAccount: String? = null,
     val favorites: List<Favorite> = emptyList(),
     val seriesFavorites: Map<String, String> = emptyMap(),
     val tileCovers: Map<String, Long> = emptyMap(),
@@ -176,6 +179,7 @@ class OnlineSearchStates {
 class OnlineViewModel(
     private val onlineRepo: OnlineRepository,
     private val accountRepo: AccountRepository,
+    private val emoeAccountRepo: EmoeAccountRepository,
     private val favoritesRepo: FavoritesRepository,
     private val settingsRepo: SettingsRepository,
     private val playbackRepo: PlaybackRepository,
@@ -188,6 +192,7 @@ class OnlineViewModel(
             online = onlineRepo.onlineMode,
             site = onlineRepo.onlineSite,
             account = accountRepo.current,
+            emoeAccount = emoeAccountRepo.current,
             favorites = favoritesRepo.favorites.value,
             seriesFavorites = favoritesRepo.seriesFavorites.value,
             tileCovers = onlineRepo.tileCovers.value,
@@ -248,6 +253,7 @@ class OnlineViewModel(
     init {
         viewModelScope.launch { settingsRepo.settings.collect { s -> update { it.copy(settings = s) } } }
         viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
+        viewModelScope.launch { emoeAccountRepo.account.collect { a -> update { it.copy(emoeAccount = a) } } }
         viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
         viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
@@ -1002,6 +1008,17 @@ class OnlineViewModel(
         if (state.onlineSource != "discover") onlineShow("discover")
     }
 
+    /** EMOE 登录：成功后立刻拉云端与本地架合并。返回错误提示，成功时为 null。 */
+    suspend fun emoeLogin(name: String, password: String): String? {
+        val error = emoeAccountRepo.login(name, password)
+        if (error != null) return error
+        viewModelScope.launch { onlineRepo.browse("emoe")?.syncCloud(force = true) }
+        return null
+    }
+
+    /** EMOE 退出：只清令牌，本地架保留最后同步的快照继续用。 */
+    fun emoeLogout() = emoeAccountRepo.logout()
+
     /** 设置接口地址（空串=恢复默认），返回实际生效的地址，供输入框立刻回显。 */
     fun setOnlineHost(address: String): String {
         accountRepo.setHost(address)
@@ -1017,6 +1034,7 @@ class OnlineViewModel(
                 OnlineViewModel(
                     container.online,
                     container.account,
+                    container.emoeAccount,
                     container.favorites,
                     container.settings,
                     container.playback,

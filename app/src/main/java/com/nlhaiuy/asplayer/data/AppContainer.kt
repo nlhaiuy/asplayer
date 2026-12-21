@@ -31,7 +31,8 @@ class AppContainer(context: Context) {
     val http: Http by lazy { Http(app) }
     val onlineClient: OnlineClient by lazy { OnlineClient(http) }
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
-    val sites: Sites by lazy { Sites(japaneseClient, http) }
+    val emoeClient: EmoeClient by lazy { EmoeClient(http) }
+    val sites: Sites by lazy { Sites(japaneseClient, http, emoeClient) }
     val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(http, onlineDb) }
     val scanner: Scanner by lazy { Scanner() }
     val audioCache: AudioCache by lazy { AudioCache() }
@@ -39,12 +40,13 @@ class AppContainer(context: Context) {
 
     val settings: SettingsRepository by lazy { SettingsRepository(store) }
     val account: AccountRepository by lazy { AccountRepository(store, onlineClient) }
+    val emoeAccount: EmoeAccountRepository by lazy { EmoeAccountRepository(store, emoeClient) }
     val favorites: FavoritesRepository by lazy {
         FavoritesRepository(app, store, onlineClient, account, settings, appScope)
     }
     val library: LibraryRepository by lazy { LibraryRepository(app, store, scanner, workInfo, onlineDb) }
     val online: OnlineRepository by lazy {
-        OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope)
+        OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope, emoeAccount)
     }
     val playback: PlaybackRepository by lazy {
         PlaybackRepository(app, store, library, online, settings, scanner, releaseClient, appScope)

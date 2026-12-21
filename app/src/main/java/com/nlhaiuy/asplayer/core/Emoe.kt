@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.core
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -60,7 +61,9 @@ object Emoe {
         val pagination = root["pagination"] as? JsonObject
         val page = pagination?.int("currentPage") ?: 1
         val total = pagination?.int("totalCount") ?: works.size
-        return SitePage(works, page * PAGE_SIZE < total)
+        // review 等接口每页条数可能与作品列表不同，接口给了 pageSize 就按它算还有没有下一页
+        val pageSize = pagination?.int("pageSize")?.takeIf { it > 0 } ?: PAGE_SIZE
+        return SitePage(works, page * pageSize < total)
     }
 
     fun post(o: JsonObject, source: String? = null): SitePost? {
@@ -87,7 +90,80 @@ object Emoe {
             durationSec = (o["memo"] as? JsonObject)?.long("totalDuration") ?: 0,
             hasSubtitle = !o.str("lyric_status").isNullOrEmpty(),
             tags = tags,
+            // 登录后列表/review 作品带本人收听标记（progress），没带就是未标记
+            progress = o.str("progress")?.takeIf { it in PROGRESS_KEYS },
         )
+    }
+
+    /** 收听标记五档，与 ASMRONE 的 PROGRESS 同一套 key。 */
+    val PROGRESS_KEYS = setOf("marked", "listening", "listened", "replay", "postponed")
+
+    /** 接口错误文案（{"error":"用户名或密码错误."}），没有就是 null。 */
+    fun errorOf(root: JsonObject?): String? = root?.str("error")
+
+    /** 登录成功的结果：令牌与用户名。 */
+    data class Login(val token: String, val name: String)
+
+    /**
+     * POST /api/auth/me 的响应：成功带 token 与 user.name（Kikoeru 标准，与 ASMRONE 同形）；
+     * 失败只有 error，返回 null，文案用 [errorOf] 取。
+     */
+    fun parseLogin(root: JsonObject, fallbackName: String): Login? {
+        val user = root["user"] as? JsonObject
+        val token = root.str("token") ?: user?.str("token") ?: return null
+        val name = user?.str("name") ?: root.str("name") ?: fallbackName
+        return Login(token, name)
+    }
+
+    /**
+     * GET /api/auth/me 的当前用户：游客返回
+     * {"user":{"name":"游客","group":"guest"},"auth":true,"role":"guest","guest":true}，
+     * 游客/未登录返回 null，登录用户返回用户名。
+     */
+    fun parseMe(root: JsonObject): String? {
+        val guest = (root["guest"] as? JsonPrimitive)?.booleanOrNull == true ||
+            root.str("role") == "guest"
+        if (guest) return null
+        val user = root["user"] as? JsonObject ?: return null
+        if (user.str("group") == "guest") return null
+        return user.str("name")
+    }
+
+    /**
+     * 本人标记列表 GET /api/review?filter=<progress>：works 与作品列表同形，
+     * 每部的 progress 以作品自带字段为准，没带就用本次筛选的档位补上。
+     */
+    fun parseReviews(root: JsonObject, progress: String): SitePage {
+        val page = parsePage(root)
+        return page.copy(items = page.items.map { it.copy(progress = it.progress ?: progress) })
+    }
+
+    /**
+     * 历史列表 GET /api/histroy：条目是作品本身，或包在 works/histroy 数组里，
+     * 个别条目可能把作品包在 work 字段下；只有编号没有标题的条目用 RJ 号作标题保留，
+     * 不整条丢掉。游客返回空列表。
+     */
+    fun parseHistory(root: JsonElement?): List<SitePost> {
+        val entries: List<JsonElement> = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root.arr("works").ifEmpty { root.arr("histroy") }
+                .ifEmpty { root.arr("history") }
+            else -> emptyList()
+        }
+        return entries.mapNotNull { entry ->
+            val o = entry as? JsonObject ?: return@mapNotNull null
+            val work = (o["work"] as? JsonObject) ?: o
+            post(work) ?: work.long("id")?.takeIf { it > 0 }?.let { id ->
+                SitePost(
+                    key = "emoe:$id",
+                    url = "$BASE/work/$id",
+                    title = code(id),
+                    code = code(id),
+                    cover = coverUrls(work, id).first(),
+                    coverFallbacks = coverUrls(work, id).drop(1),
+                )
+            }
+        }.distinctBy { it.key }
     }
 
     fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost): SiteDetail? {

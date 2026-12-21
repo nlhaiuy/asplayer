@@ -107,6 +107,54 @@ class EmoeTest {
     }
 
     @Test
+    fun loginAndMeParsing() {
+        val ok = AppJson.parseToJsonElement(
+            """{"token":"abc","user":{"name":"u1","group":"user"}}"""
+        ) as JsonObject
+        val login = Emoe.parseLogin(ok, "fallback")!!
+        assertEquals("abc", login.token)
+        assertEquals("u1", login.name)
+        assertEquals("u1", Emoe.parseMe(ok))
+
+        val bad = AppJson.parseToJsonElement("""{"error":"用户名或密码错误."}""") as JsonObject
+        assertNull(Emoe.parseLogin(bad, "u1"))
+        assertEquals("用户名或密码错误.", Emoe.errorOf(bad))
+
+        // 游客 /api/auth/me 实测形状：auth=true 但 guest=true，不能当已登录
+        val guest = AppJson.parseToJsonElement(
+            """{"user":{"name":"游客","group":"guest"},"auth":true,"role":"guest","guest":true}"""
+        ) as JsonObject
+        assertNull(Emoe.parseMe(guest))
+        assertNull(Emoe.parseLogin(guest, "游客"))
+    }
+
+    @Test
+    fun reviewsAndHistoryParsing() {
+        val root = AppJson.parseToJsonElement(
+            """{"works":[{"id":100,"title":"A"},{"id":200,"title":"B","progress":"listened"}],
+            "pagination":{"currentPage":1,"pageSize":20,"totalCount":25}}"""
+        ) as JsonObject
+        val page = Emoe.parseReviews(root, "marked")
+        assertTrue(page.hasNext)
+        // 没带 progress 的用筛选档位补，带了的以作品自带为准
+        assertEquals(listOf("marked", "listened"), page.items.map { it.progress })
+
+        val history = Emoe.parseHistory(
+            AppJson.parseToJsonElement(
+                """[{"id":100,"title":"A"},{"work":{"id":200,"title":"B"}},{"id":300},{"id":100,"title":"A"}]"""
+            )
+        )
+        assertEquals(listOf("emoe:100", "emoe:200", "emoe:300"), history.map { it.key })
+        assertEquals("RJ00000300", history[2].title)
+        assertTrue(Emoe.parseHistory(AppJson.parseToJsonElement("""[]""")).isEmpty())
+        assertTrue(
+            Emoe.parseHistory(
+                AppJson.parseToJsonElement("""{"works":[],"pagination":{"currentPage":1,"totalCount":0}}""")
+            ).isEmpty()
+        )
+    }
+
+    @Test
     fun multiSourceDirectoryOrder() {
         // 两来源根目录去掉、同目录合并；组按目录自然序（01 在 03 前），组内按序号
         val work = AppJson.parseToJsonElement(

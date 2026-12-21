@@ -9,12 +9,23 @@ import com.nlhaiuy.asplayer.core.SiteQuery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
-/** EMOE 匿名 JSON 接口；字段解析在 core/Emoe.kt。 */
+/**
+ * EMOE（asmr.emoe.top，Kikoeru fork）接口；字段解析在 core/Emoe.kt。
+ * 匿名可浏览；登录后带 Bearer token，收藏/进度走 /api/review、历史走 /api/histroy，
+ * 与 ASMRONE 同接口族（登录 POST /api/auth/me、标记 PUT/DELETE /api/review）。
+ */
 class EmoeClient(private val http: Http) {
+    @Volatile var token: String? = null
+
     suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all"): SitePage {
         val keyword = when (query) {
             SiteQuery.Home -> null
@@ -39,16 +50,88 @@ class EmoeClient(private val http: Http) {
         return Emoe.detail(work, tracks, post)
     }
 
-    private suspend fun getJson(url: String) = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url)
-            .header("Accept", "application/json")
-            .header("Referer", Emoe.BASE + "/")
+    // ---- 账号（无自助注册，账号由站长创建） ----
+
+    /** 登录：成功返回令牌与用户名；失败抛带站内文案的 [OnlineException]（如“用户名或密码错误.”）。 */
+    suspend fun login(name: String, password: String): Emoe.Login {
+        val body = buildJsonObject {
+            put("name", name)
+            put("password", password)
+        }.toString()
+        val root = request("${Emoe.BASE}/api/auth/me", "POST", body) as? JsonObject
+            ?: throw OnlineException("返回内容无法识别")
+        return Emoe.parseLogin(root, name)
+            ?: throw OnlineException(Emoe.errorOf(root) ?: "登录失败")
+    }
+
+    /** 当前登录用户名；游客/令牌失效返回 null（失效时由调用方清掉本地令牌）。 */
+    suspend fun me(): String? {
+        val root = runCatching { request("${Emoe.BASE}/api/auth/me") }.getOrNull() as? JsonObject
+            ?: return null
+        return Emoe.parseMe(root)
+    }
+
+    /** 本人某档收听标记的作品（收藏=marked 想听，与 ASMRONE 同语义）。 */
+    suspend fun reviews(progress: String, page: Int): SitePage {
+        val url = "${Emoe.BASE}/api/review".toHttpUrl().newBuilder()
+            .addQueryParameter("order", "updated_at")
+            .addQueryParameter("sort", "desc")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("filter", progress)
             .build()
-        http.client(10, 20).newCall(request).execute().use { response ->
-            if (response.code == 404) return@use null
-            if (response.code !in 200..299) throw JapaneseException("网站返回 ${response.code}")
-            val body = response.body?.string().orEmpty()
-            runCatching { AppJson.parseToJsonElement(body) }.getOrNull()
+        val root = request(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
+        return Emoe.parseReviews(root, progress)
+    }
+
+    /**
+     * 设/清收听标记：PUT /api/review 带 progressOnly 只动进度档位，
+     * 不覆盖站内已有的评分与评论文字；[progress] 为 null 时 DELETE 清除整条标记。
+     */
+    suspend fun setProgress(userName: String, workId: Long, progress: String?) {
+        if (progress == null) {
+            request("${Emoe.BASE}/api/review?work_id=$workId", "DELETE")
+        } else {
+            val body = buildJsonObject {
+                put("user_name", userName)
+                put("work_id", workId)
+                put("progress", progress)
+            }.toString()
+            request("${Emoe.BASE}/api/review?progressOnly=true", "PUT", body)
         }
     }
+
+    /** 云端历史（站内拼写就是 histroy）；游客返回空列表。 */
+    suspend fun history(): List<SitePost> =
+        Emoe.parseHistory(request("${Emoe.BASE}/api/histroy"))
+
+    private suspend fun getJson(url: String): JsonElement? = try {
+        request(url)
+    } catch (e: OnlineException) {
+        // 详情/列表的 404 是“没有这部作品”，按空处理；其余错误照常抛给界面
+        if (e.httpCode == 404) null else throw e
+    }
+
+    private suspend fun request(url: String, method: String = "GET", body: String? = null): JsonElement? =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(url)
+                .header("Accept", "application/json")
+                .header("Referer", Emoe.BASE + "/")
+                .apply { token?.let { header("Authorization", "Bearer $it") } }
+                .method(method, body?.toRequestBody("application/json".toMediaType()))
+                .build()
+            http.client(10, 20).newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                val root = runCatching { AppJson.parseToJsonElement(text) }.getOrNull()
+                if (response.code == 401) {
+                    throw OnlineException("登录状态已失效，请重新登录", response.code)
+                }
+                if (response.code !in 200..299) {
+                    throw OnlineException(
+                        Emoe.errorOf(root as? JsonObject) ?: "网站返回 ${response.code}",
+                        response.code,
+                    )
+                }
+                root
+            }
+        }
 }

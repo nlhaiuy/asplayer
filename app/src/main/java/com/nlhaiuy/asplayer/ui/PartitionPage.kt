@@ -79,7 +79,11 @@ internal fun PartitionPage(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var account by remember { mutableStateOf(false) }
-    if (account) AccountSheet(online, partitionKey) { account = false }
+    // EMOE 分区点账号图标进 EMOE 自己的账号面板，其余分区是 ASMRONE 账号
+    if (account) {
+        if (partitionKey == "emoe") EmoeAccountSheet(online) { account = false }
+        else AccountSheet(online, partitionKey) { account = false }
+    }
     Box(modifier.fillMaxSize()) {
         CollapsingListPage(collapse, list, header = {
             Header(
@@ -97,6 +101,7 @@ internal fun PartitionPage(
                         onSettings = onSettings,
                         online = online,
                         navigator = navigator,
+                        partitionKey = partitionKey,
                     ) { account = true }
                 },
             ) {

@@ -439,6 +439,20 @@ class Store(context: Context) {
         get() = prefs.getString("onlineHost", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineHost")) else it[stringPreferencesKey("onlineHost")] = value; }
 
+    /** EMOE 账号令牌与用户名（与 ASMRONE 的 onlineToken 分开存，互不影响）。 */
+    var emoeToken: String?
+        get() = prefs.getString("emoeToken", null)
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("emoeToken")) else it[stringPreferencesKey("emoeToken")] = value; }
+
+    var emoeUser: String?
+        get() = prefs.getString("emoeUser", null)
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("emoeUser")) else it[stringPreferencesKey("emoeUser")] = value; }
+
+    /** EMOE 云端历史里被用户在本机清掉的作品 key（逗号分隔）：云端无删除接口，合并时不再灌回来。 */
+    var emoeHistoryHidden: String
+        get() = prefs.getString("emoeHistoryHidden", "") ?: ""
+        set(value) = edit { it[stringPreferencesKey("emoeHistoryHidden")] = value; }
+
     var permissionsGranted: Boolean
         get() = prefs.getBoolean("granted", false)
         set(value) = edit { it[booleanPreferencesKey("granted")] = value; }

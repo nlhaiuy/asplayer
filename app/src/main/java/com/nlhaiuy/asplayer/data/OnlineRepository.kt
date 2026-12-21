@@ -110,10 +110,14 @@ class OnlineRepository(
     private val settings: SettingsRepository,
     private val workInfo: WorkInfoRepository,
     private val scope: CoroutineScope,
+    private val emoeAccount: EmoeAccountRepository? = null,
 ) {
-    /** 网页站点的浏览状态（jp、a18）；ASMRONE 没有。黑白名单从设置实时读。 */
+    /** 网页站点的浏览状态；ASMRONE 没有。黑白名单从设置实时读。云端账号同步只 EMOE 有。 */
     private val browses: Map<String, SiteBrowse> =
-        sites.all.associate { it.key to SiteBrowse(it, scope, store, db, hide = ::isHidden) }
+        sites.all.associate {
+            it.key to SiteBrowse(it, scope, store, db, hide = ::isHidden,
+                cloud = emoeAccount.takeIf { _ -> it.key == "emoe" })
+        }
 
     init {
         // 旧版 DLsite 资料文件已迁 Room：后台导入并删除旧文件，只保留一套数据源

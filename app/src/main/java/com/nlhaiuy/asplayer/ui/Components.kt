@@ -1498,7 +1498,7 @@ internal fun <T> ConnectedTabs(
  * 图标跟着手指走，拉到一定距离立刻切换（不用等松手），新页面的图标从对应方向滑回原位。
  * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
-internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, onClick: () -> Unit) =
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, partitionKey: String = "asmr", onClick: () -> Unit) =
     customItem(
         buttonGroupContent = {
             val state by online.uiState.collectAsStateWithLifecycle()
@@ -1560,10 +1560,12 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                         scaleY = scaleX
                     },
                 ) {
+                    // EMOE 分区看 EMOE 登录态，其余分区看 ASMRONE 登录态
+                    val loggedIn = if (partitionKey == "emoe") state.emoeAccount != null else state.account != null
                     Icon(
                         Icons.Outlined.AccountCircle,
-                        if (state.account == null) "登录" else "账号",
-                        tint = if (state.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        if (!loggedIn) "登录" else "账号",
+                        tint = if (!loggedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1584,6 +1586,7 @@ internal fun HeaderActions(
     onSettings: () -> Unit,
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
+    partitionKey: String = "asmr",
     onAccount: () -> Unit,
 ) {
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
@@ -1592,7 +1595,7 @@ internal fun HeaderActions(
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
         }
         iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-        accountItem(online, navigator, onAccount)
+        accountItem(online, navigator, partitionKey, onAccount)
     }
 }
 

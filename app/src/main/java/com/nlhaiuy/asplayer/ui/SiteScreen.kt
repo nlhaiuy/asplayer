@@ -101,6 +101,19 @@ import kotlinx.coroutines.launch
 
 private const val LOCAL_SEARCH_ID = -1L
 
+/** 云端同步失败弹一次提示（EMOE 登录后收藏/进度推送或合并失败时）。 */
+@Composable
+private fun SyncErrorToast(browse: SiteBrowse) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val error = browse.syncError
+    LaunchedEffect(error) {
+        if (error != null) {
+            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+            browse.clearSyncError()
+        }
+    }
+}
+
 /** 在线页里按网页抓取的站点（JPASMR、ASMR18…）：分区根，快捷小分区页内切换。 */
 @Composable
 internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Navigator, onSettings: () -> Unit) {
@@ -109,6 +122,7 @@ internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Na
     var localSearch by remember { mutableStateOf(false) }
     val searchList = remember { browse.searchList(LOCAL_SEARCH_ID, SiteQuery.Home) }
     Nav3Back(enabled = localSearch) { localSearch = false }
+    SyncErrorToast(browse)
     SiteList(
         online, browse,
         if (localSearch) searchList else browse.rootList,
@@ -146,6 +160,7 @@ internal fun SiteWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, 
             if (post != null) browse.open(post)
         }
     }
+    SyncErrorToast(browse)
     val detailState = browse.details[postKey]
     if (detailState != null) SiteWork(online, playback, browse, detailState, navigator) { verifying = true }
     val url = browse.challenge

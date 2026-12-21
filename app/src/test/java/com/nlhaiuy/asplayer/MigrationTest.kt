@@ -13,7 +13,7 @@ import org.junit.Test
 class MigrationTest {
     @Test
     fun siteShelfRowRoundTrip() {
-        val post = SitePost("k1", "https://example.com/1", "标题", "2026-01-01", "RJ1", "声优", "社团", "cover", true)
+        val post = SitePost("k1", "https://example.com/1", "标题", "2026-01-01", "RJ1", "声优", "社团", "cover", true, progress = "listening")
         val row = SiteShelfRow.of("jp", "favorites", 3, post)
         assertEquals(post, row.toPost())
         assertEquals(3, row.pos)

@@ -38,6 +38,8 @@ class SiteBrowse(
     private val db: OnlineDb,
     /** 全局黑白名单：返回 true 的作品不出现在首页和搜索列表里（自己收藏、看过的不受影响）。 */
     private val hide: (SitePost) -> Boolean = { false },
+    /** 云端账号同步（只有 EMOE 有）：登录后收藏/进度/历史与云端合并，未登录保持本地架。 */
+    private val cloud: EmoeAccountRepository? = null,
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
     val rootList = SiteListState(site, scope, RoomSiteListCache(db), hide)
@@ -74,8 +76,18 @@ class SiteBrowse(
     /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */
     val favorites = mutableStateListOf<SitePost>()
     val history = mutableStateListOf<SitePost>()
-    /** 本地进度架（想听/在听/听过/重听/搁置）：站点无账号标记，本地存，与 ASMRONE 同一套 PROGRESS。 */
+    /** 本地进度架（想听/在听/听过/重听/搁置）：与 ASMRONE 同一套 PROGRESS；EMOE 登录后与云端同步。 */
     val marked = mutableStateListOf<SitePost>()
+
+    /** 云端同步失败提示（界面弹一次就清）；null 表示没有。 */
+    var syncError by mutableStateOf<String?>(null)
+        private set
+
+    fun clearSyncError() { syncError = null }
+
+    private var shelvesLoaded = 0
+    private var syncing = false
+    private var lastSyncAt = 0L
 
     init {
         // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
@@ -106,20 +118,25 @@ class SiteBrowse(
             db.siteShelfDao().flow(site.key, "favorites").collect { rows ->
                 favorites.clear(); favorites.addAll(rows.map { it.toPost() })
                 if (shelf == "favorites") rootList.updateLocal(favorites)
+                shelvesLoaded++
             }
         }
         scope.launch {
             db.siteShelfDao().flow(site.key, "history").collect { rows ->
                 history.clear(); history.addAll(rows.map { it.toPost() })
                 if (shelf == "history") rootList.updateLocal(history)
+                shelvesLoaded++
             }
         }
         scope.launch {
             db.siteShelfDao().flow(site.key, "marked").collect { rows ->
                 marked.clear(); marked.addAll(rows.map { it.toPost() })
                 if (shelf == "marked") rootList.updateLocal(marked)
+                shelvesLoaded++
             }
         }
+        // 启动时已登录：本地架载入后拉云端合并一次
+        if (cloud?.loggedIn == true) scope.launch { syncCloud(force = true) }
     }
 
     private fun loadLegacyShelf(name: String): List<SitePost> =
@@ -142,24 +159,132 @@ class SiteBrowse(
     fun isFavorite(p: SitePost) = favorites.any { it.key == p.key }
 
     fun toggleFavorite(p: SitePost) {
+        // EMOE 登录后收藏就是云端标记 marked（想听）：爱心与想听同一状态、一起同步
+        if (cloud?.loggedIn == true) {
+            setProgress(p, if (isFavorite(p)) null else "marked")
+            return
+        }
         if (!favorites.removeAll { it.key == p.key }) favorites.add(0, p)
         saveShelf("favorites", favorites)
     }
 
     fun progressOf(p: SitePost): String? = marked.firstOrNull { it.key == p.key }?.progress
 
-    /** 设/清本地进度（null 清除）；想听就是 progress=marked，与 ASMRONE 一致。 */
+    /**
+     * 设/清进度（null 清除）；想听就是 progress=marked，与 ASMRONE 一致。
+     * EMOE 登录后先乐观更新本地架（收藏架同步为 marked 子集）再推云端，
+     * 推送失败回滚本地并给出提示，不留假状态。
+     */
     fun setProgress(p: SitePost, progress: String?) {
+        val prevMarked = marked.toList()
+        val prevFavorites = favorites.toList()
         marked.removeAll { it.key == p.key }
         if (progress != null) marked.add(0, p.copy(progress = progress))
         saveShelf("marked", marked)
+        if (cloud?.loggedIn == true) {
+            favorites.removeAll { it.key == p.key }
+            if (progress == "marked") favorites.add(0, p.copy(progress = progress))
+            saveShelf("favorites", favorites)
+            if (shelf == "favorites") rootList.updateLocal(favorites)
+            val account = cloud ?: return
+            scope.launch {
+                try {
+                    account.pushProgress(p, progress)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    marked.clear(); marked.addAll(prevMarked)
+                    favorites.clear(); favorites.addAll(prevFavorites)
+                    saveShelf("marked", marked)
+                    saveShelf("favorites", favorites)
+                    if (shelf == "marked") rootList.updateLocal(marked)
+                    if (shelf == "favorites") rootList.updateLocal(favorites)
+                    syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                }
+            }
+        }
         if (shelf == "marked") rootList.updateLocal(marked)
     }
 
     fun clearHistory() {
+        // 云端历史无删除接口：清掉的记进隐藏集，合并时不再灌回来（云端本身不动）
+        if (cloud != null && history.isNotEmpty()) {
+            val hidden = historyHidden().toMutableSet()
+            hidden += history.map { it.key }
+            store.emoeHistoryHidden = hidden.joinToString(",")
+        }
         history.clear()
         saveShelf("history", history)
         if (shelf == "history") rootList.updateLocal(emptyList())
+    }
+
+    private fun historyHidden(): Set<String> =
+        store.emoeHistoryHidden.split(',').filter { it.isNotBlank() }.toSet()
+
+    /**
+     * 与云端合并（登录后、启动已登录、进收藏/进度/历史架时，60 秒内不重复）。
+     * 策略：云端为准；本地独有的标记/收藏推上云端（收藏按 marked），
+     * 同一部档位冲突时云端胜出；历史云端在前、本地独有接在后面，
+     * 被用户清掉的云端历史不回来。合并结果落 Room，退出登录后保留这份快照继续本地用；
+     * 未登录期间删掉的标记下次登录会被云端带回来（无墓碑，云端为准）。
+     */
+    suspend fun syncCloud(force: Boolean = false) {
+        val account = cloud ?: return
+        if (!account.loggedIn || syncing) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSyncAt < 60_000) return
+        syncing = true
+        try {
+            // 等本地架先从 Room 载入，免得把本地独有条目当不存在覆盖掉
+            var waited = 0
+            while (shelvesLoaded < 3 && waited < 5_000) {
+                kotlinx.coroutines.delay(50)
+                waited += 50
+            }
+            if (!account.verify()) return
+            val cloudMarked = account.fetchMarked()
+            val cloudKeys = cloudMarked.map { it.key }.toSet()
+            val localMarked = marked.toList()
+            val localFavorites = favorites.toList()
+            val pushed = mutableListOf<SitePost>()
+            for (post in localMarked) {
+                if (post.key in cloudKeys) continue
+                val progress = post.progress ?: "marked"
+                account.pushProgress(post, progress)
+                pushed += post.copy(progress = progress)
+            }
+            val localMarkedKeys = localMarked.map { it.key }.toSet()
+            for (post in localFavorites) {
+                if (post.key in cloudKeys || post.key in localMarkedKeys) continue
+                account.pushProgress(post, "marked")
+                pushed += post.copy(progress = "marked")
+            }
+            val mergedMarked = (cloudMarked + pushed).distinctBy { it.key }
+            val mergedFavorites = mergedMarked.filter { it.progress == "marked" }
+            val hidden = historyHidden()
+            val cloudHistory = account.fetchHistory().filter { it.key !in hidden }
+            val cloudHistoryKeys = cloudHistory.map { it.key }.toSet()
+            val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
+                .distinctBy { it.key }.take(100)
+            marked.clear(); marked.addAll(mergedMarked)
+            favorites.clear(); favorites.addAll(mergedFavorites)
+            history.clear(); history.addAll(mergedHistory)
+            saveShelf("marked", marked)
+            saveShelf("favorites", favorites)
+            saveShelf("history", history)
+            when (shelf) {
+                "marked" -> rootList.updateLocal(marked)
+                "favorites" -> rootList.updateLocal(favorites)
+                "history" -> rootList.updateLocal(history)
+            }
+            lastSyncAt = System.currentTimeMillis()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+        } finally {
+            syncing = false
+        }
     }
 
     /** 看收藏或历史小分区：页内切换，列表来自本地，不请求网站、不产生导航历史。 */
@@ -167,6 +292,7 @@ class SiteBrowse(
         post = null
         shelf = name
         rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> marked; else -> history })
+        if (cloud?.loggedIn == true) scope.launch { syncCloud() }
     }
 
     /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */
@@ -236,6 +362,9 @@ class SiteBrowse(
     fun more() = rootList.more()
 
     fun open(p: SitePost) {
+        if (cloud != null && p.key in historyHidden()) {
+            store.emoeHistoryHidden = (historyHidden() - p.key).joinToString(",")
+        }
         history.removeAll { it.key == p.key }
         history.add(0, p)
         if (history.size > 100) history.removeRange(100, history.size)

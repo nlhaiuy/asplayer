@@ -1073,6 +1073,107 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
 }
 
 
+/**
+ * EMOE 账号面板（只在 EMOE 分区打开）：样式照 ASMRONE 账号面板。
+ * 无自助注册，账号由站长创建；登录后收藏/进度/历史与云端同步。
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val uriHandler = LocalUriHandler.current
+    val canLogin = !busy && name.isNotBlank() && password.isNotEmpty()
+
+    fun login() {
+        if (!canLogin) return
+        keyboard?.hide()
+        focus.clearFocus()
+        busy = true
+        error = null
+        scope.launch {
+            error = online.emoeLogin(name, password)
+            busy = false
+            if (error == null) onDismiss()
+        }
+    }
+
+    Sheet(
+        if (state.emoeAccount == null) "登录 ${PartitionNames.EMOE}" else "账号",
+        onDismiss,
+        skipPartiallyExpanded = true,
+        headerActions = {
+            IconButton(
+                { runCatching { uriHandler.openUri("https://asmr.emoe.top") } },
+                IconButtonDefaults.shapes(),
+            ) {
+                Icon(Icons.Outlined.Public, "在浏览器打开 ${PartitionNames.EMOE} 网页")
+            }
+        },
+    ) {
+        val user = state.emoeAccount
+        if (user != null) {
+            Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                "收藏、进度与历史已与云端同步；收藏就是想听标记。退出后本地保留最后同步的内容。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            OutlinedButton({ online.emoeLogout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
+        } else {
+            Text(
+                "登录后收藏、进度与历史与云端同步；不登录也能浏览和收听，收藏与进度只存在本机。账号由站长创建，站内没有自助注册。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            OutlinedTextField(
+                name, { name = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
+                enabled = !busy,
+                label = { Text("用户名") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                password, { password = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
+                enabled = !busy,
+                label = { Text("密码") }, singleLine = true,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            if (showPassword) "隐藏密码" else "显示密码",
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { login() }),
+            )
+            error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(
+                { login() }, ButtonDefaults.shapes(),
+                Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+                enabled = canLogin) { Text(if (busy) "登录中…" else "登录") }
+        }
+    }
+}
+
 /** 收藏、收听标记、加入播放列表；未登录时给出登录入口。 */
 @Composable
 private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
