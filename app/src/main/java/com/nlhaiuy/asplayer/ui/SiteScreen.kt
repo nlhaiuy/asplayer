@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Favorite
@@ -219,19 +221,50 @@ private fun SiteList(
         tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
-                Column {
-                    SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
-                        if (browse.site.key == "jasmr") {
-                            TranslateToggle(browse)
-                        }
-                    })
-                    // 来源筛选行（EMOE 与网站一致：全部/有本地/有 asmr18/有 asmr.one/质量筛出）
-                    if (browse.site.filters.isNotEmpty()) SonaTabStrip {
-                        items(browse.site.filters, key = { it.key }, contentType = { "filter" }) { f ->
-                            SonaTab(f.label, list.filter?.key == f.key) { list.selectFilter(f) }
+                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
+                    if (browse.site.key == "jasmr") {
+                        TranslateToggle(browse)
+                    }
+                    // 来源筛选收进菜单（EMOE 与网站一致：全部/有本地/有 asmr18/有 asmr.one/质量筛出），不常驻占行
+                    if (browse.site.filters.isNotEmpty()) {
+                        var filterMenu by remember { mutableStateOf(false) }
+                        val current = list.filter ?: browse.site.filters.first()
+                        val active = current.key != browse.site.filters.first().key
+                        Box {
+                            Row(
+                                Modifier.clip(MaterialTheme.shapes.small)
+                                    .clickable { filterMenu = true }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FilterList,
+                                    "来源筛选",
+                                    Modifier.size(20.dp),
+                                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    current.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
+                                browse.site.filters.forEach { f ->
+                                    DropdownMenuItem(
+                                        text = { Text(f.label) },
+                                        leadingIcon = {
+                                            if (f.key == current.key) Icon(Icons.Rounded.Check, "已选", Modifier.size(20.dp))
+                                            else Box(Modifier.size(20.dp))
+                                        },
+                                        onClick = { filterMenu = false; list.selectFilter(f) },
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                })
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf == "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
