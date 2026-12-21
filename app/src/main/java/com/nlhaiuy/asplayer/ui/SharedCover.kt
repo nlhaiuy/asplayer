@@ -4,10 +4,8 @@ import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -26,7 +24,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 /*
  * 列表卡片到详情页的容器变换，设置照 AndroidX 官方示例 ContainerTransformDemo：
  * 整张卡片与整个详情页是同一个 sharedBounds，详情端按 Crop 缩放、圆角 20dp；
- * 封面是 sharedElement，标题是 sharedBounds；位置与大小用默认弹簧；列表顶栏画在覆盖层里淡出。
+ * 封面是 sharedElement，标题是 sharedBounds；位置与大小固定 250ms emphasized decelerate；列表顶栏画在覆盖层里淡出。
  * 页面切换本身由 NavContent 的 AnimatedContent 完成。
  */
 
@@ -78,13 +76,13 @@ private fun sharedKey(work: String, detail: Boolean, part: SharedPart): SharedKe
     return SharedKey(work, origin, part)
 }
 
-/** 示例用的就是默认弹簧；同级分区切换时直接到位。 */
+/** 元素转场固定 250ms（不用弹簧）；同级分区切换时直接到位。 */
 @Composable
 private fun boundsTransform(): BoundsTransform {
     val instant = LocalInstantTransition.current
     return BoundsTransform { _, _ ->
         if (instant) snap<Rect>()
-        else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = Rect.VisibilityThreshold)
+        else tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd)
     }
 }
 
@@ -99,8 +97,8 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
     if (shared == null || work == null) return this
     val scope = LocalNavAnimatedContentScope.current
     val fades = fades(detail)
-    val enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None
-    val exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None
+    val enter = if (fades) fadeIn(detailFadeSpec()) else EnterTransition.None
+    val exit = if (fades) fadeOut(detailFadeSpec()) else ExitTransition.None
     val key = sharedKey(work, detail, SharedPart.Bounds)
     val transform = boundsTransform()
     val base = this
@@ -142,8 +140,8 @@ internal fun Modifier.sharedTitle(work: String?, detail: Boolean): Modifier {
         base.sharedBounds(
             sharedContentState = rememberSharedContentState(key, config = sharedConfig()),
             animatedVisibilityScope = scope,
-            enter = if (fades) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (fades) fadeOut(fadeSpring()) else ExitTransition.None,
+            enter = if (fades) fadeIn(detailFadeSpec()) else EnterTransition.None,
+            exit = if (fades) fadeOut(detailFadeSpec()) else ExitTransition.None,
             boundsTransform = transform,
         )
     }
@@ -198,8 +196,8 @@ internal fun Modifier.fadesForDetail(): Modifier {
     }
     return with(scope) {
         overlaid.animateEnterExit(
-            enter = if (flight) fadeIn(fadeSpring()) else EnterTransition.None,
-            exit = if (flight) fadeOut(fadeSpring()) else ExitTransition.None,
+            enter = if (flight) fadeIn(detailFadeSpec()) else EnterTransition.None,
+            exit = if (flight) fadeOut(detailFadeSpec()) else ExitTransition.None,
         )
     }
 }

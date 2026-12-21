@@ -6,6 +6,8 @@ import com.nlhaiuy.asplayer.ui.EmphasizedEasing
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
+import com.nlhaiuy.asplayer.ui.DETAIL_FADE_MS
+import com.nlhaiuy.asplayer.ui.SHARED_BOUNDS_MS
 import com.nlhaiuy.asplayer.ui.TRANSITION_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +45,8 @@ class TransitionTest {
         // 全程单调不回退
         val values = (0..100).map { EmphasizedEasing.transform(it / 100f) }
         assertTrue(values.zipWithNext().all { (a, b) -> b >= a - 0.001f })
-        assertEquals(400, TRANSITION_MS)
+        assertEquals(250, TRANSITION_MS)
+        assertEquals(250, SHARED_BOUNDS_MS)
+        assertEquals(170, DETAIL_FADE_MS)
     }
 }
