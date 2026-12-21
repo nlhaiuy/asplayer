@@ -328,6 +328,15 @@ object Emoe {
         // 组内按标题自然序，不按来源分组乱序（曲目树原序 03 目录在 01 前）。
         val sorted = streams
             .map { stream -> stream.copy(folder = stripSourceRoot(stream.folder)) }
+            // 同文件夹多格式同名混排按格式拆组（folder 带格式后缀，队列按 folder 独立）
+            .let { list ->
+                list.groupBy { it.folder }.flatMap { (folder, group) ->
+                    val split = FileTree.formatSplit(group.map { it.label })
+                    if (split == null) group else split.flatMap { (ext, indices) ->
+                        indices.map { group[it].copy(folder = folder + FileTree.splitSuffix(ext)) }
+                    }
+                }
+            }
             .let { list ->
                 val infos = list.groupBy { it.folder }.map { (folder, g) ->
                     FileTree.GroupInfo(

@@ -17,7 +17,9 @@ internal fun formatsOf(fileNames: List<String>): String =
  * @param base 作品所在的目录名：路径里它之前的部分都去掉，只显示作品目录以下（如 “mp3 / SEなし”）
  */
 internal fun trackGroupTitle(path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null): String {
-    val relative = if (base != null) path.substringAfter(base, path).trim('/') else path
+    // 拆组后缀（ · WAV）不是文件夹名，标题里的格式由 formats 写，不重复
+    val clean = FileTree.stripGroupSuffix(path)
+    val relative = if (base != null) clean.substringAfter(base, clean).trim('/') else clean
     val name = relative.ifEmpty { if (video) "视频" else "音频" }.replace("/", " / ")
     return name + (if (formats.isNotEmpty()) " · $formats" else "") + " · $count"
 }
@@ -60,8 +62,12 @@ internal fun LazyListScope.trackGroups(
     }
 }
 
-/** 是否要用两级节渲染：有节含多个版本组时才分节，全是单组节时平铺与旧版一致。 */
-internal fun List<FileTree.Section>.sectioned(): Boolean = any { it.groupPaths.size >= 2 }
+/**
+ * 是否要用两级节渲染：有节含多个版本组时才分节，全是单组节时平铺与旧版一致；
+ * 只有根目录一节（如根目录混排拆成的 WAV/MP3 两组）也平铺，不套空节头。
+ */
+internal fun List<FileTree.Section>.sectioned(): Boolean =
+    any { it.groupPaths.size >= 2 } && !(size == 1 && single().label.isEmpty())
 
 /**
  * 按节画目录：多组节先画节头（默认折叠），展开后画节内版本组（组头缩进一级）；

@@ -277,8 +277,18 @@ object OnlineTracks {
                         subtitleName = subtitle?.title,
                     )
                 }
-            val tracks = tracksOf(files.filter(::isAudioFile))
-            if (tracks.isNotEmpty()) result += OnlineGroup(path, tracks)
+            val audio = files.filter(::isAudioFile)
+            // 同文件夹多格式同名混排（如根目录每首 mp3+wav）按格式拆组，队列不串版；
+            // 不同曲目真混格式不拆。拆组路径带格式后缀与同夹其他组区分。
+            val split = FileTree.formatSplit(audio.map { it.title })
+            if (split == null) {
+                val tracks = tracksOf(audio)
+                if (tracks.isNotEmpty()) result += OnlineGroup(path, tracks)
+            } else {
+                split.forEach { (ext, indices) ->
+                    result += OnlineGroup(path + FileTree.splitSuffix(ext), tracksOf(indices.map { audio[it] }))
+                }
+            }
             val videos = tracksOf(files.filter(::isVideoFile))
             if (videos.isNotEmpty()) result += OnlineGroup(if (path.isEmpty()) "视频" else "$path · 视频", videos, video = true)
             level.filterIsInstance<OnlineNode.Folder>().forEach {

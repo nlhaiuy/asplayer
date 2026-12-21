@@ -211,8 +211,14 @@ class PlaybackRepository(
             list, store.workLastTrack(item.key) ?: store.lastTrack, store::position, finished,
         )
         if (index < 0) return
-        // 只排当前版本目录，避免 mp3 / wav 两版接连播放
-        val folder = list.filter { it.folderPath == list[index].folderPath }
+        // 只排当前版本目录，避免 mp3 / wav 两版接连播放；
+        // 同文件夹多格式同名混排时再按格式拆，只排当前格式那组
+        val sameFolder = list.filter { it.folderPath == list[index].folderPath }
+        val split = com.nlhaiuy.asplayer.core.FileTree.formatSplit(sameFolder.map { it.fileName })
+        val folder = if (split == null) sameFolder else {
+            val ext = list[index].fileName.substringAfterLast('.', "").lowercase()
+            split[ext]?.map { sameFolder[it] } ?: sameFolder
+        }
         val replay = folder.all { it.uri in finished }
         play(folder, folder.indexOf(list[index]), if (replay) 0L else null)
     }

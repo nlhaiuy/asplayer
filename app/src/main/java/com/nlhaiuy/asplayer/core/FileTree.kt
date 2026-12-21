@@ -40,6 +40,50 @@ object FileTree {
     fun isBonusSection(name: String): Boolean =
         listOf("特典", "附赠", "おまけ", "オマケ").any { name.contains(it) }
 
+    private val formatSectionName = Regex(
+        """^\d*\s*[._\-：:]?\s*(flac|wav|wave|mp3|opus|m4a|aac)(版|ファイル|フォルダ)?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * 节名本身是格式名（mp3/wav/02：wav/01_mp3 等）时返回该格式音质，否则 null。
+     * 两节以上是格式名 = 同一内容的格式版本节（如 mp3/wav 两夹内部结构镜像），
+     * 节间按音质序；子作品节名不是格式名，仍按作者序，不受影响。
+     */
+    fun formatSectionQuality(label: String): Int? =
+        formatSectionName.matchEntire(label.trim())?.let { qualityOf("x." + it.groupValues[1]) }
+
+    /**
+     * 同一文件夹内多格式混排的拆组判定：同名（去扩展名）多格式的曲目占多数，
+     * 才判定为版本混排（如根目录 6 首每首 mp3+wav 同名），按格式拆组；
+     * 不同曲目真混格式（同名覆盖率低）返回 null，保持一组不打散曲序。
+     * 返回格式（小写扩展名）到下标列表，按音质序排。
+     */
+    fun formatSplit(fileNames: List<String>): Map<String, List<Int>>? {
+        if (fileNames.size < 2) return null
+        val exts = fileNames.map { it.substringAfterLast('.', "").lowercase() }
+        if (exts.distinct().size < 2) return null
+        val bases = fileNames.map { it.substringBeforeLast('.').lowercase() }
+        val duplicated = bases.indices.groupBy { bases[it] }
+            .filterValues { idx -> idx.map { exts[it] }.distinct().size >= 2 }
+            .keys
+        val covered = bases.count { it in duplicated }
+        if (covered * 2 <= fileNames.size) return null
+        return fileNames.indices.groupBy { exts[it] }
+            .toSortedMap(compareByDescending<String> { qualityOf("x.$it") }.thenBy { it })
+    }
+
+    /** 拆组后组路径的格式后缀（如「 · WAV」），与视频组后缀同形。 */
+    fun splitSuffix(ext: String): String = " · " + ext.uppercase()
+
+    private val groupSuffix = Regex(
+        """\s·\s(?:FLAC|WAV|WAVE|MP3|OPUS|M4A|AAC|视频)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 去掉组路径的格式/视频后缀，还原真实文件夹路径。 */
+    fun stripGroupSuffix(path: String): String = groupSuffix.replace(path, "")
+
     /** 一组音频（一个文件夹的同类文件）参与分节排序的信息。 */
     data class GroupInfo(
         val path: String,
@@ -61,7 +105,7 @@ object FileTree {
     )
 
     private fun segments(path: String): List<String> =
-        path.removeSuffix(" · 视频").split('/').filter { it.isNotEmpty() }
+        stripGroupSuffix(path).split('/').filter { it.isNotEmpty() }
 
     /** 所有路径的共同前缀段数；至少给每条路径留一段，单组时不剥。 */
     private fun commonPrefix(paths: List<List<String>>): Int {
@@ -76,7 +120,9 @@ object FileTree {
      * - 先剥共同前缀（如总集篇主夹），节取剥完后的第一层文件夹；根目录组自成一节。
      * - 节内版本组：音频在前、视频在后，音质序，同格式有音效优先，再自然序。
      * - 节与节：特典/附赠靠后；其余节若有节含多个版本组（子作品型），按作者自然序；
-     *   若每节只有一个版本组（版本夹型，如 mp3/wav/SEcut 并列），按该组音质序。
+     *   若每节只有一个版本组（版本夹型，如 mp3/wav/SEcut 并列），按该组音质序；
+     *   两节以上节名是格式名（mp3/wav 两夹内部镜像）同样是版本节，按音质序，
+     *   不因子作品型判定误排作者序。
      * 默认播放组 = 第一节的第一个音频组（特典靠后保证不会先播特典）。
      */
     fun sections(groups: List<GroupInfo>): List<Section> {
@@ -105,7 +151,8 @@ object FileTree {
         val main = built.filter { !it.bonus }
         val bonus = built.filter { it.bonus }
             .sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
-        val mainOrdered = if (main.any { it.groupPaths.size >= 2 }) {
+        val formatSections = main.count { formatSectionQuality(it.label) != null }
+        val mainOrdered = if (main.any { it.groupPaths.size >= 2 } && formatSections < 2) {
             // 子作品型：节间按作者序，根目录节（label 空）最前
             main.sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
         } else {

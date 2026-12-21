@@ -87,8 +87,8 @@ class FileTreeTest {
     fun compilationSectionsAndDefault() {
         val nodes = compilationTree()
         val groups = OnlineTracks.groups(work(), nodes, "cover")
-        // 6 子作品 × 4 版本组 + 附赠 1 组
-        assertEquals(25, groups.size)
+        // 6 子作品 × 4 版本组 + 附赠同名 mp3/wav 拆 2 组
+        assertEquals(26, groups.size)
         val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
         assertEquals(
             listOf("子作品1", "子作品2", "子作品3", "子作品4", "子作品5", "子作品6", "7.附赠"),
@@ -242,5 +242,79 @@ class FileTreeTest {
         assertEquals(1, d.imageGroups.size)
         assertEquals(2, d.imageGroups.single().urls.size)
         assertTrue(d.imageGroups.single().label.contains("壁纸"))
+    }
+
+    /** RJ01446665 型：mp3/wav 两夹内部镜像（SEあり/なし+単独），おまけ靠后。 */
+    @Test
+    fun formatSectionsSortedByQuality() {
+        fun version(ext: String) = listOf(
+            folder("SEなし", audios("t", 15, ext) + folder("単独", audios("s", 8, ext))),
+            folder("SEあり", audios("t", 15, ext) + folder("単独", audios("s", 8, ext))),
+        )
+        val nodes = listOf(
+            folder("mp3", version("mp3")),
+            folder("wav", version("wav")),
+            folder("おまけ", audios("b", 3, "wav", subtitles = false)),
+            file("readme.txt", "text"),
+        )
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        // 格式节按音质序：wav 节在 mp3 节前，おまけ最后
+        assertEquals(listOf("wav", "mp3", "おまけ"), sections.map { it.label })
+        assertTrue(sections.last().bonus)
+        // 默认组落 wav 节第一组，节内有音效优先
+        assertEquals("wav/SEあり", groups.first().path)
+        assertEquals(46, sections[0].trackCount)
+        assertEquals(46, sections[1].trackCount)
+    }
+
+    /** RJ01720281 型：无文件夹，根目录 6 首 mp3+wav 同名混排 + 图片 9。 */
+    @Test
+    fun rootMixedFormatsSplitByFormat() {
+        val nodes = (1..6).flatMap { i ->
+            listOf(file("file$i.mp3"), file("file$i.wav"))
+        } + (1..9).map { file("img$it.png", "image") }
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        // 按格式拆两组，WAV 在前作默认，每组 6 首不串版
+        assertEquals(2, groups.size)
+        assertEquals(listOf(" · WAV", " · MP3"), groups.map { it.path })
+        assertTrue(groups.all { it.tracks.size == 6 })
+        assertTrue(groups[0].tracks.all { it.fileName.endsWith(".wav") })
+        assertTrue(groups[1].tracks.all { it.fileName.endsWith(".mp3") })
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        assertEquals(1, sections.size)
+        assertEquals("", sections.single().label)
+        assertEquals(9, OnlineTracks.imageGroups(nodes).sumOf { it.urls.size })
+    }
+
+    @Test
+    fun lowCoverageMixedFormatsNotSplit() {
+        // 不同曲目真混格式：同名覆盖率低，保持一组不打散曲序
+        val nodes = listOf(file("01.mp3"), file("02.wav"), file("03.mp3"), file("04.flac"))
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        assertEquals(1, groups.size)
+        assertEquals(4, groups.single().tracks.size)
+        // 同名占多数才拆：3 对同名 + 1 首独有 mp3
+        val mostly = (1..3).flatMap { i -> listOf(file("t$i.mp3"), file("t$i.wav")) } + file("ex.mp3")
+        val splitGroups = OnlineTracks.groups(work(), mostly, "cover")
+        assertEquals(2, splitGroups.size)
+        assertEquals(3, splitGroups[0].tracks.size)
+        assertEquals(4, splitGroups[1].tracks.size)
+    }
+
+    @Test
+    fun emoeRootMixedFormatsSplit() {
+        val workJson = AppJson.parseToJsonElement(
+            """{"id":456,"title":"W","vas":[],"tags":[]}""",
+        ) as JsonObject
+        val tracks = AppJson.parseToJsonElement(
+            """[{"type":"audio","title":"01.mp3","mediaStreamUrl":"https://x/01.mp3"},
+                {"type":"audio","title":"01.wav","mediaStreamUrl":"https://x/01.wav"},
+                {"type":"audio","title":"02.mp3","mediaStreamUrl":"https://x/02.mp3"},
+                {"type":"audio","title":"02.wav","mediaStreamUrl":"https://x/02.wav"}]""",
+        ) as JsonArray
+        val d = Emoe.detail(workJson, tracks, SitePost(key = "emoe:456"))!!
+        // 根目录混排拆组：wav 组在前，folder 带后缀使队列独立
+        assertEquals(listOf(" · WAV", " · WAV", " · MP3", " · MP3"), d.streams.map { it.folder })
     }
 }

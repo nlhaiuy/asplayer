@@ -96,7 +96,15 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     var pickingCover by remember { mutableStateOf(false) }
     var document by remember { mutableStateOf<Extra?>(null) }
     val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
-    val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
+    // 同文件夹多格式同名混排按格式拆组（路径带格式后缀区分，队列只排本组）
+    val folders = remember(entry.work) {
+        entry.work.tracks.groupBy { it.folderPath }.flatMap { (path, tracks) ->
+            val split = com.nlhaiuy.asplayer.core.FileTree.formatSplit(tracks.map { it.fileName })
+            if (split == null) listOf(path to tracks) else split.map { (ext, indices) ->
+                (path + com.nlhaiuy.asplayer.core.FileTree.splitSuffix(ext)) to indices.map { tracks[it] }
+            }
+        }
+    }
     // 相对作品文件夹的路径做分节（子作品/特典两级）；普通作品平铺不变
     fun relative(path: String) = path.substringAfter(entry.work.folderName, path).trim('/')
     // 同一作品两份拷贝相对路径会重名：这时用全路径分节，避免组被覆盖
