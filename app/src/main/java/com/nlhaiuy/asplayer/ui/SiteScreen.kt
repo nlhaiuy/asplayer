@@ -2,6 +2,7 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
@@ -349,10 +350,40 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
                     settings.userAgentString = userAgent
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView, finished: String) {
+                            if (done) return
+                            // 验证页标题随语言变（Just a moment/请稍候…），只认英文会秒关弹窗；
+                            // 以 cf_clearance cookie 为准，标题判定作无 cookie 站点的兜底且排除各语言验证标题
+                            val host = runCatching { java.net.URI(address).host }.getOrNull()
+                            val cleared = host != null &&
+                                CookieManager.getInstance().getCookie("https://$host")
+                                    .orEmpty().contains("cf_clearance=")
                             val title = view.title.orEmpty()
-                            if (!done && title.isNotEmpty() && !title.contains("Just a moment")) {
-                                done = true
-                                onPassed()
+                            val challengeTitle = listOf(
+                                "Just a moment", "请稍候", "請稍候", "稍候", "Attention Required",
+                            ).any { title.contains(it) }
+                            if (cleared) {
+                                view.postDelayed({
+                                    if (!done) {
+                                        done = true
+                                        CookieManager.getInstance().flush()
+                                        onPassed()
+                                    }
+                                }, 300)
+                            } else if (title.isNotEmpty() && !challengeTitle && finished.startsWith("http")) {
+                                // 无 cf_clearance 的站点兜底：确认 DOM 里没有挑战标记才算通过
+                                view.evaluateJavascript(
+                                    "!!(window._cf_chl_opt||document.querySelector('#challenge-form,.cf-turnstile,#cf-challenge-running'))",
+                                ) { challenged ->
+                                    if (!done && challenged != "true") {
+                                        view.postDelayed({
+                                            if (!done) {
+                                                done = true
+                                                CookieManager.getInstance().flush()
+                                                onPassed()
+                                            }
+                                        }, 1_500)
+                                    }
+                                }
                             }
                         }
                     }

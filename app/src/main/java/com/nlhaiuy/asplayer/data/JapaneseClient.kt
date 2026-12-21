@@ -107,7 +107,7 @@ class JapaneseClient(context: Context, private val http: Http) {
                     if (!cont.isActive) return
                     view.evaluateJavascript("document.title") { title ->
                         // 验证页自己会在通过后重新加载真正的地址，到那时才取网页
-                        if (!cont.isActive || title.orEmpty().contains(CHALLENGE_TITLE)) return@evaluateJavascript
+                        if (!cont.isActive || listOf(CHALLENGE_TITLE, "请稍候", "請稍候", "Attention Required").any { title.orEmpty().contains(it) }) return@evaluateJavascript
                         if (notFound) {
                             cont.resume(null)
                             view.destroy()

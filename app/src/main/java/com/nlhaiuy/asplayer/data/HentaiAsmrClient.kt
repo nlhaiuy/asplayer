@@ -206,6 +206,10 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> request(url: String, parse: (Int, String, Int) -> T?): T? {
+        // 可见验证弹窗通过后 cookie 在 WebView 的 CookieManager 里，必须同步过来再重试，
+        // 否则重试不带 cf_clearance 又被拦，形成「去验证→跳回来」循环
+        CookieManager.getInstance().getCookie(BASE)
+            ?.takeIf { it.contains("cf_clearance=") }?.let { cookie = it }
         val first = plain(url, parse)
         if (first !== CHALLENGED) return first as T?
         // Cloudflare 挑战：后台 WebView 过验证拿 cookie，再带 cookie 重试；还不行抛验证异常走可见 WebView
@@ -239,15 +243,23 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
             val web = WebView(context)
             web.settings.javaScriptEnabled = true
             web.settings.userAgentString = userAgent()
+            fun check(view: WebView) {
+                if (!cont.isActive) return
+                val c = CookieManager.getInstance().getCookie(BASE)
+                // 只认 cf_clearance：验证页标题随语言变（Just a moment/请稍候），
+                // 拿标题判定会提前返回空 cookie，重试必被拦
+                if (c.orEmpty().contains("cf_clearance=")) {
+                    CookieManager.getInstance().flush()
+                    cont.resume(c)
+                    view.destroy()
+                }
+            }
             web.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, finished: String) {
-                    if (!cont.isActive) return
-                    view.evaluateJavascript("document.title") { title ->
-                        if (!cont.isActive || title.orEmpty().contains("Just a moment")) return@evaluateJavascript
-                        val c = CookieManager.getInstance().getCookie(BASE)
-                        cont.resume(c)
-                        view.destroy()
-                    }
+                    check(view)
+                    // 验证通过后页面会自己重载，cookie 也可能晚于 onPageFinished 落盘，轮询兜底
+                    view.postDelayed({ check(view) }, 1_000)
+                    view.postDelayed({ check(view) }, 2_500)
                 }
             }
             cont.invokeOnCancellation { web.post { web.destroy() } }
