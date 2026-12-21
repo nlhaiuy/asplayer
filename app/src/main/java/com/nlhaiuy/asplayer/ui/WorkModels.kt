@@ -28,6 +28,7 @@ internal class WorkCardModel(
     val code: String? = null,
     /** 来源标（EMOE 本地/ASMRONE/ASMR18/质量筛出），右下角。 */
     val sourceTag: String? = null,
+    val coverFallbacks: List<String> = emptyList(),
     val onClick: () -> Unit,
 )
 
@@ -36,6 +37,7 @@ internal class WorkCardModel(
 internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
     WorkCard(
         cover = model.cover,
+        coverFallbacks = model.coverFallbacks,
         coverKey = model.coverKey,
         title = model.title,
         subtitle = model.subtitle,

@@ -160,6 +160,7 @@ internal fun WorkDetailPage(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     coverPlaceholder: String? = cover,
+    coverFallbacks: List<String> = emptyList(),
     link: DetailLink? = null,
     meta: DetailMeta = DetailMeta(),
     playEnabled: Boolean = true,
@@ -185,7 +186,7 @@ internal fun WorkDetailPage(
         listState = listState,
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
-            DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder)
+            DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder, fallbacks = coverFallbacks)
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

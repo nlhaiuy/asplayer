@@ -35,6 +35,19 @@ object Emoe {
 
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
 
+    /**
+     * 封面候选：本号 → original_work_id（原版）→ relatedWorks 首个其他版本。
+     * 译版（如繁中版 RJ01729144）本号在 DLsite 图床 404，封面只在原版号
+     * （RJ01477152）下；列表与详情字段都有 original_work_id / relatedWorks。
+     */
+    fun coverUrls(o: JsonObject, id: Long): List<String> {
+        val ids = mutableListOf(id)
+        o.long("original_work_id")?.takeIf { it > 0 }?.let { ids += it }
+        o.arr("relatedWorks").firstNotNullOfOrNull { (it as? JsonObject)?.long("id")?.takeIf { r -> r > 0 && r != id } }
+            ?.let { ids += it }
+        return ids.distinct().map { WorkCode.coverUrl(code(it)) }
+    }
+
     /** 来源值转界面标签；未知来源原样显示，不吞。 */
     fun sourceLabel(source: String?): String? = when (source) {
         null, "", "all" -> null
@@ -67,7 +80,8 @@ object Emoe {
             code = code,
             cv = vas.joinToString("、").ifEmpty { null },
             circle = (o["circle"] as? JsonObject)?.str("name") ?: o.str("name"),
-            cover = WorkCode.coverUrl(code),
+            cover = coverUrls(o, id).first(),
+            coverFallbacks = coverUrls(o, id).drop(1),
             adult = (o["nsfw"] as? JsonPrimitive)?.booleanOrNull ?: false,
             source = sourceLabel(source),
             rating = o.double("rate_average_2dp") ?: 0.0,
@@ -144,7 +158,8 @@ object Emoe {
         return SiteDetail(
             title = work.str("title") ?: fallback.title,
             code = code,
-            cover = WorkCode.coverUrl(code),
+            cover = coverUrls(work, id).first(),
+            coverFallbacks = coverUrls(work, id).drop(1).ifEmpty { fallback.coverFallbacks },
             date = work.str("release") ?: fallback.date,
             circles = listOfNotNull(circle?.let {
                 SiteTerm(it, SiteQuery.Term("circle/${circleId ?: it}", it))

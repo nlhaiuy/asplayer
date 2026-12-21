@@ -78,6 +78,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             val post = hit.post
                             WorkCard(
                                 cover = work?.let { online.cover(it.id) } ?: post?.cover,
+                                coverFallbacks = post?.coverFallbacks.orEmpty(),
                                 title = work?.title ?: post?.title.orEmpty(),
                                 subtitle = work?.circle.orEmpty()
                                     .ifEmpty { post?.circle ?: post?.date.orEmpty() },

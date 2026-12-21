@@ -320,6 +320,7 @@ private fun SiteGrid(
             WorkCardModel(
                 coverKey = siteCoverKey(browse.site.key, post.key),
                 cover = post.cover,
+                coverFallbacks = post.coverFallbacks,
                 title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
@@ -410,6 +411,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         topTitle = post.code ?: browse.site.name,
         onBack = { navigator.popTop() },
         cover = detail?.cover ?: post.cover,
+        coverFallbacks = detail?.coverFallbacks?.ifEmpty { post.coverFallbacks } ?: post.coverFallbacks,
         coverPlaceholder = post.cover,
         coverKey = siteCoverKey(browse.site.key, post.key),
         title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,

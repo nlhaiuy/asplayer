@@ -77,6 +77,28 @@ class EmoeTest {
     }
 
     @Test
+    fun coverFallbackToOriginal() {
+        // 繁中版 RJ01729144 本号图床 404，原版 RJ01477152 有封面（2026-12-21 实测）
+        val root = AppJson.parseToJsonElement(
+            """{"works":[{"id":1729144,"title":"T","original_work_id":1477152,
+            "relatedWorks":[{"id":1477152,"name":"原版"},{"id":1729144,"name":"繁中版"}]}],
+            "pagination":{"currentPage":1,"totalCount":1}}"""
+        ) as JsonObject
+        val p = Emoe.parsePage(root).items.single()
+        assertTrue(p.cover!!.contains("RJ01729144_img_main.jpg"))
+        assertEquals(1, p.coverFallbacks.size)
+        assertTrue(p.coverFallbacks.single().contains("RJ01477152_img_main.jpg"))
+        val d = Emoe.detail(
+            AppJson.parseToJsonElement(
+                """{"id":1729144,"title":"T","original_work_id":1477152,
+                "relatedWorks":[{"id":1477152,"name":"原版"}]}"""
+            ) as JsonObject,
+            JsonArray(emptyList()), p,
+        )!!
+        assertTrue(d.coverFallbacks.single().contains("RJ01477152_img_main.jpg"))
+    }
+
+    @Test
     fun unknownSourceKeptAndEmpty() {
         assertEquals("other", Emoe.sourceLabel("other"))
         assertNull(Emoe.sourceLabel(null))

@@ -247,11 +247,14 @@ internal fun RemoteImage(
  * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList()) {
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
     var shown by remember { mutableStateOf<String?>(null) }
+    // 封面候选依次试：本号 404（EMOE 译版）就切原版号，不等占位
+    var attempt by remember(uri, fallbacks) { mutableStateOf(0) }
+    val current = (listOfNotNull(uri) + fallbacks).getOrNull(attempt)
     SharedCover(coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
@@ -269,7 +272,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                 }
             }
             val under = shown
-            if (under != null && under != uri) {
+            if (under != null && under != current) {
                 RemoteImage(
                     under,
                     Modifier.fillMaxWidth(),
@@ -279,17 +282,18 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     cacheKey = under,
                 )
             }
-            if (uri != null) {
+            if (current != null) {
                 RemoteImage(
-                    uri,
+                    current,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
                     adjustBounds = true,
                     crossfade = false,
-                    cacheKey = uri,
-                    placeholderKey = if (shown == null) placeholder else uri,
-                    onLoaded = { shown = uri },
-                    // 新图加载失败就继续显示上一张（或占位），不清空
+                    cacheKey = current,
+                    placeholderKey = if (shown == null) placeholder else current,
+                    onLoaded = { shown = current },
+                    onError = { attempt++ },
+                    // 候选全失败就继续显示上一张（或占位），不清空
                 )
             }
         }
@@ -298,8 +302,9 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
-    var failed by remember(uri) { mutableStateOf(false) }
+fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
+    var attempt by remember(uri, fallbacks) { mutableStateOf(0) }
+    val current = (listOfNotNull(uri) + fallbacks).getOrNull(attempt)
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -310,8 +315,8 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             Modifier.fillMaxSize(0.42f),
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
-        if (uri != null && !failed) {
-            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, cacheKey = uri, onError = { failed = true })
+        if (current != null) {
+            RemoteImage(current, Modifier.fillMaxSize(), contentScale = scale, cacheKey = current, onError = { attempt++ })
         }
     }
 }
@@ -328,6 +333,7 @@ internal fun WorkCard(
     title: String,
     subtitle: String,
     coverKey: String? = null,
+    coverFallbacks: List<String> = emptyList(),
     trailingSubtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -352,7 +358,7 @@ internal fun WorkCard(
         SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
-                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp)
+                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks)
                 coverOverlay()
             }
         }
