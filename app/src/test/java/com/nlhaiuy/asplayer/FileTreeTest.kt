@@ -268,6 +268,61 @@ class FileTreeTest {
         assertEquals(46, sections[1].trackCount)
     }
 
+    /** RJ01308037 型：格式嵌在文件夹名里（01_正篇mp3/02_正篇wav）与无SE多组节、特典并列。 */
+    @Test
+    fun embeddedFormatSectionsSortedByQuality() {
+        fun tracks(ext: String, suffix: String = ""): List<OnlineNode> =
+            (1..7).flatMap { i ->
+                val name = "Tr_%02d$suffix.$ext".format(i)
+                listOf(file(name), file("$name.vtt", "text"))
+            }
+        val nodes = listOf(
+            folder(
+                "作品",
+                listOf(
+                    folder("01_正篇mp3", tracks("mp3")),
+                    folder("02_正篇wav", tracks("wav")),
+                    folder(
+                        "03_正篇无SE",
+                        listOf(
+                            folder("01_正篇mp3_无SE差分", tracks("mp3", "_无SE")),
+                            folder("02_正篇wav_无SE差分", tracks("wav", "_无SE")),
+                        ),
+                    ),
+                    folder("04_封面插画", (1..3).map { file("c$it.jpg", "image") }),
+                    folder("05_介绍图像", (1..4).map { file("d$it.jpg", "image") }),
+                    folder(
+                        "06_特典",
+                        listOf(
+                            folder("01_mp3", listOf(file("loop.mp3"))),
+                            folder("02_wav", listOf(file("loop.wav"))),
+                            file("PV.mp4", "video"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        // 格式嵌名节按音质序互换位置，无SE节位置不动，特典最后
+        assertEquals(
+            listOf("02_正篇wav", "01_正篇mp3", "03_正篇无SE", "06_特典"),
+            sections.map { it.label },
+        )
+        assertTrue(sections.last().bonus)
+        // 默认组落正篇 wav；无SE节内 wav 差分在 mp3 差分前
+        assertEquals("作品/02_正篇wav", groups.first().path)
+        assertEquals(
+            listOf("作品/03_正篇无SE/02_正篇wav_无SE差分", "作品/03_正篇无SE/01_正篇mp3_无SE差分"),
+            sections[2].groupPaths,
+        )
+        // 嵌名判定守卫：节名格式与节内格式对不上、子作品名不算
+        assertEquals(5, FileTree.embeddedFormatQuality("01_正篇mp3", listOf(5)))
+        assertEquals(null, FileTree.embeddedFormatQuality("01_正篇mp3", listOf(6)))
+        assertEquals(null, FileTree.embeddedFormatQuality("子作品1", listOf(6, 5)))
+        assertEquals(null, FileTree.embeddedFormatQuality("mp3とwav", listOf(5, 6)))
+    }
+
     /** RJ01720281 型：无文件夹，根目录 6 首 mp3+wav 同名混排 + 图片 9。 */
     @Test
     fun rootMixedFormatsSplitByFormat() {

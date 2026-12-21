@@ -42,6 +42,11 @@ class TrackRowTest {
         assertEquals(1, leadingTrackNumber("TR01_導入"))
         assertEquals(6, leadingTrackNumber("tr6.特典"))
         assertNull(leadingTrackNumber("TRACK 導入"))
+        // Tr_数字 前缀（RJ01308037 型：Tr_01序章_…，tr 与数字间带下划线）
+        assertEquals(1, leadingTrackNumber("Tr_01序章_導入"))
+        assertEquals(2, leadingTrackNumber("Tr_02_本編"))
+        assertEquals(7, leadingTrackNumber("tr-7 特典"))
+        assertNull(leadingTrackNumber("Tr_ex 特典"))
         assertNull(leadingTrackNumber("#特典"))
         assertNull(leadingTrackNumber("North 1"))
     }
@@ -51,6 +56,8 @@ class TrackRowTest {
         assertEquals("本編", stripLeadingTrackNumber("【02】本編"))
         assertEquals("ママメイド", stripLeadingTrackNumber("#1.ママメイド"))
         assertEquals("導入", stripLeadingTrackNumber("TR01_導入"))
+        assertEquals("序章_導入", stripLeadingTrackNumber("Tr_01序章_導入"))
+        assertEquals("本編", stripLeadingTrackNumber("Tr_02_本編"))
         assertEquals("特典", stripLeadingTrackNumber("No.3 特典"))
         assertEquals("01", stripLeadingTrackNumber("01"))
         assertEquals("導入", stripLeadingTrackNumber("導入"))
@@ -65,6 +72,7 @@ class TrackRowTest {
         // #序号整组连续也剥（左侧编号列已显示序号，不重复）
         assertTrue(groupTitlesStripNumbers(listOf("#1.導入", "#2.本編", "#3.特典")))
         assertTrue(groupTitlesStripNumbers(listOf("TR01_導入", "TR02_本編", "TR03_特典")))
+        assertTrue(groupTitlesStripNumbers(listOf("Tr_01序章_導入", "Tr_02_本編", "Tr_03_特典")))
         // 序号断续不剥
         assertFalse(groupTitlesStripNumbers(listOf("01 導入", "02 本編", "05 特典", "06 添い寝", "09 後日談")))
         assertFalse(groupTitlesStripNumbers(listOf("導入", "本編", "特典")))

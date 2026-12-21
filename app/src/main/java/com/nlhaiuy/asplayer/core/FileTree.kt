@@ -53,6 +53,26 @@ object FileTree {
     fun formatSectionQuality(label: String): Int? =
         formatSectionName.matchEntire(label.trim())?.let { qualityOf("x." + it.groupValues[1]) }
 
+    private val embeddedFormat = Regex(
+        "(?<![a-z])(flac|wave|wav|mp3|opus|m4a|aac)(?![a-z])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * 节名里嵌了格式词元（01_正篇mp3、02_正篇wav 型）且节内音频组全是该格式时，
+     * 返回该格式音质，否则 null。节名含两种格式、或节内格式与节名对不上
+     * （子作品节名偶然带 mp3 字样、节内多格式混排）都不算，避免误判子作品节。
+     */
+    fun embeddedFormatQuality(label: String, audioGroupQualities: List<Int>): Int? {
+        val qualities = embeddedFormat.findAll(label)
+            .map { qualityOf("x." + it.groupValues[1]) }
+            .distinct().toList()
+        if (qualities.size != 1) return null
+        return qualities.single().takeIf { q ->
+            audioGroupQualities.isNotEmpty() && audioGroupQualities.all { it == q }
+        }
+    }
+
     /**
      * 同一文件夹内多格式混排的拆组判定：同名（去扩展名）多格式的曲目占多数，
      * 才判定为版本混排（如根目录 6 首每首 mp3+wav 同名），按格式拆组；
@@ -122,7 +142,9 @@ object FileTree {
      * - 节与节：特典/附赠靠后；其余节若有节含多个版本组（子作品型），按作者自然序；
      *   若每节只有一个版本组（版本夹型，如 mp3/wav/SEcut 并列），按该组音质序；
      *   两节以上节名是格式名（mp3/wav 两夹内部镜像）同样是版本节，按音质序，
-     *   不因子作品型判定误排作者序。
+     *   不因子作品型判定误排作者序；
+     *   节名嵌格式词元的版本节（01_正篇mp3/02_正篇wav 与无SE节并列型）有两节以上时，
+     *   只把这几节在作者序的原位置间按音质序重排，其余节（无SE节、子作品节）位置不动。
      * 默认播放组 = 第一节的第一个音频组（特典靠后保证不会先播特典）。
      */
     fun sections(groups: List<GroupInfo>): List<Section> {
@@ -152,12 +174,33 @@ object FileTree {
         val bonus = built.filter { it.bonus }
             .sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
         val formatSections = main.count { formatSectionQuality(it.label) != null }
-        val mainOrdered = if (main.any { it.groupPaths.size >= 2 } && formatSections < 2) {
+        val info = groups.associateBy { it.path }
+        val embedded = main.map { section ->
+            section to embeddedFormatQuality(
+                section.label,
+                section.groupPaths.mapNotNull { info[it] }.filter { !it.video }.map { it.quality },
+            )
+        }
+        val mainOrdered = if (main.any { it.groupPaths.size >= 2 } && formatSections < 2 &&
+            embedded.count { it.second != null } >= 2
+        ) {
+            // 格式嵌名版本节与多组节并列：作者序为底，格式节在原位置间按音质序
+            // （同音质有音效优先），无SE节等其余节位置不动
+            val author = embedded.sortedWith { x, y ->
+                Text.naturalOrder.compare(x.first.label, y.first.label)
+            }
+            val formatOnes = author.filter { it.second != null }
+                .sortedWith(
+                    compareByDescending<Pair<Section, Int?>> { it.second }
+                        .thenBy { effectsRank(it.first.label) },
+                )
+            var next = 0
+            author.map { if (it.second != null) formatOnes[next++].first else it.first }
+        } else if (main.any { it.groupPaths.size >= 2 } && formatSections < 2) {
             // 子作品型：节间按作者序，根目录节（label 空）最前
             main.sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
         } else {
             // 版本夹型：节间按版本组音质序（与节内同一规则）
-            val info = groups.associateBy { it.path }
             main.sortedWith(
                 compareBy<Section> { s -> s.groupPaths.all { info[it]?.video == true } }
                     .thenByDescending { s -> s.groupPaths.maxOf { info[it]?.quality ?: 0 } }

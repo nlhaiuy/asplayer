@@ -34,12 +34,12 @@ internal fun trackStateOf(playing: Boolean, finished: Boolean): TrackState = whe
 
 
 /**
- * 标题开头的序号（01、1.、【01】、track01、TR01_、01_、#1.、No.1 等写法），没有返回 null。
+ * 标题开头的序号（01、1.、【01】、track01、TR01_、Tr_01、01_、#1.、No.1 等写法），没有返回 null。
  * 只认 1-3 位数字，后面必须跟分隔符或非数字字符，年份这类四位数字不算；
- * #/No. 后面没有数字（如「#特典」）不算。
+ * #/No./Tr 后面没有数字（如「#特典」「Tr_ex」）不算。
  */
 private val leadingNumberRegex = Regex(
-    """^\s*(?:#|＃|no\.?)?\s*[\[【(（]?\s*(?:track\s*|tr(?=\d))?0*(\d{1,3})(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""",
+    """^\s*(?:#|＃|no\.?)?\s*[\[【(（]?\s*(?:(?:track|tr)[\s._\-]*(?=\d))?0*(\d{1,3})(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""",
     RegexOption.IGNORE_CASE,
 )
 
