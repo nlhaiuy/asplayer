@@ -1284,7 +1284,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                     }
                 }
             }
-            val inList = marks.lists.any { !it.first.system && it.second }
+            val inList = marks.lists.any { it.second }
             ActionPill(if (inList) Icons.AutoMirrored.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd, "加入列表", inList) { lists = true }
         }
     }
