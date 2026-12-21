@@ -59,7 +59,10 @@ class FileTreeTest {
             subWorks + listOf(
                 folder(
                     "7.附赠",
-                    listOf(file("bonus.mp3"), file("bonus.wav")) +
+                    listOf(
+                        file("bonus.mp3"), file("bonus.mp3.vtt", "text"),
+                        file("bonus.wav"), file("bonus.wav.vtt", "text"),
+                    ) +
                         folder("插画", (1..4).map { file("b$it.png", "image") }),
                 ),
                 file("包装.jpg", "image"),
@@ -189,7 +192,7 @@ class FileTreeTest {
         // 字幕在其他文件夹；同名多份时中文路径优先；wav.vtt 可配 mp3
         val nodes = listOf(
             folder("MP3", listOf(file("01.mp3"), file("02.mp3"))),
-            folder("字幕", listOf(OnlineNode.File("01.mp3.vtt", "text", "https://x/jp.vtt", 1, 0))),
+            folder("subs", listOf(OnlineNode.File("01.mp3.vtt", "text", "https://x/jp.vtt", 1, 0))),
             folder("中文字幕", listOf(OnlineNode.File("01.mp3.vtt", "text", "https://x/zh.vtt", 1, 0))),
             folder("其他", listOf(file("02.wav.vtt", "text"))),
         )
