@@ -268,7 +268,8 @@ object Emoe {
             (t as? JsonObject)?.let { o -> o.str("name")?.let { it to o.long("id") } }
         }.distinctBy { it.first }
         val flat = mutableListOf<SiteStream>()
-        val images = mutableListOf<String>()
+        val imageItems = mutableListOf<FileTree.ImageItem>()
+        val documents = mutableListOf<Extra>()
         val subtitles = mutableListOf<Pair<String, String>>() // 路径 -> url
         fun walk(node: JsonObject, folder: String) {
             val type = node.str("type")
@@ -291,19 +292,31 @@ object Emoe {
                         size = node.long("size") ?: 0,
                     )
                 }
-                "image" -> node.str("mediaStreamUrl")?.let { images += absolute(it) }
-                "text" -> node.str("mediaStreamUrl")?.let {
-                    val dir = folder.ifEmpty { node.str("subtitle").orEmpty() }
-                    subtitles += (if (dir.isEmpty()) title else "$dir/$title") to absolute(it)
+                "image" -> node.str("mediaStreamUrl")?.let {
+                    imageItems += FileTree.ImageItem(folder, title, absolute(it))
                 }
-                else -> node.arr("children").forEach { (it as? JsonObject)?.let { c -> walk(c, folder) } }
+                else -> {
+                    // text 节点混着字幕与台本；pdf 可能标成 other。按扩展名分：
+                    // 字幕留给配对，txt/pdf 进文档节，图片兜底，其余才当容器递归
+                    val url = node.str("mediaStreamUrl")?.let(::absolute)
+                    val dir = folder.ifEmpty { node.str("subtitle").orEmpty() }
+                    when {
+                        url != null && Files.isSubtitle(title) ->
+                            subtitles += (if (dir.isEmpty()) title else "$dir/$title") to url
+                        url != null && Files.isDocument(title) ->
+                            documents += Extra(url, title, dir, ExtraKind.TEXT)
+                        url != null && Files.isImage(title) ->
+                            imageItems += FileTree.ImageItem(folder, title, url)
+                        else -> node.arr("children").forEach { (it as? JsonObject)?.let { c -> walk(c, folder) } }
+                    }
+                }
             }
         }
         tracks.forEach { (it as? JsonObject)?.let { n -> walk(n, "") } }
+        val subtitlesByFolder = subtitles.groupBy { it.first.substringBeforeLast('/', "") }
         val streams = flat.map { stream ->
-            val sub = subtitles.firstOrNull { (path, _) ->
-                Files.matchSubtitle(stream.label, listOf(path.substringAfterLast('/'))) != null &&
-                    path.substringBeforeLast('/', "") == stream.folder
+            val sub = subtitlesByFolder[stream.folder].orEmpty().firstOrNull { (path, _) ->
+                Files.matchSubtitle(stream.label, listOf(path.substringAfterLast('/'))) != null
             }
             if (sub == null) stream else stream.copy(
                 subtitleUrl = sub.second,
@@ -311,21 +324,32 @@ object Emoe {
             )
         }
         // 目录向 ASMRONE 靠齐：去掉来源根目录（asmr18 在线/asmr.one 在线），
-        // 两来源同目录合并一组；组按音质、音效、目录自然序，组内按标题自然序，
-        // 不按来源分组乱序（曲目树原序 03 目录在 01 前）。
+        // 两来源同目录合并一组；按文件树分节排序（节内版本组音质序、特典靠后），
+        // 组内按标题自然序，不按来源分组乱序（曲目树原序 03 目录在 01 前）。
         val sorted = streams
-            .map { stream ->
-                val root = stream.folder.substringBefore('/')
-                if (root in setOf("asmr18 在线", "asmr.one 在线")) {
-                    stream.copy(folder = stream.folder.substringAfter('/', ""))
-                } else stream
+            .map { stream -> stream.copy(folder = stripSourceRoot(stream.folder)) }
+            // 同文件夹多格式同名混排按格式拆组（folder 带格式后缀，队列按 folder 独立）
+            .let { list ->
+                list.groupBy { it.folder }.flatMap { (folder, group) ->
+                    val split = FileTree.formatSplit(group.map { it.label })
+                    if (split == null) group else split.flatMap { (ext, indices) ->
+                        indices.map { group[it].copy(folder = folder + FileTree.splitSuffix(ext)) }
+                    }
+                }
             }
             .let { list ->
-                val quality = list.groupBy { it.folder }.mapValues { (_, g) -> g.maxOf { streamQuality(it.label) } }
+                val infos = list.groupBy { it.folder }.map { (folder, g) ->
+                    FileTree.GroupInfo(
+                        path = folder,
+                        quality = g.maxOf { FileTree.qualityOf(it.label) },
+                        effects = FileTree.effectsRank(folder),
+                        count = g.size,
+                    )
+                }
+                val rank = FileTree.orderedGroupPaths(infos).withIndex()
+                    .associate { (i, path) -> path to i }
                 list.sortedWith(
-                    compareByDescending<SiteStream> { quality[it.folder] ?: 0 }
-                        .thenBy { OnlineTracks.effects(it.folder) }
-                        .thenComparator { x, y -> Text.naturalOrder.compare(x.folder, y.folder) }
+                    compareBy<SiteStream> { rank[it.folder] ?: Int.MAX_VALUE }
                         .thenComparator { x, y -> Text.naturalOrder.compare(x.label, y.label) },
                 )
             }
@@ -350,7 +374,9 @@ object Emoe {
             illustrators = emptyList(),
             series = editions,
             tags = tags.map { (name, tid) -> SiteTerm(name, SiteQuery.Term("tag/${tid ?: name}", name)) },
-            images = images,
+            images = imageItems.map { it.url },
+            imageGroups = FileTree.imageGroups(imageItems.map { it.copy(folder = stripSourceRoot(it.folder)) }),
+            documents = documents.map { it.copy(folderPath = stripSourceRoot(it.folderPath)) },
             streams = sorted,
             chapters = emptyList(),
             pageUrl = "$BASE/work/$id",
@@ -363,17 +389,11 @@ object Emoe {
         )
     }
 
-    /** 目录音质（与 ASMRONE 同序）：flac > wav > mp3 > opus > m4a > aac，无扩展名（HLS）最低。 */
-    private fun streamQuality(label: String): Int =
-        when (label.substringAfterLast('.', "").lowercase()) {
-            "flac" -> 7
-            "wav", "wave" -> 6
-            "mp3" -> 5
-            "opus" -> 4
-            "m4a" -> 3
-            "aac" -> 2
-            else -> 1
-        }
+    /** 去掉来源根目录（asmr18 在线/asmr.one 在线），两来源同目录合并。 */
+    private fun stripSourceRoot(folder: String): String =
+        if (folder.substringBefore('/') in setOf("asmr18 在线", "asmr.one 在线")) {
+            folder.substringAfter('/', "")
+        } else folder
 
     private fun absolute(path: String): String = if (path.startsWith("http")) path else BASE + path
 }

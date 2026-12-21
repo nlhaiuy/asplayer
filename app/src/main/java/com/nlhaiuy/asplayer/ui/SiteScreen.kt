@@ -676,6 +676,18 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     val pageId = LocalPageId.current
     // 文件夹目录默认全部折叠，点组头展开
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    var document by remember(post.key) { mutableStateOf<com.nlhaiuy.asplayer.core.Extra?>(null) }
+    // 文件树站点（EMOE）按节整理目录；章节型站点 streams 单夹，分节结果平铺不变
+    val streamSections = remember(detail?.streams) {
+        detail?.streams.orEmpty().groupBy { it.folder }.map { (folder, list) ->
+            com.nlhaiuy.asplayer.core.FileTree.GroupInfo(
+                path = folder,
+                quality = list.maxOf { com.nlhaiuy.asplayer.core.FileTree.qualityOf(it.label) },
+                effects = com.nlhaiuy.asplayer.core.FileTree.effectsRank(folder),
+                count = list.size,
+            )
+        }.let { com.nlhaiuy.asplayer.core.FileTree.sections(it) }
+    }
 
     // 详情没回来之前，先用列表里的社团、声优撑着
     val circles = detail?.circles ?: listOfNotNull(post.circle?.let {
@@ -689,6 +701,9 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         }
     val series = detail?.series.orEmpty()
     val images = detail?.images.orEmpty().filter { it != detail?.cover }
+    val imageGroups = detail?.imageGroups.orEmpty()
+        .map { it.copy(urls = it.urls.filter { url -> url != detail?.cover }) }
+        .filter { it.urls.isNotEmpty() }
     val illustrators = detail?.illustrators.orEmpty()
     val date = detail?.date?.ifEmpty { null } ?: post.date
     WorkDetailPage(
@@ -790,8 +805,11 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             names = illustrators.map { it.name },
             onName = { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
             images = images,
+            imageGroups = imageGroups,
         ),
     ) {
+        // 台本与说明（EMOE 文件树）：与 ASMRONE/本地同一节，章节型站点无文档不显示
+        textsGroup(detail?.documents.orEmpty(), chapterGroups, streamSections.map { it.label }.toSet()) { document = it }
         when {
             browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
             detailState.error != null -> item(key = "error", contentType = "error") {
@@ -803,12 +821,20 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             // 按文件夹分组折叠，组内编号，副标题格式 · 时长 · 大小，点哪轨从哪轨播
             detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
                 val byFolder = detail.streams.withIndex().groupBy { it.value.folder }
-                trackGroups(
+                trackSections(
+                    streamSections,
                     byFolder.map { (folder, indexed) ->
-                        TrackGroup(
-                            key = "streams:$folder",
-                            title = trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label })),
-                        ) {
+                        val sectionLabel = streamSections.firstOrNull { folder in it.groupPaths }?.label.orEmpty()
+                        val title = if (streamSections.sectioned()) {
+                            val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
+                                folder, sectionLabel, allPaths = byFolder.keys.toList(),
+                            )
+                            listOf(label, formatsOf(indexed.map { it.value.label }), indexed.size.toString())
+                                .filter { it.isNotEmpty() }.joinToString(" · ")
+                        } else {
+                            trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }))
+                        }
+                        folder to TrackGroup(key = "streams:$folder", title = title) {
                             val strip = groupTitlesStripNumbers(indexed.map { it.value.label })
                             items(indexed.size, key = { indexed[it].value.url }, contentType = { "stream" }) { i ->
                                 val (index, stream) = indexed[i]
@@ -862,7 +888,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 }
                             }
                         }
-                    },
+                    }.toMap(),
                     chapterGroups,
                 )
             }
@@ -884,6 +910,11 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                     chapterGroups,
                 )
             }
+        }
+    }
+    document?.let { extra ->
+        DocumentViewer(extra, { document = null }, { online.readOnlineText(extra.uri) }) {
+            online.readOnlinePdf(extra.uri)
         }
     }
 }

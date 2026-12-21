@@ -16,7 +16,19 @@ object Files {
     fun isVideo(name: String) = ext(name) in video
     fun isImage(name: String) = ext(name) in image
     fun isSubtitle(name: String) = ext(name) in subtitle
-    fun isDocument(name: String) = ext(name) == "txt"
+    /** 台本与说明：txt 与 pdf（pdf 以前详情里看不见，2026-12-21 纳入文档节内置看）。 */
+    fun isDocument(name: String) = ext(name) in setOf("txt", "pdf")
+
+    fun isPdf(name: String) = ext(name) == "pdf"
+
+    /**
+     * 字幕文件名的兜底匹配键：`曲目.mp3.vtt` 这类双扩展名返回曲目名（小写），
+     * 供字幕索引按曲目名查；普通 `曲目.vtt` 返回 null（走同名精确匹配）。
+     */
+    fun subtitleFallbackKey(name: String): String? {
+        val inner = base(name)
+        return if (ext(inner) in audio) base(inner).lowercase() else null
+    }
 
     /** 名字明确表示封面的图片。 */
     fun isNamedCover(name: String): Boolean {

@@ -225,12 +225,15 @@ internal fun RemoteImage(
     crossfade: Boolean = true,
     cacheKey: String? = null,
     placeholderKey: String? = cacheKey,
+    /** 解码尺寸上限（像素，方形）；缩略图传小值，避免原图整张解码进内存。 */
+    decodePx: Int? = null,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
             .data(uri)
+            .apply { if (decodePx != null) size(decodePx, decodePx) }
             .crossfade(crossfade)
             .memoryCacheKey(cacheKey)
             .placeholderMemoryCacheKey(placeholderKey)

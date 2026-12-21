@@ -206,9 +206,15 @@ internal fun DetailEmptyHint(text: String) = Hint(text)
 
 /** 目录组头：组名 + 曲目数 + 折叠箭头（本地文件夹、ASMRONE 文件组共用）。 */
 @Composable
-internal fun DirectoryGroupHeader(title: String, open: Boolean, onToggle: (() -> Unit)?, trailing: (@Composable () -> Unit)? = null) {
+internal fun DirectoryGroupHeader(
+    title: String,
+    open: Boolean,
+    onToggle: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null,
+    indent: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().padding(top = 8.dp, start = indent).clip(RoundedCornerShape(16.dp))
             .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

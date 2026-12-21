@@ -135,7 +135,9 @@ data class OnlineWorkDetail(
     val work: OnlineWork,
     val groups: List<OnlineGroup>? = null,
     val images: List<String> = emptyList(),
-    /** 台本与说明（.txt），与本地详情同一节，默认折叠。 */
+    /** 图片按文件夹分组（多图时分组进网格，少图横滑）。 */
+    val imageGroups: List<com.nlhaiuy.asplayer.core.FileTree.ImageGroup> = emptyList(),
+    /** 台本与说明（txt/pdf，带所在文件夹），与本地详情同一节，默认折叠。 */
     val texts: List<com.nlhaiuy.asplayer.core.Extra> = emptyList(),
     val info: WorkInfo? = null,
     val marks: OnlineMarks? = null,
@@ -228,7 +230,7 @@ class OnlineViewModel(
     /** 详情页状态按作品保留：从系列作品返回上一部时，资料/文件树/插图直接命中，不重载。 */
     private val onlineInfoCache = HashMap<Long, WorkInfo?>()
     private val onlineGroupsCache = HashMap<Long, List<OnlineGroup>>()
-    private val onlineImagesCache = HashMap<Long, List<String>>()
+    private val onlineImagesCache = HashMap<Long, List<com.nlhaiuy.asplayer.core.FileTree.ImageGroup>>()
     private val onlineTextsCache = HashMap<Long, List<com.nlhaiuy.asplayer.core.Extra>>()
     private var favoriteId: String? = null
     private var workJob: Job? = null
@@ -676,7 +678,10 @@ class OnlineViewModel(
             s.copy(onlineDetails = s.onlineDetails + (work.id to OnlineWorkDetail(
                 work = work,
                 groups = old?.groups ?: onlineGroupsCache[work.id],
-                images = old?.images?.takeIf { it.isNotEmpty() } ?: onlineImagesCache[work.id].orEmpty(),
+                images = old?.images?.takeIf { it.isNotEmpty() }
+                    ?: onlineImagesCache[work.id].orEmpty().flatMap { it.urls },
+                imageGroups = old?.imageGroups?.takeIf { it.isNotEmpty() }
+                    ?: onlineImagesCache[work.id].orEmpty(),
                 texts = old?.texts?.takeIf { it.isNotEmpty() } ?: onlineTextsCache[work.id].orEmpty(),
                 info = old?.info ?: onlineInfoCache[work.id],
                 marks = old?.marks ?: marksCache[work.id],
@@ -691,6 +696,10 @@ class OnlineViewModel(
     /** 读在线台本/说明文本（与本地共用读取，含编码探测与大小上限）。 */
     suspend fun readOnlineText(url: String): String? =
         withContext(Dispatchers.IO) { library.readText(url) }
+
+    /** 在线 pdf 备成本地文件给内置查看器。 */
+    suspend fun readOnlinePdf(url: String): java.io.File? =
+        withContext(Dispatchers.IO) { library.pdfFile(url) }
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
@@ -714,15 +723,26 @@ class OnlineViewModel(
         workJob = viewModelScope.launch {
             try {
                 val nodes = withContext(Dispatchers.IO) { onlineRepo.client.tracks(work.id) }
-                val groups = OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id))
-                val images = OnlineTracks.images(nodes).map { node -> node.url }
-                val texts = OnlineTracks.texts(nodes).map { node ->
-                    com.nlhaiuy.asplayer.core.Extra(node.url, node.title, kind = com.nlhaiuy.asplayer.core.ExtraKind.TEXT)
+                // 分组/图片/台本整理在后台算：大作品上千文件时不在主线程卡详情页
+                val (groups, imageGroups, texts) = withContext(Dispatchers.Default) {
+                    Triple(
+                        OnlineTracks.groups(work, nodes, onlineRepo.cover(work.id)),
+                        OnlineTracks.imageGroups(nodes),
+                        OnlineTracks.documents(nodes),
+                    )
                 }
                 onlineGroupsCache[work.id] = groups
-                onlineImagesCache[work.id] = images
+                onlineImagesCache[work.id] = imageGroups
                 onlineTextsCache[work.id] = texts
-                updateDetail(work.id) { it.copy(groups = groups, images = images, texts = texts, error = null) }
+                updateDetail(work.id) {
+                    it.copy(
+                        groups = groups,
+                        images = imageGroups.flatMap { g -> g.urls },
+                        imageGroups = imageGroups,
+                        texts = texts,
+                        error = null,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

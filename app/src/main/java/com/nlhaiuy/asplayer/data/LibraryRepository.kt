@@ -275,6 +275,9 @@ class LibraryRepository(
 
     fun readText(uri: String): String? = scanner.readText(context, uri)
 
+    /** pdf 备成本地文件（PdfRenderer 用），须在后台线程调用。 */
+    fun pdfFile(uri: String): java.io.File? = scanner.pdfFile(context, uri)
+
     fun header(uri: String): AudioHeader? = scanner.header(context, uri)
 
     // ---- 目录合成与联网资料 ----

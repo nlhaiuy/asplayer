@@ -68,6 +68,10 @@ data class SiteDetail(
     val series: List<SiteTerm> = emptyList(),
     val tags: List<SiteTerm>,
     val images: List<String>,
+    /** 图片按文件夹分组（文件树站点 EMOE 用；章节型站点为空，走 [images] 平铺）。 */
+    val imageGroups: List<FileTree.ImageGroup> = emptyList(),
+    /** 台本与说明 txt/pdf（文件树站点用，与 ASMRONE/本地同一节）。 */
+    val documents: List<Extra> = emptyList(),
     val streams: List<SiteStream>,
     val chapters: List<JpChapter>,
     val pageUrl: String,

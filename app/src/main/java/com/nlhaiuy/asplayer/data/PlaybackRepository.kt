@@ -211,8 +211,14 @@ class PlaybackRepository(
             list, store.workLastTrack(item.key) ?: store.lastTrack, store::position, finished,
         )
         if (index < 0) return
-        // 只排当前版本目录，避免 mp3 / wav 两版接连播放
-        val folder = list.filter { it.folderPath == list[index].folderPath }
+        // 只排当前版本目录，避免 mp3 / wav 两版接连播放；
+        // 同文件夹多格式同名混排时再按格式拆，只排当前格式那组
+        val sameFolder = list.filter { it.folderPath == list[index].folderPath }
+        val split = com.nlhaiuy.asplayer.core.FileTree.formatSplit(sameFolder.map { it.fileName })
+        val folder = if (split == null) sameFolder else {
+            val ext = list[index].fileName.substringAfterLast('.', "").lowercase()
+            split[ext]?.map { sameFolder[it] } ?: sameFolder
+        }
         val replay = folder.all { it.uri in finished }
         play(folder, folder.indexOf(list[index]), if (replay) 0L else null)
     }
@@ -255,7 +261,14 @@ class PlaybackRepository(
             play(tracks, index, startMs = 0)
             return true
         }
-        val tracks = detail.streams.mapIndexed { i, stream ->
+        // 文件树站点（EMOE）每套版本独立队列：只排起点所在文件夹，不把 mp3/wav/SEcut 串播；
+        // 章节型站点 streams 同夹或无夹，队列仍是全部。
+        val start = startIndex.coerceIn(0, detail.streams.lastIndex)
+        val queueStreams = if (detail.streams.map { it.folder }.distinct().size > 1) {
+            detail.streams.filter { it.folder == detail.streams[start].folder }
+        } else detail.streams
+        val queueIndex = queueStreams.indexOf(detail.streams[start]).coerceAtLeast(0)
+        val tracks = queueStreams.mapIndexed { i, stream ->
             val suffix = stream.label.ifEmpty { "${i + 1}" }
             Track(
                 uri = stream.url,
@@ -270,7 +283,7 @@ class PlaybackRepository(
             )
         }
         library.register(tracks)
-        play(tracks, startIndex.coerceIn(0, tracks.lastIndex))
+        play(tracks, queueIndex)
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
         return true
     }

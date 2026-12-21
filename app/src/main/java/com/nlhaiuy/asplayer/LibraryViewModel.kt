@@ -444,6 +444,10 @@ class LibraryViewModel(
     suspend fun readText(uri: String): String? =
         withContext(Dispatchers.IO) { library.readText(uri) }
 
+    /** 本地 pdf 备成本地文件给内置查看器。 */
+    suspend fun pdfFile(uri: String): java.io.File? =
+        withContext(Dispatchers.IO) { library.pdfFile(uri) }
+
     suspend fun header(uri: String): AudioHeader? =
         withContext(Dispatchers.IO) { library.header(uri) }
 

@@ -48,7 +48,11 @@ internal class DetailIllust(
     val names: List<String>,
     val onName: (String) -> Unit,
     val images: List<String> = emptyList(),
-)
+    /** 图片按文件夹分组（文件树分区用）；非空时按组显示，少图仍横滑。 */
+    val imageGroups: List<com.nlhaiuy.asplayer.core.FileTree.ImageGroup> = emptyList(),
+) {
+    val imageCount: Int get() = if (imageGroups.isNotEmpty()) imageGroups.sumOf { it.urls.size } else images.size
+}
 
 /** 标题行右侧的跳转：在作品所在的网页打开。[label] 给无障碍描述，[url] 是网页地址。 */
 @Immutable
@@ -227,10 +231,14 @@ internal fun WorkDetailPage(
                 series()
                 DetailChipsSection("其他语言", editions)
                 DetailChipsSection(DetailTitles.TAG, tags)
-                if (illust != null && (illust.names.isNotEmpty() || illust.images.isNotEmpty())) {
+                if (illust != null && (illust.names.isNotEmpty() || illust.imageCount > 0)) {
                     var viewer by remember(coverKey) { mutableStateOf<Int?>(null) }
-                    IllustSection(DetailTitles.illust(illust.images.size), illust.names, illust.onName) {
-                        if (illust.images.isNotEmpty()) ImageStrip(illust.images) { viewer = it }
+                    IllustSection(DetailTitles.illust(illust.imageCount), illust.names, illust.onName) {
+                        if (illust.imageGroups.isNotEmpty()) {
+                            ImageGroupsSection(illust.imageGroups)
+                        } else if (illust.images.isNotEmpty()) {
+                            ImageStrip(illust.images) { viewer = it }
+                        }
                     }
                     viewer?.let { ImageViewer(illust.images, it) { viewer = null } }
                 }

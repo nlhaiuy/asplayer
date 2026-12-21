@@ -3,6 +3,8 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.core.FileTree
 
 /** 文件名里的格式（扩展名大写、去重）用 “/” 连起来，如 “MP3/WAV”；没有扩展名的不算。 */
 internal fun formatsOf(fileNames: List<String>): String =
@@ -15,7 +17,9 @@ internal fun formatsOf(fileNames: List<String>): String =
  * @param base 作品所在的目录名：路径里它之前的部分都去掉，只显示作品目录以下（如 “mp3 / SEなし”）
  */
 internal fun trackGroupTitle(path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null): String {
-    val relative = if (base != null) path.substringAfter(base, path).trim('/') else path
+    // 拆组后缀（ · WAV）不是文件夹名，标题里的格式由 formats 写，不重复
+    val clean = FileTree.stripGroupSuffix(path)
+    val relative = if (base != null) clean.substringAfter(base, clean).trim('/') else clean
     val name = relative.ifEmpty { if (video) "视频" else "音频" }.replace("/", " / ")
     return name + (if (formats.isNotEmpty()) " · $formats" else "") + " · $count"
 }
@@ -40,12 +44,73 @@ internal class TrackGroup(
  * 画出一串目录组：每组一个标题，展开时接着是它的曲目行。三个分区共用。
  * [opened] 记各组是否展开，没记过的默认折叠。
  */
-internal fun LazyListScope.trackGroups(groups: List<TrackGroup>, opened: SnapshotStateMap<String, Boolean>) {
+internal fun LazyListScope.trackGroups(
+    groups: List<TrackGroup>,
+    opened: SnapshotStateMap<String, Boolean>,
+    indent: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     groups.forEach { group ->
         val open = !group.collapsible || opened[group.key] == true
         item(key = "group:${group.key}", contentType = "group-header") {
-            DirectoryGroupHeader(group.title, open, if (group.collapsible) ({ opened[group.key] = !open }) else null, group.trailing)
+            DirectoryGroupHeader(
+                group.title, open,
+                if (group.collapsible) ({ opened[group.key] = !open }) else null,
+                group.trailing, indent = indent,
+            )
         }
         if (open) group.rows(this)
+    }
+}
+
+/**
+ * 是否要用两级节渲染：有节含多个版本组时才分节，全是单组节时平铺与旧版一致；
+ * 只有根目录一节（如根目录混排拆成的 WAV/MP3 两组）也平铺，不套空节头。
+ */
+internal fun List<FileTree.Section>.sectioned(): Boolean =
+    any { it.groupPaths.size >= 2 } && !(size == 1 && single().label.isEmpty())
+
+/**
+ * 按节画目录：多组节先画节头（默认折叠），展开后画节内版本组（组头缩进一级）；
+ * 单组节直接画那一组，不套两层头。组标题由调用方按 [sectioned] 决定是否剥节名。
+ */
+internal fun LazyListScope.trackSections(
+    sections: List<FileTree.Section>,
+    groups: Map<String, TrackGroup>,
+    opened: SnapshotStateMap<String, Boolean>,
+) {
+    if (!sections.sectioned()) {
+        trackGroups(sections.flatMap { it.groupPaths }.mapNotNull { groups[it] }, opened)
+        return
+    }
+    sections.forEach { section ->
+        val members = section.groupPaths.mapNotNull { groups[it] }
+        if (members.size <= 1) {
+            trackGroups(members, opened)
+        } else {
+            val key = "section:${section.label}"
+            val open = opened[key] == true
+            item(key = key, contentType = "section-header") {
+                DirectoryGroupHeader(
+                    "${section.label.ifEmpty { "音频" }} · ${members.size}组 · ${section.trackCount}个",
+                    open,
+                    { opened[key] = !open },
+                )
+            }
+            if (open) {
+                members.forEach { group ->
+                    val groupOpen = !group.collapsible || opened[group.key] == true
+                    item(key = "group:${group.key}", contentType = "group-header") {
+                        DirectoryGroupHeader(
+                            group.title,
+                            groupOpen,
+                            if (group.collapsible) ({ opened[group.key] = !groupOpen }) else null,
+                            group.trailing,
+                            indent = 16.dp,
+                        )
+                    }
+                    if (groupOpen) group.rows(this)
+                }
+            }
+        }
     }
 }

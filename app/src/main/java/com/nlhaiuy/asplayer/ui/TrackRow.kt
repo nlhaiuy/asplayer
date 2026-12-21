@@ -34,17 +34,21 @@ internal fun trackStateOf(playing: Boolean, finished: Boolean): TrackState = whe
 
 
 /**
- * 标题开头的序号（01、1.、【01】、track01、01_ 等写法），没有返回 null。
- * 只认 1-3 位数字，后面必须跟分隔符或非数字字符，年份这类四位数字不算。
+ * 标题开头的序号（01、1.、【01】、track01、TR01_、Tr_01、01_、#1.、No.1 等写法），没有返回 null。
+ * 只认 1-3 位数字，后面必须跟分隔符或非数字字符，年份这类四位数字不算；
+ * #/No./Tr 后面没有数字（如「#特典」「Tr_ex」）不算。
  */
+private val leadingNumberRegex = Regex(
+    """^\s*(?:#|＃|no\.?)?\s*[\[【(（]?\s*(?:(?:track|tr)[\s._\-]*(?=\d))?0*(\d{1,3})(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""",
+    RegexOption.IGNORE_CASE,
+)
+
 internal fun leadingTrackNumber(title: String): Int? =
-    Regex("""^\s*[\[【(（]?\s*(?:track\s*)?0*(\d{1,3})(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""", RegexOption.IGNORE_CASE)
-        .find(title)?.groupValues?.get(1)?.toIntOrNull()
+    leadingNumberRegex.find(title)?.groupValues?.get(1)?.toIntOrNull()
 
 /** 剥掉标题开头的序号；剥完为空（标题只有序号）时保留原样。 */
 internal fun stripLeadingTrackNumber(title: String): String {
-    val match = Regex("""^\s*[\[【(（]?\s*(?:track\s*)?0*\d{1,3}(?!\d)\s*[\]】)）]?\s*[._\-、:：]?\s*""", RegexOption.IGNORE_CASE)
-        .find(title) ?: return title
+    val match = leadingNumberRegex.find(title) ?: return title
     return title.substring(match.range.last + 1).trim().ifEmpty { title }
 }
 
