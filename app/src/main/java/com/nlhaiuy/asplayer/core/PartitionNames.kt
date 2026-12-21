@@ -7,6 +7,7 @@ object PartitionNames {
     const val JP = "JPASMR"
     const val A18 = "ASMR18"
     const val JASMR = "JASMR"
+    const val EMOE = "EMOE"
 
     fun label(key: String): String = when (key) {
         "local" -> LOCAL
@@ -14,6 +15,7 @@ object PartitionNames {
         "jp" -> JP
         "a18" -> A18
         "jasmr" -> JASMR
+        "emoe" -> EMOE
         else -> key
     }
 }

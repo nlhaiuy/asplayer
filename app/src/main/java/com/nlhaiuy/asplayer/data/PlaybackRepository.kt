@@ -220,7 +220,7 @@ class PlaybackRepository(
      * 同一地址按 Media3 ClippingConfiguration 裁剪起止，下一首/上一首即下一章/上一章；
      * [startSeconds] 落在哪章就从哪章开头播。没有可播放音频返回 false。
      */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false): Boolean {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0): Boolean {
         if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
         detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
@@ -238,6 +238,8 @@ class PlaybackRepository(
                     trackNo = i + 1,
                     clipStartMs = chapter.startSeconds * 1000L,
                     clipEndMs = chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1,
+                    subtitleUri = stream.subtitleUrl,
+                    subtitleName = stream.subtitleName,
                 )
             }
             library.register(tracks)
@@ -255,10 +257,12 @@ class PlaybackRepository(
                 artist = detail.artist,
                 album = detail.title,
                 trackNo = i + 1,
+                subtitleUri = stream.subtitleUrl,
+                subtitleName = stream.subtitleName,
             )
         }
         library.register(tracks)
-        play(tracks, 0)
+        play(tracks, startIndex.coerceIn(0, tracks.lastIndex))
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
         return true
     }

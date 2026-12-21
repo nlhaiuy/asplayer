@@ -298,7 +298,7 @@ class OnlineViewModel(
     fun switchToPreviousWebsite(): String = switchWebsite(-1)
 
     private fun switchWebsite(step: Int): String {
-        val sites = listOf("asmr", "jp", "a18", "jasmr")
+        val sites = listOf("asmr", "jp", "a18", "jasmr", "emoe")
         val next = if (!state.online) state.site
             else sites[(sites.indexOf(state.site) + step).mod(sites.size)]
         switchEnter = true
@@ -859,8 +859,8 @@ class OnlineViewModel(
         playbackRepo.playOnline(work, group, index)
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false) {
-        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese)) {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0) {
+        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese, startIndex)) {
             setMessage("这部作品没有可播放的音频")
         }
     }

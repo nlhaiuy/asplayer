@@ -27,7 +27,7 @@ import com.nlhaiuy.asplayer.data.AllSiteResult
  */
 @Composable
 internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator, code: String) {
-    val sites = listOf("asmr", "jp", "a18", "jasmr")
+    val sites = listOf("asmr", "jp", "a18", "jasmr", "emoe")
     // siteKey -> 结果；不在表里是还在查
     val results = remember(code) { mutableStateMapOf<String, AllSiteResult>() }
     LaunchedEffect(code) {
