@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -327,6 +328,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
  * 文字区水平 16dp、垂直 12dp；标题 titleMedium 两行、副标题 bodyMedium 一行，
  * minLines 固定行数使同排卡片等高。本地、ASMRONE、网页站点三处列表共用。
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun WorkCard(
     cover: String?,
@@ -334,6 +336,7 @@ internal fun WorkCard(
     subtitle: String,
     coverKey: String? = null,
     coverFallbacks: List<String> = emptyList(),
+    onLongClick: (() -> Unit)? = null,
     trailingSubtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -342,19 +345,39 @@ internal fun WorkCard(
     val origins = LocalCardOrigins.current
     val ifResumed = rememberIfResumed()
     val pageId = LocalPageId.current
-    Card(
-        onClick = {
-            ifResumed {
-                if (coverKey != null) origins[coverKey] = pageId
-                onClick()
-            }
-        },
-        modifier = modifier.sharedContainer(coverKey, detail = false),
+    val click = {
+        ifResumed {
+            if (coverKey != null) origins[coverKey] = pageId
+            onClick()
+        }
+    }
+    val cardModifier = modifier.sharedContainer(coverKey, detail = false)
+    val cardColors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    )
+    if (onLongClick == null) Card(
+        onClick = click,
+        modifier = cardModifier,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
+        colors = cardColors,
+    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    else Card(
+        modifier = cardModifier.combinedClickable(onClick = click, onLongClick = onLongClick),
+        shape = RoundedCornerShape(12.dp),
+        colors = cardColors,
+    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+}
+
+@Composable
+private fun WorkCardContent(
+    cover: String?,
+    coverFallbacks: List<String>,
+    coverKey: String?,
+    title: String,
+    subtitle: String,
+    trailingSubtitle: String?,
+    coverOverlay: @Composable BoxScope.() -> Unit,
+) {
         SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
@@ -395,7 +418,6 @@ internal fun WorkCard(
                 }
             }
         }
-    }
 }
 
 /** 音声库的来源：本地和三个在线站点。 */

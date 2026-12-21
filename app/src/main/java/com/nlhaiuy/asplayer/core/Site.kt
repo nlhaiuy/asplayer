@@ -37,6 +37,8 @@ data class SitePost(
     val durationSec: Long = 0,
     val hasSubtitle: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** 本地进度标记（想听/在听/听过/重听/搁置，PROGRESS 的 key）；只存进度架。 */
+    val progress: String? = null,
     /** 封面兜底候选（EMOE 译版号图床 404 时退原版号），加载失败依次试。 */
     val coverFallbacks: List<String> = emptyList(),
 )

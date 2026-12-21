@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -186,7 +187,14 @@ internal fun WorkDetailPage(
         listState = listState,
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
-            DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder, fallbacks = coverFallbacks)
+            var coverViewer by remember(coverKey) { mutableStateOf(false) }
+            Box(Modifier.clickable(enabled = cover != null) { coverViewer = true }) {
+                DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder, fallbacks = coverFallbacks)
+            }
+            if (coverViewer) {
+                val covers = (listOfNotNull(cover) + coverFallbacks).distinct()
+                if (covers.isNotEmpty()) ImageViewer(covers, 0) { coverViewer = false }
+            }
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

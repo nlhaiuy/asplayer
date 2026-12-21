@@ -63,7 +63,7 @@ class SiteBrowse(
     fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
 
     /** 根列表与各搜索列表的条目合集：详情目的地按 postKey 找回列表数据用。 */
-    fun allItems(): List<SitePost> = rootList.allItems() + searchLists.values.flatMap { it.allItems() }
+    fun allItems(): List<SitePost> = rootList.allItems() + searchLists.values.flatMap { it.allItems() } + favorites + history + marked
 
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
     /** JASMR 标题/章节显示中文译文（默认日文原文），页签与详情共用。 */
@@ -74,6 +74,8 @@ class SiteBrowse(
     /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */
     val favorites = mutableStateListOf<SitePost>()
     val history = mutableStateListOf<SitePost>()
+    /** 本地进度架（想听/在听/听过/重听/搁置）：站点无账号标记，本地存，与 ASMRONE 同一套 PROGRESS。 */
+    val marked = mutableStateListOf<SitePost>()
 
     init {
         // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
@@ -112,6 +114,12 @@ class SiteBrowse(
                 if (shelf == "history") rootList.updateLocal(history)
             }
         }
+        scope.launch {
+            db.siteShelfDao().flow(site.key, "marked").collect { rows ->
+                marked.clear(); marked.addAll(rows.map { it.toPost() })
+                if (shelf == "marked") rootList.updateLocal(marked)
+            }
+        }
     }
 
     private fun loadLegacyShelf(name: String): List<SitePost> =
@@ -138,6 +146,16 @@ class SiteBrowse(
         saveShelf("favorites", favorites)
     }
 
+    fun progressOf(p: SitePost): String? = marked.firstOrNull { it.key == p.key }?.progress
+
+    /** 设/清本地进度（null 清除）；想听就是 progress=marked，与 ASMRONE 一致。 */
+    fun setProgress(p: SitePost, progress: String?) {
+        marked.removeAll { it.key == p.key }
+        if (progress != null) marked.add(0, p.copy(progress = progress))
+        saveShelf("marked", marked)
+        if (shelf == "marked") rootList.updateLocal(marked)
+    }
+
     fun clearHistory() {
         history.clear()
         saveShelf("history", history)
@@ -148,7 +166,7 @@ class SiteBrowse(
     fun showShelf(name: String) {
         post = null
         shelf = name
-        rootList.showLocal(if (name == "favorites") favorites else history)
+        rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> marked; else -> history })
     }
 
     /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */

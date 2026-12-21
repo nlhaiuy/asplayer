@@ -34,6 +34,14 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.asplayer.PlaybackViewModel
+import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.Track
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -123,7 +131,7 @@ internal fun SiteSearchHost(online: OnlineViewModel, browse: SiteBrowse, key: Si
 
 /** 网页站点作品详情目的地：按 postKey 加载，数据不匹配才打开。 */
 @Composable
-internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: String, postKey: String) {
+internal fun SiteWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, site: String, postKey: String) {
     val browse = online.browse(site) ?: return
     var verifying by remember { mutableStateOf(false) }
     LaunchedEffect(site, postKey) {
@@ -133,7 +141,7 @@ internal fun SiteWorkHost(online: OnlineViewModel, navigator: Navigator, site: S
         }
     }
     val detailState = browse.details[postKey]
-    if (detailState != null) SiteWork(online, browse, detailState, navigator) { verifying = true }
+    if (detailState != null) SiteWork(online, playback, browse, detailState, navigator) { verifying = true }
     val url = browse.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; browse.retryAfterChallenge() }, onClose = { verifying = false })
@@ -199,6 +207,10 @@ private fun SiteList(
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("favorites")
             },
+            PartitionTile({ progressTile(it) }) {
+                if (searching) onToggleSearch?.invoke()
+                browse.showShelf("marked")
+            },
             PartitionTile({ historyTile(it) }) {
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("history")
@@ -222,7 +234,7 @@ private fun SiteList(
                 }
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
-                    browse.shelf != "home" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
+                    browse.shelf == "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
                         item(key = "term", contentType = "tab") { SonaTab(q.label, true) { scrollTop() } }
@@ -239,6 +251,7 @@ private fun SiteList(
             searching -> "没有找到作品"
             browse.shelf == "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
             browse.shelf == "history" -> "还没有看过的作品，打开过的作品会记在这里"
+            browse.shelf == "marked" -> "还没有标记进度，在作品页点想听或进度就会出现在这里"
             else -> "没有找到作品"
         }
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
@@ -307,7 +320,7 @@ private fun SiteGrid(
         itemKey = { posts[it].key },
         itemAt = { posts.getOrNull(it) },
         collapse = collapse,
-        onRefresh = if (tab != null) ({ list.refresh(tab) }) else null,
+        onRefresh = { list.refresh(tab ?: list.tab) },
         load = load,
         scrollKey = tab?.key,
         onRetry = retry,
@@ -316,6 +329,9 @@ private fun SiteGrid(
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { post ->
+        var cardMenu by remember(post.key) { mutableStateOf(false) }
+        val uriHandler = LocalUriHandler.current
+        Box {
         WorkCard(
             WorkCardModel(
                 coverKey = siteCoverKey(browse.site.key, post.key),
@@ -328,10 +344,33 @@ private fun SiteGrid(
                 hasSubtitle = post.hasSubtitle,
                 code = post.code,
                 sourceTag = post.source,
+                onLongClick = { cardMenu = true },
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ),
             Modifier.animateItem(),
         )
+        DropdownMenu(cardMenu, { cardMenu = false }) {
+            DropdownMenuItem(
+                { Text(if (browse.isFavorite(post)) "取消收藏" else "收藏") },
+                { cardMenu = false; browse.toggleFavorite(post) },
+            )
+            val prog = browse.progressOf(post)
+            DropdownMenuItem(
+                { Text(if (prog == "marked") "取消想听" else "想听") },
+                { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
+            )
+            post.code?.let { code ->
+                DropdownMenuItem(
+                    { Text("全站搜索") },
+                    { cardMenu = false; navigator.pushAllSitesSearch(code) },
+                )
+            }
+            if (post.url.isNotEmpty()) DropdownMenuItem(
+                { Text("在浏览器打开") },
+                { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
+            )
+        }
+        }
     }
 }
 
@@ -378,9 +417,11 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
+private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
     val post = detailState.post
     val detail = detailState.detail
+    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     var menu by remember { mutableStateOf(false) }
     // 点标签/社团/声优/系列/插画：叠搜索下钻目的地，返回弹回本详情页
@@ -433,6 +474,35 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                 "收藏",
                 fav,
             ) { browse.toggleFavorite(post) }
+            val prog = browse.progressOf(post)
+            val want = prog == "marked"
+            ActionPill(
+                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
+                "想听",
+                want,
+            ) { browse.setProgress(post, if (want) null else "marked") }
+            var progMenu by remember(post.key) { mutableStateOf(false) }
+            Box {
+                ActionPill(
+                    if (prog != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
+                    if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
+                    prog != null,
+                ) { progMenu = true }
+                DropdownMenu(progMenu, { progMenu = false }) {
+                    PROGRESS.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            { Text(label) },
+                            { progMenu = false; browse.setProgress(post, key) },
+                            leadingIcon = { SelectedCheck(prog == key) },
+                        )
+                    }
+                    if (prog != null) DropdownMenuItem(
+                        { Text("清除进度") },
+                        { progMenu = false; browse.setProgress(post, null) },
+                        leadingIcon = { SelectedCheck(false) },
+                    )
+                }
+            }
         },
         moreAction = {
             Box {
@@ -478,6 +548,11 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                         ) {
                             items(indexed.size, key = { indexed[it].value.url }, contentType = { "stream" }) { i ->
                                 val (index, stream) = indexed[i]
+                                val playing = stream.url == playbackState.playerState.track?.uri
+                                var trackMenu by remember(stream.url) { mutableStateOf(false) }
+                                var trackMenuOffset by remember(stream.url) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                                val trackDensity = androidx.compose.ui.platform.LocalDensity.current
+                                Box {
                                 TrackRow(
                                     title = stream.label,
                                     subtitle = listOfNotNull(
@@ -485,10 +560,37 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
                                         stream.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
                                         "%.1f MB".format(stream.size / 1_048_576.0).takeIf { stream.size > 0 },
                                     ).joinToString(" · ").ifEmpty { null },
-                                    state = TrackState.Normal,
+                                    state = trackStateOf(playing, !playing && stream.url in onlineState.finishedTracks),
+                                    hasSubtitle = stream.subtitleUrl != null,
                                     number = index + 1,
+                                    onLongClick = { offset -> trackMenuOffset = offset; trackMenu = true },
                                     onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
                                 )
+                                DropdownMenu(
+                                    trackMenu, { trackMenu = false },
+                                    offset = with(trackDensity) {
+                                        androidx.compose.ui.unit.DpOffset(trackMenuOffset.x.toDp(), trackMenuOffset.y.toDp())
+                                    },
+                                ) {
+                                    TrackQueueMenuItems(
+                                        playback,
+                                        Track(
+                                            uri = stream.url,
+                                            fileName = stream.url.substringAfterLast('/'),
+                                            folderPath = detail.code ?: post.key,
+                                            title = stream.label,
+                                            artist = detail.artist,
+                                            album = detail.title,
+                                            trackNo = index + 1,
+                                            durationMs = stream.durationSec * 1000,
+                                            size = stream.size,
+                                            embeddedCover = detail.cover,
+                                            subtitleUri = stream.subtitleUrl,
+                                            subtitleName = stream.subtitleName,
+                                        ),
+                                    ) { trackMenu = false }
+                                }
+                                }
                             }
                         }
                     },
