@@ -7,7 +7,17 @@ import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteStream
 import com.nlhaiuy.asplayer.core.SiteTerm
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,7 +34,14 @@ import okhttp3.Request
  * 播放必须带 Referer，见 MediaReferer）。社团/系列无结构化字段，只有声优/分类/标签。
  * 解析全容错：字段缺失或类型不对只丢该字段，不拖垮整页。
  */
-class HentaiAsmrClient(private val http: Http) {
+class HentaiAsmrClient(context: Context, private val http: Http) {
+    private val context: Context = context.applicationContext
+    @Volatile private var cookie: String? = null
+
+    /** 与 WebView 共用 UA（去掉 ; wv）：OkHttp 默认 UA 被 Cloudflare 直接 403，放行 cookie 也只认拿到它的 UA。 */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun userAgent(): String = WebSettings.getDefaultUserAgent(context).replace("; wv", "")
+
     companion object {
         const val BASE = "https://hentaiasmr.moe"
         const val PAGE_SIZE = 24
@@ -187,14 +204,54 @@ class HentaiAsmrClient(private val http: Http) {
         }.getOrNull()
     }
 
-    private fun <T> request(url: String, parse: (Int, String, Int) -> T?): T? {
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> request(url: String, parse: (Int, String, Int) -> T?): T? {
+        val first = plain(url, parse)
+        if (first !== CHALLENGED) return first as T?
+        // Cloudflare 挑战：后台 WebView 过验证拿 cookie，再带 cookie 重试；还不行抛验证异常走可见 WebView
+        cookie = try { withTimeout(25_000) { clearance() } } catch (e: TimeoutCancellationException) { null }
+            ?: throw JapaneseChallenge(BASE)
+        val retry = plain(url, parse)
+        if (retry === CHALLENGED) throw JapaneseChallenge(BASE)
+        return retry as T?
+    }
+
+    private val CHALLENGED = Any()
+
+    private fun <T> plain(url: String, parse: (Int, String, Int) -> T?): Any? {
         val req = Request.Builder().url(url)
-            .header("Accept", "application/json, text/html")
+            .header("User-Agent", userAgent())
+            .header("Accept", "application/json, text/html,application/xhtml+xml")
+            .header("Accept-Language", "ja,en;q=0.8,zh;q=0.6")
             .header("Referer", "$BASE/")
+            .apply { cookie?.let { header("Cookie", it) } }
             .build()
         return http.client(10, 20).newCall(req).execute().use { response ->
+            if (response.code == 403 && response.header("cf-mitigated") == "challenge") return CHALLENGED
             val totalPages = response.header("X-WP-TotalPages")?.toIntOrNull() ?: 1
             parse(response.code, response.body?.string().orEmpty(), totalPages)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun clearance(): String? = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            val web = WebView(context)
+            web.settings.javaScriptEnabled = true
+            web.settings.userAgentString = userAgent()
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, finished: String) {
+                    if (!cont.isActive) return
+                    view.evaluateJavascript("document.title") { title ->
+                        if (!cont.isActive || title.orEmpty().contains("Just a moment")) return@evaluateJavascript
+                        val c = CookieManager.getInstance().getCookie(BASE)
+                        cont.resume(c)
+                        view.destroy()
+                    }
+                }
+            }
+            cont.invokeOnCancellation { web.post { web.destroy() } }
+            web.loadUrl(BASE)
         }
     }
 

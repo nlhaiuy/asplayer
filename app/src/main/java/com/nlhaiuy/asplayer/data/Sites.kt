@@ -29,8 +29,8 @@ interface Site {
     suspend fun detail(post: SitePost): SiteDetail?
 }
 
-class Sites(client: JapaneseClient, http: Http) {
-    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)), HentaiAsmrSite(HentaiAsmrClient(http)))
+class Sites(client: JapaneseClient, http: Http, context: android.content.Context) {
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)), HentaiAsmrSite(HentaiAsmrClient(context, http)))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
