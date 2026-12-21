@@ -837,6 +837,11 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val opened = remember(work.id) { mutableStateMapOf<String, Boolean>() }
     val detail = state.onlineDetails[work.id]
     val groups = detail?.groups
+    // 按文件树分节（子作品/特典两级折叠）；普通作品全是单组节，平铺与旧版一致
+    val sections = remember(groups) {
+        groups?.let { com.nlhaiuy.asplayer.core.FileTree.sections(it.map { g -> com.nlhaiuy.asplayer.core.OnlineTracks.groupInfo(g) }) }
+            .orEmpty()
+    }
     val current = playbackState.playerState.track?.uri
 
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：系列跳转压入新详情后，
@@ -924,22 +929,31 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             names = detail?.info?.illust.orEmpty(),
             onName = { runCatching { uriHandler.openUri("https://www.dlsite.com/maniax/fsr/=/keyword_creater/" + android.net.Uri.encode(it)) } },
             images = detail?.images.orEmpty(),
+            imageGroups = detail?.imageGroups.orEmpty(),
         ),
     ) {
-        // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方
-        textsGroup(detail?.texts.orEmpty(), opened) { document = it }
+        // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方；按子作品节分组
+        textsGroup(detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
         when {
             detail?.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
             }
             groups == null -> Unit
             groups.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
-            else -> trackGroups(
-                groups.map { group ->
-                    TrackGroup(
-                        key = group.path,
-                        title = trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName })),
-                    ) {
+            else -> trackSections(
+                sections,
+                groups.associate { group ->
+                    val sectionLabel = sections.firstOrNull { group.path in it.groupPaths }?.label.orEmpty()
+                    val title = if (sections.sectioned()) {
+                        val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
+                            group.path, sectionLabel, group.video, groups.map { it.path },
+                        )
+                        listOf(label, formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
+                            .filter { it.isNotEmpty() }.joinToString(" · ")
+                    } else {
+                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }))
+                    }
+                    group.path to TrackGroup(key = group.path, title = title) {
                         val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
                         items(group.tracks.size, key = { "t:${group.tracks[it].uri}" }, contentType = { "track" }) { index ->
                         val track = group.tracks[index]
@@ -986,7 +1000,11 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             )
         }
     }
-    document?.let { extra -> DocumentViewer(extra, { document = null }) { online.readOnlineText(extra.uri) } }
+    document?.let { extra ->
+        DocumentViewer(extra, { document = null }, { online.readOnlineText(extra.uri) }) {
+            online.readOnlinePdf(extra.uri)
+        }
+    }
 }
 
 /**

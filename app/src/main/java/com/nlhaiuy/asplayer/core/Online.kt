@@ -158,46 +158,99 @@ sealed interface OnlineNode {
 data class OnlineGroup(val path: String, val tracks: List<Track>, val video: Boolean = false)
 
 object OnlineTracks {
-    /** 文件树里的全部图片（插图、CG 等），目录内按自然顺序。 */
-    fun images(nodes: List<OnlineNode>): List<OnlineNode.File> = nodes.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
-        .flatMap { node ->
-            when (node) {
-                is OnlineNode.Folder -> images(node.children)
-                is OnlineNode.File -> if (node.kind == "image" || Files.isImage(node.title)) listOf(node) else emptyList()
+    /** 文件树里的全部图片（插图、CG 等）及其所在文件夹，目录内按自然顺序。 */
+    fun imageItems(nodes: List<OnlineNode>): List<FileTree.ImageItem> {
+        val out = ArrayList<FileTree.ImageItem>()
+        fun walk(level: List<OnlineNode>, path: String) {
+            level.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }.forEach { node ->
+                when (node) {
+                    is OnlineNode.Folder -> walk(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
+                    is OnlineNode.File ->
+                        if (node.kind == "image" || Files.isImage(node.title)) {
+                            out += FileTree.ImageItem(path, node.title, node.url)
+                        }
+                }
             }
         }
+        walk(nodes, "")
+        return out
+    }
 
-    /** 文件树里的全部台本/说明（.txt），目录内按自然顺序，与本地详情同一节。 */
-    fun texts(nodes: List<OnlineNode>): List<OnlineNode.File> = nodes.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }
-        .flatMap { node ->
-            when (node) {
-                is OnlineNode.Folder -> texts(node.children)
-                is OnlineNode.File -> if (Files.isDocument(node.title)) listOf(node) else emptyList()
+    /** 图片按文件夹分组（壁纸三种分辨率各自成组，不合并）。 */
+    fun imageGroups(nodes: List<OnlineNode>): List<FileTree.ImageGroup> =
+        FileTree.imageGroups(imageItems(nodes))
+
+    /** 文件树里的全部图片地址（旧平铺，保留给只需地址的调用方）。 */
+    fun images(nodes: List<OnlineNode>): List<OnlineNode.File> =
+        imageItems(nodes).map { OnlineNode.File(it.name, "image", it.url, 0, 0) }
+
+    /** 文件树里的全部台本/说明（txt/pdf），带所在文件夹，与本地详情同一节。 */
+    fun documents(nodes: List<OnlineNode>): List<Extra> {
+        val out = ArrayList<Extra>()
+        fun walk(level: List<OnlineNode>, path: String) {
+            level.sortedWith { a, b -> Text.naturalOrder.compare(a.title, b.title) }.forEach { node ->
+                when (node) {
+                    is OnlineNode.Folder -> walk(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
+                    is OnlineNode.File ->
+                        if (Files.isDocument(node.title)) {
+                            out += Extra(node.url, node.title, path, ExtraKind.TEXT)
+                        }
+                }
             }
         }
+        walk(nodes, "")
+        return out
+    }
+
+    /** 台本/说明文件（旧平铺，保留兼容）。 */
+    fun texts(nodes: List<OnlineNode>): List<OnlineNode.File> =
+        documents(nodes).map { OnlineNode.File(it.name, "text", it.uri, 0, 0) }
 
     /** 把文件树整理成按目录分组的曲目，并按同名关联字幕（字幕可在其他文件夹）。 */
     fun groups(work: OnlineWork, nodes: List<OnlineNode>, cover: String): List<OnlineGroup> {
-        // 先收集整棵树的字幕（带所在目录）：同目录优先，其次其他目录；
-        // 多个同名时优先路径带中文/字幕字样的，避免配错语言
-        val allSubtitles = ArrayList<Pair<String, OnlineNode.File>>()
+        // 先收集整棵树的字幕（带所在目录）并建索引：同名精确查、双扩展名按曲目名查，
+        // 不再每首音频全扫字幕表（大作品 165 首 × 165 字幕）。
+        // 优先规则不变：同目录优先，其次其他目录；多个同名时优先路径带中文/字幕字样的。
+        // 三元组第三项是收集顺序，同名候选合并时按它还原旧的全扫顺序
+        val byName = HashMap<String, MutableList<Triple<String, OnlineNode.File, Int>>>()
+        val byFallback = HashMap<String, MutableList<Triple<String, OnlineNode.File, Int>>>()
+        var seq = 0
         fun collect(level: List<OnlineNode>, path: String) {
             level.forEach { node ->
                 when (node) {
                     is OnlineNode.Folder -> collect(node.children, if (path.isEmpty()) node.title else "$path/${node.title}")
-                    is OnlineNode.File -> if (Files.isSubtitle(node.title)) allSubtitles += path to node
+                    is OnlineNode.File -> if (Files.isSubtitle(node.title)) {
+                        val entry = Triple(path, node, seq++)
+                        byName.getOrPut(node.title.lowercase()) { mutableListOf() } += entry
+                        Files.subtitleFallbackKey(node.title)?.let { key ->
+                            byFallback.getOrPut(key) { mutableListOf() } += entry
+                        }
+                    }
                 }
             }
         }
         collect(nodes, "")
+        fun pick(candidates: List<Triple<String, OnlineNode.File, Int>>): OnlineNode.File? {
+            if (candidates.isEmpty()) return null
+            val name = candidates.first().second.title
+            val same = candidates.filter { it.second.title == name }
+            return (same.firstOrNull { (dir, _, _) -> listOf("中", "简", "字幕", "chs", "zh").any { dir.contains(it, true) } }
+                ?: same.first()).second
+        }
         fun subtitleFor(path: String, audioName: String): OnlineNode.File? {
-            fun pick(candidates: List<Pair<String, OnlineNode.File>>): OnlineNode.File? {
-                val name = Files.matchSubtitle(audioName, candidates.map { it.second.title }) ?: return null
-                val same = candidates.filter { it.second.title == name }
-                return (same.firstOrNull { (dir, _) -> listOf("中", "简", "字幕", "chs", "zh").any { dir.contains(it, true) } }
-                    ?: same.first()).second
+            val short = Files.base(audioName)
+            fun find(sameDirOnly: Boolean): OnlineNode.File? {
+                fun filter(list: List<Triple<String, OnlineNode.File, Int>>?) =
+                    list.orEmpty().filter { !sameDirOnly || it.first == path }
+                // 同名字幕按 vtt、lrc、srt 优先（与 Files.matchSubtitle 同序、同候选序）
+                for (e in listOf("vtt", "lrc", "srt")) {
+                    val merged = (filter(byName["$audioName.$e".lowercase()]) +
+                        filter(byName["$short.$e".lowercase()])).sortedBy { it.third }
+                    pick(merged)?.let { return it }
+                }
+                return pick(filter(byFallback[short.lowercase()]))
             }
-            return pick(allSubtitles.filter { it.first == path }) ?: pick(allSubtitles)
+            return find(sameDirOnly = true) ?: find(sameDirOnly = false)
         }
         val result = ArrayList<OnlineGroup>()
         fun visit(level: List<OnlineNode>, path: String) {
@@ -233,39 +286,26 @@ object OnlineTracks {
             }
         }
         visit(nodes, "")
-        // 音质高的在前；同样音质先有音效、再没标注的、最后没音效；默认先播最前面的版本
-        return result.sortedWith(
-            // 音频在前、视频在后；默认播放的是最前面的音频版本
-            compareBy<OnlineGroup> { it.video }
-                .thenByDescending { quality(it) }
-                .thenBy { effects(it.path) }
-                .thenComparator { x, y -> Text.naturalOrder.compare(x.path, y.path) },
-        )
+        // 按文件树分节排序：节内版本组音质序，子作品节间作者序，特典靠后；
+        // 第一组即默认播放组。普通作品与旧全局音质序一致。
+        val order = FileTree.orderedGroupPaths(result.map { groupInfo(it) })
+        val rank = order.withIndex().associate { (i, path) -> path to i }
+        return result.sortedBy { rank[it.path] ?: Int.MAX_VALUE }
     }
 
-    private val se = "(?<![a-z])se(?![a-z])|効果音|音效|音效"
-    private val withoutEffects = Regex("($se).{0,2}(なし|無し|无し|无|無|off|抜き|カット|少)|(なし|無し|无|無|no|without).{0,2}($se)", RegexOption.IGNORE_CASE)
-    private val withEffects = Regex("($se).{0,2}(あり|有り|有|on|付)|(あり|有り|有|with).{0,2}($se)", RegexOption.IGNORE_CASE)
+    fun groupInfo(group: OnlineGroup): FileTree.GroupInfo = FileTree.GroupInfo(
+        path = group.path,
+        quality = quality(group),
+        effects = effects(group.path),
+        video = group.video,
+        count = group.tracks.size,
+    )
 
     /** 目录的音质：看里面最好的格式，flac > wav > mp3 > opus > m4a > aac。 */
-    fun quality(group: OnlineGroup): Int = group.tracks.maxOf {
-        when (it.fileName.substringAfterLast('.', "").lowercase()) {
-            "flac" -> 7
-            "wav", "wave" -> 6
-            "mp3" -> 5
-            "opus" -> 4
-            "m4a" -> 3
-            "aac" -> 2
-            else -> 1
-        }
-    }
+    fun quality(group: OnlineGroup): Int = group.tracks.maxOf { FileTree.qualityOf(it.fileName) }
 
     /** 0 有音效，1 没写，2 没音效。 */
-    fun effects(path: String): Int = when {
-        withoutEffects.containsMatchIn(path) -> 2
-        withEffects.containsMatchIn(path) -> 0
-        else -> 1
-    }
+    fun effects(path: String): Int = FileTree.effectsRank(path)
 }
 
 /** 站内接口/本地存档（历史、队列恢复、Room 列表缓存）共用的作品结构，字段名与接口一致。 */

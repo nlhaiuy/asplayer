@@ -255,6 +255,48 @@ class Scanner {
         }
     }.getOrNull()
 
+    /**
+     * 把 pdf 备成本地文件给 PdfRenderer 用（它要可随机读的文件描述符）：
+     * 本地文件直接用原文件，content/在线地址复制到缓存（按地址哈希复用，上限 100MB）。
+     * 须在后台线程调用；失败返回 null。
+     */
+    fun pdfFile(context: Context, uri: String): File? = runCatching {
+        if (uri.startsWith("file://")) {
+            Uri.parse(uri).path?.let { File(it) }?.takeIf { it.isFile }?.let { return@runCatching it }
+        }
+        val dir = File(context.cacheDir, "pdf").apply { mkdirs() }
+        val name = MessageDigest.getInstance("SHA-256")
+            .digest(uri.toByteArray()).joinToString("") { "%02x".format(it) } + ".pdf"
+        val target = File(dir, name)
+        if (target.isFile && target.length() > 0) return@runCatching target
+        val stream = if (uri.startsWith("http")) {
+            java.net.URL(uri).openConnection().apply { connectTimeout = 8_000; readTimeout = 30_000 }.getInputStream()
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(uri))
+        } ?: return@runCatching null
+        val tmp = File(dir, "$name.tmp")
+        stream.use { input ->
+            tmp.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > 100_000_000L) {
+                        tmp.delete()
+                        return@runCatching null
+                    }
+                    output.write(buffer, 0, read)
+                }
+            }
+        }
+        if (tmp.length() == 0L || !tmp.renameTo(target)) {
+            tmp.delete()
+            null
+        } else target
+    }.getOrNull()
+
     fun readText(context: Context, uri: String): String? = runCatching {
         val stream = if (uri.startsWith("http")) {
             java.net.URL(uri).openConnection().apply { connectTimeout = 8_000; readTimeout = 15_000 }.getInputStream()

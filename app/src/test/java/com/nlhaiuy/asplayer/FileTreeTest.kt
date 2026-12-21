@@ -1,0 +1,243 @@
+package com.nlhaiuy.asplayer
+
+import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.Emoe
+import com.nlhaiuy.asplayer.core.FileTree
+import com.nlhaiuy.asplayer.core.OnlineNode
+import com.nlhaiuy.asplayer.core.OnlineTracks
+import com.nlhaiuy.asplayer.core.OnlineWork
+import com.nlhaiuy.asplayer.core.SitePost
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 大文件作品适配的合成样本：结构与数量照 2026-12-21 探查的两部作品
+ * （RJ01263522 总集篇、RJ01632789 特典壁纸），名字用合成名。
+ */
+class FileTreeTest {
+    private fun work() = OnlineWork(
+        id = 1, title = "W", code = "RJ00000001", circle = "C", voices = listOf("V"),
+        tags = emptyList(), release = null, downloads = 0, rating = 0.0, ratingCount = 0,
+        hasSubtitle = true, durationSec = 0, editions = emptyList(),
+    )
+
+    private fun file(name: String, kind: String = "audio") =
+        OnlineNode.File(name, kind, "https://x/$name", 100, 60)
+
+    private fun folder(name: String, children: List<OnlineNode>) = OnlineNode.Folder(name, children)
+
+    private fun audios(prefix: String, count: Int, ext: String, subtitles: Boolean = true): List<OnlineNode> =
+        (1..count).flatMap { i ->
+            val name = "$prefix%02d.$ext".format(i)
+            listOf(file(name)) + if (subtitles) listOf(file("$name.vtt", "text")) else emptyList()
+        }
+
+    /** RJ01263522 型：6 子作品 × 四套版本 + 附赠 + 翻译台本树，图片 18。 */
+    private fun compilationTree(): List<OnlineNode> {
+        val subWorks = (1..6).map { s ->
+            folder(
+                "子作品$s",
+                listOf(
+                    folder(
+                        "1.音声文件",
+                        audios("t", 7, "mp3") + listOf(
+                            folder("无SE", audios("t", 7, "mp3")),
+                            folder("无手柄音", audios("t", 6, "mp3")),
+                            folder("WAV", audios("t", 7, "wav")),
+                        ),
+                    ),
+                    folder("2.插画", (1..if (s == 3) 3 else 2).map { file("img$it.jpg", "image") }),
+                    file("台本.txt", "text"),
+                ),
+            )
+        }
+        val main = folder(
+            "总集篇",
+            subWorks + listOf(
+                folder(
+                    "7.附赠",
+                    listOf(file("bonus.mp3"), file("bonus.wav")) +
+                        folder("插画", (1..4).map { file("b$it.png", "image") }),
+                ),
+                file("包装.jpg", "image"),
+            ),
+        )
+        val translationCounts = listOf(26, 28, 29, 27, 26, 27)
+        val translation = folder(
+            "大家一起来翻译_台本",
+            listOf(
+                folder(
+                    "总集篇",
+                    translationCounts.mapIndexed { i, count ->
+                        folder("子作品${i + 1}", (1..count).map { file("s$it.txt", "text") })
+                    },
+                ),
+            ),
+        )
+        return listOf(main, translation)
+    }
+
+    @Test
+    fun compilationSectionsAndDefault() {
+        val nodes = compilationTree()
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        // 6 子作品 × 4 版本组 + 附赠 1 组
+        assertEquals(25, groups.size)
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        assertEquals(
+            listOf("子作品1", "子作品2", "子作品3", "子作品4", "子作品5", "子作品6", "7.附赠"),
+            sections.map { it.label },
+        )
+        assertTrue(sections.last().bonus)
+        // 节内音质序：WAV 在前，其次 mp3 原版，无音效版靠后；默认组是第一子作品 WAV
+        val first = sections.first().groupPaths
+        assertTrue(first[0].endsWith("WAV"))
+        assertTrue(first[1].endsWith("1.音声文件"))
+        assertEquals(first[0], groups.first().path)
+        // 每首音频都配到同名 vtt
+        assertTrue(groups.flatMap { it.tracks }.all { it.subtitleUri != null })
+        // 图片 18 张按文件夹分组
+        val imageGroups = OnlineTracks.imageGroups(nodes)
+        assertEquals(18, imageGroups.sumOf { it.urls.size })
+        assertEquals(8, imageGroups.size)
+        // 台本：翻译树合并进对应子作品节
+        val docs = OnlineTracks.documents(nodes)
+        val docGroups = FileTree.documentGroups(docs, sections.map { it.label }.toSet())
+        val sub1 = docGroups.first { it.label == "子作品1" }
+        assertEquals(26 + 1, sub1.docs.size)
+    }
+
+    /** RJ01632789 型：主曲目五套版本 + 特典 875 文件，图片 729，pdf 4。 */
+    private fun bonusTree(): List<OnlineNode> {
+        val wallpaper = listOf("iphone_1287x2778", "smartphone_1080x2400", "android_1440x3216").map { res ->
+            folder(res, (1..196).map { file("w%03d.jpg".format(it), "image") })
+        }
+        return listOf(
+            folder("01：mp3", audios("t", 18, "mp3")),
+            folder("02：wav", audios("t", 18, "wav")),
+            folder("03：SEcut", audios("t", 17, "mp3") + audios("t", 17, "wav")),
+            folder("04：带字幕音频视频", (1..18).map { file("v%02d.mp4".format(it), "video") }),
+            folder(
+                "05：特典",
+                listOf(
+                    folder("02：手机壁纸", wallpaper),
+                    folder("高画质封面图", (1..140).map { file("c%03d.jpg".format(it), "image") }),
+                    folder(
+                        "03：闹钟音频",
+                        listOf(
+                            folder("01_mp3", audios("a", 22, "mp3", subtitles = false)),
+                            folder("02_wav", audios("a", 22, "wav", subtitles = false)),
+                        ),
+                    ),
+                    folder("05：闹钟音频视频", (1..22).map { file("av%02d.mp4".format(it), "video") }),
+                    folder("动态壁纸", (1..24).map { file("d%02d.mp4".format(it), "video") }),
+                    folder("促销视频", (1..18).map { file("p%02d.mp4".format(it), "video") }),
+                    folder("LyRiCs", (1..35).map { file("t%02d.lrc".format(it), "text") }),
+                    folder("说明书", (1..4).map { file("doc$it.pdf", "other") }),
+                ),
+            ),
+            file("说明.txt", "text"),
+            file("注意.txt", "text"),
+            file("封面.jpg", "image"),
+        )
+    }
+
+    @Test
+    fun bonusSectionsImagesAndPdf() {
+        val nodes = bonusTree()
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        // 版本节按音质序（wav > SEcut 混组 > mp3 > 视频），特典节最后不窜前
+        assertEquals(
+            listOf("02：wav", "03：SEcut", "01：mp3", "04：带字幕音频视频", "05：特典"),
+            sections.map { it.label },
+        )
+        assertEquals("02：wav", groups.first().path)
+        // 图片 729：壁纸三分辨率各 196 不合并 + 高画质封面 140 + 根目录 1
+        val imageGroups = OnlineTracks.imageGroups(nodes)
+        assertEquals(729, imageGroups.sumOf { it.urls.size })
+        assertEquals(listOf(196, 196, 196, 140, 1), imageGroups.map { it.urls.size }.sortedDescending())
+        assertTrue(imageGroups.any { it.label.contains("android_1440x3216") })
+        // pdf 进文档节
+        val docs = OnlineTracks.documents(nodes)
+        assertEquals(4, docs.count { it.name.endsWith(".pdf") })
+        assertEquals(2, docs.count { it.name.endsWith(".txt") })
+    }
+
+    @Test
+    fun normalWorkUnchanged() {
+        val nodes = listOf(
+            folder("MP3", audios("t", 3, "mp3")),
+            folder("WAV", audios("t", 3, "wav")),
+            folder("插画", (1..5).map { file("i$it.jpg", "image") }),
+        )
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        // 与旧全局音质序一致：WAV 组在前作默认
+        assertEquals(listOf("WAV", "MP3"), groups.map { it.path })
+        val sections = FileTree.sections(groups.map { OnlineTracks.groupInfo(it) })
+        assertTrue(sections.none { it.groupPaths.size >= 2 })
+        val imageGroups = OnlineTracks.imageGroups(nodes)
+        assertEquals(1, imageGroups.size)
+        assertEquals(5, imageGroups.single().urls.size)
+    }
+
+    @Test
+    fun subtitleIndexKeepsPriorityRules() {
+        // 字幕在其他文件夹；同名多份时中文路径优先；wav.vtt 可配 mp3
+        val nodes = listOf(
+            folder("MP3", listOf(file("01.mp3"), file("02.mp3"))),
+            folder("字幕", listOf(OnlineNode.File("01.mp3.vtt", "text", "https://x/jp.vtt", 1, 0))),
+            folder("中文字幕", listOf(OnlineNode.File("01.mp3.vtt", "text", "https://x/zh.vtt", 1, 0))),
+            folder("其他", listOf(file("02.wav.vtt", "text"))),
+        )
+        val groups = OnlineTracks.groups(work(), nodes, "cover")
+        val tracks = groups.single().tracks
+        assertEquals("https://x/zh.vtt", tracks[0].subtitleUri)
+        assertEquals("01.mp3.vtt", tracks[0].subtitleName)
+        assertEquals("02.wav.vtt", tracks[1].subtitleName)
+    }
+
+    @Test
+    fun effectsRankVariants() {
+        assertEquals(2, FileTree.effectsRank("03：SEcut"))
+        assertEquals(2, FileTree.effectsRank("无手柄音"))
+        assertEquals(2, FileTree.effectsRank("mp3/SEなし"))
+        assertEquals(0, FileTree.effectsRank("有音效"))
+        assertEquals(1, FileTree.effectsRank("01：mp3"))
+        assertEquals(7, FileTree.qualityOf("a.flac"))
+        assertTrue(FileTree.qualityOf("a.wav") > FileTree.qualityOf("a.mp3"))
+        assertTrue(FileTree.qualityOf("a.mp3") > FileTree.qualityOf("a.opus"))
+        assertTrue(FileTree.qualityOf("a.opus") > FileTree.qualityOf("a.m4a"))
+        assertTrue(FileTree.qualityOf("a.m4a") > FileTree.qualityOf("a.aac"))
+    }
+
+    @Test
+    fun emoeDetailGroupsImagesDocumentsAndOrder() {
+        val workJson = AppJson.parseToJsonElement(
+            """{"id":123,"title":"W","vas":[],"tags":[]}""",
+        ) as JsonObject
+        val tracks = AppJson.parseToJsonElement(
+            """[{"type":"folder","title":"01_mp3","children":[
+                 {"type":"audio","title":"01.mp3","source":"asmr-one","mediaStreamUrl":"https://x/01.mp3"}]},
+                {"type":"folder","title":"02_wav","children":[
+                 {"type":"audio","title":"01.wav","source":"asmr-one","mediaStreamUrl":"https://x/01.wav"}]},
+                {"type":"folder","title":"特典","children":[
+                 {"type":"audio","title":"bonus.wav","source":"asmr-one","mediaStreamUrl":"https://x/b.wav"},
+                 {"type":"other","title":"说明书.pdf","mediaStreamUrl":"https://x/doc.pdf"},
+                 {"type":"folder","title":"壁纸","children":[
+                   {"type":"image","title":"w1.jpg","mediaStreamUrl":"https://x/w1.jpg"},
+                   {"type":"image","title":"w2.jpg","mediaStreamUrl":"https://x/w2.jpg"}]}]}]""",
+        ) as JsonArray
+        val d = Emoe.detail(workJson, tracks, SitePost(key = "emoe:123"))!!
+        // 默认播放序：wav 版本在前，特典靠后
+        assertEquals(listOf("02_wav", "01_mp3", "特典"), d.streams.map { it.folder })
+        assertEquals(1, d.documents.size)
+        assertEquals("说明书.pdf", d.documents.single().name)
+        assertEquals(1, d.imageGroups.size)
+        assertEquals(2, d.imageGroups.single().urls.size)
+        assertTrue(d.imageGroups.single().label.contains("壁纸"))
+    }
+}

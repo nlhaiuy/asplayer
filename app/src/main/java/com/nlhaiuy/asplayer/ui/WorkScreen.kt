@@ -94,10 +94,28 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     var menu by remember { mutableStateOf(false) }
     var binding by remember { mutableStateOf(false) }
     var pickingCover by remember { mutableStateOf(false) }
-    var image by remember { mutableStateOf<Int?>(null) }
     var document by remember { mutableStateOf<Extra?>(null) }
     val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
     val folders = remember(entry.work) { entry.work.tracks.groupBy { it.folderPath }.toList() }
+    // 相对作品文件夹的路径做分节（子作品/特典两级）；普通作品平铺不变
+    fun relative(path: String) = path.substringAfter(entry.work.folderName, path).trim('/')
+    // 同一作品两份拷贝相对路径会重名：这时用全路径分节，避免组被覆盖
+    val localDuplicateRel = folders.map { relative(it.first) }.distinct().size != folders.size
+    val localSections = remember(entry.work) {
+        com.nlhaiuy.asplayer.core.FileTree.sections(folders.map { (path, tracks) ->
+            com.nlhaiuy.asplayer.core.FileTree.GroupInfo(
+                path = if (localDuplicateRel) path else relative(path),
+                quality = tracks.maxOf { com.nlhaiuy.asplayer.core.FileTree.qualityOf(it.fileName) },
+                effects = com.nlhaiuy.asplayer.core.FileTree.effectsRank(relative(path)),
+                count = tracks.size,
+            )
+        })
+    }
+    val localImageGroups = remember(entry.work) {
+        com.nlhaiuy.asplayer.core.FileTree.imageGroups(entry.work.images.map {
+            com.nlhaiuy.asplayer.core.FileTree.ImageItem(relative(it.folderPath), it.name, it.uri)
+        })
+    }
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
@@ -225,21 +243,31 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             item(key = "images", contentType = "images") {
                 Column {
                     SectionTitle("图片 ${entry.work.images.size}")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(entry.work.images, key = { _, extra -> extra.uri }, contentType = { _, _ -> "image" }) { index, extra ->
-                            Cover(extra.uri, Modifier.size(96.dp).clickable { image = index })
-                        }
-                    }
+                    ImageGroupsSection(localImageGroups, thumbSize = 96.dp)
                 }
             }
         }
-        textsGroup(entry.work.texts, opened) { document = it }
-        trackGroups(
-            folders.map { (path, tracks) ->
-                TrackGroup(
-                    key = path,
-                    title = trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName),
-                ) {
+        textsGroup(
+            entry.work.texts.map { it.copy(folderPath = relative(it.folderPath)) },
+            opened,
+            localSections.map { it.label }.toSet(),
+        ) { document = it }
+        trackSections(
+            localSections,
+            folders.associate { (path, tracks) ->
+                val rel = if (localDuplicateRel) path else relative(path)
+                val sectionLabel = localSections.firstOrNull { rel in it.groupPaths }?.label.orEmpty()
+                val title = if (localSections.sectioned()) {
+                    val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
+                        rel, sectionLabel,
+                        allPaths = folders.map { if (localDuplicateRel) it.first else relative(it.first) },
+                    )
+                    listOf(label, formatsOf(tracks.map { it.fileName }), tracks.size.toString())
+                        .filter { it.isNotEmpty() }.joinToString(" · ")
+                } else {
+                    trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName)
+                }
+                rel to TrackGroup(key = path, title = title) {
                     val strip = groupTitlesStripNumbers(tracks.map { it.title })
                     itemsIndexed(tracks, key = { _, t -> t.uri }, contentType = { _, _ -> "track" }) { index, track ->
                         TrackItem(library, playback, tracks, index, playing = track.uri == playbackState.playerState.track?.uri, finished = track.uri in libraryState.finished, showCover = false, stripNumber = strip)
@@ -287,37 +315,71 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             )
         }
     }
-    image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
-    document?.let { extra -> DocumentViewer(extra, { document = null }) { library.readText(extra.uri) } }
+    document?.let { extra ->
+        DocumentViewer(extra, { document = null }, { library.readText(extra.uri) }) {
+            library.pdfFile(extra.uri)
+        }
+    }
 }
 
 /**
- * “台本与说明”一节：本地与 ASMRONE 在线详情共用，默认折叠，展开后逐个点开看。
- * 没有 .txt 时整节不显示。
+ * “台本与说明”一节：本地、ASMRONE、EMOE 共用，默认折叠，展开后逐个点开看。
+ * 文档多且分属多节/多文件夹时按节分组（翻译台本树合并进对应子作品节），
+ * 只有一组时与旧版一致。没有 txt/pdf 时整节不显示。
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     texts: List<Extra>,
     opened: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
+    sectionLabels: Set<String> = emptySet(),
     onOpen: (Extra) -> Unit,
 ) {
     if (texts.isEmpty()) return
-    trackGroups(
-        listOf(
-            TrackGroup(key = "texts", title = "台本与说明 · ${texts.size}") {
-                items(texts, key = { it.uri }, contentType = { "text" }) { extra ->
-                    TextButton({ onOpen(extra) }, ButtonDefaults.shapes()) {
-                        Icon(Icons.Rounded.Description, null)
-                        Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+    val docGroups = com.nlhaiuy.asplayer.core.FileTree.documentGroups(texts, sectionLabels)
+    fun rows(docs: List<Extra>): androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        items(docs, key = { it.uri }, contentType = { "text" }) { extra ->
+            TextButton({ onOpen(extra) }, ButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.Description, null)
+                Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (docGroups.size <= 1) {
+        trackGroups(
+            listOf(TrackGroup(key = "texts", title = "台本与说明 · ${texts.size}", rows = rows(texts))),
+            opened,
+        )
+        return
+    }
+    val open = opened["texts"] == true
+    item(key = "group:texts", contentType = "group-header") {
+        DirectoryGroupHeader("台本与说明 · ${texts.size}", open, { opened["texts"] = !open })
+    }
+    if (open) {
+        trackGroups(
+            docGroups.map { group ->
+                TrackGroup(
+                    key = "texts:${group.label}",
+                    title = "${group.label} · ${group.docs.size}",
+                    rows = rows(group.docs),
+                )
             },
-        ),
-        opened,
-    )
+            opened,
+            indent = 16.dp,
+        )
+    }
 }
 
 @Composable
-internal fun DocumentViewer(extra: Extra, onClose: () -> Unit, load: suspend () -> String?) {
+internal fun DocumentViewer(
+    extra: Extra,
+    onClose: () -> Unit,
+    load: suspend () -> String?,
+    loadPdf: suspend () -> java.io.File? = { null },
+) {
+    if (com.nlhaiuy.asplayer.core.Files.isPdf(extra.name)) {
+        PdfViewer(extra.name, onClose, loadPdf)
+        return
+    }
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(extra.uri) { lines = load()?.lines() ?: listOf("无法读取此文件") }
     FullscreenDialog(onClose = onClose, title = extra.name) {

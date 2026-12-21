@@ -1,0 +1,183 @@
+package com.nlhaiuy.asplayer.core
+
+/**
+ * 大文件作品的文件树整理（ASMRONE / EMOE / 本地共用）：
+ * 按作者的文件夹分节，节内版本组按音质序，不再按类型把全树拍平。
+ * 普通作品（几个版本夹、少量图片）整理结果与旧平铺一致。
+ */
+object FileTree {
+    /** 音质序（林原定）：flac > wav > mp3 > opus > m4a > aac，其余最低。 */
+    fun qualityOf(fileName: String): Int =
+        when (fileName.substringAfterLast('.', "").lowercase()) {
+            "flac" -> 7
+            "wav", "wave" -> 6
+            "mp3" -> 5
+            "opus" -> 4
+            "m4a" -> 3
+            "aac" -> 2
+            else -> 1
+        }
+
+    private val se = "(?<![a-z])se(?![a-z])|効果音|音效"
+    private val withoutEffects = Regex(
+        "($se).{0,2}(なし|無し|无し|无|無|off|抜き|カット|少|cut)|(なし|無し|无|無|no|without).{0,2}($se)" +
+            "|(?<![a-z])se\\s*cut|無手柄|无手柄|手柄音.{0,2}(なし|无|無)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val withEffects = Regex(
+        "($se).{0,2}(あり|有り|有|on|付)|(あり|有り|有|with).{0,2}($se)|手柄音.{0,2}(あり|有)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 0 有音效，1 没写，2 没音效。 */
+    fun effectsRank(path: String): Int = when {
+        withoutEffects.containsMatchIn(path) -> 2
+        withEffects.containsMatchIn(path) -> 0
+        else -> 1
+    }
+
+    /** 特典/附赠节：排在主内容之后，不参与音质比较（特典里的 WAV 不能窜到主曲目前面）。 */
+    fun isBonusSection(name: String): Boolean =
+        listOf("特典", "附赠", "おまけ", "オマケ").any { name.contains(it) }
+
+    /** 一组音频（一个文件夹的同类文件）参与分节排序的信息。 */
+    data class GroupInfo(
+        val path: String,
+        val quality: Int,
+        val effects: Int,
+        val video: Boolean = false,
+        val count: Int = 0,
+    )
+
+    /**
+     * 目录里的一节：子作品、版本夹或特典夹。
+     * [groupPaths] 是节内版本组路径，已按音质序排好；[label] 是节名（剥掉共同前缀后的一层）。
+     */
+    data class Section(
+        val label: String,
+        val bonus: Boolean,
+        val groupPaths: List<String>,
+        val trackCount: Int,
+    )
+
+    private fun segments(path: String): List<String> =
+        path.removeSuffix(" · 视频").split('/').filter { it.isNotEmpty() }
+
+    /** 所有路径的共同前缀段数；至少给每条路径留一段，单组时不剥。 */
+    private fun commonPrefix(paths: List<List<String>>): Int {
+        if (paths.size < 2) return 0
+        var n = 0
+        while (paths.all { it.size > n + 1 } && paths.map { it[n] }.distinct().size == 1) n++
+        return n
+    }
+
+    /**
+     * 把音频组分节并排序：
+     * - 先剥共同前缀（如总集篇主夹），节取剥完后的第一层文件夹；根目录组自成一节。
+     * - 节内版本组：音频在前、视频在后，音质序，同格式有音效优先，再自然序。
+     * - 节与节：特典/附赠靠后；其余节若有节含多个版本组（子作品型），按作者自然序；
+     *   若每节只有一个版本组（版本夹型，如 mp3/wav/SEcut 并列），按该组音质序。
+     * 默认播放组 = 第一节的第一个音频组（特典靠后保证不会先播特典）。
+     */
+    fun sections(groups: List<GroupInfo>): List<Section> {
+        if (groups.isEmpty()) return emptyList()
+        val segs = groups.map { segments(it.path) }
+        val strip = commonPrefix(segs)
+        val bySection = LinkedHashMap<String, MutableList<GroupInfo>>()
+        groups.forEachIndexed { i, group ->
+            val rel = segs[i].drop(strip)
+            val label = rel.firstOrNull().orEmpty()
+            bySection.getOrPut(label) { mutableListOf() } += group
+        }
+        val groupOrder = compareBy<GroupInfo> { it.video }
+            .thenByDescending { it.quality }
+            .thenBy { it.effects }
+            .thenComparator { x, y -> Text.naturalOrder.compare(x.path, y.path) }
+        val built = bySection.map { (label, members) ->
+            val ordered = members.sortedWith(groupOrder)
+            Section(
+                label = label,
+                bonus = isBonusSection(label),
+                groupPaths = ordered.map { it.path },
+                trackCount = ordered.sumOf { it.count },
+            )
+        }
+        val main = built.filter { !it.bonus }
+        val bonus = built.filter { it.bonus }
+            .sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
+        val mainOrdered = if (main.any { it.groupPaths.size >= 2 }) {
+            // 子作品型：节间按作者序，根目录节（label 空）最前
+            main.sortedWith { x, y -> Text.naturalOrder.compare(x.label, y.label) }
+        } else {
+            // 版本夹型：节间按版本组音质序（与节内同一规则）
+            val info = groups.associateBy { it.path }
+            main.sortedWith(
+                compareBy<Section> { s -> s.groupPaths.all { info[it]?.video == true } }
+                    .thenByDescending { s -> s.groupPaths.maxOf { info[it]?.quality ?: 0 } }
+                    .thenBy { s -> s.groupPaths.minOf { info[it]?.effects ?: 1 } }
+                    .thenComparator { x, y -> Text.naturalOrder.compare(x.label, y.label) },
+            )
+        }
+        return mainOrdered + bonus
+    }
+
+    /** 分节后的组路径全序（目录显示序 = 默认播放序）。 */
+    fun orderedGroupPaths(groups: List<GroupInfo>): List<String> =
+        sections(groups).flatMap { it.groupPaths }
+
+    /** 组在节内的显示名：路径剥共同前缀与节名后剩下的部分；剥完为空用节名，根目录用音频/视频。 */
+    fun groupLabel(path: String, sectionLabel: String, video: Boolean = false, allPaths: List<String> = emptyList()): String {
+        val strip = if (allPaths.isEmpty()) 0 else commonPrefix(allPaths.map { segments(it) })
+        var rel = segments(path).drop(strip)
+        if (rel.firstOrNull() == sectionLabel && rel.size > 1) rel = rel.drop(1)
+        val name = rel.joinToString(" / ")
+        return name.ifEmpty { sectionLabel.ifEmpty { if (video) "视频" else "音频" } }
+    }
+
+    /** 一张图片及其所在文件夹。 */
+    data class ImageItem(val folder: String, val name: String, val url: String)
+
+    /** 同一文件夹的一组图片。 */
+    data class ImageGroup(val folder: String, val label: String, val urls: List<String>)
+
+    /**
+     * 图片按文件夹分组：组按文件夹自然序，组内按文件名自然序。
+     * 组名取文件夹最后两段（如「手机壁纸 / android_1440x3216」），根目录写「根目录」；
+     * 三种分辨率各自成组，不自动合并去重。
+     */
+    fun imageGroups(items: List<ImageItem>): List<ImageGroup> =
+        items.groupBy { it.folder }
+            .map { (folder, list) ->
+                val label = segments(folder).takeLast(2).joinToString(" / ").ifEmpty { "根目录" }
+                ImageGroup(
+                    folder = folder,
+                    label = label,
+                    urls = list.sortedWith { x, y -> Text.naturalOrder.compare(x.name, y.name) }.map { it.url },
+                )
+            }
+            .sortedWith { x, y -> Text.naturalOrder.compare(x.folder, y.folder) }
+
+    /** 同一节/文件夹的一组台本与说明。 */
+    data class DocGroup(val label: String, val docs: List<Extra>)
+
+    /**
+     * 台本按节分组：文档路径里出现某个音频节名（如子作品名）就归到那一节，
+     * 翻译台本树与主树同名子作品因此合并；其余按所在文件夹最后一段分组。
+     * 组按节名自然序（特典/附赠靠后），组内按文件名自然序。
+     */
+    fun documentGroups(docs: List<Extra>, sectionLabels: Set<String> = emptySet()): List<DocGroup> {
+        if (docs.isEmpty()) return emptyList()
+        val grouped = docs.groupBy { doc ->
+            val segs = segments(doc.folderPath)
+            segs.firstOrNull { it in sectionLabels }
+                ?: segs.lastOrNull()
+                ?: "根目录"
+        }
+        return grouped.map { (label, list) ->
+            DocGroup(label, list.sortedWith { x, y -> Text.naturalOrder.compare(x.name, y.name) })
+        }.sortedWith(
+            compareBy<DocGroup> { isBonusSection(it.label) }
+                .thenComparator { x, y -> Text.naturalOrder.compare(x.label, y.label) },
+        )
+    }
+}

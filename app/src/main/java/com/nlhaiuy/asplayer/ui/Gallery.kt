@@ -7,11 +7,18 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -38,20 +45,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.nlhaiuy.asplayer.core.FileTree
 
 /** 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。 */
 @Composable
-internal fun ImageStrip(urls: List<String>, onOpen: (Int) -> Unit) {
+internal fun ImageStrip(urls: List<String>, thumbSize: androidx.compose.ui.unit.Dp = 104.dp, onOpen: (Int) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
             Box(
-                Modifier.size(104.dp).clip(RoundedCornerShape(12.dp))
+                Modifier.size(thumbSize).clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { onOpen(index) },
             ) {
-                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360)
             }
         }
     }
@@ -104,4 +113,71 @@ private fun ZoomableImage(url: String) {
         cacheKey = url,
         crossfade = false,
     )
+}
+
+/** 图片分组显示的阈值：总数不超过它时保持一排横滑，超过才按文件夹分组进网格。 */
+internal const val IMAGE_STRIP_LIMIT = 24
+
+/**
+ * 插画区内容：图片少时一排横滑（与旧版一致）；多时按文件夹分组，
+ * 每组一行入口（缩略图预览 + 组名 + 张数），点进三列网格，翻页只在组内。
+ */
+@Composable
+internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: androidx.compose.ui.unit.Dp = 104.dp) {
+    val total = groups.sumOf { it.urls.size }
+    var viewer by remember(groups) { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var gridGroup by remember(groups) { mutableStateOf<FileTree.ImageGroup?>(null) }
+    if (total <= IMAGE_STRIP_LIMIT) {
+        val urls = groups.flatMap { it.urls }
+        ImageStrip(urls, thumbSize) { viewer = urls to it }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            groups.forEach { group ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable { gridGroup = group }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    group.urls.take(3).forEach { url ->
+                        Box(
+                            Modifier.size(52.dp).clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                        ) {
+                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 200)
+                        }
+                    }
+                    Text(
+                        "${group.label} · ${group.urls.size}",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+    gridGroup?.let { group ->
+        FullscreenDialog(onClose = { gridGroup = null }, title = "${group.label} · ${group.urls.size}") {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize().statusBarsPadding()
+                    .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+                    Box(
+                        Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .clickable { viewer = group.urls to index },
+                    ) {
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360)
+                    }
+                }
+            }
+        }
+    }
+    viewer?.let { (urls, start) -> ImageViewer(urls, start) { viewer = null } }
 }
