@@ -583,6 +583,27 @@ private val SourceMenuGap = 4.dp
 private const val SOURCE_HIGHLIGHT_MS = 150
 
 /**
+ * 滑开菜单时手指在 y（窗口坐标）处高亮哪一项，纯函数便于单测。
+ * 手指朝哪个方向走（heading = ±1），就按“再往前 leadPx”的位置判断，还没滑到下一项高亮就先吸过去。
+ * 列表首尾各留一段与 leadPx 等长的缓冲：手指还在缓冲内就吸在首项或末项，序号夹在范围内，
+ * 不因提前量算到列表外而丢掉高亮；滑出缓冲才算取消（返回 null，松手不选）。
+ * 上缘缓冲不进标题区域（不早于 titleBottom），免得在标题里轻轻一拖就选中第一项。
+ */
+internal fun sourceMenuIndexAt(
+    y: Float,
+    titleBottom: Float,
+    listTop: Float,
+    itemPx: Float,
+    count: Int,
+    leadPx: Float,
+    heading: Float,
+): Int? {
+    val listBottom = listTop + itemPx * count
+    if (y < maxOf(listTop - leadPx, titleBottom) || y > listBottom + leadPx) return null
+    return kotlin.math.floor((y + heading * leadPx - listTop) / itemPx).toInt().coerceIn(0, count - 1)
+}
+
+/**
  * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
  * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。点开和滑开用的是同一份菜单。
  */
@@ -611,18 +632,20 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val itemPx = with(density) { SourceItemHeight.toPx() }
     val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
-    fun rawIndexAt(y: Float): Int? =
-        kotlin.math.floor((y - anchorHolder.rect.bottom - firstPx) / itemPx).toInt().takeIf { it in SOURCES.indices }
     // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
     // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
     var hovered by remember { mutableStateOf<Int?>(null) }
     var lastY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var heading by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val leadPx = itemPx * 0.35f
+    fun indexAt(y: Float): Int? = sourceMenuIndexAt(
+        y, titleBottom = anchorHolder.rect.bottom, listTop = anchorHolder.rect.bottom + firstPx,
+        itemPx = itemPx, count = SOURCES.size, leadPx = leadPx, heading = heading,
+    )
     fun track(y: Float) {
         if (kotlin.math.abs(y - lastY) > 0.5f) heading = if (y > lastY) 1f else -1f
         lastY = y
-        hovered = rawIndexAt(y + heading * leadPx)
+        hovered = indexAt(y)
     }
     LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
     val position = remember(density) {
