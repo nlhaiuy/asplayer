@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -128,6 +129,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.nlhaiuy.asplayer.core.CoverResolutions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -247,14 +249,31 @@ internal fun RemoteImage(
  * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), onClick: ((String?) -> Unit)? = null) {
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
-    var shown by remember { mutableStateOf<String?>(null) }
+    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    // 卡片端已解析成功的那张先垫底：本号无封面靠兜底图显示时，详情不从头重试
+    // 已失败的本号地址，转场中间不露耳机占位图
+    var shown by remember {
+        mutableStateOf(
+            CoverResolutions.cache.resolvedFor(candidates)
+                ?: placeholder?.let { CoverResolutions.cache.resolvedFor(listOf(it)) },
+        )
+    }
+    // 封面候选依次试：本号 404（EMOE 译版）就切原版号，不等占位；
+    // 起始下标跳过已知失败、直达已解析成功的那张
+    var attempt by remember(uri, fallbacks) {
+        mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
+    }
+    val current = candidates.getOrNull(attempt)
     SharedCover(coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
+                // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
+                // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
+                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current) } else Modifier)
                 .layout { measurable, constraints ->
                     val cap = (constraints.maxWidth * 3 / 4).coerceIn(constraints.minHeight, constraints.maxHeight)
                     val placeable = measurable.measure(constraints.copy(maxHeight = cap))
@@ -269,7 +288,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                 }
             }
             val under = shown
-            if (under != null && under != uri) {
+            if (under != null && under != current) {
                 RemoteImage(
                     under,
                     Modifier.fillMaxWidth(),
@@ -279,17 +298,24 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     cacheKey = under,
                 )
             }
-            if (uri != null) {
+            if (current != null) {
                 RemoteImage(
-                    uri,
+                    current,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
                     adjustBounds = true,
                     crossfade = false,
-                    cacheKey = uri,
-                    placeholderKey = if (shown == null) placeholder else uri,
-                    onLoaded = { shown = uri },
-                    // 新图加载失败就继续显示上一张（或占位），不清空
+                    cacheKey = current,
+                    placeholderKey = shown ?: placeholder,
+                    onLoaded = {
+                        CoverResolutions.cache.recordSuccess(candidates, current)
+                        shown = current
+                    },
+                    onError = {
+                        CoverResolutions.cache.recordFailure(current)
+                        attempt++
+                    },
+                    // 候选全失败就继续显示上一张（或占位），不清空
                 )
             }
         }
@@ -298,8 +324,13 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop) {
-    var failed by remember(uri) { mutableStateOf(false) }
+fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
+    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    // 返回列表时卡片可能重组：直达已解析成功的那张，不重试已失败地址、不闪占位
+    var attempt by remember(uri, fallbacks) {
+        mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
+    }
+    val current = candidates.getOrNull(attempt)
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -310,8 +341,18 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             Modifier.fillMaxSize(0.42f),
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
-        if (uri != null && !failed) {
-            RemoteImage(uri, Modifier.fillMaxSize(), contentScale = scale, cacheKey = uri, onError = { failed = true })
+        if (current != null) {
+            RemoteImage(
+                current,
+                Modifier.fillMaxSize(),
+                contentScale = scale,
+                cacheKey = current,
+                onLoaded = { CoverResolutions.cache.recordSuccess(candidates, current) },
+                onError = {
+                    CoverResolutions.cache.recordFailure(current)
+                    attempt++
+                },
+            )
         }
     }
 }
@@ -322,12 +363,15 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
  * 文字区水平 16dp、垂直 12dp；标题 titleMedium 两行、副标题 bodyMedium 一行，
  * minLines 固定行数使同排卡片等高。本地、ASMRONE、网页站点三处列表共用。
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun WorkCard(
     cover: String?,
     title: String,
     subtitle: String,
     coverKey: String? = null,
+    coverFallbacks: List<String> = emptyList(),
+    onLongClick: (() -> Unit)? = null,
     trailingSubtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -336,23 +380,43 @@ internal fun WorkCard(
     val origins = LocalCardOrigins.current
     val ifResumed = rememberIfResumed()
     val pageId = LocalPageId.current
-    Card(
-        onClick = {
-            ifResumed {
-                if (coverKey != null) origins[coverKey] = pageId
-                onClick()
-            }
-        },
-        modifier = modifier.sharedContainer(coverKey, detail = false),
+    val click = {
+        ifResumed {
+            if (coverKey != null) origins[coverKey] = pageId
+            onClick()
+        }
+    }
+    val cardModifier = modifier.sharedContainer(coverKey, detail = false)
+    val cardColors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    )
+    if (onLongClick == null) Card(
+        onClick = click,
+        modifier = cardModifier,
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
+        colors = cardColors,
+    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    else Card(
+        modifier = cardModifier.combinedClickable(onClick = click, onLongClick = onLongClick),
+        shape = RoundedCornerShape(12.dp),
+        colors = cardColors,
+    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+}
+
+@Composable
+private fun WorkCardContent(
+    cover: String?,
+    coverFallbacks: List<String>,
+    coverKey: String?,
+    title: String,
+    subtitle: String,
+    trailingSubtitle: String?,
+    coverOverlay: @Composable BoxScope.() -> Unit,
+) {
         SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
-                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp)
+                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks)
                 coverOverlay()
             }
         }
@@ -389,7 +453,6 @@ internal fun WorkCard(
                 }
             }
         }
-    }
 }
 
 /** 音声库的来源：本地和三个在线站点。 */
@@ -399,6 +462,7 @@ internal val SOURCES = listOf(
     "jp" to com.nlhaiuy.asplayer.core.PartitionNames.JP,
     "a18" to com.nlhaiuy.asplayer.core.PartitionNames.A18,
     "jasmr" to com.nlhaiuy.asplayer.core.PartitionNames.JASMR,
+    "emoe" to com.nlhaiuy.asplayer.core.PartitionNames.EMOE,
 )
 
 /** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
@@ -1469,7 +1533,7 @@ internal fun <T> ConnectedTabs(
  * 图标跟着手指走，拉到一定距离立刻切换（不用等松手），新页面的图标从对应方向滑回原位。
  * 位移用状态驱动（拖动时直接跟手，松手后弹簧回位），不会卡在半路。
  */
-internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, onClick: () -> Unit) =
+internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, partitionKey: String = "asmr", onClick: () -> Unit) =
     customItem(
         buttonGroupContent = {
             val state by online.uiState.collectAsStateWithLifecycle()
@@ -1531,10 +1595,12 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                         scaleY = scaleX
                     },
                 ) {
+                    // EMOE 分区看 EMOE 登录态，其余分区看 ASMRONE 登录态
+                    val loggedIn = if (partitionKey == "emoe") state.emoeAccount != null else state.account != null
                     Icon(
                         Icons.Outlined.AccountCircle,
-                        if (state.account == null) "登录" else "账号",
-                        tint = if (state.account == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                        if (!loggedIn) "登录" else "账号",
+                        tint = if (!loggedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1555,6 +1621,7 @@ internal fun HeaderActions(
     onSettings: () -> Unit,
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
+    partitionKey: String = "asmr",
     onAccount: () -> Unit,
 ) {
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
@@ -1563,7 +1630,7 @@ internal fun HeaderActions(
             if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
         }
         iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
-        accountItem(online, navigator, onAccount)
+        accountItem(online, navigator, partitionKey, onAccount)
     }
 }
 

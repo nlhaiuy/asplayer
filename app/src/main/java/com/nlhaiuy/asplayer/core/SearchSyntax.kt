@@ -1,7 +1,7 @@
 package com.nlhaiuy.asplayer.core
 
-/** 搜索里的一个词条：kind 为 tag、va、circle 或 null（普通关键词）；exclude 表示排除。 */
-data class Term(val kind: String?, val value: String, val exclude: Boolean = false)
+/** 搜索里的一个词条：kind 为 tag、va、circle、kw、code 或 null（普通关键词）；exclude 表示排除；[id] 是站内条件 id（EMOE 高级搜索用，芯片不显示）。 */
+data class Term(val kind: String?, val value: String, val exclude: Boolean = false, val id: String? = null)
 
 /** 用来匹配词条的作品字段。 */
 data class Fields(
@@ -16,12 +16,13 @@ data class Fields(
 /**
  * 搜索语法，在线搜索、本地搜索和屏蔽关键词共用：
  * 空格分隔多个词条；`$tag:名称$`、`$va:名称$`、`$circle:名称$` 指定类型；`$-tag:名称$` 或 `-关键词` 表示排除。
+ * EMOE 条件芯片在名称后用 \u001F 分隔带站内 id（`$tag:名称\u001F268$`），显示与匹配只用名称。
  */
 object SearchSyntax {
-    private val pattern = Regex("""\$(-?)(tag|va|circle):([^$]*)\$|(\S+)""")
+    private val pattern = Regex("""\$(-?)(tag|va|circle|kw|code):([^$]*)\$|(\S+)""")
 
     /** 带类型的词条（`$tag:名称$`、`$-va:名称$`……）：搜索框里把它们显示成可删除的芯片。 */
-    private val typed = Regex("""\$-?(?:tag|va|circle):[^$]*\$""")
+    private val typed = Regex("""\$-?(?:tag|va|circle|kw|code):[^$]*\$""")
 
     /** 文本里带类型的词条，按出现顺序。 */
     fun typedTokens(text: String): List<String> = typed.findAll(text).map { it.value }.toList()
@@ -39,7 +40,13 @@ object SearchSyntax {
     fun parse(text: String): List<Term> = pattern.findAll(text).mapNotNull { m ->
         val kind = m.groupValues[2]
         if (kind.isNotEmpty()) {
-            Term(kind, m.groupValues[3].trim(), m.groupValues[1] == "-")
+            val raw = m.groupValues[3]
+            Term(
+                kind,
+                raw.substringBefore('\u001F').trim(),
+                m.groupValues[1] == "-",
+                raw.substringAfter('\u001F', "").trim().ifEmpty { null },
+            )
         } else {
             val word = m.groupValues[4]
             if (word.length > 1 && word.startsWith("-")) Term(null, word.drop(1), true) else Term(null, word)
@@ -48,10 +55,16 @@ object SearchSyntax {
 
     fun token(kind: String, name: String) = "\$$kind:$name\$"
 
+    /** 带站内 id 的条件芯片（EMOE 高级搜索）；id 为空时与普通词条一样。 */
+    fun token(kind: String, name: String, id: String?) =
+        if (id.isNullOrBlank()) token(kind, name) else "\$$kind:$name\u001F$id\$"
+
     /** 在已有文本后面追加一个条件，已经有就不重复。 */
-    fun append(text: String, kind: String, name: String): String {
-        val token = token(kind, name)
-        return if (text.split(Regex("\\s+")).any { it == token }) text else (text.trim() + " " + token).trim()
+    fun append(text: String, kind: String, name: String): String = append(text, kind, name, null)
+
+    fun append(text: String, kind: String, name: String, id: String?): String {
+        val token = token(kind, name, id)
+        return if (typedTokens(text).any { it == token }) text else (text.trim() + " " + token).trim()
     }
 
     private fun hit(term: Term, f: Fields, exact: Boolean): Boolean {

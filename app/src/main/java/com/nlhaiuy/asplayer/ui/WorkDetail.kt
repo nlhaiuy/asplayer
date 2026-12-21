@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -160,6 +161,7 @@ internal fun WorkDetailPage(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     coverPlaceholder: String? = cover,
+    coverFallbacks: List<String> = emptyList(),
     link: DetailLink? = null,
     meta: DetailMeta = DetailMeta(),
     playEnabled: Boolean = true,
@@ -185,7 +187,17 @@ internal fun WorkDetailPage(
         listState = listState,
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
-            DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder)
+            var coverViewer by remember(coverKey) { mutableStateOf<String?>(null) }
+            DetailCover(
+                cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp),
+                placeholder = coverPlaceholder, fallbacks = coverFallbacks,
+                onClick = if (cover != null) { shown -> coverViewer = shown ?: cover } else null,
+            )
+            coverViewer?.let { first ->
+                // 查看器第一张就是详情正在显示的那张（兜底图也一样），其余候选随后翻
+                val covers = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct()
+                ImageViewer(covers, 0) { coverViewer = null }
+            }
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -38,6 +38,8 @@ class SiteBrowse(
     private val db: OnlineDb,
     /** 全局黑白名单：返回 true 的作品不出现在首页和搜索列表里（自己收藏、看过的不受影响）。 */
     private val hide: (SitePost) -> Boolean = { false },
+    /** 云端账号同步（只有 EMOE 有）：登录后收藏/进度/历史与云端合并，未登录保持本地架。 */
+    private val cloud: EmoeAccountRepository? = null,
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
     val rootList = SiteListState(site, scope, RoomSiteListCache(db), hide)
@@ -58,12 +60,29 @@ class SiteBrowse(
     private val searchLists = mutableMapOf<Long, SiteListState>()
 
     fun searchList(id: Long, query: SiteQuery): SiteListState =
-        searchLists.getOrPut(id) { SiteListState(site, scope, RoomSiteListCache(db), hide).also { it.show(query) } }
+        searchLists.getOrPut(id) {
+            // 照 ASMRONE：搜索目的地首次打开以发现根部当前字幕开关快照初始化，之后各自独立
+            SiteListState(site, scope, RoomSiteListCache(db), hide)
+                .also { it.initSubtitleOnly(rootList.subtitleOnly); it.show(query) }
+        }
+
+    /**
+     * 切换「只看有字幕」。发现根部与根部原地搜索是同一份状态（照 ASMRONE 根部共享），
+     * 两边同步、非可见那份只作废不预加载；搜索下钻目的地只动自己那份。
+     */
+    fun toggleSubtitle(list: SiteListState) {
+        val on = !list.subtitleOnly
+        list.setSubtitleOnly(on)
+        when (list) {
+            rootList -> searchLists[LOCAL_SEARCH_LIST_ID]?.setSubtitleOnly(on, ensureNow = false)
+            searchLists[LOCAL_SEARCH_LIST_ID] -> rootList.setSubtitleOnly(on, ensureNow = false)
+        }
+    }
 
     fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
 
     /** 根列表与各搜索列表的条目合集：详情目的地按 postKey 找回列表数据用。 */
-    fun allItems(): List<SitePost> = rootList.allItems() + searchLists.values.flatMap { it.allItems() }
+    fun allItems(): List<SitePost> = rootList.allItems() + searchLists.values.flatMap { it.allItems() } + favorites + history + marked
 
     /** 当前看的是首页（home）还是本站的收藏（favorites）、历史（history）。 */
     /** JASMR 标题/章节显示中文译文（默认日文原文），页签与详情共用。 */
@@ -74,6 +93,31 @@ class SiteBrowse(
     /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */
     val favorites = mutableStateListOf<SitePost>()
     val history = mutableStateListOf<SitePost>()
+    /** 本地进度架（想听/在听/听过/重听/搁置）：与 ASMRONE 同一套 PROGRESS；EMOE 登录后与云端同步。 */
+    val marked = mutableStateListOf<SitePost>()
+
+    /** 云端同步失败提示（界面弹一次就清）；null 表示没有。 */
+    var syncError by mutableStateOf<String?>(null)
+        private set
+
+    fun clearSyncError() { syncError = null }
+
+    /** 进度架当前档位筛选（null 全部），与 ASMRONE 进度页签同语义。 */
+    var markedFilter by mutableStateOf<String?>(null)
+        private set
+
+    fun selectMarkedFilter(progress: String?) {
+        markedFilter = progress
+        if (shelf == "marked") rootList.updateLocal(markedShown())
+    }
+
+    /** 进度架按当前档位筛选后要显示的列表。 */
+    fun markedShown(): List<SitePost> =
+        markedFilter?.let { f -> marked.filter { it.progress == f } } ?: marked.toList()
+
+    private var shelvesLoaded = 0
+    private var syncing = false
+    private var lastSyncAt = 0L
 
     init {
         // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
@@ -104,14 +148,25 @@ class SiteBrowse(
             db.siteShelfDao().flow(site.key, "favorites").collect { rows ->
                 favorites.clear(); favorites.addAll(rows.map { it.toPost() })
                 if (shelf == "favorites") rootList.updateLocal(favorites)
+                shelvesLoaded++
             }
         }
         scope.launch {
             db.siteShelfDao().flow(site.key, "history").collect { rows ->
                 history.clear(); history.addAll(rows.map { it.toPost() })
                 if (shelf == "history") rootList.updateLocal(history)
+                shelvesLoaded++
             }
         }
+        scope.launch {
+            db.siteShelfDao().flow(site.key, "marked").collect { rows ->
+                marked.clear(); marked.addAll(rows.map { it.toPost() })
+                if (shelf == "marked") rootList.updateLocal(markedShown())
+                shelvesLoaded++
+            }
+        }
+        // 启动时已登录：本地架载入后拉云端合并一次
+        if (cloud?.loggedIn == true) scope.launch { syncCloud(force = true) }
     }
 
     private fun loadLegacyShelf(name: String): List<SitePost> =
@@ -134,21 +189,127 @@ class SiteBrowse(
     fun isFavorite(p: SitePost) = favorites.any { it.key == p.key }
 
     fun toggleFavorite(p: SitePost) {
+        // EMOE 不要收藏（进度够用），入口已摘；这里兜底不让收藏映射到云端 marked
+        if (site.key == "emoe") return
         if (!favorites.removeAll { it.key == p.key }) favorites.add(0, p)
         saveShelf("favorites", favorites)
     }
 
+    fun progressOf(p: SitePost): String? = marked.firstOrNull { it.key == p.key }?.progress
+
+    /**
+     * 设/清进度（null 清除）；想听就是 progress=marked，与 ASMRONE 一致。
+     * EMOE 登录后先乐观更新本地架（收藏架同步为 marked 子集）再推云端，
+     * 推送失败回滚本地并给出提示，不留假状态。
+     */
+    fun setProgress(p: SitePost, progress: String?) {
+        val prevMarked = marked.toList()
+        marked.removeAll { it.key == p.key }
+        if (progress != null) marked.add(0, p.copy(progress = progress))
+        saveShelf("marked", marked)
+        if (cloud?.loggedIn == true) {
+            val account = cloud ?: return
+            scope.launch {
+                try {
+                    account.pushProgress(p, progress)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    marked.clear(); marked.addAll(prevMarked)
+                    saveShelf("marked", marked)
+                    if (shelf == "marked") rootList.updateLocal(markedShown())
+                    syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                }
+            }
+        }
+        if (shelf == "marked") rootList.updateLocal(markedShown())
+    }
+
+    /** EMOE 登录后播放上报云端历史（失败静默，不打扰播放）；本地历史在 open 时已记。 */
+    fun reportPlayed(p: SitePost, titles: List<String>, index: Int, seconds: Int) {
+        val account = cloud ?: return
+        if (!account.loggedIn) return
+        scope.launch { runCatching { account.pushHistory(p, titles, index, seconds) } }
+    }
+
     fun clearHistory() {
+        // 云端历史无删除接口：清掉的记进隐藏集，合并时不再灌回来（云端本身不动）
+        if (cloud != null && history.isNotEmpty()) {
+            val hidden = historyHidden().toMutableSet()
+            hidden += history.map { it.key }
+            store.emoeHistoryHidden = hidden.joinToString(",")
+        }
         history.clear()
         saveShelf("history", history)
         if (shelf == "history") rootList.updateLocal(emptyList())
+    }
+
+    private fun historyHidden(): Set<String> =
+        store.emoeHistoryHidden.split(',').filter { it.isNotBlank() }.toSet()
+
+    /**
+     * 与云端合并（登录后、启动已登录、进收藏/进度/历史架时，60 秒内不重复）。
+     * 策略：云端为准；本地独有的标记/收藏推上云端（收藏按 marked），
+     * 同一部档位冲突时云端胜出；历史云端在前、本地独有接在后面，
+     * 被用户清掉的云端历史不回来。合并结果落 Room，退出登录后保留这份快照继续本地用；
+     * 未登录期间删掉的标记下次登录会被云端带回来（无墓碑，云端为准）。
+     */
+    suspend fun syncCloud(force: Boolean = false) {
+        val account = cloud ?: return
+        if (!account.loggedIn || syncing) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSyncAt < 60_000) return
+        syncing = true
+        try {
+            // 等本地架先从 Room 载入，免得把本地独有条目当不存在覆盖掉
+            var waited = 0
+            while (shelvesLoaded < 3 && waited < 5_000) {
+                kotlinx.coroutines.delay(50)
+                waited += 50
+            }
+            if (!account.verify()) return
+            val cloudMarked = account.fetchMarked()
+            val cloudKeys = cloudMarked.map { it.key }.toSet()
+            val localMarked = marked.toList()
+            val pushed = mutableListOf<SitePost>()
+            for (post in localMarked) {
+                if (post.key in cloudKeys) continue
+                val progress = post.progress ?: "marked"
+                account.pushProgress(post, progress)
+                pushed += post.copy(progress = progress)
+            }
+            val mergedMarked = (cloudMarked + pushed).distinctBy { it.key }
+            val hidden = historyHidden()
+            val cloudHistory = account.fetchHistory().filter { it.key !in hidden }
+            val cloudHistoryKeys = cloudHistory.map { it.key }.toSet()
+            val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
+                .distinctBy { it.key }.take(100)
+            marked.clear(); marked.addAll(mergedMarked)
+            favorites.clear()
+            history.clear(); history.addAll(mergedHistory)
+            saveShelf("marked", marked)
+            saveShelf("favorites", favorites)
+            saveShelf("history", history)
+            when (shelf) {
+                "marked" -> rootList.updateLocal(markedShown())
+                "history" -> rootList.updateLocal(history)
+            }
+            lastSyncAt = System.currentTimeMillis()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+        } finally {
+            syncing = false
+        }
     }
 
     /** 看收藏或历史小分区：页内切换，列表来自本地，不请求网站、不产生导航历史。 */
     fun showShelf(name: String) {
         post = null
         shelf = name
-        rootList.showLocal(if (name == "favorites") favorites else history)
+        rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> markedShown(); else -> history })
+        if (cloud?.loggedIn == true) scope.launch { syncCloud() }
     }
 
     /** 最近打开的作品（验证重试等用）；详情页渲染读 [details] 里自己那份。 */
@@ -218,6 +379,9 @@ class SiteBrowse(
     fun more() = rootList.more()
 
     fun open(p: SitePost) {
+        if (cloud != null && p.key in historyHidden()) {
+            store.emoeHistoryHidden = (historyHidden() - p.key).joinToString(",")
+        }
         history.removeAll { it.key == p.key }
         history.add(0, p)
         if (history.size > 100) history.removeRange(100, history.size)
@@ -310,6 +474,18 @@ class SiteListState(
     /** 当前选中的页签（Pager 当前页同步过来）；各页数据不依赖它。 */
     var tab by mutableStateOf(site.tabs.first())
         private set
+    /** 筛选行选中项（EMOE 来源筛选）；没有筛选行的站点为 null。 */
+    var filter by mutableStateOf(site.filters.firstOrNull())
+        private set
+    /** 年龄分级筛选选中项（EMOE）；没有分级筛选的站点为 null。 */
+    var ageFilter by mutableStateOf(site.ageFilters.firstOrNull())
+        private set
+    /** 只看有字幕（EMOE 页签行开关，不区分 AI/本地）。 */
+    var subtitleOnly by mutableStateOf(false)
+        private set
+
+    /** 搜索目的地创建时快照根部开关（不触发加载，show 时按此取数）。 */
+    internal fun initSubtitleOnly(on: Boolean) { subtitleOnly = on }
 
     /** 非空表示被 Cloudflare 拦住，需要在可见的浏览器里通过验证；值是要打开的地址。验证是站点级的，不按页分。 */
     var challenge by mutableStateOf<String?>(null)
@@ -373,6 +549,33 @@ class SiteListState(
         ensure(tab)
     }
 
+    /** 换筛选：各页作废重取（与换查询同理）。 */
+    fun selectFilter(target: SiteTab) {
+        if (target == filter) return
+        filter = target
+        pages.values.forEach { it.job?.cancel(); it.generation++ }
+        pages.clear()
+        if (!localMode) ensure(tab)
+    }
+
+    /** 换年龄分级筛选：同换筛选，各页作废重取。 */
+    fun selectAgeFilter(target: SiteTab) {
+        if (target == ageFilter) return
+        ageFilter = target
+        pages.values.forEach { it.job?.cancel(); it.generation++ }
+        pages.clear()
+        if (!localMode) ensure(tab)
+    }
+
+    /** 换字幕开关：同换筛选，各页作废重取；[ensureNow] 为假时等回到该列表 show 时再取。 */
+    fun setSubtitleOnly(on: Boolean, ensureNow: Boolean = true) {
+        if (on == subtitleOnly) return
+        subtitleOnly = on
+        pages.values.forEach { it.job?.cancel(); it.generation++ }
+        pages.clear()
+        if (ensureNow && !localMode) ensure(tab)
+    }
+
     /** Pager 滑到/点到某页：记下选中页签并按需加载该页（已加载的不重发）。 */
     fun selectTab(tab: SiteTab) {
         this.tab = tab
@@ -426,7 +629,7 @@ class SiteListState(
                 // 刷新成功才替换，失败保留缓存列表并给出错误/重试。
                 if (!force && pageState.page == 0 && pageState.items.isEmpty() && cache != null) {
                     val cached = runCatching {
-                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key))
+                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "") + (if (subtitleOnly) "|sub" else "")))
                     }.getOrNull()
                     if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                     if (cached != null) {
@@ -440,7 +643,7 @@ class SiteListState(
                 }
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
                 var number = if (replace) 1 else pageState.page + 1
-                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
+                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter, subtitleOnly) }
                 var fresh = emptyList<SitePost>()
                 var skipped = 0
                 while (true) {
@@ -453,7 +656,7 @@ class SiteListState(
                     if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
                     skipped++
                     number++
-                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
+                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter, subtitleOnly) }
                 }
                 if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                 if (replace) pageState.items.clear()
@@ -464,7 +667,7 @@ class SiteListState(
                 if (cache != null) {
                     runCatching {
                         cache.save(
-                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key),
+                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "") + (if (subtitleOnly) "|sub" else "")),
                             site.key, query, pageState.tab.key,
                             pageState.items.toList(), pageState.page, pageState.hasNext,
                         )
@@ -494,3 +697,6 @@ data class SiteWorkDetail(
     val detail: SiteDetail? = null,
     val error: String? = null,
 )
+
+/** 根部原地搜索列表的 id（与 SiteScreen 的 LOCAL_SEARCH_ID 同值）。 */
+internal const val LOCAL_SEARCH_LIST_ID = -1L

@@ -94,7 +94,12 @@ import com.nlhaiuy.asplayer.OnlineViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlineKinds
+import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.WorkCode
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.platform.LocalUriHandler
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import kotlinx.coroutines.launch
@@ -133,6 +138,9 @@ fun LibraryScreen(
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var sortMenu by remember { mutableStateOf(false) }
+    var markedFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var favSheet by remember { mutableStateOf(false) }
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
     // 根部搜索照 Sona 原地展开：页内状态，不压栈；下钻目的地（系列/标签跳转）仍自带搜索词
     var localSearch by rememberSaveable { mutableStateOf(false) }
     val searching = searchQuery != null || localSearch
@@ -141,9 +149,13 @@ fun LibraryScreen(
     // 快捷卡片小分区：发现 / 收藏 / 历史（与在线/站点分区命名一致）（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
-    val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
+    val works = remember(allWorks, shelf, state.localFavorites, state.playedAt, state.localProgress, markedFilter) {
         when (shelf) {
             "favorites" -> allWorks.filter { it.key in state.localFavorites }
+            "marked" -> allWorks.filter {
+                val progress = state.localProgress[it.key]
+                progress != null && (markedFilter == null || progress == markedFilter)
+            }
             "history" -> allWorks.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }
             else -> allWorks
         }
@@ -202,15 +214,53 @@ fun LibraryScreen(
             }
         },
         busy = (state.scanning && !pulled) || state.fetching,
-        searchField = { SearchField(query, focus = query.isEmpty()) { query = it } },
+        searchField = {
+            SearchField(
+                query, focus = query.isEmpty(),
+                trailing = {
+                    IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") }
+                },
+            ) { query = it }
+        },
+        searchArea = {
+            if (searching && query.isNotBlank()) {
+                val suggestions = onlineState.favorites
+                    .filter { it.name.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
+                    .distinctBy { it.kind + it.name }.take(8)
+                if (suggestions.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(suggestions, key = { it.kind + ":" + it.name }, contentType = { "suggest" }) { fav ->
+                            Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
+                                query = fav.name
+                            }
+                        }
+                    }
+                }
+            }
+        },
         tiles = listOf(
             PartitionTile({ discoverTile("发现", it) }) { library.setShelf("all") },
+            PartitionTile({ progressTile(it) }) { library.setShelf("marked") },
             PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
         tabs = {
             // 与其他分区统一：全部显示视图页签，收藏不显示，历史只显示清除历史
             when (shelf) {
+                "marked" -> SonaTabStrip {
+                    item(key = "marked-all", contentType = "tab") {
+                        SonaTab("全部 ${state.localProgress.size}", markedFilter == null) { markedFilter = null }
+                    }
+                    PROGRESS.forEach { (key, label) ->
+                        item(key = "marked-$key", contentType = "tab") {
+                            val count = state.localProgress.values.count { it == key }
+                            SonaTab("$label $count", markedFilter == key) { markedFilter = key }
+                        }
+                    }
+                }
                 "favorites" -> Unit
                 "history" -> SonaTabStrip {
                     item(key = "clear-history", contentType = "tab") { SonaTab("清除历史", false) { library.clearHistory() } }
@@ -265,10 +315,13 @@ fun LibraryScreen(
                                 workLastTracks = state.workLastTracks,
                                 playingUri = playbackState.playerState.track?.uri,
                                 playing = playbackState.playerState.playing,
+                                localFavorites = state.localFavorites,
+                                localProgress = state.localProgress,
                                 empty = {
                                     when {
                                         works.isNotEmpty() -> Hint("没有匹配的作品")
                                         shelf == "favorites" -> EmptyContent("还没有收藏，在作品页点爱心就会出现在这里")
+                                        shelf == "marked" -> EmptyContent("还没有标记进度，在作品页点想听或进度就会出现在这里")
                                         shelf == "history" -> EmptyContent("还没有播放过的作品")
                                         else -> EmptyContent(
                                             if (state.scanning) "正在扫描…"
@@ -314,13 +367,18 @@ fun LibraryScreen(
             }
         }
     }
+    if (favSheet) FavoritesSheet(
+        online, navigator, "",
+        onDismiss = { favSheet = false },
+        onPick = { query = it },
+    )
 }
 
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
@@ -349,7 +407,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
             },
         singleLine = true,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit?.invoke(); keyboard?.hide() }),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
@@ -457,6 +515,8 @@ private fun WorkGrid(
     workLastTracks: Map<String, String> = emptyMap(),
     playingUri: String? = null,
     playing: Boolean = false,
+    localFavorites: Set<String> = emptySet(),
+    localProgress: Map<String, String> = emptyMap(),
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     onGrid: (LazyGridState?) -> Unit = {},
 ) {
@@ -579,18 +639,53 @@ private fun WorkGrid(
         },
         empty = empty,
     ) { item ->
-        WorkCard(
-            WorkCardModel(
-                coverKey = localCoverKey(item.key),
-                cover = item.cover,
-                title = item.title,
-                subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
-                trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                code = item.code,
-                onClick = { library.openWork(item.key); navigator.openWork(item.key) },
-            ),
-            Modifier.animateItem(),
-        )
+        // 卡片长按菜单与站点分区统一：收藏/想听/全站搜索/浏览器/DLsite
+        var cardMenu by remember(item.key) { mutableStateOf(false) }
+        val uriHandler = LocalUriHandler.current
+        Box {
+            WorkCard(
+                WorkCardModel(
+                    coverKey = localCoverKey(item.key),
+                    cover = item.cover,
+                    title = item.title,
+                    subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
+                    trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                    code = item.code,
+                    onLongClick = { cardMenu = true },
+                    onClick = { library.openWork(item.key); navigator.openWork(item.key) },
+                ),
+                Modifier.animateItem(),
+            )
+            DropdownMenu(cardMenu, { cardMenu = false }) {
+                val fav = item.key in localFavorites
+                DropdownMenuItem(
+                    { Text(if (fav) "取消收藏" else "收藏") },
+                    { cardMenu = false; library.toggleLocalFavorite(item.key) },
+                )
+                val prog = localProgress[item.key]
+                DropdownMenuItem(
+                    { Text(if (prog == "marked") "取消想听" else "想听") },
+                    {
+                        cardMenu = false
+                        library.setLocalProgress(item.key, if (prog == "marked") null else "marked")
+                    },
+                )
+                item.code?.let { code ->
+                    DropdownMenuItem(
+                        { Text("全站搜索") },
+                        { cardMenu = false; navigator.pushAllSitesSearch(code) },
+                    )
+                    DropdownMenuItem(
+                        { Text("在 ${PartitionNames.ASMR} 打开") },
+                        { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
+                    )
+                    DropdownMenuItem(
+                        { Text("在 DLsite 打开") },
+                        { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                    )
+                }
+            }
+        }
     }
 }
 

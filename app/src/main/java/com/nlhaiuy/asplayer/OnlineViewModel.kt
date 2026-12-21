@@ -24,6 +24,7 @@ import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.data.AccountRepository
+import com.nlhaiuy.asplayer.data.EmoeAccountRepository
 import com.nlhaiuy.asplayer.data.AppContainer
 import com.nlhaiuy.asplayer.data.FavoritesRepository
 import com.nlhaiuy.asplayer.data.LibraryRepository
@@ -60,6 +61,8 @@ data class OnlineUiState(
     /** 在线页的站点：asmr（ASMRONE）或 jp、a18。 */
     val site: String = "asmr",
     val account: String? = null,
+    /** EMOE 账号用户名（与 ASMRONE 账号分开）；null 表示未登录 EMOE。 */
+    val emoeAccount: String? = null,
     val favorites: List<Favorite> = emptyList(),
     val seriesFavorites: Map<String, String> = emptyMap(),
     val tileCovers: Map<String, Long> = emptyMap(),
@@ -92,6 +95,8 @@ data class OnlineUiState(
     val progressCounts: Map<String, Int> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
+    /** 站点详情按 RJ 号取的 DLsite 资料（系列栏用）：code → 资料，null 表示查过没有。 */
+    val siteInfos: Map<String, WorkInfo?> = emptyMap(),
     /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
     val seriesLoading: Set<String> = emptySet(),
     /** 系列里的一部三站都确定没有：弹窗提示，可跳转 DLsite 作品页。 */
@@ -176,6 +181,7 @@ class OnlineSearchStates {
 class OnlineViewModel(
     private val onlineRepo: OnlineRepository,
     private val accountRepo: AccountRepository,
+    private val emoeAccountRepo: EmoeAccountRepository,
     private val favoritesRepo: FavoritesRepository,
     private val settingsRepo: SettingsRepository,
     private val playbackRepo: PlaybackRepository,
@@ -188,6 +194,7 @@ class OnlineViewModel(
             online = onlineRepo.onlineMode,
             site = onlineRepo.onlineSite,
             account = accountRepo.current,
+            emoeAccount = emoeAccountRepo.current,
             favorites = favoritesRepo.favorites.value,
             seriesFavorites = favoritesRepo.seriesFavorites.value,
             tileCovers = onlineRepo.tileCovers.value,
@@ -248,6 +255,7 @@ class OnlineViewModel(
     init {
         viewModelScope.launch { settingsRepo.settings.collect { s -> update { it.copy(settings = s) } } }
         viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
+        viewModelScope.launch { emoeAccountRepo.account.collect { a -> update { it.copy(emoeAccount = a) } } }
         viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
         viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
@@ -298,7 +306,7 @@ class OnlineViewModel(
     fun switchToPreviousWebsite(): String = switchWebsite(-1)
 
     private fun switchWebsite(step: Int): String {
-        val sites = listOf("asmr", "jp", "a18", "jasmr")
+        val sites = listOf("asmr", "jp", "a18", "jasmr", "emoe")
         val next = if (!state.online) state.site
             else sites[(sites.indexOf(state.site) + step).mod(sites.size)]
         switchEnter = true
@@ -770,6 +778,23 @@ class OnlineViewModel(
         update { it.copy(onlineDetails = it.onlineDetails - id) }
     }
 
+    private val siteInfoLoading = HashSet<String>()
+
+    /** 站点详情补 DLsite 资料（系列栏与本地/ASMRONE 统一）：按 RJ 号取，查过（含没有）不重复取。 */
+    fun loadSiteInfo(code: String) {
+        if (code in state.siteInfos || code in siteInfoLoading) return
+        siteInfoLoading += code
+        viewModelScope.launch {
+            val info = runCatching {
+                withContext(Dispatchers.IO) {
+                    onlineRepo.workInfo(code, library.localeOf(code, state.settings.infoLocale))
+                }
+            }.getOrNull()
+            siteInfoLoading -= code
+            update { it.copy(siteInfos = it.siteInfos + (code to info)) }
+        }
+    }
+
     /** DLsite 系列作品列表，详情页的“系列”一栏用。 */
     fun loadSeries(titleId: String, code: String) {
         // 已有结果（含空结果）或正在加载就不再取：从系列作品返回时直接命中，不重载。
@@ -859,9 +884,12 @@ class OnlineViewModel(
         playbackRepo.playOnline(work, group, index)
 
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false) {
-        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese)) {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0) {
+        if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese, startIndex)) {
             setMessage("这部作品没有可播放的音频")
+        } else {
+            // EMOE 登录后把这次播放上报云端历史（其他站点 browse 无 cloud，内部直接返回）
+            browse(siteKey)?.reportPlayed(post, detail.streams.map { it.label }, startIndex, startSeconds)
         }
     }
 
@@ -1002,6 +1030,17 @@ class OnlineViewModel(
         if (state.onlineSource != "discover") onlineShow("discover")
     }
 
+    /** EMOE 登录：成功后立刻拉云端与本地架合并。返回错误提示，成功时为 null。 */
+    suspend fun emoeLogin(name: String, password: String): String? {
+        val error = emoeAccountRepo.login(name, password)
+        if (error != null) return error
+        viewModelScope.launch { onlineRepo.browse("emoe")?.syncCloud(force = true) }
+        return null
+    }
+
+    /** EMOE 退出：只清令牌，本地架保留最后同步的快照继续用。 */
+    fun emoeLogout() = emoeAccountRepo.logout()
+
     /** 设置接口地址（空串=恢复默认），返回实际生效的地址，供输入框立刻回显。 */
     fun setOnlineHost(address: String): String {
         accountRepo.setHost(address)
@@ -1017,6 +1056,7 @@ class OnlineViewModel(
                 OnlineViewModel(
                     container.online,
                     container.account,
+                    container.emoeAccount,
                     container.favorites,
                     container.settings,
                     container.playback,

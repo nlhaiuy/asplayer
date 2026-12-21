@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.session.MediaController
 import com.nlhaiuy.asplayer.PlaybackController
 import com.nlhaiuy.asplayer.PlaybackUiState
@@ -100,6 +101,13 @@ class PlaybackRepository(
         return MediaItem.Builder()
             .setMediaId(track.mediaId)
             .setUri(track.uri)
+            // EMOE 的 HLS 端点 /api/online/hls/{id}/{序号} 没有 .m3u8 后缀，
+            // 不显式给 mime 会被当普通文件解析而播不了（ASMR18 来源）
+            .apply {
+                if (track.uri.contains(".m3u8") || track.uri.contains("/api/online/hls/")) {
+                    setMimeType(MimeTypes.APPLICATION_M3U8)
+                }
+            }
             .apply {
                 if (track.clipStartMs >= 0) {
                     setClippingConfiguration(
@@ -220,7 +228,7 @@ class PlaybackRepository(
      * 同一地址按 Media3 ClippingConfiguration 裁剪起止，下一首/上一首即下一章/上一章；
      * [startSeconds] 落在哪章就从哪章开头播。没有可播放音频返回 false。
      */
-    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false): Boolean {
+    fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0): Boolean {
         if (detail.streams.isEmpty()) return false
         val folder = detail.code ?: post.key
         detail.streams.forEach { library.registerSiteTrack(it.url, detail.cover, siteKey, post) }
@@ -238,6 +246,8 @@ class PlaybackRepository(
                     trackNo = i + 1,
                     clipStartMs = chapter.startSeconds * 1000L,
                     clipEndMs = chapters.getOrNull(i + 1)?.let { it.startSeconds * 1000L } ?: -1,
+                    subtitleUri = stream.subtitleUrl,
+                    subtitleName = stream.subtitleName,
                 )
             }
             library.register(tracks)
@@ -255,10 +265,12 @@ class PlaybackRepository(
                 artist = detail.artist,
                 album = detail.title,
                 trackNo = i + 1,
+                subtitleUri = stream.subtitleUrl,
+                subtitleName = stream.subtitleName,
             )
         }
         library.register(tracks)
-        play(tracks, 0)
+        play(tracks, startIndex.coerceIn(0, tracks.lastIndex))
         if (startSeconds > 0) seekTo(startSeconds * 1000L)
         return true
     }

@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -231,7 +232,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
 }
 
 /** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
-private fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
+internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
     "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
 )
@@ -524,13 +525,20 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         if (mode.searchId != null) updateSearch { s -> s.copy(filters = next) }
         else online.onlineFilter(filters = next)
     }) { filterSheet = false }
-    if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }
+    if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "", onDismiss = { favSheet = false })
     if (createListSheet) CreatePlaylistSheet(online) { createListSheet = false }
 }
 
 /** 我的标签收藏：按社团、声优、标签分类，点一下按它搜索，长按取消收藏或屏蔽。 */
 @Composable
-private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQuery: String, onDismiss: () -> Unit) {
+internal fun FavoritesSheet(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    baseQuery: String,
+    onDismiss: () -> Unit,
+    /** 点中一项的搜索动作；默认去 ASMRONE 搜索，站点/本地分区传入本分区搜索。 */
+    onPick: ((String) -> Unit)? = null,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
     Sheet("我的标签收藏", onDismiss) {
         val named = state.favorites.filter { it.name.isNotBlank() }
@@ -555,7 +563,8 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
                 state.seriesFavorites.entries.toList().forEach { (id, name) ->
                     Pill(name, kindContainer("series"), actions = listOf(favoriteActionLabel(true) to { online.toggleSeriesFavorite(id, name) })) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
+                        if (onPick != null) onPick(name)
+                        else navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
                     }
                 }
             }
@@ -577,7 +586,8 @@ private fun FavoritesSheet(online: OnlineViewModel, navigator: Navigator, baseQu
                         actions = online.pillActions(kind, fav.name, fav.id),
                     ) {
                         onDismiss()
-                        navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name), baseQuery))
+                        if (onPick != null) onPick(fav.name)
+                        else navigator.pushOnlineSearch(online.onlineSearchQuery(SearchSyntax.token(kind, fav.name), baseQuery))
                     }
                 }
             }
@@ -761,20 +771,58 @@ private fun WorkGrid(
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { work ->
-        WorkCard(
-            WorkCardModel(
-                coverKey = onlineCoverKey(work.id),
-                cover = online.cover(work.id),
-                title = work.title,
-                subtitle = work.circle.orEmpty(),
-                trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
-                ageTag = work.ageLabel,
-                hasSubtitle = work.hasSubtitle,
-                code = work.code,
-                onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
-            ),
-            Modifier.animateItem(),
-        )
+        // 卡片长按菜单与站点分区统一：想听/全站搜索/浏览器/DLsite
+        var cardMenu by remember(work.id) { mutableStateOf(false) }
+        var account by remember(work.id) { mutableStateOf(false) }
+        val uriHandler = LocalUriHandler.current
+        // 列表条目的 progress 不随标记即时刷新，长按改过后本地记一份覆盖显示
+        var progressOverride by remember(work.id) { mutableStateOf<String?>(null) }
+        var overridden by remember(work.id) { mutableStateOf(false) }
+        val progress = if (overridden) progressOverride else work.progress
+        Box {
+            WorkCard(
+                WorkCardModel(
+                    coverKey = onlineCoverKey(work.id),
+                    cover = online.cover(work.id),
+                    title = work.title,
+                    subtitle = work.circle.orEmpty(),
+                    trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
+                    ageTag = work.ageLabel,
+                    hasSubtitle = work.hasSubtitle,
+                    code = work.code,
+                    onLongClick = { cardMenu = true },
+                    onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
+                ),
+                Modifier.animateItem(),
+            )
+            DropdownMenu(cardMenu, { cardMenu = false }) {
+                DropdownMenuItem(
+                    { Text(if (progress == "marked") "取消想听" else "想听") },
+                    {
+                        cardMenu = false
+                        if (state.account == null) account = true else {
+                            val next = if (progress == "marked") null else "marked"
+                            progressOverride = next
+                            overridden = true
+                            online.setProgress(work, next)
+                        }
+                    },
+                )
+                DropdownMenuItem(
+                    { Text("全站搜索") },
+                    { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
+                )
+                DropdownMenuItem(
+                    { Text("在 ${PartitionNames.ASMR} 打开") },
+                    { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                )
+                DropdownMenuItem(
+                    { Text("在 DLsite 打开") },
+                    { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                )
+            }
+        }
+        if (account) AccountSheet(online, "asmr") { account = false }
     }
 }
 
@@ -836,6 +884,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     DropdownMenuItem(
                         { Text("在 DLsite 打开") },
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                    )
+                    DropdownMenuItem(
+                        { Text("全站搜索") },
+                        { menu = false; navigator.pushAllSitesSearch(work.code) },
                     )
                 }
             }
@@ -911,6 +963,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 number = index + 1,
                                 onLongClick = { offset -> menuOffset = offset; menu = true },
                             ) { online.playOnline(work, group, index) }
+                            var trackInfo by remember(track.uri) { mutableStateOf(false) }
                             DropdownMenu(
                                 menu, { menu = false },
                                 offset = with(density) {
@@ -918,7 +971,13 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 },
                             ) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
+                                DropdownMenuItem(
+                                    { Text("歌曲信息") },
+                                    { trackInfo = true; menu = false },
+                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                )
                             }
+                            if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }
                     }
                     }
@@ -989,6 +1048,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                     "jp" -> Japanese.BASE
                     "a18" -> Asmr18.BASE
                     "jasmr" -> "https://www.jasmr.net"
+                    "emoe" -> "https://asmr.emoe.top"
                     else -> ASMR_SITE.removeSuffix("work/")
                 }
                 IconButton({ runCatching { uriHandler.openUri(webUrl) } }, IconButtonDefaults.shapes()) {
@@ -1071,6 +1131,107 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
     }
 }
 
+
+/**
+ * EMOE 账号面板（只在 EMOE 分区打开）：样式照 ASMRONE 账号面板。
+ * 无自助注册，账号由站长创建；登录后收藏/进度/历史与云端同步。
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val uriHandler = LocalUriHandler.current
+    val canLogin = !busy && name.isNotBlank() && password.isNotEmpty()
+
+    fun login() {
+        if (!canLogin) return
+        keyboard?.hide()
+        focus.clearFocus()
+        busy = true
+        error = null
+        scope.launch {
+            error = online.emoeLogin(name, password)
+            busy = false
+            if (error == null) onDismiss()
+        }
+    }
+
+    Sheet(
+        if (state.emoeAccount == null) "登录 ${PartitionNames.EMOE}" else "账号",
+        onDismiss,
+        skipPartiallyExpanded = true,
+        headerActions = {
+            IconButton(
+                { runCatching { uriHandler.openUri("https://asmr.emoe.top") } },
+                IconButtonDefaults.shapes(),
+            ) {
+                Icon(Icons.Outlined.Public, "在浏览器打开 ${PartitionNames.EMOE} 网页")
+            }
+        },
+    ) {
+        val user = state.emoeAccount
+        if (user != null) {
+            Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                "收藏、进度与历史已与云端同步；收藏就是想听标记。退出后本地保留最后同步的内容。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            OutlinedButton({ online.emoeLogout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
+        } else {
+            Text(
+                "登录后收藏、进度与历史与云端同步；不登录也能浏览和收听，收藏与进度只存在本机。账号由站长创建，站内没有自助注册。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            OutlinedTextField(
+                name, { name = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
+                enabled = !busy,
+                label = { Text("用户名") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                password, { password = it },
+                Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
+                enabled = !busy,
+                label = { Text("密码") }, singleLine = true,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            if (showPassword) "隐藏密码" else "显示密码",
+                        )
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { login() }),
+            )
+            error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(
+                { login() }, ButtonDefaults.shapes(),
+                Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
+                enabled = canLogin) { Text(if (busy) "登录中…" else "登录") }
+        }
+    }
+}
 
 /** 收藏、收听标记、加入播放列表；未登录时给出登录入口。 */
 @Composable

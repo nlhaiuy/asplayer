@@ -1,0 +1,101 @@
+package com.nlhaiuy.asplayer.data
+
+import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.SitePost
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * EMOE 账号的单一数据源：登录状态、令牌存取、云端标记/历史的拉取与推送。
+ * 架子（收藏/进度/历史）的合并与落盘在 [SiteBrowse]，这里只管账号与接口。
+ *
+ * 语义与 ASMRONE 对齐：收藏 = 云端标记 marked（想听），进度五档同 PROGRESS；
+ * EMOE 没有 ASMRONE 的系统播放列表，收藏与想听是同一状态，界面两处同步显示。
+ */
+class EmoeAccountRepository(
+    private val store: Store,
+    private val client: EmoeClient,
+) {
+    private val _account = MutableStateFlow(store.emoeUser)
+    val account: StateFlow<String?> = _account.asStateFlow()
+
+    val current: String? get() = _account.value
+    val loggedIn: Boolean get() = _account.value != null && client.token != null
+
+    init {
+        client.token = store.emoeToken
+        if (client.token == null) _account.value = null
+    }
+
+    /** 返回错误提示，成功时为 null。账号由站长创建，无自助注册。 */
+    suspend fun login(name: String, password: String): String? = try {
+        val result = client.login(name.trim(), password)
+        client.token = result.token
+        store.emoeToken = result.token
+        store.emoeUser = result.name
+        _account.value = result.name
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: "登录失败"
+    }
+
+    fun logout() {
+        client.token = null
+        store.emoeToken = null
+        store.emoeUser = null
+        _account.value = null
+    }
+
+    /** 启动/同步前验令牌：游客或失效就清掉本地登录态，返回是否仍登录。 */
+    suspend fun verify(): Boolean {
+        if (!loggedIn) return false
+        val name = client.me()
+        if (name == null) {
+            logout()
+            return false
+        }
+        if (name != _account.value) {
+            store.emoeUser = name
+            _account.value = name
+        }
+        return true
+    }
+
+    /**
+     * 云端全部收听标记：五档逐档拉完（每档最多 20 页，防异常分页无限拉），
+     * 按档位顺序合并去重。收藏架就是其中 progress=marked 的子集。
+     */
+    suspend fun fetchMarked(): List<SitePost> {
+        val all = mutableListOf<SitePost>()
+        for ((progress, _) in PROGRESS) {
+            var page = 1
+            while (page <= 20) {
+                val result = client.reviews(progress, page)
+                all += result.items
+                if (!result.hasNext || result.items.isEmpty()) break
+                page++
+            }
+        }
+        return all.distinctBy { it.key }
+    }
+
+    suspend fun fetchHistory(): List<SitePost> = client.history()
+
+    /** 播放上报云端历史；未登录直接返回，失败由调用方吞掉不打扰播放。 */
+    suspend fun pushHistory(post: SitePost, titles: List<String>, index: Int, seconds: Int) {
+        if (!loggedIn) return
+        val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
+        client.reportHistory(id, titles, index, seconds)
+    }
+
+    /** 推送一部的标记变更（null 清除）；未登录直接返回。 */
+    suspend fun pushProgress(post: SitePost, progress: String?) {
+        val user = current ?: return
+        val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
+        client.setProgress(user, id, progress)
+    }
+}

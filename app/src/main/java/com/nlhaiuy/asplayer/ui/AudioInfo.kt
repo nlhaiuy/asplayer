@@ -167,7 +167,7 @@ private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0,
 }
 
 @Composable
-private fun TagSection(library: LibraryViewModel, track: Track) {
+private fun TagSection(library: LibraryViewModel?, track: Track, code: String? = null) {
     Section("歌曲标签") {
         InfoRow("标题", track.title)
         InfoRow("艺术家", track.artist)
@@ -178,7 +178,7 @@ private fun TagSection(library: LibraryViewModel, track: Track) {
         InfoRow("年份", track.year)
         InfoRow("流派", track.genre)
         InfoRow("作曲", track.composer)
-        InfoRow("RJ 号", library.workOf(track.uri)?.code)
+        InfoRow("RJ 号", code ?: library?.workOf(track.uri)?.code)
     }
 }
 
@@ -193,6 +193,19 @@ internal fun TrackInfoSheet(library: LibraryViewModel, track: Track, onDismiss: 
             Column {
                 TagSection(library, track)
                 FileSection(track, header)
+            }
+        }
+    }
+}
+
+/** 在线/站点曲目的歌曲信息：没有本地文件头，只显示曲目自带标签与文件字段。 */
+@Composable
+internal fun TrackInfoSheet(track: Track, code: String?, onDismiss: () -> Unit) {
+    Sheet("歌曲信息", onDismiss) {
+        SelectionContainer {
+            Column {
+                TagSection(null, track, code)
+                FileSection(track, null)
             }
         }
     }

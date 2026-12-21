@@ -75,6 +75,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.PROGRESS
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Headphones
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
@@ -121,6 +126,36 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 "收藏",
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
+            // 想听/进度与站点、ASMRONE 详情统一，本地存档
+            val prog = libraryState.localProgress[entry.key]
+            val want = prog == "marked"
+            ActionPill(
+                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
+                "想听",
+                want,
+            ) { library.setLocalProgress(entry.key, if (want) null else "marked") }
+            var progMenu by remember(entry.key) { mutableStateOf(false) }
+            Box {
+                ActionPill(
+                    if (prog != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
+                    if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
+                    prog != null,
+                ) { progMenu = true }
+                DropdownMenu(progMenu, { progMenu = false }) {
+                    PROGRESS.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            { Text(label) },
+                            { progMenu = false; library.setLocalProgress(entry.key, key) },
+                            leadingIcon = { SelectedCheck(prog == key) },
+                        )
+                    }
+                    if (prog != null) DropdownMenuItem(
+                        { Text("清除进度") },
+                        { progMenu = false; library.setLocalProgress(entry.key, null) },
+                        leadingIcon = { SelectedCheck(false) },
+                    )
+                }
+            }
         },
         moreAction = {
             Box {
@@ -135,6 +170,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                             { Text("在 DLsite 打开") },
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         )
+                        DropdownMenuItem(
+                            { Text("全站搜索") },
+                            { menu = false; navigator.pushAllSitesSearch(code) },
+                        )
                     }
                     DropdownMenuItem({ Text("更换封面") }, { menu = false; pickingCover = true })
                     if (entry.customCover) {
@@ -145,8 +184,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             }
         },
         people = buildList {
-            entry.circle?.let { c -> add(DetailChip(c, "circle", actions = favAction(online, "circle", c)) { search(c) }) }
-            entry.voices.forEach { v -> add(DetailChip(v, "va", actions = favAction(online, "va", v)) { search(v) }) }
+            entry.circle?.let { c -> add(DetailChip(c, "circle", actions = online.pillActions("circle", c)) { search(c) }) }
+            entry.voices.forEach { v -> add(DetailChip(v, "va", actions = online.pillActions("va", v)) { search(v) }) }
             info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
                 add(DetailChip("系列 $s", "series", actions = seriesActions(online, onlineState, info, navigator) { runCatching { uriHandler.openUri(it) } }) { search(s) })
             }
@@ -177,7 +216,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
             }
         },
-        tags = info?.tags.orEmpty().map { tag -> DetailChip(tag) { search(tag) } },
+        tags = info?.tags.orEmpty().map { tag -> DetailChip(tag, actions = online.pillActions("tag", tag)) { search(tag) } },
         illust = info?.illust?.takeIf { it.isNotEmpty() }?.let { DetailIllust(it, ::search) },
         onRefresh = if (onlineInfo) ({ library.refreshInfo(entry) }) else null,
         refreshing = libraryState.fetching,
@@ -251,9 +290,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     image?.let { start -> ImageViewer(entry.work.images.map { it.uri }, start) { image = null } }
     document?.let { extra -> DocumentViewer(extra, { document = null }) { library.readText(extra.uri) } }
 }
-
-private fun favAction(online: OnlineViewModel, kind: String, name: String): List<Pair<String, () -> Unit>> =
-    listOf(favoriteActionLabel(online.isFavorite(kind, name)) to { online.toggleFavorite(kind, name) })
 
 /**
  * “台本与说明”一节：本地与 ASMRONE 在线详情共用，默认折叠，展开后逐个点开看。

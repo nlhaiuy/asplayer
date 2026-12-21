@@ -237,9 +237,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
     val a18Stack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("a18") as NavKey)
     val jasmrStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jasmr") as NavKey)
-    val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack) {
+    val emoeStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("emoe") as NavKey)
+    val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack, emoeStack) {
         Navigator(
-            mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack),
+            mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack, "emoe" to emoeStack),
             initialTop = if (onlineState.online) onlineState.site else "local",
         )
     }
@@ -248,6 +249,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "jp" -> jpStack
         "a18" -> a18Stack
         "jasmr" -> jasmrStack
+        "emoe" -> emoeStack
         else -> localStack
     }
     // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
@@ -425,7 +427,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 Page(key) { AllSitesSearchScreen(online, navigator, key.code) }
                             }
                             entry<OnlineWorkKey>(clazzContentKey = { "onlineWork:${it.id}" }) { key -> Page(key) { OnlineWorkHost(online, playback, navigator, key.id) } }
-                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, navigator, key.site, key.postKey) } }
+                            entry<SiteWorkKey>(clazzContentKey = { "siteWork:${it.site}:${it.postKey}" }) { key -> Page(key) { SiteWorkHost(online, playback, navigator, key.site, key.postKey) } }
                             entry<WorkKey>(clazzContentKey = { "work:${it.key}" }) { key ->
                                 Page(key) {
                                     library.work(key.key)?.let { WorkScreen(library, online, playback, it, navigator) }

@@ -403,6 +403,8 @@ object OnlineKinds {
         "tag" -> "标签"
         "va" -> "声优"
         "circle" -> "社团"
+        "kw" -> "关键词"
+        "code" -> "番号"
         else -> ""
     }
 

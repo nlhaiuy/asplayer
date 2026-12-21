@@ -30,6 +30,7 @@ class TrackGroupsTest {
 
     @Test fun siteStripOnlyWhereItHasContent() {
         assertTrue(siteStripShown("history", isTerm = false))
+        assertTrue(siteStripShown("marked", isTerm = false))
         assertFalse(siteStripShown("favorites", isTerm = false))
         assertTrue(siteStripShown("home", isTerm = true))
         assertFalse(siteStripShown("home", isTerm = false))

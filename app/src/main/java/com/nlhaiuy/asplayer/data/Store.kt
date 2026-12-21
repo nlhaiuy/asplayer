@@ -394,6 +394,11 @@ class Store(context: Context) {
         get() = prefs.getString("localFavorites", "[]") ?: "[]"
         set(value) = edit { it[stringPreferencesKey("localFavorites")] = value; }
 
+    /** 本地作品收听标记（作品 key → PROGRESS 档位，JSON 对象），与站点本地进度架同语义。 */
+    var localProgress: String
+        get() = prefs.getString("localProgress", "{}") ?: "{}"
+        set(value) = edit { it[stringPreferencesKey("localProgress")] = value; }
+
     /** 在线页当前的站点：asmr、jp（JPASMR）或 a18（ASMR18）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
@@ -438,6 +443,20 @@ class Store(context: Context) {
     var onlineHost: String?
         get() = prefs.getString("onlineHost", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineHost")) else it[stringPreferencesKey("onlineHost")] = value; }
+
+    /** EMOE 账号令牌与用户名（与 ASMRONE 的 onlineToken 分开存，互不影响）。 */
+    var emoeToken: String?
+        get() = prefs.getString("emoeToken", null)
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("emoeToken")) else it[stringPreferencesKey("emoeToken")] = value; }
+
+    var emoeUser: String?
+        get() = prefs.getString("emoeUser", null)
+        set(value) = edit { if (value == null) it.remove(stringPreferencesKey("emoeUser")) else it[stringPreferencesKey("emoeUser")] = value; }
+
+    /** EMOE 云端历史里被用户在本机清掉的作品 key（逗号分隔）：云端无删除接口，合并时不再灌回来。 */
+    var emoeHistoryHidden: String
+        get() = prefs.getString("emoeHistoryHidden", "") ?: ""
+        set(value) = edit { it[stringPreferencesKey("emoeHistoryHidden")] = value; }
 
     var permissionsGranted: Boolean
         get() = prefs.getBoolean("granted", false)

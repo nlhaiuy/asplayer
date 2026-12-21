@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.Asmr18
+import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Asmr18Parser
 import com.nlhaiuy.asplayer.core.Japanese
@@ -25,12 +26,29 @@ interface Site {
     /** 首页的分栏（排序或分区）。 */
     val tabs: List<SiteTab>
 
+    /** 页签之外的筛选行（如 EMOE 来源筛选）；空表示没有。 */
+    val filters: List<SiteTab> get() = emptyList()
+
+    /** 年龄分级筛选（EMOE）；空表示没有。 */
+    val ageFilters: List<SiteTab> get() = emptyList()
+
+    /** 页签行「只看有字幕」开关（EMOE，照 ASMRONE）；没有字幕筛选接口的站点为 false。 */
+    val subtitleToggle: Boolean get() = false
+
     suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?): SitePage = list(query, tab, page)
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?): SitePage =
+        list(query, tab, page, filter)
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?, subtitleOnly: Boolean): SitePage =
+        list(query, tab, page, filter, ageFilter)
     suspend fun detail(post: SitePost): SiteDetail?
+
+    /** 搜索框候选目录（标签/声优/社团带计数）；没有目录接口的站点为空，界面不显示候选。 */
+    suspend fun catalog(): List<CatalogItem> = emptyList()
 }
 
-class Sites(client: JapaneseClient, http: Http) {
-    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)))
+class Sites(client: JapaneseClient, http: Http, emoeClient: EmoeClient = EmoeClient(http)) {
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)), EmoeSite(emoeClient))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
@@ -132,4 +150,29 @@ class JasmrSite(private val client: JasmrClient) : Site {
         val code = post.code ?: post.key.removePrefix("jasmr:")
         return client.detail(code)
     }
+}
+
+class EmoeSite(private val client: EmoeClient) : Site {
+    override val key = "emoe"
+    override val name = PartitionNames.EMOE
+    override val searchHint = "标题、RJ 号、社团、声优、标签"
+    override val tabs = listOf(
+        SiteTab("release", "最新"),
+        SiteTab("dl_count", "销量"),
+        SiteTab("rate_average_2dp", "评分"),
+    )
+
+    override val filters = com.nlhaiuy.asplayer.core.Emoe.sourceFilters
+    override val ageFilters = com.nlhaiuy.asplayer.core.Emoe.ageFilters
+    override val subtitleToggle = true
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage =
+        client.list(query, tab.key, page)
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?, subtitleOnly: Boolean): SitePage =
+        client.list(query, tab.key, page, filter?.key ?: "all", ageFilter?.key ?: "0", subtitleOnly)
+
+    override suspend fun detail(post: SitePost): SiteDetail? = client.detail(post)
+
+    override suspend fun catalog(): List<CatalogItem> = client.catalog()
 }
