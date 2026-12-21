@@ -15,7 +15,11 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.animation.Crossfade
+import androidx.compose.material3.MenuAnchorPosition
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -577,7 +581,7 @@ internal fun openSeries(
  * 左上角的标题：点一下弹出分区菜单。菜单完全用 Material 3 官方组件：DropdownMenuPopup（位置、展开动画、
  * 外部点击与返回关闭）、DropdownMenuGroup（容器与形状）、SelectableDropdownMenuItem（选中样式）。
  * 整行（到右边的按钮为止）都是触发区域。菜单打开期间整个页面压一层 scrim，
- * 标题底下淡入主色浅底作为展开提示。
+ * 标题右侧的箭头在展开时变成相对的两个箭头作为展开提示。
  */
 @Composable
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
@@ -588,25 +592,30 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         scrim.visible = true
         onDispose { scrim.visible = false }
     }
-    val openAmount = animateFloatAsState(
-        targetValue = if (menu) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
-        label = "titleOpen",
-    )
-    val openTint = MaterialTheme.colorScheme.primary
+    // 菜单整体往右挪一点，左缘与标题文字对齐
+    val position = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below, DpOffset(12.dp, 0.dp))
     Box(
         modifier.fillMaxHeight()
             .semantics { stateDescription = if (menu) "已展开" else "已收起" }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .drawBehind { drawRect(openTint.copy(alpha = 0.12f * openAmount.value)) }
             .clickable(onClickLabel = "切换音声库") { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
+            Crossfade(
+                targetState = menu,
+                animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
+                label = "titleArrows",
+            ) { open ->
+                Icon(
+                    if (open) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                    "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
-        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, popupPositionProvider = position) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
                 SourceMenuItems(online) { key -> menu = false; selectSource(online, navigator, key) }
             }
@@ -614,21 +623,23 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     }
 }
 
-/** 菜单里的分区项：行首分区图标，当前站点用官方的选中样式，行尾再放一个勾（不只靠颜色表示）。只在菜单展开时才组合。 */
+/** 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下较轻的确认震动。只在菜单展开时才组合。 */
 @Composable
 private fun ColumnScope.SourceMenuItems(online: com.nlhaiuy.asplayer.OnlineViewModel, onPick: (String) -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     SOURCES.forEachIndexed { index, (key, label) ->
         val selected = key == state.currentSource
         SelectableDropdownMenuItem(
             selected = selected,
-            onClick = { onPick(key) },
+            onClick = {
+                // Compose 的触感只有类型、没有强度参数：比 LongPress 轻的 ContextClick 作确认
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                onPick(key)
+            },
             text = { Text(label) },
             shapes = MenuDefaults.itemShape(index, SOURCES.size),
             leadingIcon = { Icon(painterResource(sourceIcon(key)), null) },
-            trailingContent = if (selected) {
-                { Icon(Icons.Rounded.Check, "已选") }
-            } else null,
         )
     }
 }
