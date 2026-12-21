@@ -2,7 +2,6 @@ package com.nlhaiuy.asplayer
 
 import android.app.Application
 import android.content.Context
-import androidx.compose.animation.ComposeAnimationFlags
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -27,7 +26,6 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
     // 尽早安装：ContentProvider 和 Application 启动阶段的崩溃也要记下来
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        ComposeAnimationFlags.isSharedBoundsFadeOnScaleLayerEnabled = true
         CrashLog.install(base)
         DebugLog.init(base)
     }
