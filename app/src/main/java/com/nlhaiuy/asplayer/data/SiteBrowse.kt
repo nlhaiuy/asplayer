@@ -172,11 +172,8 @@ class SiteBrowse(
     fun isFavorite(p: SitePost) = favorites.any { it.key == p.key }
 
     fun toggleFavorite(p: SitePost) {
-        // EMOE 登录后收藏就是云端标记 marked（想听）：爱心与想听同一状态、一起同步
-        if (cloud?.loggedIn == true) {
-            setProgress(p, if (isFavorite(p)) null else "marked")
-            return
-        }
+        // EMOE 不要收藏（进度够用），入口已摘；这里兜底不让收藏映射到云端 marked
+        if (site.key == "emoe") return
         if (!favorites.removeAll { it.key == p.key }) favorites.add(0, p)
         saveShelf("favorites", favorites)
     }
@@ -190,15 +187,10 @@ class SiteBrowse(
      */
     fun setProgress(p: SitePost, progress: String?) {
         val prevMarked = marked.toList()
-        val prevFavorites = favorites.toList()
         marked.removeAll { it.key == p.key }
         if (progress != null) marked.add(0, p.copy(progress = progress))
         saveShelf("marked", marked)
         if (cloud?.loggedIn == true) {
-            favorites.removeAll { it.key == p.key }
-            if (progress == "marked") favorites.add(0, p.copy(progress = progress))
-            saveShelf("favorites", favorites)
-            if (shelf == "favorites") rootList.updateLocal(favorites)
             val account = cloud ?: return
             scope.launch {
                 try {
@@ -207,11 +199,8 @@ class SiteBrowse(
                     throw e
                 } catch (e: Exception) {
                     marked.clear(); marked.addAll(prevMarked)
-                    favorites.clear(); favorites.addAll(prevFavorites)
                     saveShelf("marked", marked)
-                    saveShelf("favorites", favorites)
                     if (shelf == "marked") rootList.updateLocal(markedShown())
-                    if (shelf == "favorites") rootList.updateLocal(favorites)
                     syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
                 }
             }
@@ -265,7 +254,6 @@ class SiteBrowse(
             val cloudMarked = account.fetchMarked()
             val cloudKeys = cloudMarked.map { it.key }.toSet()
             val localMarked = marked.toList()
-            val localFavorites = favorites.toList()
             val pushed = mutableListOf<SitePost>()
             for (post in localMarked) {
                 if (post.key in cloudKeys) continue
@@ -273,28 +261,20 @@ class SiteBrowse(
                 account.pushProgress(post, progress)
                 pushed += post.copy(progress = progress)
             }
-            val localMarkedKeys = localMarked.map { it.key }.toSet()
-            for (post in localFavorites) {
-                if (post.key in cloudKeys || post.key in localMarkedKeys) continue
-                account.pushProgress(post, "marked")
-                pushed += post.copy(progress = "marked")
-            }
             val mergedMarked = (cloudMarked + pushed).distinctBy { it.key }
-            val mergedFavorites = mergedMarked.filter { it.progress == "marked" }
             val hidden = historyHidden()
             val cloudHistory = account.fetchHistory().filter { it.key !in hidden }
             val cloudHistoryKeys = cloudHistory.map { it.key }.toSet()
             val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
                 .distinctBy { it.key }.take(100)
             marked.clear(); marked.addAll(mergedMarked)
-            favorites.clear(); favorites.addAll(mergedFavorites)
+            favorites.clear()
             history.clear(); history.addAll(mergedHistory)
             saveShelf("marked", marked)
             saveShelf("favorites", favorites)
             saveShelf("history", history)
             when (shelf) {
                 "marked" -> rootList.updateLocal(markedShown())
-                "favorites" -> rootList.updateLocal(favorites)
                 "history" -> rootList.updateLocal(history)
             }
             lastSyncAt = System.currentTimeMillis()

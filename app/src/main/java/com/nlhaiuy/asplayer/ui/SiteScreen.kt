@@ -249,7 +249,7 @@ private fun SiteList(
                 }
             }
         },
-        tiles = listOf(
+        tiles = listOfNotNull(
             // 搜索展开时点卡片先退出搜索再切小分区，避免画面与状态错位
             PartitionTile({ discoverTile("发现", it) }) {
                 if (searching) onToggleSearch?.invoke()
@@ -259,10 +259,11 @@ private fun SiteList(
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("marked")
             },
-            PartitionTile({ favoritesTile(it) }) {
+            // EMOE 不要收藏，进度够用：不放收藏磁贴，其他分区不动
+            if (browse.site.key != "emoe") PartitionTile({ favoritesTile(it) }) {
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("favorites")
-            },
+            } else null,
             PartitionTile({ historyTile(it) }) {
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("history")
@@ -450,7 +451,7 @@ private fun SiteGrid(
             Modifier.animateItem(),
         )
         DropdownMenu(cardMenu, { cardMenu = false }) {
-            DropdownMenuItem(
+            if (browse.site.key != "emoe") DropdownMenuItem(
                 { Text(if (browse.isFavorite(post)) "取消收藏" else "收藏") },
                 { cardMenu = false; browse.toggleFavorite(post) },
             )
@@ -575,12 +576,14 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             release = date.ifEmpty { null },
         ),
         actions = {
-            val fav = browse.isFavorite(post)
-            ActionPill(
-                if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                "收藏",
-                fav,
-            ) { browse.toggleFavorite(post) }
+            if (browse.site.key != "emoe") {
+                val fav = browse.isFavorite(post)
+                ActionPill(
+                    if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    "收藏",
+                    fav,
+                ) { browse.toggleFavorite(post) }
+            }
             val prog = browse.progressOf(post)
             val want = prog == "marked"
             ActionPill(
