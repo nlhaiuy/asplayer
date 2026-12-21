@@ -5,6 +5,8 @@ import androidx.navigation3.runtime.NavKey
 import com.nlhaiuy.asplayer.ui.EmphasizedEasing
 import com.nlhaiuy.asplayer.ui.EmphasizedEnd
 import com.nlhaiuy.asplayer.ui.detailFadeSpec
+import com.nlhaiuy.asplayer.ui.pageFadeInSpec
+import com.nlhaiuy.asplayer.ui.pageFadeOutSpec
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
@@ -53,5 +55,11 @@ class TransitionTest {
         // 详情淡入淡出与元素同 emphasized decelerate，前段快于线性
         assertEquals(EmphasizedEnd, detailFadeSpec<Float>().easing)
         assertTrue(EmphasizedEnd.transform(0.5f) > 0.5f)
+        // 普通页面淡变同曲线：淡出前 35%（87ms），淡入延迟 87ms 后 163ms
+        assertEquals(EmphasizedEnd, pageFadeOutSpec().easing)
+        assertEquals(87, pageFadeOutSpec().durationMillis)
+        assertEquals(EmphasizedEnd, pageFadeInSpec().easing)
+        assertEquals(163, pageFadeInSpec().durationMillis)
+        assertEquals(87, pageFadeInSpec().delayMillis)
     }
 }

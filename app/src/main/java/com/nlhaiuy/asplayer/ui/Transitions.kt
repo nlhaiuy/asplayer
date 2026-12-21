@@ -4,7 +4,6 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,7 +11,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 
 /*
- * 缩放加 fade through：250ms，缩放用 Material 3 的 Emphasized 缓动。
+ * 缩放加 fade through：250ms，缩放用 Material 3 的 Emphasized 缓动，
+ * 淡入淡出用 emphasized decelerate（与详情淡变同曲线，前段快）。
  * 缩放值与淡变分界取 Android 返回设计规范（整屏页面 90% / 110%，35% 分界），
  * 进入下级是返回的镜像。
  */
@@ -35,7 +35,7 @@ private const val FADE_IN_MS = TRANSITION_MS - FADE_OUT_MS
 private const val EMPHASIZED_SPLIT_TIME = 0.166666f
 private const val EMPHASIZED_SPLIT_VALUE = 0.4f
 private val EmphasizedStart = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-/** Material emphasized decelerate：元素转场与详情淡变共用曲线。 */
+/** Material emphasized decelerate：元素转场、详情淡变与普通页面淡变共用曲线。 */
 internal val EmphasizedEnd = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /**
@@ -51,11 +51,17 @@ internal val EmphasizedEasing = Easing { fraction ->
     }
 }
 
+/** 普通页面淡出：前 35%（87ms）emphasized decelerate。 */
+internal fun pageFadeOutSpec() = tween<Float>(FADE_OUT_MS, easing = EmphasizedEnd)
+
+/** 普通页面淡入：延迟淡出时长后 163ms emphasized decelerate。 */
+internal fun pageFadeInSpec() = tween<Float>(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = EmphasizedEnd)
+
 private fun zoomFadeThrough(enterFrom: Float, exitTo: Float, easing: Easing) = ContentTransform(
     scaleIn(tween(TRANSITION_MS, easing = easing), initialScale = enterFrom) +
-        fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = LinearEasing)),
+        fadeIn(pageFadeInSpec()),
     scaleOut(tween(TRANSITION_MS, easing = easing), targetScale = exitTo) +
-        fadeOut(tween(FADE_OUT_MS, easing = LinearEasing)),
+        fadeOut(pageFadeOutSpec()),
 )
 
 /** 进入下级与按钮返回，页面与文件夹列表共用。 */
@@ -71,9 +77,9 @@ internal fun unifiedContentTransform(back: Boolean): ContentTransform =
  */
 internal fun playerPopTransform() = ContentTransform(
     scaleIn(tween(TRANSITION_MS, easing = EmphasizedEasing), initialScale = LARGE_SCALE) +
-        fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS, easing = LinearEasing)),
+        fadeIn(pageFadeInSpec()),
     scaleOut(tween(700, easing = EmphasizedEasing), targetScale = SMALL_SCALE) +
-        fadeOut(tween(FADE_OUT_MS, easing = LinearEasing)),
+        fadeOut(pageFadeOutSpec()),
 )
 
 /**
