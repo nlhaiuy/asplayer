@@ -525,7 +525,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         if (mode.searchId != null) updateSearch { s -> s.copy(filters = next) }
         else online.onlineFilter(filters = next)
     }) { filterSheet = false }
-    if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "") { favSheet = false }
+    if (favSheet) FavoritesSheet(online, navigator, if (discover) effectiveQuery else "", onDismiss = { favSheet = false })
     if (createListSheet) CreatePlaylistSheet(online) { createListSheet = false }
 }
 
