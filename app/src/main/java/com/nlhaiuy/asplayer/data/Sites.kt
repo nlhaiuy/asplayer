@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.Asmr18
+import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Asmr18Parser
 import com.nlhaiuy.asplayer.core.Japanese
@@ -36,6 +37,9 @@ interface Site {
     suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?): SitePage =
         list(query, tab, page, filter)
     suspend fun detail(post: SitePost): SiteDetail?
+
+    /** 搜索框候选目录（标签/声优/社团带计数）；没有目录接口的站点为空，界面不显示候选。 */
+    suspend fun catalog(): List<CatalogItem> = emptyList()
 }
 
 class Sites(client: JapaneseClient, http: Http, emoeClient: EmoeClient = EmoeClient(http)) {
@@ -164,4 +168,6 @@ class EmoeSite(private val client: EmoeClient) : Site {
         client.list(query, tab.key, page, filter?.key ?: "all", ageFilter?.key ?: "0")
 
     override suspend fun detail(post: SitePost): SiteDetail? = client.detail(post)
+
+    override suspend fun catalog(): List<CatalogItem> = client.catalog()
 }

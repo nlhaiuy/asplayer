@@ -1,12 +1,17 @@
 package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Emoe
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePage
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -27,21 +32,47 @@ class EmoeClient(private val http: Http) {
     @Volatile var token: String? = null
 
     suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0"): SitePage {
-        val keyword = when (query) {
-            SiteQuery.Home -> null
-            is SiteQuery.Search -> query.text
-            is SiteQuery.Term -> query.label
+        // 搜索统一走网站高级搜索：搜索框芯片（标签/声优/社团带 id）+ 关键词/番号拼成条件数组；
+        // 旧分类页（Term）也转成同一条件，不再按名称模糊搜。无条件就是普通列表。
+        val conditions = when (query) {
+            SiteQuery.Home -> emptyList()
+            is SiteQuery.Search -> Emoe.conditions(query.text)
+            is SiteQuery.Term -> Emoe.conditions(Emoe.termToken(query.path, query.label) ?: query.label)
         }
-        val url = (Emoe.BASE + if (keyword == null) "/api/works" else "/api/search").toHttpUrl().newBuilder()
-            .apply { if (keyword != null) addQueryParameter("keyword", keyword) }
+        val url = (Emoe.BASE + if (conditions.isEmpty()) "/api/works" else "/api/search").toHttpUrl().newBuilder()
+            .apply {
+                if (conditions.isNotEmpty()) {
+                    addQueryParameter("keyword", Emoe.advanceKeyword(conditions))
+                    addQueryParameter("isAdvance", "1")
+                }
+            }
             .addQueryParameter("order", order)
-            .apply { if (source != "all") addQueryParameter("source", source) }
-            .apply { if (nsfw != "0") addQueryParameter("nsfw", nsfw) }
+            // 筛选在列表和搜索都带：来源全部发空串、分级不限发 0，与网站前端一致
+            .addQueryParameter("source", if (source == "all") "" else source)
+            .addQueryParameter("nsfw", nsfw)
             .addQueryParameter("sort", "desc")
             .addQueryParameter("page", page.toString())
             .build()
         val root = getJson(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
         return Emoe.parsePage(root, source)
+    }
+
+    @Volatile private var catalogCache: List<CatalogItem>? = null
+    private val catalogMutex = Mutex()
+
+    /** 搜索候选目录（标签/声优/社团带计数）：三份列表并发取，进程内缓存一份，失败不缓存下次重试。 */
+    suspend fun catalog(): List<CatalogItem> {
+        catalogCache?.let { return it }
+        return catalogMutex.withLock {
+            catalogCache?.let { return it }
+            val items = coroutineScope {
+                listOf("tag" to "/api/tags", "va" to "/api/vas", "circle" to "/api/circles")
+                    .map { (kind, path) -> async { Emoe.parseCatalog(kind, getJson(Emoe.BASE + path)) } }
+                    .flatMap { it.await() }
+            }
+            if (items.isNotEmpty()) catalogCache = items
+            items
+        }
     }
 
     suspend fun detail(post: SitePost): SiteDetail? {

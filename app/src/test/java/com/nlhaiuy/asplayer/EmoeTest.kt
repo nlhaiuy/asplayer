@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Emoe
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.SitePost
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -187,5 +188,65 @@ class EmoeTest {
                 """{"title":"Track 2","hash":"Track 2"}],"index":1,"seconds":5}}""",
             body.toString(),
         )
+    }
+
+    @Test
+    fun advanceConditionsAndKeywordShape() {
+        // 2026-12-21 实测：标签「姐妹」id=268 高级条件 91 条（普通词 361 条），
+        // 声优 id 是 uuid 字符串，社团 id 数字，番号 t=5，模糊关键词 t=1
+        val text = SearchSyntax.token("tag", "姐妹", "268") + " " +
+            SearchSyntax.token("va", "餅梨あむ", "d0794caa-b81f-509c-b7cd-3f7e8cad93ca") + " " +
+            SearchSyntax.token("circle", "コロコエ", "45637") + " 催眠 RJ01729144"
+        val conditions = Emoe.conditions(text)
+        assertEquals(listOf(3, 2, 4, 1, 5), conditions.map { it.t })
+        assertEquals(
+            """[{"t":3,"d":268,"name":"姐妹"},""" +
+                """{"t":2,"d":"d0794caa-b81f-509c-b7cd-3f7e8cad93ca","name":"餅梨あむ"},""" +
+                """{"t":4,"d":45637,"name":"コロコエ"},""" +
+                """{"t":1,"d":"催眠","name":"催眠"},""" +
+                """{"t":5,"d":"RJ01729144","name":"RJ01729144"}]""",
+            Emoe.advanceKeyword(conditions),
+        )
+        // 芯片显示名不带 id，删芯片/回车关键词芯片形状
+        assertEquals("姐妹", SearchSyntax.parse(text).first().value)
+        assertEquals("268", SearchSyntax.parse(text).first().id)
+        assertEquals(
+            listOf(Emoe.Condition(1, "催眠", "催眠")),
+            Emoe.conditions(SearchSyntax.token("kw", "催眠")),
+        )
+        assertEquals(
+            listOf(Emoe.Condition(5, "RJ01729144", "RJ01729144")),
+            Emoe.conditions(SearchSyntax.token("code", "rj01729144")),
+        )
+        // 没带 id 的标签芯片退回模糊；旧分类路径转芯片带 id
+        assertEquals(
+            listOf(Emoe.Condition(1, "姐妹", "姐妹")),
+            Emoe.conditions(SearchSyntax.token("tag", "姐妹")),
+        )
+        assertEquals(
+            listOf(Emoe.Condition(3, "268", "姐妹")),
+            Emoe.conditions(Emoe.termToken("tag/268", "姐妹")!!),
+        )
+        assertNull(Emoe.termToken("series/1", "x"))
+        assertTrue(Emoe.conditions("").isEmpty())
+        assertTrue(Emoe.isCode("RJ01729144"))
+        assertFalse(Emoe.isCode("姐妹"))
+    }
+
+    @Test
+    fun catalogParsing() {
+        val tags = Emoe.parseCatalog(
+            "tag",
+            AppJson.parseToJsonElement("""[{"id":268,"name":"姐妹","count":91},{"name":"无id"}]"""),
+        )
+        assertEquals(1, tags.size)
+        assertEquals("268", tags.single().id)
+        assertEquals(91L, tags.single().count)
+        val vas = Emoe.parseCatalog(
+            "va",
+            AppJson.parseToJsonElement("""[{"id":"d0794caa-b81f-509c-b7cd-3f7e8cad93ca","name":"餅梨あむ","count":556}]"""),
+        )
+        assertEquals("d0794caa-b81f-509c-b7cd-3f7e8cad93ca", vas.single().id)
+        assertTrue(Emoe.parseCatalog("tag", null).isEmpty())
     }
 }

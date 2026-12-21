@@ -16,7 +16,11 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * asmr.emoe.top（EMOE）解析，2026-12-21 实测匿名接口：
- * 列表 GET /api/works?order=&sort=desc&page=&source=（每页 12），搜索 GET /api/search?keyword=&order=&page=&source=，
+ * 列表 GET /api/works?order=&sort=desc&page=&source=（每页 12），
+ * 搜索走网站聚合/高级搜索 GET /api/search?keyword=[{t,d,name}]&isAdvance=1&source=&nsfw=&order=&page=
+ * （2026-12-21 前端 app.js + 实测：t 1=模糊关键词、2=声优 id、3=标签 id、4=社团 id、5=番号；
+ * 标签「姐妹」id=268 普通词 361 条、高级标签条件 91 条；$tag:姐妹$ 语法返回 0，不用），
+ * 候选 GET /api/tags、/api/vas、/api/circles 返回 [{id,name,count}]（声优 id 是 uuid 字符串），
  * 详情 GET /api/work/{id}，曲目树 GET /api/tracks/{id}。id 即 RJ 数字部分。
  * 来源筛选：all 全部 / local 本地 / asmr18 / asmr-one（source=online 与 asmr18 等价，librarySource 回 asmr18）。
  * 音轨来源抽查 32 部 612 轨只有两类：source=asmr-one 普通文件直链
@@ -44,6 +48,62 @@ object Emoe {
     )
 
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
+
+    /** 高级搜索一个条件：[t] 类型，[d] 值（标签/社团是数字 id，声优是 uuid，关键词/番号是文字），[name] 显示名。 */
+    data class Condition(val t: Int, val d: String, val name: String)
+
+    private val codePattern = Regex("(?i)^RJ\\d{6,8}$")
+
+    /** 手打词是番号（RJ+6~8 位数字）还是模糊关键词。 */
+    fun isCode(word: String): Boolean = codePattern.matches(word.trim())
+
+    /**
+     * 搜索框文本（芯片 + 手打词）转高级搜索条件：标签/声优/社团芯片带站内 id 用 id 条件，
+     * 没带 id 的（详情没给 id、标签收藏带入）退回模糊关键词；手打番号走番号条件，其余模糊关键词。
+     * 多个条件网站按交集（AND）查。
+     */
+    fun conditions(text: String): List<Condition> = SearchSyntax.parse(text).mapNotNull { term ->
+        if (term.exclude) return@mapNotNull null
+        when (term.kind) {
+            "tag" -> term.id?.let { Condition(3, it, term.value) } ?: Condition(1, term.value, term.value)
+            "va" -> term.id?.let { Condition(2, it, term.value) } ?: Condition(1, term.value, term.value)
+            "circle" -> term.id?.let { Condition(4, it, term.value) } ?: Condition(1, term.value, term.value)
+            "code" -> Condition(5, term.value.uppercase(), term.value.uppercase())
+            "kw" -> if (isCode(term.value)) Condition(5, term.value.uppercase(), term.value.uppercase())
+                else Condition(1, term.value, term.value)
+            else -> if (isCode(term.value)) Condition(5, term.value.uppercase(), term.value.uppercase())
+                else Condition(1, term.value, term.value)
+        }
+    }.distinct()
+
+    /** 旧分类页路径（tag/268、va/<uuid>、circle/45637）转搜索框芯片文本；认不出返回 null。 */
+    fun termToken(path: String, label: String): String? {
+        val kind = path.substringBefore('/')
+        val id = path.substringAfter('/', "")
+        if (kind !in setOf("tag", "va", "circle") || id.isEmpty()) return null
+        return SearchSyntax.token(kind, label, id.takeIf { it != label })
+    }
+
+    /** 高级搜索 keyword 参数：JSON 数组字符串，标签/社团 id 发数字，其余发字符串（照网站前端形状）。 */
+    fun advanceKeyword(conditions: List<Condition>): String = buildJsonArray {
+        conditions.forEach { c ->
+            add(buildJsonObject {
+                put("t", c.t)
+                val numeric = if (c.t == 3 || c.t == 4) c.d.toLongOrNull() else null
+                if (numeric != null) put("d", numeric) else put("d", c.d)
+                put("name", c.name)
+            })
+        }
+    }.toString()
+
+    /** 候选列表一项（/api/tags 等）：id 数字或 uuid 都转字符串存。 */
+    fun parseCatalog(kind: String, root: JsonElement?): List<CatalogItem> =
+        (root as? JsonArray).orEmpty().mapNotNull { entry ->
+            val o = entry as? JsonObject ?: return@mapNotNull null
+            val name = o.str("name") ?: return@mapNotNull null
+            val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            CatalogItem(kind, name, o.long("count") ?: 0, id)
+        }
 
     /**
      * 封面候选：本号 → original_work_id（原版）→ relatedWorks 首个其他版本。

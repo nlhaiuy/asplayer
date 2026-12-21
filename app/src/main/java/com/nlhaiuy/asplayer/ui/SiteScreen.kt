@@ -89,7 +89,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nlhaiuy.asplayer.OnlineViewModel
+import com.nlhaiuy.asplayer.core.CatalogItem
+import com.nlhaiuy.asplayer.core.Emoe
 import com.nlhaiuy.asplayer.core.JpChapter
+import com.nlhaiuy.asplayer.core.OnlineKinds
+import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.SiteTerm
@@ -141,10 +145,16 @@ internal fun SiteHost(online: OnlineViewModel, browse: SiteBrowse, navigator: Na
 @Composable
 internal fun SiteSearchHost(online: OnlineViewModel, browse: SiteBrowse, key: SiteSearchKey, navigator: Navigator, onSettings: () -> Unit) {
     var verifying by remember { mutableStateOf(false) }
-    val query = key.termPath?.let { SiteQuery.Term(it, key.termLabel.orEmpty()) }
-        ?: if (key.text.isBlank()) SiteQuery.Home else SiteQuery.Search(key.text)
+    // EMOE 不再有独立标签页：旧分类目的地恢复时也转成搜索框芯片（带 id），页签/筛选都在
+    val emoeChip = if (browse.site.key == "emoe") {
+        key.termPath?.let { Emoe.termToken(it, key.termLabel.orEmpty()) }
+    } else null
+    val initialText = emoeChip ?: key.text
+    val query = if (emoeChip != null) SiteQuery.Search(emoeChip)
+        else key.termPath?.let { SiteQuery.Term(it, key.termLabel.orEmpty()) }
+            ?: if (key.text.isBlank()) SiteQuery.Home else SiteQuery.Search(key.text)
     val list = remember(key.id) { browse.searchList(key.id, query) }
-    SiteList(online, browse, list, searching = true, initialText = key.text, navigator, onSettings) { verifying = true }
+    SiteList(online, browse, list, searching = true, initialText = initialText, navigator, onSettings) { verifying = true }
     val url = list.challenge
     if (verifying && url != null) {
         ChallengeDialog(url, online.japaneseUserAgent(), onPassed = { verifying = false; list.retryChallenge() }, onClose = { verifying = false })
@@ -188,6 +198,26 @@ private fun SiteList(
     var typed by remember { mutableStateOf(false) }
     var filterSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
+    val isEmoe = browse.site.key == "emoe"
+    // EMOE 搜索候选目录（标签/声优/社团带计数）：进搜索时取一次，客户端进程内缓存
+    var catalog by remember { mutableStateOf<List<CatalogItem>>(emptyList()) }
+    LaunchedEffect(isEmoe, searching) {
+        if (isEmoe && searching && catalog.isEmpty()) {
+            catalog = runCatching { browse.site.catalog() }.getOrDefault(emptyList())
+        }
+    }
+    // EMOE 手打回车：普通词变关键词/番号芯片，与标签等条件芯片共存、可单独删
+    fun submitEmoe() {
+        if (!isEmoe) return
+        val plain = SearchSyntax.plainText(text).trim()
+        if (plain.isEmpty()) return
+        var next = SearchSyntax.compose(SearchSyntax.typedTokens(text), "")
+        plain.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { word ->
+            next = SearchSyntax.append(next, if (Emoe.isCode(word)) "code" else "kw", word)
+        }
+        text = next
+        typed = true
+    }
     val onlineState by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(text) {
         if (!searching || !typed) return@LaunchedEffect
@@ -223,14 +253,44 @@ private fun SiteList(
                 trailing = {
                     IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") }
                 },
+                onSubmit = if (isEmoe) ({ submitEmoe() }) else null,
             ) {
                 text = it
                 typed = true
             }
         },
         searchArea = {
+            if (isEmoe && searching) {
+                // EMOE 联想：按正在输的最后一个词匹配候选目录（标签/声优/社团带计数），
+                // 点中把那个词换成带 id 的条件芯片，留着已有芯片和前面的词
+                val plain = SearchSyntax.plainText(text)
+                val last = if (plain.endsWith(" ")) "" else plain.substringAfterLast(' ')
+                if (last.isNotBlank() && catalog.isNotEmpty()) {
+                    val suggestions = OnlineKinds.suggest(catalog, last, 4)
+                    if (suggestions.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(suggestions, key = { it.kind + ":" + it.id }, contentType = { "suggest" }) { item ->
+                                Pill(
+                                    "${OnlineKinds.label(item.kind)} · ${item.name} ${item.count}",
+                                    kindContainer(item.kind),
+                                    actions = online.pillActions(item.kind, item.name, item.id),
+                                ) {
+                                    val prefix = plain.dropLast(last.length).trim()
+                                    text = SearchSyntax.compose(
+                                        SearchSyntax.typedTokens(text) + SearchSyntax.token(item.kind, item.name, item.id),
+                                        prefix,
+                                    ) + " "
+                                    typed = true
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (searching && text.isNotBlank()) {
             // 联想：本站没有目录接口，用标签收藏的名字匹配输入（与 ASMRONE 联想同位置）
-            if (searching && text.isNotBlank()) {
                 val suggestions = onlineState.favorites
                     .filter { it.name.isNotBlank() && it.name.contains(text.trim(), ignoreCase = true) }
                     .distinctBy { it.kind + it.name }.take(8)
@@ -380,7 +440,15 @@ private fun SiteList(
     if (favSheet) FavoritesSheet(
         online, navigator, "",
         onDismiss = { favSheet = false },
-        onPick = { text = it; typed = true },
+        // EMOE 标签收藏带入是追加条件（收藏 id 是 ASMRONE 的，不带 id 走模糊），不覆盖已有芯片
+        onPick = { picked ->
+            text = if (isEmoe) {
+                val term = SearchSyntax.parse(picked).firstOrNull()
+                if (term?.kind != null) SearchSyntax.append(text, term.kind, term.value)
+                else SearchSyntax.append(text, if (Emoe.isCode(picked.trim())) "code" else "kw", picked.trim())
+            } else picked
+            typed = true
+        },
     )
 }
 
@@ -550,7 +618,17 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     // 点标签/社团/声优/系列/插画：叠搜索下钻目的地，返回弹回本详情页
     val ifResumed = rememberIfResumed()
     fun search(query: SiteQuery) = ifResumed {
-        when (query) {
+        if (browse.site.key == "emoe") {
+            // EMOE 点标签/社团/声优不跳独立页：条件芯片进搜索框（带 id），可再叠关键词/其他条件
+            val chipText = when (query) {
+                is SiteQuery.Term -> Emoe.termToken(query.path, query.label) ?: query.label
+                is SiteQuery.Search ->
+                    if (Emoe.isCode(query.text.trim())) SearchSyntax.token("code", query.text.trim().uppercase())
+                    else query.text
+                SiteQuery.Home -> null
+            }
+            if (chipText != null) navigator.pushSiteSearch(browse.site.key, text = chipText)
+        } else when (query) {
             is SiteQuery.Search -> navigator.pushSiteSearch(browse.site.key, text = query.text)
             is SiteQuery.Term -> navigator.pushSiteSearch(browse.site.key, termPath = query.path, termLabel = query.label)
             SiteQuery.Home -> Unit
@@ -567,9 +645,15 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
 
     // 详情没回来之前，先用列表里的社团、声优撑着
-    val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
+    val circles = detail?.circles ?: listOfNotNull(post.circle?.let {
+        if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("circle/$it", it))
+        else SiteTerm(it, SiteQuery.Search(it))
+    })
     val voices = detail?.voices
-        ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
+        ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map {
+            if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("va/$it", it))
+            else SiteTerm(it, SiteQuery.Search(it))
+        }
     val series = detail?.series.orEmpty()
     val images = detail?.images.orEmpty().filter { it != detail?.cover }
     val illustrators = detail?.illustrators.orEmpty()
