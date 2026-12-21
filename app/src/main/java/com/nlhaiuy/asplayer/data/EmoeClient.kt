@@ -15,7 +15,7 @@ import okhttp3.Request
 
 /** EMOE 匿名 JSON 接口；字段解析在 core/Emoe.kt。 */
 class EmoeClient(private val http: Http) {
-    suspend fun list(query: SiteQuery, order: String, page: Int): SitePage {
+    suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all"): SitePage {
         val keyword = when (query) {
             SiteQuery.Home -> null
             is SiteQuery.Search -> query.text
@@ -24,11 +24,12 @@ class EmoeClient(private val http: Http) {
         val url = (Emoe.BASE + if (keyword == null) "/api/works" else "/api/search").toHttpUrl().newBuilder()
             .apply { if (keyword != null) addQueryParameter("keyword", keyword) }
             .addQueryParameter("order", order)
+            .apply { if (source != "all") addQueryParameter("source", source) }
             .addQueryParameter("sort", "desc")
             .addQueryParameter("page", page.toString())
             .build()
         val root = getJson(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
-        return Emoe.parsePage(root)
+        return Emoe.parsePage(root, source)
     }
 
     suspend fun detail(post: SitePost): SiteDetail? {

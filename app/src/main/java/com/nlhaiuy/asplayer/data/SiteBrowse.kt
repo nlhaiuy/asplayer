@@ -310,6 +310,9 @@ class SiteListState(
     /** 当前选中的页签（Pager 当前页同步过来）；各页数据不依赖它。 */
     var tab by mutableStateOf(site.tabs.first())
         private set
+    /** 筛选行选中项（EMOE 来源筛选）；没有筛选行的站点为 null。 */
+    var filter by mutableStateOf(site.filters.firstOrNull())
+        private set
 
     /** 非空表示被 Cloudflare 拦住，需要在可见的浏览器里通过验证；值是要打开的地址。验证是站点级的，不按页分。 */
     var challenge by mutableStateOf<String?>(null)
@@ -373,6 +376,15 @@ class SiteListState(
         ensure(tab)
     }
 
+    /** 换筛选：各页作废重取（与换查询同理）。 */
+    fun selectFilter(target: SiteTab) {
+        if (target == filter) return
+        filter = target
+        pages.values.forEach { it.job?.cancel(); it.generation++ }
+        pages.clear()
+        if (!localMode) ensure(tab)
+    }
+
     /** Pager 滑到/点到某页：记下选中页签并按需加载该页（已加载的不重发）。 */
     fun selectTab(tab: SiteTab) {
         this.tab = tab
@@ -426,7 +438,7 @@ class SiteListState(
                 // 刷新成功才替换，失败保留缓存列表并给出错误/重试。
                 if (!force && pageState.page == 0 && pageState.items.isEmpty() && cache != null) {
                     val cached = runCatching {
-                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key))
+                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + "|" + (filter?.key ?: "")))
                     }.getOrNull()
                     if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                     if (cached != null) {
@@ -440,7 +452,7 @@ class SiteListState(
                 }
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
                 var number = if (replace) 1 else pageState.page + 1
-                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
+                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter) }
                 var fresh = emptyList<SitePost>()
                 var skipped = 0
                 while (true) {
@@ -453,7 +465,7 @@ class SiteListState(
                     if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
                     skipped++
                     number++
-                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number) }
+                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter) }
                 }
                 if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                 if (replace) pageState.items.clear()
@@ -464,7 +476,7 @@ class SiteListState(
                 if (cache != null) {
                     runCatching {
                         cache.save(
-                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key),
+                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + "|" + (filter?.key ?: "")),
                             site.key, query, pageState.tab.key,
                             pageState.items.toList(), pageState.page, pageState.hasNext,
                         )

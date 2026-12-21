@@ -29,13 +29,29 @@ data class SitePost(
     val adult: Boolean = false,
     /** 译文标题（JASMR 中文），界面切换显示用。 */
     val titleAlt: String? = null,
-    /** 来源标签（EMOE 的 ASMRONE/ASMR18），卡片显示。 */
+    /** 来源标签（EMOE 的本地/ASMRONE/ASMR18/质量筛出），卡片显示。 */
     val source: String? = null,
+    val rating: Double = 0.0,
+    val ratingCount: Long = 0,
+    val downloads: Long = 0,
+    val durationSec: Long = 0,
+    val hasSubtitle: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
 
-data class SiteStream(val label: String, val url: String, val subtitleUrl: String? = null, val subtitleName: String? = null, val source: String? = null)
+data class SiteStream(
+    val label: String,
+    val url: String,
+    val subtitleUrl: String? = null,
+    val subtitleName: String? = null,
+    val source: String? = null,
+    /** 文件夹路径（曲目树层级分组用），根目录为空。 */
+    val folder: String = "",
+    val durationSec: Long = 0,
+    val size: Long = 0,
+)
 
 data class SiteDetail(
     val title: String,
@@ -53,6 +69,12 @@ data class SiteDetail(
     val pageUrl: String,
     val downloadUrl: String?,
     val titleAlt: String? = null,
+    val rating: Double = 0.0,
+    val ratingCount: Long = 0,
+    val downloads: Long = 0,
+    val durationSec: Long = 0,
+    /** 作品级来源（EMOE 按音轨来源汇总）。 */
+    val source: String? = null,
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }
@@ -63,7 +85,9 @@ object MediaReferer {
         Japanese.isMediaHost(host) -> Japanese.REFERER
         Asmr18.isMediaHost(host) -> Asmr18.REFERER
         host == "www.jasmr.net" || host == "jasmr.net" -> "https://www.jasmr.net/"
-        host == "asmr.emoe.top" || host == "raw.kiko-play-niptan.one" || host == "kiko-play-niptan.one" -> "https://asmr.emoe.top/"
+        host == "asmr.emoe.top" || host == "raw.kiko-play-niptan.one" || host == "kiko-play-niptan.one" ||
+            host == "fast.kiko-play-niptan.one" || host == "large.kiko-play-niptan.one" ||
+            (host != null && host.endsWith(".cloudintech.net")) -> "https://asmr.emoe.top/"
         else -> null
     }
 }

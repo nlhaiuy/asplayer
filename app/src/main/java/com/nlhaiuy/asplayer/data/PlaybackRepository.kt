@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.session.MediaController
 import com.nlhaiuy.asplayer.PlaybackController
 import com.nlhaiuy.asplayer.PlaybackUiState
@@ -100,6 +101,13 @@ class PlaybackRepository(
         return MediaItem.Builder()
             .setMediaId(track.mediaId)
             .setUri(track.uri)
+            // EMOE 的 HLS 端点 /api/online/hls/{id}/{序号} 没有 .m3u8 后缀，
+            // 不显式给 mime 会被当普通文件解析而播不了（ASMR18 来源）
+            .apply {
+                if (track.uri.contains(".m3u8") || track.uri.contains("/api/online/hls/")) {
+                    setMimeType(MimeTypes.APPLICATION_M3U8)
+                }
+            }
             .apply {
                 if (track.clipStartMs >= 0) {
                     setClippingConfiguration(

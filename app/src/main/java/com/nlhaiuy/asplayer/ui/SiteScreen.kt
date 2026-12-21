@@ -207,11 +207,19 @@ private fun SiteList(
         tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
-                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
-                    if (browse.site.key == "jasmr") {
-                        TranslateToggle(browse)
+                Column {
+                    SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
+                        if (browse.site.key == "jasmr") {
+                            TranslateToggle(browse)
+                        }
+                    })
+                    // 来源筛选行（EMOE 与网站一致：全部/有本地/有 asmr18/有 asmr.one/质量筛出）
+                    if (browse.site.filters.isNotEmpty()) SonaTabStrip {
+                        items(browse.site.filters, key = { it.key }, contentType = { "filter" }) { f ->
+                            SonaTab(f.label, list.filter?.key == f.key) { list.selectFilter(f) }
+                        }
                     }
-                })
+                }
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf != "home" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
@@ -316,7 +324,9 @@ private fun SiteGrid(
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
                 ageTag = "R18".takeIf { post.adult },
+                hasSubtitle = post.hasSubtitle,
                 code = post.code,
+                sourceTag = post.source,
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ),
             Modifier.animateItem(),
@@ -383,6 +393,10 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
     }
     val pageUrl = detail?.pageUrl ?: post.url
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    // 文件夹目录默认展开第一组，其余折叠
+    LaunchedEffect(detail?.streams?.firstOrNull()?.folder) {
+        detail?.streams?.firstOrNull()?.folder?.let { chapterGroups.putIfAbsent("streams:$it", true) }
+    }
 
     // 详情没回来之前，先用列表里的社团、声优撑着
     val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
@@ -402,7 +416,14 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
         onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
         link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
-        meta = DetailMeta(age = "R18".takeIf { post.adult }, release = date.ifEmpty { null }),
+        meta = DetailMeta(
+            rating = detail?.rating ?: post.rating,
+            ratingCount = detail?.ratingCount ?: post.ratingCount,
+            durationSec = detail?.durationSec ?: post.durationSec,
+            downloads = detail?.downloads ?: post.downloads,
+            age = "R18".takeIf { post.adult },
+            release = date.ifEmpty { null },
+        ),
         actions = {
             val fav = browse.isFavorite(post)
             ActionPill(
@@ -426,6 +447,7 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
             voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
             series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
+            (detail?.source ?: post.source)?.let { add(DetailChip("来源 $it", "source") {}) }
         },
         tags = detail?.tags.orEmpty().map { t -> DetailChip(t.name) { search(t.query) } },
         illust = DetailIllust(
@@ -441,23 +463,33 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             }
             detail == null -> Unit
             detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
-            // 多个音频文件：音频目录，点哪轨从哪轨播，来源作副标题
-            detail.streams.size > 1 -> {
+            // 音频目录（含单轨）：按文件夹分组层级展开/折叠，点哪轨从哪轨播，
+            // 副标题来源 · 时长 · 大小（与 ASMRONE 目录行一致）
+            detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
+                val byFolder = detail.streams.withIndex().groupBy { it.value.folder }
                 trackGroups(
-                    listOf(
-                        TrackGroup(key = "streams", title = "音频 · ${detail.streams.size}", collapsible = false) {
-                            items(detail.streams.size, key = { detail.streams[it].url }, contentType = { "stream" }) { index ->
-                                val stream = detail.streams[index]
+                    byFolder.map { (folder, indexed) ->
+                        TrackGroup(
+                            key = "streams:$folder",
+                            title = trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label })),
+                            collapsible = byFolder.size > 1,
+                        ) {
+                            items(indexed.size, key = { indexed[it].value.url }, contentType = { "stream" }) { i ->
+                                val (index, stream) = indexed[i]
                                 TrackRow(
                                     title = stream.label,
-                                    subtitle = stream.source,
+                                    subtitle = listOfNotNull(
+                                        stream.source,
+                                        stream.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
+                                        "%.1f MB".format(stream.size / 1_048_576.0).takeIf { stream.size > 0 },
+                                    ).joinToString(" · ").ifEmpty { null },
                                     state = TrackState.Normal,
                                     number = index + 1,
                                     onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
                                 )
                             }
-                        },
-                    ),
+                        }
+                    },
                     chapterGroups,
                 )
             }

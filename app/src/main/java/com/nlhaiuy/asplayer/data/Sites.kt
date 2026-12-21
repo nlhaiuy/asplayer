@@ -25,7 +25,11 @@ interface Site {
     /** 首页的分栏（排序或分区）。 */
     val tabs: List<SiteTab>
 
+    /** 页签之外的筛选行（如 EMOE 来源筛选）；空表示没有。 */
+    val filters: List<SiteTab> get() = emptyList()
+
     suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?): SitePage = list(query, tab, page)
     suspend fun detail(post: SitePost): SiteDetail?
 }
 
@@ -146,8 +150,13 @@ class EmoeSite(private val client: EmoeClient) : Site {
         SiteTab("random", "随机"),
     )
 
+    override val filters = com.nlhaiuy.asplayer.core.Emoe.sourceFilters
+
     override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage =
         client.list(query, tab.key, page)
+
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?): SitePage =
+        client.list(query, tab.key, page, filter?.key ?: "all")
 
     override suspend fun detail(post: SitePost): SiteDetail? = client.detail(post)
 }

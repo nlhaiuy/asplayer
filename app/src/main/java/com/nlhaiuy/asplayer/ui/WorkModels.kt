@@ -26,6 +26,8 @@ internal class WorkCardModel(
     val ageTag: String? = null,
     val hasSubtitle: Boolean = false,
     val code: String? = null,
+    /** 来源标（EMOE 本地/ASMRONE/ASMR18/质量筛出），右下角。 */
+    val sourceTag: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -45,5 +47,6 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
         // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
         if (model.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+        model.sourceTag?.let { CoverTag(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
     }
 }

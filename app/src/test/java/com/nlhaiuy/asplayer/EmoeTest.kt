@@ -45,13 +45,35 @@ class EmoeTest {
         ) as JsonArray
         val d = Emoe.detail(work, tracks, SitePost(key = "emoe:1744332"))!!
         assertEquals(2, d.streams.size)
-        assertEquals("BonusTrack/Bonus.mp3", d.streams[0].label)
+        assertEquals("Bonus.mp3", d.streams[0].label)
+        assertEquals("BonusTrack", d.streams[0].folder)
         assertEquals("ASMRONE", d.streams[0].source)
         assertTrue(d.streams[0].subtitleUrl!!.endsWith("Bonus.vtt"))
         assertEquals("ASMR18", d.streams[1].source)
         assertEquals("https://asmr.emoe.top/api/online/hls/1744332/0", d.streams[1].url)
         assertEquals(1, d.images.size)
         assertEquals(listOf("ASMR"), d.tags.map { it.name })
+    }
+
+    @Test
+    fun sourceFilterAndMeta() {
+        assertEquals(listOf("all", "local", "asmr18", "asmr-one", "filtered"), Emoe.sourceFilters.map { it.key })
+        assertEquals("本地", Emoe.sourceLabel("local"))
+        assertEquals("质量筛出", Emoe.sourceLabel("filtered"))
+        assertEquals("ASMR18", Emoe.sourceLabel("online"))
+        val root = AppJson.parseToJsonElement(
+            """{"works":[{"id":1700041,"title":"T","release":"2026-12-17","nsfw":true,
+            "dl_count":12,"rate_average_2dp":4.68,"rate_count":79,"lyric_status":"x",
+            "memo":{"totalDuration":3600},"circle":{"id":1,"name":"C"},"vas":[],"tags":[{"id":6,"name":"ASMR"}]}],
+            "pagination":{"currentPage":1,"totalCount":5841},"librarySource":"local"}"""
+        ) as JsonObject
+        val p = Emoe.parsePage(root, "local").items.single()
+        assertEquals("本地", p.source)
+        assertEquals(4.68, p.rating, 0.001)
+        assertEquals(12L, p.downloads)
+        assertEquals(3600L, p.durationSec)
+        assertTrue(p.hasSubtitle)
+        assertEquals(listOf("ASMR"), p.tags)
     }
 
     @Test

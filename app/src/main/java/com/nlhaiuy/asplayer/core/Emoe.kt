@@ -11,38 +11,54 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * asmr.emoe.top（EMOE）解析，2026-12-21 实测匿名接口：
- * 列表 GET /api/works?order=&sort=desc&page=（每页 12），搜索 GET /api/search?keyword=&order=&page=，
+ * 列表 GET /api/works?order=&sort=desc&page=&source=（每页 12），搜索 GET /api/search?keyword=&order=&page=&source=，
  * 详情 GET /api/work/{id}，曲目树 GET /api/tracks/{id}。id 即 RJ 数字部分。
- * 来源两类：source=asmr-one 给普通文件直链（raw.kiko-play-niptan.one），
- * source=online（hash asmr18-*）给 HLS 分轨端点 /api/online/hls/{id}/{序号}。
+ * 来源筛选与网站一致：all 全部 / local 有本地 / asmr18 有 asmr18 / asmr-one 有 asmr.one / filtered 质量筛出
+ * （source=online 与 asmr18 等价，librarySource 回 asmr18；实测总量 12788/5841/9893/3727/143）。
+ * 音轨来源抽查 32 部 612 轨只有两类：source=asmr-one 普通文件直链
+ * （raw/fast/large.kiko-play-niptan.one，带 size/ext），source=online（hash asmr18-*）
+ * HLS 分轨端点 /api/online/hls/{id}/{序号}（无 .m3u8 后缀，播放要显式给 HLS mime；
+ * 分片在 cdn3.cloudintech.net，匿名可取）。文件夹层级在 folder 节点与音轨 subtitle 路径里。
  */
 object Emoe {
     const val BASE = "https://asmr.emoe.top"
     const val PAGE_SIZE = 12
 
+    /** 网站来源筛选：key 是接口 source 参数，label 与网站一致。 */
+    val sourceFilters = listOf(
+        SiteTab("all", "全部"),
+        SiteTab("local", "有本地"),
+        SiteTab("asmr18", "有 asmr18"),
+        SiteTab("asmr-one", "有 asmr.one"),
+        SiteTab("filtered", "质量筛出"),
+    )
+
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
 
     /** 来源值转界面标签；未知来源原样显示，不吞。 */
     fun sourceLabel(source: String?): String? = when (source) {
-        null, "" -> null
+        null, "", "all" -> null
         "asmr-one" -> "ASMRONE"
-        "online" -> "ASMR18"
+        "online", "asmr18" -> "ASMR18"
+        "local" -> "本地"
+        "filtered" -> "质量筛出"
         else -> source
     }
 
-    fun parsePage(root: JsonObject): SitePage {
-        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let(::post) }
+    fun parsePage(root: JsonObject, source: String? = null): SitePage {
+        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let { o -> post(o, source) } }
         val pagination = root["pagination"] as? JsonObject
         val page = pagination?.int("currentPage") ?: 1
         val total = pagination?.int("totalCount") ?: works.size
         return SitePage(works, page * PAGE_SIZE < total)
     }
 
-    fun post(o: JsonObject): SitePost? {
+    fun post(o: JsonObject, source: String? = null): SitePost? {
         val id = o.long("id") ?: return null
         val title = o.str("title") ?: return null
         val code = code(id)
         val vas = o.arr("vas").mapNotNull { (it as? JsonObject)?.str("name") }
+        val tags = o.arr("tags").mapNotNull { (it as? JsonObject)?.str("name") }.distinct()
         return SitePost(
             key = "emoe:$id",
             url = "$BASE/work/$id",
@@ -53,6 +69,13 @@ object Emoe {
             circle = (o["circle"] as? JsonObject)?.str("name") ?: o.str("name"),
             cover = WorkCode.coverUrl(code),
             adult = (o["nsfw"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            source = sourceLabel(source),
+            rating = o.double("rate_average_2dp") ?: 0.0,
+            ratingCount = o.long("rate_count") ?: 0,
+            downloads = o.long("dl_count") ?: 0,
+            durationSec = (o["memo"] as? JsonObject)?.long("totalDuration") ?: 0,
+            hasSubtitle = !o.str("lyric_status").isNullOrEmpty(),
+            tags = tags,
         )
     }
 
@@ -60,55 +83,86 @@ object Emoe {
         val id = work.long("id") ?: fallback.key.removePrefix("emoe:").toLongOrNull() ?: return null
         val code = code(id)
         val circle = (work["circle"] as? JsonObject)?.str("name") ?: work.str("name")
-        val voices = work.arr("vas").mapNotNull { (it as? JsonObject)?.str("name") }
-        val tags = work.arr("tags").mapNotNull { (it as? JsonObject)?.str("name") }.distinct()
+        val circleId = (work["circle"] as? JsonObject)?.long("id") ?: work.long("circle_id")
+        val voices = work.arr("vas").mapNotNull { v ->
+            (v as? JsonObject)?.let { o -> o.str("name")?.let { it to o.str("id") } }
+        }
+        val tags = work.arr("tags").mapNotNull { t ->
+            (t as? JsonObject)?.let { o -> o.str("name")?.let { it to o.long("id") } }
+        }.distinctBy { it.first }
         val flat = mutableListOf<SiteStream>()
         val images = mutableListOf<String>()
         val subtitles = mutableListOf<Pair<String, String>>() // 路径 -> url
         fun walk(node: JsonObject, folder: String) {
             val type = node.str("type")
             val title = node.str("title").orEmpty()
-            val path = if (folder.isEmpty()) title else "$folder/$title"
             when (type) {
-                "folder" -> node.arr("children").forEach { (it as? JsonObject)?.let { c -> walk(c, path) } }
+                "folder" -> {
+                    val path = if (folder.isEmpty()) title else "$folder/$title"
+                    node.arr("children").forEach { (it as? JsonObject)?.let { c -> walk(c, path) } }
+                }
                 "audio" -> {
                     val url = node.str("mediaStreamUrl")?.let(::absolute) ?: return
+                    // 文件夹：folder 节点路径优先，没有就用音轨 subtitle 里的路径（Kikoeru 的目录字段）
+                    val dir = folder.ifEmpty { node.str("subtitle").orEmpty() }
                     flat += SiteStream(
-                        label = path.ifEmpty { "Track ${flat.size + 1}" },
+                        label = title.ifEmpty { "Track ${flat.size + 1}" },
                         url = url,
                         source = sourceLabel(node.str("source") ?: node.str("directSource")),
+                        folder = dir,
+                        durationSec = node.long("duration") ?: 0,
+                        size = node.long("size") ?: 0,
                     )
                 }
                 "image" -> node.str("mediaStreamUrl")?.let { images += absolute(it) }
-                "text" -> node.str("mediaStreamUrl")?.let { subtitles += path to absolute(it) }
+                "text" -> node.str("mediaStreamUrl")?.let {
+                    val dir = folder.ifEmpty { node.str("subtitle").orEmpty() }
+                    subtitles += (if (dir.isEmpty()) title else "$dir/$title") to absolute(it)
+                }
                 else -> node.arr("children").forEach { (it as? JsonObject)?.let { c -> walk(c, folder) } }
             }
         }
         tracks.forEach { (it as? JsonObject)?.let { n -> walk(n, "") } }
         val streams = flat.map { stream ->
             val sub = subtitles.firstOrNull { (path, _) ->
-                Files.matchSubtitle(stream.label.substringAfterLast('/'), listOf(path.substringAfterLast('/'))) != null &&
-                    path.substringBeforeLast('/', "") == stream.label.substringBeforeLast('/', "")
+                Files.matchSubtitle(stream.label, listOf(path.substringAfterLast('/'))) != null &&
+                    path.substringBeforeLast('/', "") == stream.folder
             }
             if (sub == null) stream else stream.copy(
                 subtitleUrl = sub.second,
                 subtitleName = sub.first.substringAfterLast('/'),
             )
         }
+        // 其他语言/版本（relatedWorks）作系列栏，点进去按 RJ 号在本分区搜到那一版
+        val editions = work.arr("relatedWorks").mapNotNull { r ->
+            (r as? JsonObject)?.let { o ->
+                val rid = o.long("id") ?: return@let null
+                if (rid == id) null else SiteTerm(o.str("name") ?: code(rid), SiteQuery.Search(code(rid)))
+            }
+        }
+        val sources = streams.mapNotNull { it.source }.distinct()
         return SiteDetail(
             title = work.str("title") ?: fallback.title,
             code = code,
             cover = WorkCode.coverUrl(code),
             date = work.str("release") ?: fallback.date,
-            circles = listOfNotNull(circle?.let { SiteTerm(it, SiteQuery.Search(it)) }),
-            voices = voices.map { SiteTerm(it, SiteQuery.Search(it)) },
+            circles = listOfNotNull(circle?.let {
+                SiteTerm(it, SiteQuery.Term("circle/${circleId ?: it}", it))
+            }),
+            voices = voices.map { (name, vid) -> SiteTerm(name, SiteQuery.Term("va/${vid ?: name}", name)) },
             illustrators = emptyList(),
-            tags = tags.map { SiteTerm(it, SiteQuery.Search(it)) },
+            series = editions,
+            tags = tags.map { (name, tid) -> SiteTerm(name, SiteQuery.Term("tag/${tid ?: name}", name)) },
             images = images,
             streams = streams,
             chapters = emptyList(),
             pageUrl = "$BASE/work/$id",
             downloadUrl = null,
+            rating = work.double("rate_average_2dp") ?: fallback.rating,
+            ratingCount = work.long("rate_count") ?: fallback.ratingCount,
+            downloads = work.long("dl_count") ?: fallback.downloads,
+            durationSec = streams.sumOf { it.durationSec }.takeIf { it > 0 } ?: fallback.durationSec,
+            source = sources.joinToString(" / ").ifEmpty { fallback.source },
         )
     }
 
@@ -121,4 +175,6 @@ private fun JsonObject.long(key: String): Long? =
     (this[key] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
 private fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() }
+private fun JsonObject.double(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.doubleOrNull
 private fun JsonObject.arr(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())
