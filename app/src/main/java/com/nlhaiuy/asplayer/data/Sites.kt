@@ -147,7 +147,6 @@ class EmoeSite(private val client: EmoeClient) : Site {
         SiteTab("created_at", "最新收录"),
         SiteTab("dl_count", "下载量"),
         SiteTab("rate_average_2dp", "评分"),
-        SiteTab("random", "随机"),
     )
 
     override val filters = com.nlhaiuy.asplayer.core.Emoe.sourceFilters

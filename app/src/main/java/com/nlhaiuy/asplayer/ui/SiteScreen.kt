@@ -54,7 +54,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -166,6 +169,7 @@ private fun SiteList(
     var text by remember { mutableStateOf(initialText) }
     // 只在用户真的输入后才去搜，打开搜索页本身不改变列表（初始词已在目的地键里）
     var typed by remember { mutableStateOf(false) }
+    var filterSheet by remember { mutableStateOf(false) }
     LaunchedEffect(text) {
         if (!searching || !typed) return@LaunchedEffect
         delay(450)
@@ -226,42 +230,17 @@ private fun SiteList(
                     if (browse.site.key == "jasmr") {
                         TranslateToggle(browse)
                     }
-                    // 来源筛选收进菜单（EMOE 与网站一致：全部/有本地/有 asmr18/有 asmr.one/质量筛出），不常驻占行
+                    // 筛选按 ASMRONE 做：页签行最右图标按钮（选中非全部带角标），点开筛选 Sheet
                     if (browse.site.filters.isNotEmpty()) {
-                        var filterMenu by remember { mutableStateOf(false) }
                         val current = list.filter ?: browse.site.filters.first()
                         val active = current.key != browse.site.filters.first().key
-                        Box {
-                            Row(
-                                Modifier.clip(MaterialTheme.shapes.small)
-                                    .clickable { filterMenu = true }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
+                        IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
+                            BadgedBox(badge = { if (active) Badge { Text("1") } }) {
                                 Icon(
                                     Icons.Outlined.FilterList,
-                                    "来源筛选",
-                                    Modifier.size(20.dp),
+                                    "筛选",
                                     tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
-                                Text(
-                                    current.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
-                                browse.site.filters.forEach { f ->
-                                    DropdownMenuItem(
-                                        text = { Text(f.label) },
-                                        leadingIcon = {
-                                            if (f.key == current.key) Icon(Icons.Rounded.Check, "已选", Modifier.size(20.dp))
-                                            else Box(Modifier.size(20.dp))
-                                        },
-                                        onClick = { filterMenu = false; list.selectFilter(f) },
-                                    )
-                                }
                             }
                         }
                     }
@@ -300,445 +279,26 @@ private fun SiteList(
         }
         }
     }
-}
 
-@Composable
-private fun SiteGrid(
-    browse: SiteBrowse,
-    list: SiteListState,
-    page: SiteTabPage,
-    tab: com.nlhaiuy.asplayer.core.SiteTab?,
-    emptyText: String,
-    navigator: Navigator,
-    collapse: CollapsingHeaderState,
-    onVerify: () -> Unit,
-) {
-    // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
-    LaunchedEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
-    val state = page.grid
-    val nearEnd by remember(page) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= page.items.size - 6 } }
-    LaunchedEffect(nearEnd, page.items.size) { if (nearEnd && page.items.isNotEmpty() && tab != null) list.more(tab) }
-    // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
-    val visibleRange by remember(page) {
-        derivedStateOf {
-            val info = state.layoutInfo.visibleItemsInfo
-            (info.firstOrNull()?.index ?: 0) to (info.lastOrNull()?.index ?: 0)
-        }
-    }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(visibleRange, page.items.size) {
-        delay(300)
-        val from = visibleRange.first.coerceAtLeast(0)
-        val to = (visibleRange.second + 6).coerceAtMost(page.items.lastIndex)
-        if (from > to) return@LaunchedEffect
-        val posts = page.items.subList(from, to + 1).toList()
-        browse.prefetch(posts)
-        val loader = coil3.SingletonImageLoader.get(context)
-        posts.forEach { p ->
-            p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
-        }
-    }
-    // 加载状态翻译给共用网格：刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）
-    // 页面的作品列表是会被直接改写的 SnapshotStateList：网格的 key/内容回调在重新测量时才被调用，
-    // 那时列表可能已被清空（刷新替换），直接读会下标越界。这里取一份快照，条数和回调读的是同一份。
-    val posts = page.items.toList()
-    val empty = posts.isEmpty()
-    val load = WorksGridLoad(
-        refreshing = page.loading && (page.refreshing || empty),
-        appending = page.loading && !page.refreshing && !empty,
-        refreshError = if (empty) page.error else null,
-        appendError = if (empty) null else page.error,
-        endReached = !page.hasNext,
-    )
-    val retry = { if (tab != null) list.refresh(tab) else list.more() }
-    WorksGrid(
-        state = state,
-        count = posts.size,
-        itemKey = { posts[it].key },
-        itemAt = { posts.getOrNull(it) },
-        collapse = collapse,
-        onRefresh = { list.refresh(tab ?: list.tab) },
-        load = load,
-        scrollKey = tab?.key,
-        onRetry = retry,
-        endLabel = { "没有更多了" },
-        notice = if (list.challenge != null) ({ ChallengeHint(onVerify) }) else null,
-        // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
-        empty = { if (!load.refreshing) Hint(emptyText) },
-    ) { post ->
-        var cardMenu by remember(post.key) { mutableStateOf(false) }
-        val uriHandler = LocalUriHandler.current
-        Box {
-        WorkCard(
-            WorkCardModel(
-                coverKey = siteCoverKey(browse.site.key, post.key),
-                cover = post.cover,
-                coverFallbacks = post.coverFallbacks,
-                title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
-                subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
-                trailingSubtitle = post.cv,
-                ageTag = "R18".takeIf { post.adult },
-                hasSubtitle = post.hasSubtitle,
-                code = post.code,
-                sourceTag = post.source,
-                onLongClick = { cardMenu = true },
-                onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
-            ),
-            Modifier.animateItem(),
-        )
-        DropdownMenu(cardMenu, { cardMenu = false }) {
-            DropdownMenuItem(
-                { Text(if (browse.isFavorite(post)) "取消收藏" else "收藏") },
-                { cardMenu = false; browse.toggleFavorite(post) },
-            )
-            val prog = browse.progressOf(post)
-            DropdownMenuItem(
-                { Text(if (prog == "marked") "取消想听" else "想听") },
-                { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
-            )
-            post.code?.let { code ->
-                DropdownMenuItem(
-                    { Text("全站搜索") },
-                    { cardMenu = false; navigator.pushAllSitesSearch(code) },
-                )
+    if (filterSheet && browse.site.filters.isNotEmpty()) {
+        val current = list.filter ?: browse.site.filters.first()
+        Sheet("筛选", { filterSheet = false }, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("来源", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+                ConnectedTabs(
+                    browse.site.filters.map { it.key to it.label },
+                    { it == current.key },
+                    Modifier.weight(1f),
+                ) { key -> browse.site.filters.firstOrNull { it.key == key }?.let { list.selectFilter(it) } }
             }
-            if (post.url.isNotEmpty()) DropdownMenuItem(
-                { Text("在浏览器打开") },
-                { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
-            )
-        }
-        }
-    }
-}
-
-@Composable
-private fun ChallengeHint(onVerify: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "网站要求先通过验证（Cloudflare）才能访问",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onVerify, shapes = ButtonDefaults.shapes()) { Text("去验证") }
-    }
-}
-
-/** 在可见的 WebView 里打开网站，让人通过验证；通过后自动关闭并重试。 */
-@Composable
-private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> Unit, onClose: () -> Unit) {
-    FullscreenDialog(onClose = onClose, title = "通过验证后会自动返回") {
-        AndroidView(
-            factory = { context ->
-                var done = false
-                WebView(context).apply {
-                    @Suppress("SetJavaScriptEnabled")
-                    settings.javaScriptEnabled = true
-                    settings.userAgentString = userAgent
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, finished: String) {
-                            val title = view.title.orEmpty()
-                            if (!done && title.isNotEmpty() && !title.contains("Just a moment")) {
-                                done = true
-                                onPassed()
-                            }
-                        }
-                    }
-                    loadUrl(address)
-                }
-            },
-            modifier = Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp),
-            onRelease = { it.destroy() },
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
-    val post = detailState.post
-    val detail = detailState.detail
-    val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val onlineState by online.uiState.collectAsStateWithLifecycle()
-    val uriHandler = LocalUriHandler.current
-    var menu by remember { mutableStateOf(false) }
-    // 点标签/社团/声优/系列/插画：叠搜索下钻目的地，返回弹回本详情页
-    val ifResumed = rememberIfResumed()
-    fun search(query: SiteQuery) = ifResumed {
-        when (query) {
-            is SiteQuery.Search -> navigator.pushSiteSearch(browse.site.key, text = query.text)
-            is SiteQuery.Term -> navigator.pushSiteSearch(browse.site.key, termPath = query.path, termLabel = query.label)
-            SiteQuery.Home -> Unit
-        }
-    }
-    val pageUrl = detail?.pageUrl ?: post.url
-    // 文件夹目录默认全部折叠，点组头展开
-    val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-
-    // 详情没回来之前，先用列表里的社团、声优撑着
-    val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
-    val voices = detail?.voices
-        ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map { SiteTerm(it, SiteQuery.Search(it)) }
-    val series = detail?.series.orEmpty()
-    val images = detail?.images.orEmpty().filter { it != detail?.cover }
-    val illustrators = detail?.illustrators.orEmpty()
-    val date = detail?.date?.ifEmpty { null } ?: post.date
-    WorkDetailPage(
-        topTitle = post.code ?: browse.site.name,
-        onBack = { navigator.popTop() },
-        cover = detail?.cover ?: post.cover,
-        coverFallbacks = detail?.coverFallbacks?.ifEmpty { post.coverFallbacks } ?: post.coverFallbacks,
-        coverPlaceholder = post.cover,
-        coverKey = siteCoverKey(browse.site.key, post.key),
-        title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
-        onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
-        playEnabled = detail != null && detail.streams.isNotEmpty(),
-        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
-        meta = DetailMeta(
-            rating = detail?.rating ?: post.rating,
-            ratingCount = detail?.ratingCount ?: post.ratingCount,
-            durationSec = detail?.durationSec ?: post.durationSec,
-            downloads = detail?.downloads ?: post.downloads,
-            age = "R18".takeIf { post.adult },
-            release = date.ifEmpty { null },
-        ),
-        actions = {
-            val fav = browse.isFavorite(post)
-            ActionPill(
-                if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                "收藏",
-                fav,
-            ) { browse.toggleFavorite(post) }
-            val prog = browse.progressOf(post)
-            val want = prog == "marked"
-            ActionPill(
-                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
-                "想听",
-                want,
-            ) { browse.setProgress(post, if (want) null else "marked") }
-            var progMenu by remember(post.key) { mutableStateOf(false) }
-            Box {
-                ActionPill(
-                    if (prog != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
-                    if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
-                    prog != null,
-                ) { progMenu = true }
-                DropdownMenu(progMenu, { progMenu = false }) {
-                    PROGRESS.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            { progMenu = false; browse.setProgress(post, key) },
-                            leadingIcon = { SelectedCheck(prog == key) },
-                        )
-                    }
-                    if (prog != null) DropdownMenuItem(
-                        { Text("清除进度") },
-                        { progMenu = false; browse.setProgress(post, null) },
-                        leadingIcon = { SelectedCheck(false) },
-                    )
-                }
-            }
-        },
-        moreAction = {
-            Box {
-                MorePill { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
-                    detail?.downloadUrl?.let { link ->
-                        DropdownMenuItem({ Text("打开下载页") }, { menu = false; runCatching { uriHandler.openUri(link) } })
-                    }
-                }
-            }
-        },
-        people = buildList {
-            circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
-            voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
-            series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
-            (detail?.source ?: post.source)?.let { add(DetailChip("来源 $it", "source") {}) }
-        },
-        tags = detail?.tags.orEmpty().map { t -> DetailChip(t.name) { search(t.query) } },
-        illust = DetailIllust(
-            names = illustrators.map { it.name },
-            onName = { name -> illustrators.firstOrNull { it.name == name }?.let { search(it.query) } },
-            images = images,
-        ),
-    ) {
-        when {
-            browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
-            detailState.error != null -> item(key = "error", contentType = "error") {
-                DetailErrorRetry(detailState.error.orEmpty()) { browse.reloadDetail(post.key) }
-            }
-            detail == null -> Unit
-            detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
-            // 音频目录（含单轨）：按文件夹分组层级展开/折叠，点哪轨从哪轨播，
-            // 副标题来源 · 时长 · 大小（与 ASMRONE 目录行一致）
-            detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
-                val byFolder = detail.streams.withIndex().groupBy { it.value.folder }
-                trackGroups(
-                    byFolder.map { (folder, indexed) ->
-                        TrackGroup(
-                            key = "streams:$folder",
-                            title = trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label })),
-                            collapsible = byFolder.size > 1,
-                        ) {
-                            items(indexed.size, key = { indexed[it].value.url }, contentType = { "stream" }) { i ->
-                                val (index, stream) = indexed[i]
-                                val playing = stream.url == playbackState.playerState.track?.uri
-                                var trackMenu by remember(stream.url) { mutableStateOf(false) }
-                                var trackMenuOffset by remember(stream.url) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                                val trackDensity = androidx.compose.ui.platform.LocalDensity.current
-                                Box {
-                                TrackRow(
-                                    title = stream.label,
-                                    subtitle = listOfNotNull(
-                                        stream.source,
-                                        stream.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
-                                        "%.1f MB".format(stream.size / 1_048_576.0).takeIf { stream.size > 0 },
-                                    ).joinToString(" · ").ifEmpty { null },
-                                    state = trackStateOf(playing, !playing && stream.url in onlineState.finishedTracks),
-                                    hasSubtitle = stream.subtitleUrl != null,
-                                    number = index + 1,
-                                    onLongClick = { offset -> trackMenuOffset = offset; trackMenu = true },
-                                    onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
-                                )
-                                DropdownMenu(
-                                    trackMenu, { trackMenu = false },
-                                    offset = with(trackDensity) {
-                                        androidx.compose.ui.unit.DpOffset(trackMenuOffset.x.toDp(), trackMenuOffset.y.toDp())
-                                    },
-                                ) {
-                                    TrackQueueMenuItems(
-                                        playback,
-                                        Track(
-                                            uri = stream.url,
-                                            fileName = stream.url.substringAfterLast('/'),
-                                            folderPath = detail.code ?: post.key,
-                                            title = stream.label,
-                                            artist = detail.artist,
-                                            album = detail.title,
-                                            trackNo = index + 1,
-                                            durationMs = stream.durationSec * 1000,
-                                            size = stream.size,
-                                            embeddedCover = detail.cover,
-                                            subtitleUri = stream.subtitleUrl,
-                                            subtitleName = stream.subtitleName,
-                                        ),
-                                    ) { trackMenu = false }
-                                }
-                                }
-                            }
-                        }
-                    },
-                    chapterGroups,
-                )
-            }
-            // 一个音频文件带章节：点章节从该处开始播
-            detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
-                trackGroups(
-                    listOf(
-                        TrackGroup(
-                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
-                            trailing = if (browse.site.key == "jasmr") ({
-                                TranslateToggle(browse)
-                            }) else null,
-                        ) {
-                            items(detail.chapters, key = { "${it.startSeconds}:${it.title}" }, contentType = { "chapter" }) { chapter ->
-                                ChapterRow(chapter, browse.chineseTitle) { online.playSite(browse.site.key, post, detail, chapter.startSeconds, browse.chineseTitle) }
-                            }
-                        },
-                    ),
-                    chapterGroups,
-                )
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    { list.selectFilter(browse.site.filters.first()) }, ButtonDefaults.shapes(),
+                    Modifier.weight(1f),
+                    enabled = current.key != browse.site.filters.first().key,
+                ) { Text("重置") }
+                Button({ filterSheet = false }, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
             }
         }
     }
 }
-
-/** 翻译切换小按钮：36dp 触控 + 18dp 图标，比默认 IconButton 小一号，与页签行相称。 */
-@Composable
-private fun TranslateToggle(browse: SiteBrowse) {
-    Box(
-        Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .clickable { browse.chineseTitle = !browse.chineseTitle },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.Rounded.Translate, "翻译", Modifier.size(18.dp),
-            tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: () -> Unit) {
-    var menu by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
-    var menuOffset by remember(chapter.startSeconds, chapter.title) {
-        mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
-    }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var fullName by remember(chapter.startSeconds, chapter.title) { mutableStateOf(false) }
-    Box {
-        TrackRow(
-            title = if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
-            subtitle = null,
-            state = TrackState.Normal,
-            leading = {
-                // 时间戳固定宽度列，章节名左对齐（JPASMR/ASMR18/JASMR 共用此行）
-                Text(
-                    TextRules.time(chapter.startSeconds * 1000L),
-                    Modifier.width(56.dp),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            },
-            onLongClick = { offset -> menuOffset = offset; menu = true },
-            onClick = onClick,
-        )
-        DropdownMenu(
-            menu, { menu = false },
-            offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
-        ) {
-            DropdownMenuItem(
-                { Text("从此处播放") },
-                { menu = false; onClick() },
-                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-            )
-            DropdownMenuItem(
-                { Text("查看全名") },
-                { menu = false; fullName = true },
-                leadingIcon = { Icon(Icons.Rounded.Info, null) },
-            )
-        }
-    }
-    if (fullName) {
-        AlertDialog(
-            onDismissRequest = { fullName = false },
-            title = { Text("章节全名") },
-            text = {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        if (chinese) chapter.titleAlt ?: chapter.title else chapter.title,
-                        Modifier.fillMaxWidth(),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                    )
-                    // 有译文时原文也一并显示
-                    chapter.titleAlt?.takeIf { it != chapter.title }?.let {
-                        Text(
-                            if (chinese) chapter.title else it,
-                            Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                        )
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { fullName = false }) { Text("关闭") } },
-        )
-    }
-}
-
-/**
- * 站点页签条之外那一行（没有分页的页签条）要不要显示：
- * 历史页有“清空历史”；分类页（词条）有分类名；收藏页没有可放的东西，不显示。
- */
-internal fun siteStripShown(shelf: String, isTerm: Boolean): Boolean =
-    if (shelf != "home") shelf == "history" else isTerm

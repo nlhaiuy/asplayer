@@ -13,8 +13,7 @@ import kotlinx.serialization.json.longOrNull
  * asmr.emoe.top（EMOE）解析，2026-12-21 实测匿名接口：
  * 列表 GET /api/works?order=&sort=desc&page=&source=（每页 12），搜索 GET /api/search?keyword=&order=&page=&source=，
  * 详情 GET /api/work/{id}，曲目树 GET /api/tracks/{id}。id 即 RJ 数字部分。
- * 来源筛选与网站一致：all 全部 / local 有本地 / asmr18 有 asmr18 / asmr-one 有 asmr.one / filtered 质量筛出
- * （source=online 与 asmr18 等价，librarySource 回 asmr18；实测总量 12788/5841/9893/3727/143）。
+ * 来源筛选：all 全部 / local 本地 / asmr18 / asmr-one（source=online 与 asmr18 等价，librarySource 回 asmr18）。
  * 音轨来源抽查 32 部 612 轨只有两类：source=asmr-one 普通文件直链
  * （raw/fast/large.kiko-play-niptan.one，带 size/ext），source=online（hash asmr18-*）
  * HLS 分轨端点 /api/online/hls/{id}/{序号}（无 .m3u8 后缀，播放要显式给 HLS mime；
@@ -24,13 +23,12 @@ object Emoe {
     const val BASE = "https://asmr.emoe.top"
     const val PAGE_SIZE = 12
 
-    /** 网站来源筛选：key 是接口 source 参数，label 与网站一致。 */
+    /** 来源筛选：key 是接口 source 参数。 */
     val sourceFilters = listOf(
         SiteTab("all", "全部"),
-        SiteTab("local", "有本地"),
-        SiteTab("asmr18", "有 asmr18"),
-        SiteTab("asmr-one", "有 asmr.one"),
-        SiteTab("filtered", "质量筛出"),
+        SiteTab("local", "本地"),
+        SiteTab("asmr18", "asmr18"),
+        SiteTab("asmr-one", "asmr.one"),
     )
 
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
@@ -54,7 +52,6 @@ object Emoe {
         "asmr-one" -> "ASMRONE"
         "online", "asmr18" -> "ASMR18"
         "local" -> "本地"
-        "filtered" -> "质量筛出"
         else -> source
     }
 
