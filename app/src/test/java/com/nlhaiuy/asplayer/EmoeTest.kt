@@ -57,9 +57,8 @@ class EmoeTest {
 
     @Test
     fun sourceFilterAndMeta() {
-        assertEquals(listOf("all", "local", "asmr18", "asmr-one", "filtered"), Emoe.sourceFilters.map { it.key })
+        assertEquals(listOf("all", "local", "asmr18", "asmr-one"), Emoe.sourceFilters.map { it.key })
         assertEquals("本地", Emoe.sourceLabel("local"))
-        assertEquals("质量筛出", Emoe.sourceLabel("filtered"))
         assertEquals("ASMR18", Emoe.sourceLabel("online"))
         val root = AppJson.parseToJsonElement(
             """{"works":[{"id":1700041,"title":"T","release":"2026-12-17","nsfw":true,
