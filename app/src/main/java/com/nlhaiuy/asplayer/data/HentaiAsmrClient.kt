@@ -46,8 +46,9 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
         const val BASE = "https://hentaiasmr.moe"
         const val PAGE_SIZE = 24
         private val RJ = Regex("""RJ\d{6,8}""", RegexOption.IGNORE_CASE)
-        private val MP3 = Regex("""https://cdn\.hentaiasmr\.moe/mf/(\d+)/(\d+)\.mp3""")
-        private val IMG = Regex("""<img[^>]+src=["']([^"']+)["']""")
+        private val MP3 = Regex("""https?://cdn\.hentaiasmr\.moe/mf/(\d+)/(\d+)\.mp3""")
+        private val IMG = Regex("""<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"']+)["']""")
+        private val OG_IMAGE = Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""")
     }
 
     suspend fun list(query: SiteQuery, sort: String, page: Int): SitePage {
@@ -82,7 +83,24 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
         }
         val (root, totalPages) = getJsonArray(builder.build().toString())
             ?: return SitePage(emptyList(), false)
-        val items = root.mapNotNull { (it as? JsonObject)?.let(::post) }
+        var items = root.mapNotNull { (it as? JsonObject)?.let(::post) }
+        // _embed 没带封面时按 featured_media 批量查 media 端点补
+        val missing = root.mapNotNull { it as? JsonObject }
+            .filter { cover(it) == null }
+            .mapNotNull { it["featured_media"]?.jsonPrimitive?.intOrNull?.takeIf { id -> id > 0 } }
+            .distinct()
+        if (missing.isNotEmpty()) {
+            val covers = mediaCovers(missing)
+            if (covers.isNotEmpty()) {
+                val byPost = root.mapNotNull { it as? JsonObject }.associate {
+                    (it["id"]?.jsonPrimitive?.intOrNull ?: 0) to
+                        covers[it["featured_media"]?.jsonPrimitive?.intOrNull]
+                }
+                items = items.map { post ->
+                    if (post.cover == null) post.copy(cover = byPost[post.key.removePrefix("hentai:").toIntOrNull()]) else post
+                }
+            }
+        }
         return SitePage(items, page < totalPages)
     }
 
@@ -96,16 +114,24 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
         val terms = terms(d)
         val content = d.rendered("content").orEmpty()
         val html = getText(link).orEmpty()
-        val streams = (MP3.findAll(html) + MP3.findAll(content))
+        val unescaped = html.replace("\\/", "/") + content.replace("\\/", "/")
+        var streams = MP3.findAll(unescaped)
             .map { it.value to (it.groupValues[2].toIntOrNull() ?: 0) }
             .distinctBy { it.first }
             .sortedBy { it.second }
             .map { SiteStream("Track ${it.second}", it.first) }
             .toList()
+        // HTML 里没有直链（播放器懒加载）：按 mf/<文章ID>/<序号>.mp3 逐轨探测
+        if (streams.isEmpty()) streams = probeStreams(id)
         return SiteDetail(
             title = title,
             code = RJ.find(title)?.value?.uppercase() ?: RJ.find(content)?.value?.uppercase() ?: post.code,
-            cover = cover(d) ?: post.cover,
+            cover = cover(d) ?: d["featured_media"]?.jsonPrimitive?.intOrNull
+                ?.takeIf { it > 0 }?.let { mediaCovers(listOf(it))[it] }
+                ?: OG_IMAGE.find(html)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+                ?: IMG.findAll(html).map { it.groupValues[1] }
+                    .firstOrNull { "placeholder" !in it && (".webp" in it || ".jpg" in it || ".png" in it) }
+                ?: post.cover,
             date = d.str("date")?.take(10).orEmpty(),
             circles = emptyList(),
             voices = terms.filter { it.first in ACTOR_TAXONOMIES }
@@ -143,8 +169,56 @@ class HentaiAsmrClient(context: Context, private val http: Http) {
 
     private fun cover(o: JsonObject): String? {
         val media = (o.obj("_embedded")?.arr("wp:featuredmedia")?.firstOrNull() as? JsonObject)
-        return media?.str("source_url")
+        return media?.let(::mediaUrl)
+            ?: o.obj("yoast_head_json")?.arr("og_image")?.firstOrNull()
+                ?.let { (it as? JsonObject)?.str("url") }
             ?: o.rendered("content")?.let { IMG.find(it)?.groupValues?.get(1) }
+                ?.takeIf { "placeholder" !in it }
+    }
+
+    private fun mediaUrl(media: JsonObject): String? {
+        media.str("source_url")?.let { return it }
+        val sizes = media.obj("media_details")?.obj("sizes")
+        if (sizes != null) {
+            for (name in listOf("full", "large", "medium_large", "medium", "thumbnail")) {
+                sizes.obj(name)?.str("source_url")?.let { return it }
+            }
+            sizes.values.firstOrNull()?.let { (it as? JsonObject)?.str("source_url")?.let { url -> return url } }
+        }
+        return media.rendered("guid")
+    }
+
+    /** featured_media id 批量换封面 URL。 */
+    private suspend fun mediaCovers(ids: List<Int>): Map<Int, String> {
+        val url = "$BASE/wp-json/wp/v2/media".toHttpUrl().newBuilder()
+            .addQueryParameter("include", ids.joinToString(","))
+            .addQueryParameter("per_page", ids.size.toString())
+            .build()
+        val (root, _) = getJsonArray(url.toString()) ?: return emptyMap()
+        return root.mapNotNull { it as? JsonObject }.mapNotNull { media ->
+            val id = media["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            mediaUrl(media)?.let { id to it }
+        }.toMap()
+    }
+
+    /** mf/<id>/<n>.mp3 逐轨探测（带 Referer/UA/cookie），404 即止，上限 50 轨。 */
+    private suspend fun probeStreams(id: Long): List<SiteStream> = withContext(Dispatchers.IO) {
+        val found = mutableListOf<SiteStream>()
+        for (n in 1..50) {
+            val url = "https://cdn.hentaiasmr.moe/mf/$id/$n.mp3"
+            CookieManager.getInstance().getCookie(BASE)
+                ?.takeIf { it.contains("cf_clearance=") }?.let { cookie = it }
+            val code = runCatching {
+                val req = Request.Builder().url(url).head()
+                    .header("User-Agent", userAgent())
+                    .header("Referer", "$BASE/")
+                    .apply { cookie?.let { header("Cookie", it) } }
+                    .build()
+                http.client(10, 20).newCall(req).execute().use { it.code }
+            }.getOrNull()
+            if (code == 200 || code == 206) found += SiteStream("Track $n", url) else break
+        }
+        found
     }
 
     /** _embedded 的 wp:term 是按 taxonomy 分组的数组：摊平成 (taxonomy, name, slug)。 */

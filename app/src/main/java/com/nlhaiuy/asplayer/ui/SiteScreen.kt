@@ -472,6 +472,26 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             }
             detail == null -> Unit
             detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
+            // 多个音频文件：音频目录，点哪轨从哪轨播
+            detail.streams.size > 1 -> {
+                trackGroups(
+                    listOf(
+                        TrackGroup(key = "streams", title = "音频 · ${detail.streams.size}", collapsible = false) {
+                            items(detail.streams.size, key = { detail.streams[it].url }, contentType = { "stream" }) { index ->
+                                val stream = detail.streams[index]
+                                TrackRow(
+                                    title = stream.label,
+                                    subtitle = null,
+                                    state = TrackState.Normal,
+                                    number = index + 1,
+                                    onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
+                                )
+                            }
+                        },
+                    ),
+                    chapterGroups,
+                )
+            }
             // 一个音频文件带章节：点章节从该处开始播
             detail.streams.size == 1 && detail.chapters.isNotEmpty() -> {
                 trackGroups(
