@@ -438,7 +438,7 @@ class SiteListState(
                 // 刷新成功才替换，失败保留缓存列表并给出错误/重试。
                 if (!force && pageState.page == 0 && pageState.items.isEmpty() && cache != null) {
                     val cached = runCatching {
-                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + "|" + (filter?.key ?: "")))
+                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "")))
                     }.getOrNull()
                     if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                     if (cached != null) {
@@ -476,7 +476,7 @@ class SiteListState(
                 if (cache != null) {
                     runCatching {
                         cache.save(
-                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + "|" + (filter?.key ?: "")),
+                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "")),
                             site.key, query, pageState.tab.key,
                             pageState.items.toList(), pageState.page, pageState.hasNext,
                         )
