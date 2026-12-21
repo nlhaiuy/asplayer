@@ -26,7 +26,7 @@ internal const val TRANSITION_MS = 250
 internal const val SHARED_BOUNDS_MS = 250
 
 /** 进出详情两页及共享层淡变固定时长，比元素飞行快。 */
-internal const val DETAIL_FADE_MS = 170
+internal const val DETAIL_FADE_MS = 125
 
 /** 旧页面在前 35% 淡完，之后新页面才淡入。 */
 private const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
@@ -77,7 +77,7 @@ internal fun playerPopTransform() = ContentTransform(
 )
 
 /**
- * 进出详情页里的淡变：固定 170ms 线性（与普通页面 fade through 的淡变一致，
+ * 进出详情页里的淡变：固定 125ms 线性（与普通页面 fade through 的淡变一致，
  * 透明度线性变化；emphasized decelerate 前段太快会让淡变大半程已完成）。
  * 比元素飞行快，两页不长时间叠在一起像残影。
  */

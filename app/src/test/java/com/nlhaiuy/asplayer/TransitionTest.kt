@@ -47,6 +47,6 @@ class TransitionTest {
         assertTrue(values.zipWithNext().all { (a, b) -> b >= a - 0.001f })
         assertEquals(250, TRANSITION_MS)
         assertEquals(250, SHARED_BOUNDS_MS)
-        assertEquals(170, DETAIL_FADE_MS)
+        assertEquals(125, DETAIL_FADE_MS)
     }
 }
