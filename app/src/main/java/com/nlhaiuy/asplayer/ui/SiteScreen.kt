@@ -68,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -287,6 +288,8 @@ private fun SiteList(
             browse.shelf == "marked" -> "还没有标记进度，在作品页点想听或进度就会出现在这里"
             else -> "没有找到作品"
         }
+        // 筛选变化要重组内容区：pages 是普通 map，selectFilter 清空重取后界面不读 filter 就不会刷新，看起来点了没反应
+        key(list.filter?.key) {
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             TabPager(pagerState) { page ->
                 val tab = siteTabsAll[page]
@@ -294,6 +297,7 @@ private fun SiteList(
             }
         } else {
             SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify)
+        }
         }
     }
 }
@@ -467,11 +471,8 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         }
     }
     val pageUrl = detail?.pageUrl ?: post.url
+    // 文件夹目录默认全部折叠，点组头展开
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    // 文件夹目录默认展开第一组，其余折叠
-    LaunchedEffect(detail?.streams?.firstOrNull()?.folder) {
-        detail?.streams?.firstOrNull()?.folder?.let { chapterGroups.putIfAbsent("streams:$it", true) }
-    }
 
     // 详情没回来之前，先用列表里的社团、声优撑着
     val circles = detail?.circles ?: listOfNotNull(post.circle?.let { SiteTerm(it, SiteQuery.Search(it)) })
