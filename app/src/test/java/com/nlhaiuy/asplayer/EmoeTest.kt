@@ -105,4 +105,28 @@ class EmoeTest {
         assertFalse(page.hasNext)
         assertTrue(page.items.isEmpty())
     }
+
+    @Test
+    fun multiSourceDirectoryOrder() {
+        // 两来源根目录去掉、同目录合并；组按目录自然序（01 在 03 前），组内按序号
+        val work = AppJson.parseToJsonElement(
+            """{"id":251330,"title":"W","vas":[],"tags":[]}"""
+        ) as JsonObject
+        val tracks = AppJson.parseToJsonElement(
+            """[{"type":"folder","title":"asmr18 在线","children":[
+              {"type":"audio","title":"全編","source":"online","mediaStreamUrl":"/api/online/hls/251330/0"}]},
+             {"type":"folder","title":"asmr.one 在线","children":[
+              {"type":"folder","title":"03_サンプル","children":[
+                {"type":"audio","title":"2_b.wav","source":"asmr-one","mediaStreamUrl":"https://x/2.wav"},
+                {"type":"audio","title":"1_a.wav","source":"asmr-one","mediaStreamUrl":"https://x/1.wav"}]},
+              {"type":"folder","title":"01_wave","children":[
+                {"type":"audio","title":"Part2.wav","source":"asmr-one","mediaStreamUrl":"https://x/p2.wav"},
+                {"type":"audio","title":"Part1.wav","source":"asmr-one","mediaStreamUrl":"https://x/p1.wav"}]}]}]"""
+        ) as JsonArray
+        val d = Emoe.detail(work, tracks, SitePost(key = "emoe:251330"))!!
+        assertEquals(
+            listOf("01_wave/Part1.wav", "01_wave/Part2.wav", "03_サンプル/1_a.wav", "03_サンプル/2_b.wav", "/全編"),
+            d.streams.map { "${it.folder}/${it.label}" },
+        )
+    }
 }

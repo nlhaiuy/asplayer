@@ -569,8 +569,8 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             }
             detail == null -> Unit
             detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
-            // 音频目录（含单轨）：按文件夹分组层级展开/折叠，点哪轨从哪轨播，
-            // 副标题时长 · 大小（与 ASMRONE 目录行一致）
+            // 音频目录（含单轨）：样式、分组、编号、副标题都照 ASMRONE 目录，
+            // 按文件夹分组折叠，组内编号，副标题格式 · 时长 · 大小，点哪轨从哪轨播
             detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
                 val byFolder = detail.streams.withIndex().groupBy { it.value.folder }
                 trackGroups(
@@ -578,8 +578,8 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                         TrackGroup(
                             key = "streams:$folder",
                             title = trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label })),
-                            collapsible = byFolder.size > 1,
                         ) {
+                            val strip = groupTitlesStripNumbers(indexed.map { it.value.label })
                             items(indexed.size, key = { indexed[it].value.url }, contentType = { "stream" }) { i ->
                                 val (index, stream) = indexed[i]
                                 val playing = stream.url == playbackState.playerState.track?.uri
@@ -588,14 +588,15 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 val trackDensity = androidx.compose.ui.platform.LocalDensity.current
                                 Box {
                                 TrackRow(
-                                    title = stream.label,
+                                    title = if (strip) stripLeadingTrackNumber(stream.label) else stream.label,
                                     subtitle = listOfNotNull(
+                                        stream.label.substringAfterLast('.', "").uppercase().takeIf { it.isNotEmpty() },
                                         stream.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
                                         "%.1f MB".format(stream.size / 1_048_576.0).takeIf { stream.size > 0 },
                                     ).joinToString(" · ").ifEmpty { null },
                                     state = trackStateOf(playing, !playing && stream.url in onlineState.finishedTracks),
                                     hasSubtitle = stream.subtitleUrl != null,
-                                    number = index + 1,
+                                    number = i + 1,
                                     onLongClick = { offset -> trackMenuOffset = offset; trackMenu = true },
                                     onClick = { online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle, startIndex = index) },
                                 )

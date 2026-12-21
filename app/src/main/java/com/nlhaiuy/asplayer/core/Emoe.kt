@@ -144,6 +144,25 @@ object Emoe {
                 subtitleName = sub.first.substringAfterLast('/'),
             )
         }
+        // 目录向 ASMRONE 靠齐：去掉来源根目录（asmr18 在线/asmr.one 在线），
+        // 两来源同目录合并一组；组按音质、音效、目录自然序，组内按标题自然序，
+        // 不按来源分组乱序（曲目树原序 03 目录在 01 前）。
+        val sorted = streams
+            .map { stream ->
+                val root = stream.folder.substringBefore('/')
+                if (root in setOf("asmr18 在线", "asmr.one 在线")) {
+                    stream.copy(folder = stream.folder.substringAfter('/', ""))
+                } else stream
+            }
+            .let { list ->
+                val quality = list.groupBy { it.folder }.mapValues { (_, g) -> g.maxOf { streamQuality(it.label) } }
+                list.sortedWith(
+                    compareByDescending<SiteStream> { quality[it.folder] ?: 0 }
+                        .thenBy { OnlineTracks.effects(it.folder) }
+                        .thenComparator { x, y -> Text.naturalOrder.compare(x.folder, y.folder) }
+                        .thenComparator { x, y -> Text.naturalOrder.compare(x.label, y.label) },
+                )
+            }
         // 其他语言/版本（relatedWorks）作系列栏，点进去按 RJ 号在本分区搜到那一版
         val editions = work.arr("relatedWorks").mapNotNull { r ->
             (r as? JsonObject)?.let { o ->
@@ -166,17 +185,29 @@ object Emoe {
             series = editions,
             tags = tags.map { (name, tid) -> SiteTerm(name, SiteQuery.Term("tag/${tid ?: name}", name)) },
             images = images,
-            streams = streams,
+            streams = sorted,
             chapters = emptyList(),
             pageUrl = "$BASE/work/$id",
             downloadUrl = null,
             rating = work.double("rate_average_2dp") ?: fallback.rating,
             ratingCount = work.long("rate_count") ?: fallback.ratingCount,
             downloads = work.long("dl_count") ?: fallback.downloads,
-            durationSec = streams.sumOf { it.durationSec }.takeIf { it > 0 } ?: fallback.durationSec,
+            durationSec = sorted.sumOf { it.durationSec }.takeIf { it > 0 } ?: fallback.durationSec,
             source = sources.joinToString(" / ").ifEmpty { fallback.source },
         )
     }
+
+    /** 目录音质（与 ASMRONE 同序）：flac > wav > mp3 > opus > m4a > aac，无扩展名（HLS）最低。 */
+    private fun streamQuality(label: String): Int =
+        when (label.substringAfterLast('.', "").lowercase()) {
+            "flac" -> 7
+            "wav", "wave" -> 6
+            "mp3" -> 5
+            "opus" -> 4
+            "m4a" -> 3
+            "aac" -> 2
+            else -> 1
+        }
 
     private fun absolute(path: String): String = if (path.startsWith("http")) path else BASE + path
 }
