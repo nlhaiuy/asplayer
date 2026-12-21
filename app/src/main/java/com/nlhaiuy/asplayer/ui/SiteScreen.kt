@@ -554,7 +554,6 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
             voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
             series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
-            (detail?.source ?: post.source)?.let { add(DetailChip("来源 $it", "source") {}) }
         },
         tags = detail?.tags.orEmpty().map { t -> DetailChip(t.name) { search(t.query) } },
         illust = DetailIllust(
@@ -571,7 +570,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             detail == null -> Unit
             detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
             // 音频目录（含单轨）：按文件夹分组层级展开/折叠，点哪轨从哪轨播，
-            // 副标题来源 · 时长 · 大小（与 ASMRONE 目录行一致）
+            // 副标题时长 · 大小（与 ASMRONE 目录行一致）
             detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
                 val byFolder = detail.streams.withIndex().groupBy { it.value.folder }
                 trackGroups(
@@ -591,7 +590,6 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 TrackRow(
                                     title = stream.label,
                                     subtitle = listOfNotNull(
-                                        stream.source,
                                         stream.durationSec.takeIf { it > 0 }?.let { TextRules.time(it * 1000) },
                                         "%.1f MB".format(stream.size / 1_048_576.0).takeIf { stream.size > 0 },
                                     ).joinToString(" · ").ifEmpty { null },
