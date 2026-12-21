@@ -279,9 +279,12 @@ private fun SiteList(
                     // 筛选按 ASMRONE 做：页签行最右图标按钮（选中非全部带角标），点开筛选 Sheet
                     if (browse.site.filters.isNotEmpty()) {
                         val current = list.filter ?: browse.site.filters.first()
-                        val active = current.key != browse.site.filters.first().key
+                        val ageCurrent = list.ageFilter ?: browse.site.ageFilters.firstOrNull()
+                        val activeCount = (if (current.key != browse.site.filters.first().key) 1 else 0) +
+                            (if (ageCurrent != null && ageCurrent.key != browse.site.ageFilters.first().key) 1 else 0)
+                        val active = activeCount > 0
                         IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
-                            BadgedBox(badge = { if (active) Badge { Text("1") } }) {
+                            BadgedBox(badge = { if (active) Badge { Text(activeCount.toString()) } }) {
                                 Icon(
                                     Icons.Outlined.FilterList,
                                     "筛选",
@@ -326,7 +329,7 @@ private fun SiteList(
             else -> "没有找到作品"
         }
         // 筛选变化要重组内容区：pages 是普通 map，selectFilter 清空重取后界面不读 filter 就不会刷新，看起来点了没反应
-        key(list.filter?.key) {
+        key(list.filter?.key, list.ageFilter?.key) {
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             TabPager(pagerState) { page ->
                 val tab = siteTabsAll[page]
@@ -340,6 +343,7 @@ private fun SiteList(
 
     if (filterSheet && browse.site.filters.isNotEmpty()) {
         val current = list.filter ?: browse.site.filters.first()
+        val ageCurrent = list.ageFilter ?: browse.site.ageFilters.firstOrNull()
         Sheet("筛选", { filterSheet = false }, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("来源", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
@@ -349,11 +353,25 @@ private fun SiteList(
                     Modifier.weight(1f),
                 ) { key -> browse.site.filters.firstOrNull { it.key == key }?.let { list.selectFilter(it) } }
             }
+            if (browse.site.ageFilters.isNotEmpty() && ageCurrent != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp)) {
+                    Text("分级", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+                    ConnectedTabs(
+                        browse.site.ageFilters.map { it.key to it.label },
+                        { it == ageCurrent.key },
+                        Modifier.weight(1f),
+                    ) { key -> browse.site.ageFilters.firstOrNull { it.key == key }?.let { list.selectAgeFilter(it) } }
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
-                    { list.selectFilter(browse.site.filters.first()) }, ButtonDefaults.shapes(),
+                    {
+                        list.selectFilter(browse.site.filters.first())
+                        browse.site.ageFilters.firstOrNull()?.let { list.selectAgeFilter(it) }
+                    }, ButtonDefaults.shapes(),
                     Modifier.weight(1f),
-                    enabled = current.key != browse.site.filters.first().key,
+                    enabled = current.key != browse.site.filters.first().key ||
+                        (ageCurrent != null && ageCurrent.key != browse.site.ageFilters.first().key),
                 ) { Text("重置") }
                 Button({ filterSheet = false }, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
             }

@@ -28,8 +28,13 @@ interface Site {
     /** 页签之外的筛选行（如 EMOE 来源筛选）；空表示没有。 */
     val filters: List<SiteTab> get() = emptyList()
 
+    /** 年龄分级筛选（EMOE）；空表示没有。 */
+    val ageFilters: List<SiteTab> get() = emptyList()
+
     suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage
     suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?): SitePage = list(query, tab, page)
+    suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?): SitePage =
+        list(query, tab, page, filter)
     suspend fun detail(post: SitePost): SiteDetail?
 }
 
@@ -143,19 +148,20 @@ class EmoeSite(private val client: EmoeClient) : Site {
     override val name = PartitionNames.EMOE
     override val searchHint = "标题、RJ 号、社团、声优、标签"
     override val tabs = listOf(
-        SiteTab("release", "最新发售"),
-        SiteTab("created_at", "最新收录"),
-        SiteTab("dl_count", "下载量"),
+        SiteTab("release", "发售"),
+        SiteTab("created_at", "收录"),
+        SiteTab("dl_count", "下载"),
         SiteTab("rate_average_2dp", "评分"),
     )
 
     override val filters = com.nlhaiuy.asplayer.core.Emoe.sourceFilters
+    override val ageFilters = com.nlhaiuy.asplayer.core.Emoe.ageFilters
 
     override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage =
         client.list(query, tab.key, page)
 
-    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?): SitePage =
-        client.list(query, tab.key, page, filter?.key ?: "all")
+    override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int, filter: SiteTab?, ageFilter: SiteTab?): SitePage =
+        client.list(query, tab.key, page, filter?.key ?: "all", ageFilter?.key ?: "0")
 
     override suspend fun detail(post: SitePost): SiteDetail? = client.detail(post)
 }

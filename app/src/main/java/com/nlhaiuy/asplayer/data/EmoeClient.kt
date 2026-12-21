@@ -26,7 +26,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class EmoeClient(private val http: Http) {
     @Volatile var token: String? = null
 
-    suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all"): SitePage {
+    suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0"): SitePage {
         val keyword = when (query) {
             SiteQuery.Home -> null
             is SiteQuery.Search -> query.text
@@ -36,6 +36,7 @@ class EmoeClient(private val http: Http) {
             .apply { if (keyword != null) addQueryParameter("keyword", keyword) }
             .addQueryParameter("order", order)
             .apply { if (source != "all") addQueryParameter("source", source) }
+            .apply { if (nsfw != "0") addQueryParameter("nsfw", nsfw) }
             .addQueryParameter("sort", "desc")
             .addQueryParameter("page", page.toString())
             .build()

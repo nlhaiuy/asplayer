@@ -36,6 +36,13 @@ object Emoe {
         SiteTab("asmr-one", "asmr.one"),
     )
 
+    /** 年龄分级筛选：key 是接口 nsfw 参数（实测 0/缺省=全部、1=全年龄、2=R18）。 */
+    val ageFilters = listOf(
+        SiteTab("0", "不限"),
+        SiteTab("1", "全年龄"),
+        SiteTab("2", "R18"),
+    )
+
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
 
     /**
