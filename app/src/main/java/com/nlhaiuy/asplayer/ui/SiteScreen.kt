@@ -315,7 +315,7 @@ private fun SiteGrid(
                 cover = post.cover,
                 title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
-                trailingSubtitle = post.cv,
+                trailingSubtitle = post.language ?: post.cv,
                 ageTag = "R18".takeIf { post.adult },
                 code = post.code,
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
@@ -344,6 +344,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
         AndroidView(
             factory = { context ->
                 var done = false
+                var clicks = 0
                 WebView(context).apply {
                     @Suppress("SetJavaScriptEnabled")
                     settings.javaScriptEnabled = true
@@ -387,6 +388,15 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
                             }
                         }
                     }
+                    // 后台验证同款：自动点 Cloudflare 复选框，点不到再等人工
+                    fun autoClick() {
+                        if (done || clicks >= 6) return
+                        com.nlhaiuy.asplayer.data.CloudflareClick.attempt(this) { clicked ->
+                            if (clicked) clicks++
+                        }
+                        postDelayed({ autoClick() }, 2_500)
+                    }
+                    postDelayed({ autoClick() }, 1_500)
                     loadUrl(address)
                 }
             },
@@ -454,6 +464,11 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             }
         },
         people = buildList {
+            (detail?.language ?: post.language)?.let { lang ->
+                add(DetailChip(lang, "language") {
+                    search(SiteQuery.Term(if (lang == "中文配音") "category/chinese" else "category/中文字幕", lang))
+                })
+            }
             circles.forEach { c -> add(DetailChip(c.name, "circle") { search(c.query) }) }
             voices.forEach { v -> add(DetailChip(v.name, "va") { search(v.query) }) }
             series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
@@ -465,6 +480,16 @@ private fun SiteWork(online: OnlineViewModel, browse: SiteBrowse, detailState: c
             images = images,
         ),
     ) {
+        detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
+            item(key = "description", contentType = "description") {
+                Text(
+                    description,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         when {
             browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
             detailState.error != null -> item(key = "error", contentType = "error") {

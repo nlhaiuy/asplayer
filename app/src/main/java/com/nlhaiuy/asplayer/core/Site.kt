@@ -29,6 +29,8 @@ data class SitePost(
     val adult: Boolean = false,
     /** 译文标题（JASMR 中文），界面切换显示用。 */
     val titleAlt: String? = null,
+    /** 语言状态（HentaiASMR 中文配音/中文字幕，插件 voiceLanguageStatus），卡片右侧显示。 */
+    val language: String? = null,
 )
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
@@ -51,6 +53,10 @@ data class SiteDetail(
     val pageUrl: String,
     val downloadUrl: String?,
     val titleAlt: String? = null,
+    /** 简介（HentaiASMR meta description，插件 description），详情正文显示。 */
+    val description: String? = null,
+    /** 语言状态（中文配音/中文字幕），详情显示。 */
+    val language: String? = null,
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }
