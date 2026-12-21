@@ -15,7 +15,7 @@ val keystorePassword = rootProject.file("signing/password.txt").readText().trim(
 android {
     namespace = "com.nlhaiuy.asplayer"
     compileSdk {
-        version = release(37) { minorApiLevel = 1 }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
