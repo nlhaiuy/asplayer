@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
+import com.nlhaiuy.asplayer.core.CoverResolutions
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -485,7 +486,26 @@ private fun SiteGrid(
         browse.prefetch(posts)
         val loader = coil3.SingletonImageLoader.get(context)
         posts.forEach { p ->
-            p.cover?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
+            // 预加载走完整候选链：本号 404 就接着取兜底图并记解析结果，
+            // 点进详情时直接用已解析的那张，转场不露耳机占位
+            val candidates = CoverResolutions.cache.candidates(p.cover, p.coverFallbacks)
+            fun enqueueFrom(index: Int) {
+                val url = candidates.getOrNull(index) ?: return
+                loader.enqueue(
+                    coil3.request.ImageRequest.Builder(context)
+                        .data(url)
+                        .memoryCacheKey(url)
+                        .listener(
+                            onSuccess = { _, _ -> CoverResolutions.cache.recordSuccess(candidates, url) },
+                            onError = { _, _ ->
+                                CoverResolutions.cache.recordFailure(url)
+                                enqueueFrom(index + 1)
+                            },
+                        )
+                        .build(),
+                )
+            }
+            enqueueFrom(CoverResolutions.cache.initialAttempt(candidates))
         }
     }
     // 加载状态翻译给共用网格：刷新只显示顶部下拉指示器，首次加载整页居中一个，追加只在底部一个（见 ListLoad）

@@ -129,6 +129,7 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.nlhaiuy.asplayer.core.CoverResolutions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -252,10 +253,21 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
-    var shown by remember { mutableStateOf<String?>(null) }
-    // 封面候选依次试：本号 404（EMOE 译版）就切原版号，不等占位
-    var attempt by remember(uri, fallbacks) { mutableStateOf(0) }
-    val current = (listOfNotNull(uri) + fallbacks).getOrNull(attempt)
+    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    // 卡片端已解析成功的那张先垫底：本号无封面靠兜底图显示时，详情不从头重试
+    // 已失败的本号地址，转场中间不露耳机占位图
+    var shown by remember {
+        mutableStateOf(
+            CoverResolutions.cache.resolvedFor(candidates)
+                ?: placeholder?.let { CoverResolutions.cache.resolvedFor(listOf(it)) },
+        )
+    }
+    // 封面候选依次试：本号 404（EMOE 译版）就切原版号，不等占位；
+    // 起始下标跳过已知失败、直达已解析成功的那张
+    var attempt by remember(uri, fallbacks) {
+        mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
+    }
+    val current = candidates.getOrNull(attempt)
     SharedCover(coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
@@ -291,9 +303,15 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = current,
-                    placeholderKey = if (shown == null) placeholder else current,
-                    onLoaded = { shown = current },
-                    onError = { attempt++ },
+                    placeholderKey = shown ?: placeholder,
+                    onLoaded = {
+                        CoverResolutions.cache.recordSuccess(candidates, current)
+                        shown = current
+                    },
+                    onError = {
+                        CoverResolutions.cache.recordFailure(current)
+                        attempt++
+                    },
                     // 候选全失败就继续显示上一张（或占位），不清空
                 )
             }
@@ -304,8 +322,12 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
-    var attempt by remember(uri, fallbacks) { mutableStateOf(0) }
-    val current = (listOfNotNull(uri) + fallbacks).getOrNull(attempt)
+    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    // 返回列表时卡片可能重组：直达已解析成功的那张，不重试已失败地址、不闪占位
+    var attempt by remember(uri, fallbacks) {
+        mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
+    }
+    val current = candidates.getOrNull(attempt)
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -317,7 +339,17 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (current != null) {
-            RemoteImage(current, Modifier.fillMaxSize(), contentScale = scale, cacheKey = current, onError = { attempt++ })
+            RemoteImage(
+                current,
+                Modifier.fillMaxSize(),
+                contentScale = scale,
+                cacheKey = current,
+                onLoaded = { CoverResolutions.cache.recordSuccess(candidates, current) },
+                onError = {
+                    CoverResolutions.cache.recordFailure(current)
+                    attempt++
+                },
+            )
         }
     }
 }
