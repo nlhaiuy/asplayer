@@ -49,6 +49,12 @@ object Emoe {
 
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
 
+    /**
+     * 只看有字幕的 lyric 参数：不区分 AI/本地，ai_local 是两者并集
+     * （2026-12-21 实测 1575 条；lyric_status 空=无、local/ai/ai_local=有）。关掉发空串，与网站前端一致。
+     */
+    fun lyricParam(subtitleOnly: Boolean): String = if (subtitleOnly) "ai_local" else ""
+
     /** 高级搜索一个条件：[t] 类型，[d] 值（标签/社团是数字 id，声优是 uuid，关键词/番号是文字），[name] 显示名。 */
     data class Condition(val t: Int, val d: String, val name: String)
 

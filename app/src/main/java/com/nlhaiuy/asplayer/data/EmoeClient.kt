@@ -31,7 +31,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class EmoeClient(private val http: Http) {
     @Volatile var token: String? = null
 
-    suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0"): SitePage {
+    suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0", subtitleOnly: Boolean = false): SitePage {
         // 搜索统一走网站高级搜索：搜索框芯片（标签/声优/社团带 id）+ 关键词/番号拼成条件数组；
         // 旧分类页（Term）也转成同一条件，不再按名称模糊搜。无条件就是普通列表。
         val conditions = when (query) {
@@ -50,6 +50,7 @@ class EmoeClient(private val http: Http) {
             // 筛选在列表和搜索都带：来源全部发空串、分级不限发 0，与网站前端一致
             .addQueryParameter("source", if (source == "all") "" else source)
             .addQueryParameter("nsfw", nsfw)
+            .addQueryParameter("lyric", Emoe.lyricParam(subtitleOnly))
             .addQueryParameter("sort", "desc")
             .addQueryParameter("page", page.toString())
             .build()

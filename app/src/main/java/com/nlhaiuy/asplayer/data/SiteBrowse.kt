@@ -60,7 +60,24 @@ class SiteBrowse(
     private val searchLists = mutableMapOf<Long, SiteListState>()
 
     fun searchList(id: Long, query: SiteQuery): SiteListState =
-        searchLists.getOrPut(id) { SiteListState(site, scope, RoomSiteListCache(db), hide).also { it.show(query) } }
+        searchLists.getOrPut(id) {
+            // 照 ASMRONE：搜索目的地首次打开以发现根部当前字幕开关快照初始化，之后各自独立
+            SiteListState(site, scope, RoomSiteListCache(db), hide)
+                .also { it.initSubtitleOnly(rootList.subtitleOnly); it.show(query) }
+        }
+
+    /**
+     * 切换「只看有字幕」。发现根部与根部原地搜索是同一份状态（照 ASMRONE 根部共享），
+     * 两边同步、非可见那份只作废不预加载；搜索下钻目的地只动自己那份。
+     */
+    fun toggleSubtitle(list: SiteListState) {
+        val on = !list.subtitleOnly
+        list.setSubtitleOnly(on)
+        when (list) {
+            rootList -> searchLists[LOCAL_SEARCH_LIST_ID]?.setSubtitleOnly(on, ensureNow = false)
+            searchLists[LOCAL_SEARCH_LIST_ID] -> rootList.setSubtitleOnly(on, ensureNow = false)
+        }
+    }
 
     fun closeSearch(id: Long) { searchLists.remove(id)?.cancel() }
 
@@ -463,6 +480,12 @@ class SiteListState(
     /** 年龄分级筛选选中项（EMOE）；没有分级筛选的站点为 null。 */
     var ageFilter by mutableStateOf(site.ageFilters.firstOrNull())
         private set
+    /** 只看有字幕（EMOE 页签行开关，不区分 AI/本地）。 */
+    var subtitleOnly by mutableStateOf(false)
+        private set
+
+    /** 搜索目的地创建时快照根部开关（不触发加载，show 时按此取数）。 */
+    internal fun initSubtitleOnly(on: Boolean) { subtitleOnly = on }
 
     /** 非空表示被 Cloudflare 拦住，需要在可见的浏览器里通过验证；值是要打开的地址。验证是站点级的，不按页分。 */
     var challenge by mutableStateOf<String?>(null)
@@ -544,6 +567,15 @@ class SiteListState(
         if (!localMode) ensure(tab)
     }
 
+    /** 换字幕开关：同换筛选，各页作废重取；[ensureNow] 为假时等回到该列表 show 时再取。 */
+    fun setSubtitleOnly(on: Boolean, ensureNow: Boolean = true) {
+        if (on == subtitleOnly) return
+        subtitleOnly = on
+        pages.values.forEach { it.job?.cancel(); it.generation++ }
+        pages.clear()
+        if (ensureNow && !localMode) ensure(tab)
+    }
+
     /** Pager 滑到/点到某页：记下选中页签并按需加载该页（已加载的不重发）。 */
     fun selectTab(tab: SiteTab) {
         this.tab = tab
@@ -597,7 +629,7 @@ class SiteListState(
                 // 刷新成功才替换，失败保留缓存列表并给出错误/重试。
                 if (!force && pageState.page == 0 && pageState.items.isEmpty() && cache != null) {
                     val cached = runCatching {
-                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "")))
+                        cache.load(SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "") + (if (subtitleOnly) "|sub" else "")))
                     }.getOrNull()
                     if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                     if (cached != null) {
@@ -611,7 +643,7 @@ class SiteListState(
                 }
                 // 抓回来的网页解析放到后台线程：在主线程上解析一整页 HTML 会让界面顿一下
                 var number = if (replace) 1 else pageState.page + 1
-                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter) }
+                var result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter, subtitleOnly) }
                 var fresh = emptyList<SitePost>()
                 var skipped = 0
                 while (true) {
@@ -624,7 +656,7 @@ class SiteListState(
                     if (fresh.isNotEmpty() || !result.hasNext || skipped >= 5) break
                     skipped++
                     number++
-                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter) }
+                    result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter, subtitleOnly) }
                 }
                 if (generation != pageState.generation || query != this@SiteListState.query) return@launch
                 if (replace) pageState.items.clear()
@@ -635,7 +667,7 @@ class SiteListState(
                 if (cache != null) {
                     runCatching {
                         cache.save(
-                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "")),
+                            SiteCachePolicy.cacheKey(site.key, query, pageState.tab.key + (filter?.let { "|" + it.key } ?: "") + (ageFilter?.let { "|age" + it.key } ?: "") + (if (subtitleOnly) "|sub" else "")),
                             site.key, query, pageState.tab.key,
                             pageState.items.toList(), pageState.page, pageState.hasNext,
                         )
@@ -665,3 +697,6 @@ data class SiteWorkDetail(
     val detail: SiteDetail? = null,
     val error: String? = null,
 )
+
+/** 根部原地搜索列表的 id（与 SiteScreen 的 LOCAL_SEARCH_ID 同值）。 */
+internal const val LOCAL_SEARCH_LIST_ID = -1L

@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
@@ -64,6 +66,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -337,6 +340,16 @@ private fun SiteList(
                     if (browse.site.key == "jasmr") {
                         TranslateToggle(browse)
                     }
+                    // 只看有字幕、筛选照 ASMRONE：字幕在前、筛选固定最右
+                    if (browse.site.subtitleToggle) {
+                        val on = list.subtitleOnly
+                        val toggle = { browse.toggleSubtitle(list) }
+                        if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) {
+                            Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）")
+                        } else IconButton(toggle, IconButtonDefaults.shapes()) {
+                            Icon(Icons.Outlined.Subtitles, "只看有字幕")
+                        }
+                    }
                     // 筛选按 ASMRONE 做：页签行最右图标按钮（选中非全部带角标），点开筛选 Sheet
                     if (browse.site.filters.isNotEmpty()) {
                         val current = list.filter ?: browse.site.filters.first()
@@ -390,7 +403,7 @@ private fun SiteList(
             else -> "没有找到作品"
         }
         // 筛选变化要重组内容区：pages 是普通 map，selectFilter 清空重取后界面不读 filter 就不会刷新，看起来点了没反应
-        key(list.filter?.key, list.ageFilter?.key) {
+        key(list.filter?.key, list.ageFilter?.key, list.subtitleOnly) {
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             TabPager(pagerState) { page ->
                 val tab = siteTabsAll[page]
