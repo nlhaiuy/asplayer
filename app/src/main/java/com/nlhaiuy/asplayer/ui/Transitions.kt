@@ -35,7 +35,7 @@ private const val FADE_IN_MS = TRANSITION_MS - FADE_OUT_MS
 private const val EMPHASIZED_SPLIT_TIME = 0.166666f
 private const val EMPHASIZED_SPLIT_VALUE = 0.4f
 private val EmphasizedStart = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-/** Material emphasized decelerate：元素转场曲线。 */
+/** Material emphasized decelerate：元素转场与详情淡变共用曲线。 */
 internal val EmphasizedEnd = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /**
@@ -77,11 +77,12 @@ internal fun playerPopTransform() = ContentTransform(
 )
 
 /**
- * 进出详情页里的淡变：固定 125ms 线性（与普通页面 fade through 的淡变一致，
- * 透明度线性变化；emphasized decelerate 前段太快会让淡变大半程已完成）。
- * 比元素飞行快，两页不长时间叠在一起像残影。
+ * 进出详情页里的淡变：固定 125ms emphasized decelerate，与元素转场同曲线。
+ * 前段快：列表顶栏（页签/快捷卡片）在覆盖层淡出时中段不透明度低，
+ * 不压在详情页上；线性时 60ms 还剩约一半，看着像残影。
+ * 比元素飞行快，两页不长时间叠在一起。
  */
-internal fun <T> detailFadeSpec() = tween<T>(DETAIL_FADE_MS, easing = LinearEasing)
+internal fun <T> detailFadeSpec() = tween<T>(DETAIL_FADE_MS, easing = EmphasizedEnd)
 
 /** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。 */
 internal fun detailTransform() = ContentTransform(

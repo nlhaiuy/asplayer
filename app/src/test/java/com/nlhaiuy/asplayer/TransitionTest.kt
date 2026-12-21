@@ -3,6 +3,8 @@ package com.nlhaiuy.asplayer
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.nlhaiuy.asplayer.ui.EmphasizedEasing
+import com.nlhaiuy.asplayer.ui.EmphasizedEnd
+import com.nlhaiuy.asplayer.ui.detailFadeSpec
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
@@ -48,5 +50,8 @@ class TransitionTest {
         assertEquals(250, TRANSITION_MS)
         assertEquals(250, SHARED_BOUNDS_MS)
         assertEquals(125, DETAIL_FADE_MS)
+        // 详情淡入淡出与元素同 emphasized decelerate，前段快于线性
+        assertEquals(EmphasizedEnd, detailFadeSpec<Float>().easing)
+        assertTrue(EmphasizedEnd.transform(0.5f) > 0.5f)
     }
 }
