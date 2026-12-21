@@ -157,9 +157,8 @@ class EmoeSite(private val client: EmoeClient) : Site {
     override val name = PartitionNames.EMOE
     override val searchHint = "标题、RJ 号、社团、声优、标签"
     override val tabs = listOf(
-        SiteTab("release", "发售"),
-        SiteTab("created_at", "收录"),
-        SiteTab("dl_count", "下载"),
+        SiteTab("release", "最新"),
+        SiteTab("dl_count", "销量"),
         SiteTab("rate_average_2dp", "评分"),
     )
 
