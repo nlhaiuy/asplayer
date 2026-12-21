@@ -99,5 +99,9 @@ private fun ZoomableImage(url: String) {
             .transformable(transform, canPan = { scale > 1f })
             .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
         contentScale = ContentScale.Fit,
+        // 与卡片/详情同一缓存键：直接命中已缓存的那张，不重新联网取
+        // （ASMRONE 封面查看器此前无缓存键、要重取，取不到就空白）
+        cacheKey = url,
+        crossfade = false,
     )
 }

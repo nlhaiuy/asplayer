@@ -249,7 +249,7 @@ internal fun RemoteImage(
  * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList()) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), onClick: ((String?) -> Unit)? = null) {
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
@@ -271,6 +271,9 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     SharedCover(coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
+                // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
+                // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
+                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current) } else Modifier)
                 .layout { measurable, constraints ->
                     val cap = (constraints.maxWidth * 3 / 4).coerceIn(constraints.minHeight, constraints.maxHeight)
                     val placeable = measurable.measure(constraints.copy(maxHeight = cap))

@@ -1,7 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,13 +187,16 @@ internal fun WorkDetailPage(
         listState = listState,
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
-            var coverViewer by remember(coverKey) { mutableStateOf(false) }
-            Box(Modifier.clickable(enabled = cover != null) { coverViewer = true }) {
-                DetailCover(cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp), placeholder = coverPlaceholder, fallbacks = coverFallbacks)
-            }
-            if (coverViewer) {
-                val covers = (listOfNotNull(cover) + coverFallbacks).distinct()
-                if (covers.isNotEmpty()) ImageViewer(covers, 0) { coverViewer = false }
+            var coverViewer by remember(coverKey) { mutableStateOf<String?>(null) }
+            DetailCover(
+                cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp),
+                placeholder = coverPlaceholder, fallbacks = coverFallbacks,
+                onClick = if (cover != null) { shown -> coverViewer = shown ?: cover } else null,
+            )
+            coverViewer?.let { first ->
+                // 查看器第一张就是详情正在显示的那张（兜底图也一样），其余候选随后翻
+                val covers = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct()
+                ImageViewer(covers, 0) { coverViewer = null }
             }
         }
         item(key = "detail-head", contentType = "detail-head") {
