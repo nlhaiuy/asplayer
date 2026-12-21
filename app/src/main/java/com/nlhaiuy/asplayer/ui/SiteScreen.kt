@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.PROGRESS
-import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.WorkCode
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.nlhaiuy.asplayer.core.Track
@@ -618,10 +617,6 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
                     code?.let { c ->
-                        DropdownMenuItem(
-                            { Text("在 ${PartitionNames.ASMR} 打开") },
-                            { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$c") } },
-                        )
                         DropdownMenuItem(
                             { Text("在 DLsite 打开") },
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },

@@ -94,6 +94,7 @@ import com.nlhaiuy.asplayer.OnlineViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
@@ -675,7 +676,7 @@ private fun WorkGrid(
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
                     )
                     DropdownMenuItem(
-                        { Text("在浏览器打开") },
+                        { Text("在 ${PartitionNames.ASMR} 打开") },
                         { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                     )
                     DropdownMenuItem(

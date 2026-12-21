@@ -4,7 +4,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -165,6 +169,19 @@ object Emoe {
             }
         }.distinctBy { it.key }
     }
+
+    /** 播放上报体：{work_id, state:{queue:[{title,hash}], index, seconds}}。 */
+    fun historyBody(workId: Long, titles: List<String>, index: Int, seconds: Int): JsonObject =
+        buildJsonObject {
+            put("work_id", workId)
+            put("state", buildJsonObject {
+                put("queue", buildJsonArray {
+                    titles.forEach { t -> add(buildJsonObject { put("title", t); put("hash", t) }) }
+                })
+                put("index", index.coerceAtLeast(0))
+                put("seconds", seconds.coerceAtLeast(0))
+            })
+        }
 
     fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost): SiteDetail? {
         val id = work.long("id") ?: fallback.key.removePrefix("emoe:").toLongOrNull() ?: return null

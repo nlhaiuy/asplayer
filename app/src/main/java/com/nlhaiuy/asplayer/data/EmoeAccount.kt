@@ -85,6 +85,13 @@ class EmoeAccountRepository(
 
     suspend fun fetchHistory(): List<SitePost> = client.history()
 
+    /** 播放上报云端历史；未登录直接返回，失败由调用方吞掉不打扰播放。 */
+    suspend fun pushHistory(post: SitePost, titles: List<String>, index: Int, seconds: Int) {
+        if (!loggedIn) return
+        val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
+        client.reportHistory(id, titles, index, seconds)
+    }
+
     /** 推送一部的标记变更（null 清除）；未登录直接返回。 */
     suspend fun pushProgress(post: SitePost, progress: String?) {
         val user = current ?: return

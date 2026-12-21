@@ -219,6 +219,13 @@ class SiteBrowse(
         if (shelf == "marked") rootList.updateLocal(markedShown())
     }
 
+    /** EMOE 登录后播放上报云端历史（失败静默，不打扰播放）；本地历史在 open 时已记。 */
+    fun reportPlayed(p: SitePost, titles: List<String>, index: Int, seconds: Int) {
+        val account = cloud ?: return
+        if (!account.loggedIn) return
+        scope.launch { runCatching { account.pushHistory(p, titles, index, seconds) } }
+    }
+
     fun clearHistory() {
         // 云端历史无删除接口：清掉的记进隐藏集，合并时不再灌回来（云端本身不动）
         if (cloud != null && history.isNotEmpty()) {

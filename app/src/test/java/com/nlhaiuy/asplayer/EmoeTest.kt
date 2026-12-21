@@ -177,4 +177,15 @@ class EmoeTest {
             d.streams.map { "${it.folder}/${it.label}" },
         )
     }
+
+    @Test
+    fun historyBodyShape() {
+        // 2026-12-21 真账号实测：PUT /api/histroy 体 {work_id, state:{queue,index,seconds}}
+        val body = Emoe.historyBody(1729144, listOf("Track 1", "Track 2"), 1, 5)
+        assertEquals(
+            """{"work_id":1729144,"state":{"queue":[{"title":"Track 1","hash":"Track 1"},""" +
+                """{"title":"Track 2","hash":"Track 2"}],"index":1,"seconds":5}}""",
+            body.toString(),
+        )
+    }
 }

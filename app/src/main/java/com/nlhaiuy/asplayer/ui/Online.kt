@@ -813,7 +813,7 @@ private fun WorkGrid(
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
                 )
                 DropdownMenuItem(
-                    { Text("在浏览器打开") },
+                    { Text("在 ${PartitionNames.ASMR} 打开") },
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                 )
                 DropdownMenuItem(

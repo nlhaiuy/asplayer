@@ -887,6 +887,9 @@ class OnlineViewModel(
     fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0) {
         if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese, startIndex)) {
             setMessage("这部作品没有可播放的音频")
+        } else {
+            // EMOE 登录后把这次播放上报云端历史（其他站点 browse 无 cloud，内部直接返回）
+            browse(siteKey)?.reportPlayed(post, detail.streams.map { it.label }, startIndex, startSeconds)
         }
     }
 

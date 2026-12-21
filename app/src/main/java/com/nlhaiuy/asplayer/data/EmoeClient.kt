@@ -84,7 +84,8 @@ class EmoeClient(private val http: Http) {
     }
 
     /**
-     * 设/清收听标记：PUT /api/review 带 progressOnly 只动进度档位，
+     * 设/清收听标记：PUT /api/review 带 starOnly=false&progressOnly=true 只动进度档位
+     * （2026-12-21 真账号实测：少 starOnly 服务器 500“评价失败”，五档带齐全通），
      * 不覆盖站内已有的评分与评论文字；[progress] 为 null 时 DELETE 清除整条标记。
      */
     suspend fun setProgress(userName: String, workId: Long, progress: String?) {
@@ -96,8 +97,17 @@ class EmoeClient(private val http: Http) {
                 put("work_id", workId)
                 put("progress", progress)
             }.toString()
-            request("${Emoe.BASE}/api/review?progressOnly=true", "PUT", body)
+            request("${Emoe.BASE}/api/review?starOnly=false&progressOnly=true", "PUT", body)
         }
+    }
+
+    /**
+     * 播放上报云端历史：PUT /api/histroy，state 是站内播放状态
+     * {queue:[{title,hash}], index, seconds}（2026-12-21 真账号实测形状与回读）。
+     * 队列只带标题（本站音轨无站内 hash，hash 用标题占位，站内恢复时按标题对）。
+     */
+    suspend fun reportHistory(workId: Long, titles: List<String>, index: Int, seconds: Int) {
+        request("${Emoe.BASE}/api/histroy", "PUT", Emoe.historyBody(workId, titles, index, seconds).toString())
     }
 
     /** 云端历史（站内拼写就是 histroy）；游客返回空列表。 */
@@ -123,7 +133,12 @@ class EmoeClient(private val http: Http) {
                 val text = response.body?.string().orEmpty()
                 val root = runCatching { AppJson.parseToJsonElement(text) }.getOrNull()
                 if (response.code == 401) {
-                    throw OnlineException("登录状态已失效，请重新登录", response.code)
+                    // 登录密码错也是 401 带站内文案（“用户名或密码错误.”），优先用它，
+                    // 没有文案才按令牌失效报
+                    throw OnlineException(
+                        Emoe.errorOf(root as? JsonObject) ?: "登录状态已失效，请重新登录",
+                        response.code,
+                    )
                 }
                 if (response.code !in 200..299) {
                     throw OnlineException(
