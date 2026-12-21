@@ -33,7 +33,7 @@ data class SitePost(
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
 
-data class SiteStream(val label: String, val url: String)
+data class SiteStream(val label: String, val url: String, val subtitleUrl: String? = null, val subtitleName: String? = null)
 
 data class SiteDetail(
     val title: String,

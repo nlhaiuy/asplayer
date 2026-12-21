@@ -141,8 +141,14 @@ class HentaiAsmrSite(private val client: HentaiAsmrClient) : Site {
     override val tabs = listOf(
         SiteTab("latest", "最新"),
         SiteTab("popular", "热门"),
+        SiteTab("most-viewed", "最多观看"),
         SiteTab("longest", "最长"),
         SiteTab("random", "随机"),
+        SiteTab("category/中文字幕", "中文字幕"),
+        SiteTab("category/chinese", "Chinese"),
+        SiteTab("category/english", "English"),
+        SiteTab("category/otome", "Otome"),
+        SiteTab("category/erovoice", "EroVoice"),
     )
 
     override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage =

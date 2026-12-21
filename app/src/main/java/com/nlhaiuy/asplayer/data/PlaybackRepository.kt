@@ -255,6 +255,8 @@ class PlaybackRepository(
                 artist = detail.artist,
                 album = detail.title,
                 trackNo = i + 1,
+                subtitleUri = stream.subtitleUrl,
+                subtitleName = stream.subtitleName,
             )
         }
         library.register(tracks)
