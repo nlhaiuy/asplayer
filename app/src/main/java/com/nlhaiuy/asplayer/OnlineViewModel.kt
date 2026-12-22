@@ -392,12 +392,26 @@ class OnlineViewModel(
         onlineRepo.toast(if (blocked) "已取消屏蔽 $name" else "已屏蔽 $name，可在设置里修改")
     }
 
-    /** 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。 */
-    fun updateFilterWords(block: String, allow: String) {
-        settingsRepo.update { it.copy(blockWords = block.trim(), allowWords = allow.trim()) }
+    /**
+     * 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。
+     * [baseBlock]/[baseAllow] 是编辑弹窗打开时的文本：期间云端改过同一名单时，
+     * 只套草稿的增删，不整段覆盖复活云端已删词条。
+     */
+    fun updateFilterWords(block: String, allow: String, baseBlock: String = block, baseAllow: String = allow) {
+        settingsRepo.update {
+            it.copy(
+                blockWords = SearchSyntax.mergeEdit(baseBlock, block.trim(), it.blockWords),
+                allowWords = SearchSyntax.mergeEdit(baseAllow, allow.trim(), it.allowWords),
+            )
+        }
         favoritesRepo.rulesChanged()
         applyRulesChange()
     }
+
+    /** 同步状态与设置页手动同步/修复入口。 */
+    val syncStatus get() = favoritesRepo.syncStatus
+    fun manualSync() = favoritesRepo.manualSync()
+    fun repairSync() = favoritesRepo.repairSync()
 
     /** 用户显式改了黑白名单（设置页/长按屏蔽）：所有发现页排序的缓存过期，按新规则重取。 */
     private fun applyRulesChange() {
@@ -1103,6 +1117,7 @@ class OnlineViewModel(
     }
 
     fun logout() {
+        favoritesRepo.onLogout()
         accountRepo.logout()
         favoriteId = null
         marksCache.clear()

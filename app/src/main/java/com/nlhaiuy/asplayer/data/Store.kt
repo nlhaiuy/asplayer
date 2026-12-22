@@ -432,6 +432,51 @@ class Store(context: Context) {
         get() = prefs.getString("favoritesOwner", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("favoritesOwner")) else it[stringPreferencesKey("favoritesOwner")] = value; }
 
+    /** 按账号分开的同步条目桶（key 为账号名，未登录桶为 __local__）；不存在返回 null。 */
+    fun syncBucket(key: String): String? = prefs.getString("syncEntries:$key", null)
+
+    /** 未登录桶的条目源自哪个账号（退出后改动只回该账号，不串到别的账号）。 */
+    val syncLocalBase: String? get() = prefs.getString("syncLocalBase", null)
+
+    /** 混合逻辑时钟水位，重启不回退。 */
+    val syncHlc: Long get() = prefs.getLong("syncHlc", 0L)
+
+    val syncLastSuccessAt: Long get() = prefs.getLong("syncLastSuccessAt", 0L)
+    val syncLastError: String? get() = prefs.getString("syncLastError", null)
+    val syncNeedsRepair: Boolean get() = prefs.getBoolean("syncNeedsRepair", false)
+
+    /**
+     * 同步状态一次 edit 落盘：条目桶、dirty、owner、时间、HLC、状态同批写入，
+     * 不再逐项 edit 互相竞态。内存真源在 FavoriteSync，这里只负责持久化。
+     */
+    fun saveSyncState(
+        bucketKey: String?,
+        entriesJson: String?,
+        dirty: Boolean,
+        owner: String?,
+        atSec: Long,
+        hlc: Long,
+        lastSuccessAt: Long,
+        lastError: String?,
+        needsRepair: Boolean,
+        localBase: String?,
+    ) = edit {
+        if (bucketKey != null && entriesJson != null) {
+            it[stringPreferencesKey("syncEntries:$bucketKey")] = entriesJson
+        }
+        it[booleanPreferencesKey("favoritesDirty")] = dirty
+        if (owner == null) it.remove(stringPreferencesKey("favoritesOwner"))
+        else it[stringPreferencesKey("favoritesOwner")] = owner
+        it[longPreferencesKey("favoritesAt")] = atSec
+        it[longPreferencesKey("syncHlc")] = hlc
+        it[longPreferencesKey("syncLastSuccessAt")] = lastSuccessAt
+        if (lastError == null) it.remove(stringPreferencesKey("syncLastError"))
+        else it[stringPreferencesKey("syncLastError")] = lastError
+        it[booleanPreferencesKey("syncNeedsRepair")] = needsRepair
+        if (localBase == null) it.remove(stringPreferencesKey("syncLocalBase"))
+        else it[stringPreferencesKey("syncLocalBase")] = localBase
+    }
+
     var lastTrack: String?
         get() = prefs.getString("last", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("last")) else it[stringPreferencesKey("last")] = value; }

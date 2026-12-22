@@ -1,6 +1,8 @@
 package com.nlhaiuy.asplayer.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.widget.Toast
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
@@ -8,11 +10,8 @@ import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -22,8 +21,9 @@ import kotlinx.serialization.encodeToString
 /**
  * 收藏的单一数据源：标签/声优/社团收藏、系列收藏，以及与云端的同步
  * （黑白名单和系列收藏跟收藏放在同一组分片里一起同步，见 [FavoriteSync]）。
- * 账号与设置经 [AccountRepository]/[SettingsRepository] 共享，
- * 云端规则变化经 [cloudRulesChanged] 通知在线浏览刷新列表。
+ * 账号与设置经 [AccountRepository]/[SettingsRepository] 共享。
+ * 云端来的黑白名单不刷新当前列表（滑动中途整表刷新会让已显示作品消失），
+ * 新规则影响之后取的页；用户显式改规则时才主动刷新。
  */
 class FavoritesRepository(
     private val context: Context,
@@ -45,10 +45,6 @@ class FavoritesRepository(
             .getOrDefault(emptyMap())
     )
     val seriesFavorites: StateFlow<Map<String, String>> = _seriesFavorites.asStateFlow()
-
-    /** 云端来的黑白名单是否变了（true 时在线列表要按新规则刷新）。 */
-    private val _cloudRulesChanged = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
-    val cloudRulesChanged: SharedFlow<Boolean> = _cloudRulesChanged.asSharedFlow()
 
     private fun readRules() = Rules(
         settings.current.blockWords,
@@ -76,7 +72,6 @@ class FavoritesRepository(
         }
         _seriesFavorites.value = rules.series
         saveSeriesFavorites()
-        _cloudRulesChanged.tryEmit(filtersChanged)
     }
 
     private val favoriteSync = FavoriteSync(
@@ -108,10 +103,40 @@ class FavoritesRepository(
         }
     }
 
-    /** 回到前台时把没传上去的改动补推一次。 */
+    /** 回到前台：补推未传改动，距上次同步超 5 分钟顺带拉取其他设备的改动。 */
     fun flushFavorites() {
         val name = account.current ?: return
-        scope.launch { runCatching { favoriteSync.flush(name) } }
+        favoriteSync.foreground(name)
+    }
+
+    /** 同步状态（设置页显示上次成功/失败原因/是否待修复）。 */
+    val syncStatus: StateFlow<SyncStatus> get() = favoriteSync.status
+
+    /** 设置页手动同步。 */
+    fun manualSync() {
+        val name = account.current ?: return
+        scope.launch { runCatching { favoriteSync.sync(name) } }
+    }
+
+    /** 设置页确认修复：云端分片损坏时以本地整组覆盖。 */
+    fun repairSync() {
+        val name = account.current ?: return
+        scope.launch { runCatching { favoriteSync.repair(name) } }
+    }
+
+    /** 退出登录：同步条目归未登录桶并清 owner，换账号不串数据。 */
+    fun onLogout() = favoriteSync.onLogout(account.current)
+
+    init {
+        // 网络恢复时触发同步（内部限频，重复触发无害）
+        runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    account.current?.let { favoriteSync.foreground(it) }
+                }
+            })
+        }
     }
 
     /** 用站内目录补全收藏：只有名字的补编号（之后会同步），只有编号的补名字。目录没加载时什么也不做。 */

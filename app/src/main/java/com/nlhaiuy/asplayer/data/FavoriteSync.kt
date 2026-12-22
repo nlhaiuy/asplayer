@@ -3,14 +3,20 @@ package com.nlhaiuy.asplayer.data
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.FavoriteCodec
+import com.nlhaiuy.asplayer.core.HybridClock
+import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.SyncEntry
 import com.nlhaiuy.asplayer.core.favoritesOf
 import com.nlhaiuy.asplayer.core.rulesOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,13 +24,27 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
+/** 同步状态（设置页显示）：上次成功时间、失败原因、是否需要用户确认修复云端分片。 */
+data class SyncStatus(
+    val syncing: Boolean = false,
+    val lastSuccessAt: Long = 0L,
+    val lastError: String? = null,
+    val needsRepair: Boolean = false,
+    val owner: String? = null,
+)
+
 /**
  * OR-Set 多设备同步：标签/社团/声优收藏、黑白名单词条、系列收藏都是集合条目，
- * 每条带毫秒时间戳，删除留墓碑。同步时本地与云端逐条合并（同键取最新、并发添加胜），
+ * 每条带混合逻辑时钟时间戳，删除留墓碑（保留 180 天）。同步时本地与云端逐条合并，
  * 两台设备同时改不同条目互不覆盖，删除靠墓碑传播不复活。
- * 云端仍是私享播放列表描述分片（v3 带整组校验，分片新旧混合时整次作废重试）。
- * 本地条目状态存 [Store.syncEntries]；界面数据仍以收藏/规则本身为真源，
- * 本地改动时先把快照与条目状态对账（新增打时间戳、消失变墓碑），再合并上传。
+ *
+ * 云端是 ASMRONE 私享播放列表描述分片 v3（整组校验、哈希分桶，旧版可读）。
+ * 拉取失败与云端无数据严格区分；重复/残留分片按校验选组并清理；
+ * 校验选不出组时停同步等用户确认修复，未知新版本格式中止不覆盖。
+ *
+ * 条目内存真源在本类（按账号分桶，未登录桶独立），落盘串行合并一次 edit，
+ * 界面快照与条目对账在内存里完成，不读 DataStore 异步落盘的中间态。
+ * 账号隔离：换账号不合并上一账号条目；退出清 owner，未登录改动只回源账号。
  */
 class FavoriteSync(
     private val client: OnlineClient,
@@ -35,68 +55,289 @@ class FavoriteSync(
     private val replace: (List<Favorite>, Rules?) -> Unit,
 ) {
     private val lock = Mutex()
+    private val persistLock = Mutex()
     private var pushJob: Job? = null
+    private var retryJob: Job? = null
+    private var retryAttempt = 0
+
+    private val clock = HybridClock(store.syncHlc)
+    private val buckets = HashMap<String, List<SyncEntry>>()
+    private var owner: String? = store.favoritesOwner
+    private var localBase: String? = store.syncLocalBase
+    private var dirty: Boolean = store.favoritesDirty
+    private var lastAttemptAt = System.currentTimeMillis()
+    private var activeAccount: String? = owner
+
+    private val _status = MutableStateFlow(
+        SyncStatus(
+            lastSuccessAt = store.syncLastSuccessAt,
+            lastError = store.syncLastError,
+            needsRepair = store.syncNeedsRepair,
+            owner = owner,
+        )
+    )
+    val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
     private fun now() = System.currentTimeMillis()
 
-    private fun loadEntries(): List<SyncEntry> =
-        runCatching { AppJson.decodeFromString<List<SyncEntry>>(store.syncEntries) }.getOrDefault(emptyList())
+    private fun bucketKey(account: String?) = account ?: LOCAL
 
-    private fun saveEntries(entries: List<SyncEntry>) {
-        store.syncEntries = AppJson.encodeToString(entries)
+    /** 读桶（内存真源，首次从落盘载入并规范化键）。不存在返回 null。 */
+    @Synchronized
+    private fun loadBucket(key: String): List<SyncEntry>? {
+        buckets[key]?.let { return it }
+        val json = store.syncBucket(key) ?: return null
+        val entries = runCatching { AppJson.decodeFromString<List<SyncEntry>>(json) }
+            .getOrDefault(emptyList())
+        val normalized = SyncEntry.merge(entries, emptyList())
+        buckets[key] = normalized
+        clock.observeAll(normalized)
+        return normalized
+    }
+
+    /** 旧版单桶迁移源（syncEntries）：只在归属明确时用。 */
+    private fun legacyEntries(): List<SyncEntry> =
+        runCatching { AppJson.decodeFromString<List<SyncEntry>>(store.syncEntries) }
+            .getOrDefault(emptyList())
+
+    @Synchronized
+    private fun setBucket(key: String, entries: List<SyncEntry>) {
+        buckets[key] = entries
+        clock.observeAll(entries)
+    }
+
+    /** 串行落盘：状态同批一次 edit，提交顺序即执行顺序。 */
+    private fun persist(bucketKey: String? = null) {
+        val entriesJson = bucketKey?.let { key ->
+            synchronized(this) { buckets[key] }?.let { AppJson.encodeToString(it) }
+        }
+        val snapshot = Triple(dirty, owner, localBase)
+        val statusNow = _status.value
+        scope.launch {
+            persistLock.withLock {
+                store.saveSyncState(
+                    bucketKey = bucketKey,
+                    entriesJson = entriesJson,
+                    dirty = snapshot.first,
+                    owner = snapshot.second,
+                    atSec = now() / 1000,
+                    hlc = clock.last,
+                    lastSuccessAt = statusNow.lastSuccessAt,
+                    lastError = statusNow.lastError,
+                    needsRepair = statusNow.needsRepair,
+                    localBase = snapshot.third,
+                )
+            }
+        }
     }
 
     /**
-     * 本地快照与条目状态对账：快照里有、条目里没有（或已墓碑）的打当前时间戳复活/新增；
-     * 条目存活但快照里没了的变墓碑。首次迁移（条目为空）用上次同步时间，避免把旧收藏
-     * 当成刚添加而压过其他设备的删除。
+     * 界面快照与条目对账：快照里有、条目里没有（或已墓碑）的打新戳复活/新增；
+     * 条目存活但快照里没了的变墓碑。首次迁移（条目为空）用上次同步时间，
+     * 避免把旧收藏当成刚添加而压过其他设备的删除。
      */
-    private fun reconcileLocal(): List<SyncEntry> {
-        val stored = loadEntries()
+    @Synchronized
+    private fun reconcile(key: String, base: List<SyncEntry>): List<SyncEntry> {
         val snapshot = SyncEntry.fromSnapshot(read(), readRules(), 0L).associateBy { it.key }
-        val first = stored.isEmpty()
-        val stamp = if (first && store.favoritesAt > 0) store.favoritesAt * 1000 else now()
-        val map = stored.associateBy { it.key }.toMutableMap()
+        val first = base.isEmpty()
+        val firstStamp = if (first && store.favoritesAt > 0) store.favoritesAt * 1000 else 0L
+        val map = base.associateBy { it.key }.toMutableMap()
         snapshot.values.forEach { s ->
             val old = map[s.key]
             if (old == null || old.removed || old.value != s.value) {
-                map[s.key] = s.copy(at = if (old == null && first) stamp else now())
+                map[s.key] = s.copy(at = if (old == null && first && firstStamp > 0) firstStamp else clock.stamp(now()))
             }
         }
         map.values.toList().forEach { e ->
-            if (!e.removed && e.key !in snapshot) map[e.key] = e.copy(at = now(), removed = true)
+            if (!e.removed && e.key !in snapshot) {
+                map[e.key] = e.copy(at = clock.stamp(now()), removed = true)
+            }
         }
-        val result = map.values.sortedBy { it.key }
-        saveEntries(result)
+        val result = SyncEntry.gc(map.values.sortedBy { it.key }, now())
+        setBucket(key, result)
         return result
     }
 
-    /** 登录后、启动时调用；失败保持原状，下次再试。 */
-    suspend fun sync(account: String) = lock.withLock {
-        val shards = withContext(Dispatchers.IO) { client.syncShards() }
-        // 校验失败抛异常：整次作废，本地不动
-        val remote = FavoriteCodec.decodeEntries(shards.map { it.description })
-        val local = reconcileLocal()
-        val linked = store.favoritesOwner == account
-        val merged = when {
-            remote == null -> local
-            !linked -> SyncEntry.merge(local, remote)
-            else -> SyncEntry.merge(local, remote)
+    /**
+     * 准备某账号的本地条目，账号隔离核心：
+     * - 该账号桶已存在：当前界面属于该账号（或未登录改动源自该账号）才对账快照，
+     *   否则界面是别的账号的，只用桶本身，绝不串。
+     * - 桶不存在：旧单桶/未登录桶归属明确（owner 相同或从未登录）才迁移；
+     *   换账号的新账号从空桶开始，只与它自己的云端合并。
+     */
+    @Synchronized
+    private fun prepareLocal(account: String): List<SyncEntry> {
+        val existing = loadBucket(account)
+        val local = loadBucket(LOCAL)
+        val localBelongs = local != null && (localBase == account || (localBase == null && owner == null))
+        if (existing != null) {
+            var base = existing
+            if (localBelongs && owner == null) base = SyncEntry.merge(base, local!!)
+            return if (owner == account || (owner == null && localBelongs)) reconcile(account, base)
+            else base.also { setBucket(account, it) }
         }
-        saveEntries(merged)
-        apply(merged)
-        if (remote == null || merged != remote.sortedBy { it.key }) {
-            push(account, merged, shards.map { it.id })
-        } else {
-            finish(account)
+        val legacy = legacyEntries()
+        val legacyBelongs = legacy.isNotEmpty() && (owner == account || owner == null)
+        return when {
+            legacyBelongs -> reconcile(account, SyncEntry.merge(legacy, if (localBelongs) local!! else emptyList()))
+            localBelongs -> reconcile(account, local!!)
+            owner == null && localBase == null -> reconcile(account, emptyList())
+            else -> emptyList<SyncEntry>().also { setBucket(account, it) }
         }
     }
 
-    /** 本地有改动：对账打戳，停 0.9 秒再同步上传，连续点几下只传一次。 */
+    /** 登录后、启动、手动同步。失败记状态并退避重试，不吞错。 */
+    suspend fun sync(account: String) {
+        lock.withLock { syncLocked(account, repair = false) }
+    }
+
+    /** 用户确认修复：云端分片校验选不出组时，以本地整组覆盖云端。 */
+    suspend fun repair(account: String) {
+        lock.withLock { syncLocked(account, repair = true) }
+    }
+
+    private suspend fun syncLocked(account: String, repair: Boolean) {
+        activeAccount = account
+        lastAttemptAt = now()
+        _status.value = _status.value.copy(syncing = true, owner = account)
+        try {
+            val shards = withContext(Dispatchers.IO) { client.syncShards() }
+            val local = prepareLocal(account)
+            val merged: List<SyncEntry>
+            val selection: FavoriteCodec.Selection?
+            if (repair) {
+                selection = null
+                merged = SyncEntry.gc(local, now())
+            } else {
+                // 拉取失败在 syncShards 已抛错；这里选组失败（混合/缺头/未知版本）整次中止
+                selection = FavoriteCodec.selectShards(
+                    shards.map { FavoriteCodec.shardIndex(it.name)!! to it.description }
+                )
+                val remote = FavoriteCodec.decodeEntries(selection.descriptions)
+                remote?.let { clock.observeAll(it) }
+                merged = SyncEntry.gc(SyncEntry.merge(local, remote.orEmpty()), now())
+                val remoteNormalized = remote?.let { SyncEntry.merge(it, emptyList()) }
+                if (remote != null && merged == remoteNormalized && selection.extraCount == 0) {
+                    setBucket(account, merged)
+                    apply(merged)
+                    finish(account)
+                    return
+                }
+            }
+            setBucket(account, merged)
+            apply(merged)
+            dirty = true
+            push(account, merged, shards, selection)
+            finish(account)
+        } catch (e: CancellationException) {
+            _status.value = _status.value.copy(syncing = false)
+            throw e
+        } catch (e: Exception) {
+            val unknown = e is FavoriteCodec.UnknownSyncVersionException
+            _status.value = _status.value.copy(
+                syncing = false,
+                lastError = when {
+                    unknown -> "云端同步数据是更新的格式，已停止同步以免覆盖，请更新应用"
+                    e.message?.startsWith("sync shards") == true ->
+                        "云端同步分片损坏，可在设置里修复"
+                    else -> e.message ?: "同步失败"
+                },
+                needsRepair = !unknown && e.message?.startsWith("sync shards") == true,
+            )
+            persist(account)
+            if (!unknown) scheduleRetry(account)
+            throw e
+        }
+    }
+
+    private fun finish(account: String) {
+        owner = account
+        dirty = false
+        retryAttempt = 0
+        retryJob?.cancel()
+        _status.value = SyncStatus(
+            syncing = false,
+            lastSuccessAt = now(),
+            lastError = null,
+            needsRepair = false,
+            owner = account,
+        )
+        persist(account)
+    }
+
+    /** 失败退避重试：30 秒、2 分钟、10 分钟，之后停（回前台/手动再触发）。 */
+    private fun scheduleRetry(account: String) {
+        val delays = longArrayOf(30_000, 120_000, 600_000)
+        if (retryAttempt >= delays.size) return
+        val wait = delays[retryAttempt++]
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            delay(wait)
+            if (activeAccount == account) runCatching { sync(account) }
+        }
+    }
+
+    /**
+     * 推送整组分片：复用本次已拉到的分片（不二次拉列表），同序号重复/残留尾片一并删除，
+     * 删片失败不吞。写完回读校验，读回的条目与要推的不一致即报错重试。
+     */
+    private suspend fun push(
+        account: String,
+        entries: List<SyncEntry>,
+        existing: List<OnlinePlaylist>,
+        selection: FavoriteCodec.Selection?,
+    ) {
+        val texts = FavoriteCodec.encodeEntries(entries, now())
+        withContext(Dispatchers.IO) {
+            // 每序号保留一个分片复用：优先选组里校验通过的那个，其余删除
+            val byIndex = existing.groupBy { FavoriteCodec.shardIndex(it.name)!! }
+            val keep = HashMap<Int, OnlinePlaylist>()
+            byIndex.forEach { (index, list) ->
+                val chosen = selection?.descriptions?.getOrNull(index)
+                keep[index] = list.firstOrNull { it.description.trim() == chosen } ?: list.first()
+            }
+            texts.forEachIndexed { i, text ->
+                val shard = keep[i]
+                if (shard == null) client.createPlaylist(FavoriteCodec.shardName(i), text, 0)
+                else if (shard.description != text) {
+                    client.editPlaylist(shard.id, FavoriteCodec.shardName(i), text, 0)
+                }
+            }
+            val keepIds = texts.indices.mapNotNull { keep[it]?.id }.toSet()
+            existing.filter { it.id !in keepIds }.forEach { client.deletePlaylist(it.id) }
+            // 回读校验：整组能选出、解码条目与推送一致，才算成功
+            val back = client.syncShards()
+            val backSelection = FavoriteCodec.selectShards(
+                back.map { FavoriteCodec.shardIndex(it.name)!! to it.description }
+            )
+            val backEntries = FavoriteCodec.decodeEntries(backSelection.descriptions)
+                ?.let { SyncEntry.merge(it, emptyList()) }
+            if (backEntries != SyncEntry.merge(entries, emptyList()) || backSelection.extraCount > 0) {
+                throw IllegalStateException("sync readback mismatch")
+            }
+        }
+    }
+
+    /** 本地有改动：对账打戳，停 0.9 秒再同步上传，连续点几下只传一次。未登录只进未登录桶。 */
     fun changed(account: String?) {
-        reconcileLocal()
-        store.favoritesAt = now() / 1000
-        store.favoritesDirty = true
+        val key = bucketKey(account)
+        // 换账号后首次同步还没成功时界面仍是上一账号的：不对账快照，只标记待同步，
+        // 免得把上一账号收藏写进新账号桶。同步成功后界面即新账号数据，再改动才对账。
+        if (account != null && loadBucket(account) == null && owner != null && owner != account) {
+            dirty = true
+            persist()
+            pushJob?.cancel()
+            pushJob = scope.launch {
+                delay(900)
+                runCatching { sync(account) }
+            }
+            return
+        }
+        if (account == null && loadBucket(LOCAL) == null && owner != null) localBase = owner
+        val base = loadBucket(key) ?: if (account == null) emptyList() else prepareLocal(account)
+        reconcile(key, base)
+        dirty = true
+        persist(key)
         if (account == null) return
         pushJob?.cancel()
         pushJob = scope.launch {
@@ -105,33 +346,38 @@ class FavoriteSync(
         }
     }
 
+    /** 回前台/网络恢复：有未推改动立刻同步；否则距上次尝试超 5 分钟才拉取。 */
+    fun foreground(account: String) {
+        if (!dirty && now() - lastAttemptAt < FOREGROUND_INTERVAL_MS) return
+        scope.launch { runCatching { sync(account) } }
+    }
+
     suspend fun flush(account: String) {
-        if (store.favoritesDirty) sync(account)
+        if (dirty) sync(account)
+    }
+
+    /** 退出登录：当前快照进未登录桶（标明源账号），清 owner；改动只回该账号。 */
+    fun onLogout(account: String?) {
+        val local = loadBucket(LOCAL).orEmpty()
+        reconcile(LOCAL, local)
+        localBase = account
+        owner = null
+        activeAccount = null
+        retryJob?.cancel()
+        _status.value = _status.value.copy(owner = null)
+        persist(LOCAL)
     }
 
     private suspend fun apply(entries: List<SyncEntry>) {
+        // 规则顺序保持本地原样：previous 传当前文本，新增词条追加
+        val rules = rulesOf(entries, readRules())
         withContext(Dispatchers.Main.immediate) {
-            replace(favoritesOf(entries), rulesOf(entries))
+            replace(favoritesOf(entries), rules)
         }
     }
 
-    private suspend fun push(account: String, entries: List<SyncEntry>, existing: List<String>) {
-        val shards = FavoriteCodec.encodeEntries(entries, now())
-        withContext(Dispatchers.IO) {
-            val current = client.syncShards().associateBy { it.id }
-            shards.forEachIndexed { i, text ->
-                val id = existing.getOrNull(i)
-                if (id == null) client.createPlaylist(FavoriteCodec.shardName(i), text, 0)
-                else if (current[id]?.description != text) client.editPlaylist(id, FavoriteCodec.shardName(i), text, 0)
-            }
-            existing.drop(shards.size).forEach { runCatching { client.deletePlaylist(it) } }
-        }
-        finish(account)
-    }
-
-    private fun finish(account: String) {
-        store.favoritesOwner = account
-        store.favoritesAt = now() / 1000
-        store.favoritesDirty = false
+    companion object {
+        private const val LOCAL = "__local__"
+        private const val FOREGROUND_INTERVAL_MS = 5 * 60 * 1000L
     }
 }

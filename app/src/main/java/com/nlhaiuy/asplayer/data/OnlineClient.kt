@@ -146,17 +146,30 @@ class OnlineClient(private val http: Http) {
     @Serializable
     private data class PlaylistsDto(val playlists: List<JsonElement> = emptyList())
 
+    /**
+     * 全部播放列表，分页拉全。拉取失败抛错、绝不返回空表——
+     * 同步靠它区分「云端无数据」与「没拉到」，混为一谈会新建重复分片把同步楔死。
+     */
     private fun allPlaylists(): List<OnlinePlaylist> {
-        val dto = runCatching {
-            AppJson.decodeFromString<PlaylistsDto>(call("/playlist/get-playlists?page=1&pageSize=100&filterBy=all"))
-        }.getOrNull() ?: return emptyList()
-        return dto.playlists.mapNotNull { element ->
-            runCatching { AppJson.decodeFromJsonElement(PlaylistDto.serializer(), element) }
-                .getOrNull()?.toPlaylist()
+        val result = mutableListOf<OnlinePlaylist>()
+        var page = 1
+        while (true) {
+            val dto = runCatching {
+                AppJson.decodeFromString<PlaylistsDto>(
+                    call("/playlist/get-playlists?page=$page&pageSize=100&filterBy=all")
+                )
+            }.getOrElse { throw OnlineException("播放列表拉取失败") }
+            result += dto.playlists.mapNotNull { element ->
+                runCatching { AppJson.decodeFromJsonElement(PlaylistDto.serializer(), element) }
+                    .getOrNull()?.toPlaylist()
+            }
+            if (dto.playlists.size < 100) break
+            page++
         }
+        return result
     }
 
-    /** 同步收藏用的分片列表，按序号排好。 */
+    /** 同步收藏用的分片列表（含同序号重复分片，选组在 FavoriteCodec.selectShards），按序号排好。 */
     fun syncShards(): List<OnlinePlaylist> =
         allPlaylists().mapNotNull { p -> FavoriteCodec.shardIndex(p.name)?.let { it to p } }.sortedBy { it.first }.map { it.second }
 

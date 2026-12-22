@@ -94,6 +94,19 @@ object SearchSyntax {
     /** 把一段词条文本拆成一个个原样的词条（`$tag:a b$` 这种带空格的算一个）。 */
     fun tokens(text: String): List<String> = pattern.findAll(text).map { it.value }.toList()
 
+    /**
+     * 设置编辑保存的合并：编辑弹窗打开期间云端可能改了同一名单（[current] 已不是打开时的 [base]），
+     * 只把草稿相对 [base] 的增删套到 [current] 上，不整段覆盖复活云端已删词条。
+     */
+    fun mergeEdit(base: String, draft: String, current: String): String {
+        val baseTokens = tokens(base)
+        val draftTokens = tokens(draft)
+        val removed = baseTokens.filter { it !in draftTokens }.toSet()
+        val added = draftTokens.filter { it !in baseTokens }
+        val kept = tokens(current).filter { it !in removed }
+        return (kept + added.filter { it !in kept }).joinToString(" ")
+    }
+
     /** 合并两段词条文本，去重、保持先后顺序。 */
     fun union(a: String, b: String): String = (tokens(a) + tokens(b)).distinct().joinToString(" ")
 

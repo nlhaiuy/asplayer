@@ -169,10 +169,14 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         detail = if (count(allow) == 0) "未设置" else "${count(allow)} 条",
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
+    SyncStatusRow(online)
     val isBlock = editing ?: return
     // remember(isBlock) 而非 rememberTextFieldState（saveable）：弹窗重开/黑白名单切换应回到已保存词表，
     // 不恢复上次未保存的草稿，改变原行为
     val draft = remember(isBlock) { TextFieldState(if (isBlock) block else allow) }
+    // 打开弹窗时的文本作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖
+    val baseBlock = remember(isBlock) { block }
+    val baseAllow = remember(isBlock) { allow }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { editing = null },
         title = { Text(if (isBlock) "黑名单" else "白名单") },
@@ -202,12 +206,54 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         confirmButton = {
             androidx.compose.material3.TextButton({
                 val text = draft.text.toString()
-                if (isBlock) online.updateFilterWords(text, allow) else online.updateFilterWords(block, text)
+                if (isBlock) online.updateFilterWords(text, allow, baseBlock, baseAllow)
+                else online.updateFilterWords(block, text, baseBlock, baseAllow)
                 editing = null
             }, ButtonDefaults.shapes()) { Text("保存") }
         },
         dismissButton = { androidx.compose.material3.TextButton({ editing = null }, ButtonDefaults.shapes()) { Text("取消") } },
     )
+}
+
+/** 账号同步状态：上次成功/失败原因，手动同步；云端分片损坏时提供确认修复入口。 */
+@Composable
+private fun SyncStatusRow(online: OnlineViewModel) {
+    val status by online.syncStatus.collectAsStateWithLifecycle()
+    var confirmRepair by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val detail = when {
+        status.syncing -> "同步中…"
+        status.lastError != null -> status.lastError
+        status.lastSuccessAt > 0 -> "上次同步 " + java.text.SimpleDateFormat(
+            "MM-dd HH:mm", java.util.Locale.CHINA
+        ).format(java.util.Date(status.lastSuccessAt))
+        else -> "未同步"
+    }
+    SettingRow("账号同步", detail = detail) {
+        if (status.needsRepair) {
+            TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text("修复") }
+        } else {
+            TextButton({ online.manualSync() }, ButtonDefaults.shapes(), enabled = !status.syncing) {
+                Text("同步")
+            }
+        }
+    }
+    if (confirmRepair) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmRepair = false },
+            title = { Text("修复云端同步数据") },
+            text = { Text("云端分片已损坏无法读取。修复会用本机当前的收藏和黑白名单整组覆盖云端，其他设备上未同步到本机的改动会丢失。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    online.repairSync(); confirmRepair = false
+                }, ButtonDefaults.shapes()) { Text("覆盖修复") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton({ confirmRepair = false }, ButtonDefaults.shapes()) {
+                    Text("取消")
+                }
+            },
+        )
+    }
 }
 
 @Composable
