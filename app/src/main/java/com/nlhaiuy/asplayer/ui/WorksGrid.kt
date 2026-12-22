@@ -74,6 +74,19 @@ internal fun shouldRestoreScroll(count: Int, savedIndex: Int, firstVisibleIndex:
     savedIndex > 0 && count > savedIndex && firstVisibleIndex == 0
 
 /**
+ * 条数骤减（分页刷新只回第一页、整表替换）时要不要挂起恢复：
+ * 记过的位置已超出当前条数，且还没到底（后面还有页会陆续回来）。
+ * 此时网格索引被钳到第一页末尾（跳回上面一截），不能把钳制后的位置记下来覆盖原位置，
+ * 要等条数涨回超过记住的位置再滚回去。
+ */
+internal fun shouldPendRestore(count: Int, savedIndex: Int, endReached: Boolean): Boolean =
+    savedIndex > 0 && count in 1..savedIndex && !endReached
+
+/** 挂起的恢复现在能不能执行：条数已涨回超过记住的位置。 */
+internal fun shouldRunPendingRestore(count: Int, savedIndex: Int, pending: Boolean): Boolean =
+    pending && count > savedIndex
+
+/**
  * 取第 [index] 项的 key；下标越界（数据在重新测量的瞬间被刷新清空，回调读到的已不是建内容时的那份）
  * 时返回一个按下标区分的备用 key，不抛异常。key 必须能存进 Bundle，所以用字符串。
  */
@@ -127,15 +140,34 @@ internal fun <T : Any> WorksGrid(
     // LazyGridState 会把 firstVisibleItemIndex 钳到 0，数据回来就回顶部。数据足够时恢复。
     var savedIndex by rememberSaveable(scrollKey) { mutableIntStateOf(state.firstVisibleItemIndex) }
     var savedOffset by rememberSaveable(scrollKey) { mutableIntStateOf(state.firstVisibleItemScrollOffset) }
+    // 条数骤减挂起恢复：详情改标记后收藏/进度/列表分页过期重取，第一页回来整表替换，
+    // 条数从上百骤减到一页，索引被钳到第一页末尾（跳回上面一截）。挂起期间不记钳制后的位置，
+    // 后续页陆续回来、条数涨过记住的位置再滚回去；用户手动滚动则取消挂起、按新位置记。
+    var pendingRestore by rememberSaveable(scrollKey) { mutableStateOf(false) }
     // 协程里要读最新值，不能捕获启动时的条数
-    val recording by rememberUpdatedState(shouldRecordScroll(count, load.refreshing))
+    val recordable by rememberUpdatedState(shouldRecordScroll(count, load.refreshing))
+    val recording by rememberUpdatedState(recordable && !pendingRestore)
     LaunchedEffect(state) {
-        snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }.collect { (i, o) ->
-            if (recording) { savedIndex = i; savedOffset = o }
+        snapshotFlow {
+            Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress)
+        }.collect { (i, o, scrolling) ->
+            if (scrolling && pendingRestore) pendingRestore = false
+            if (recording || (scrolling && recordable)) {
+                savedIndex = i; savedOffset = o
+            }
         }
     }
-    LaunchedEffect(count) {
-        if (shouldRestoreScroll(count, savedIndex, state.firstVisibleItemIndex)) state.scrollToItem(savedIndex, savedOffset)
+    LaunchedEffect(count, load.endReached) {
+        if (shouldPendRestore(count, savedIndex, load.endReached)) pendingRestore = true
+        if (shouldRunPendingRestore(count, savedIndex, pendingRestore)) {
+            state.scrollToItem(savedIndex, savedOffset)
+            pendingRestore = false
+        } else if (pendingRestore && load.endReached && count <= savedIndex) {
+            // 数据真的变少了（作品离开当前列表且已到底）：停在钳制处即相邻位置，不再等
+            pendingRestore = false
+        } else if (shouldRestoreScroll(count, savedIndex, state.firstVisibleItemIndex)) {
+            state.scrollToItem(savedIndex, savedOffset)
+        }
     }
 
     // 下拉手动触发的刷新：即使列表是空的也属于“刷新”而不是“首次加载”；

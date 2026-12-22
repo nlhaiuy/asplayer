@@ -503,10 +503,14 @@ class OnlineViewModel(
     }
 
     /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
-    private fun expireOnline(prefix: String? = null) {
+    private fun expireOnline(prefix: String? = null) = expireOnline(listOf(prefix))
+
+    /** 多类缓存一次过期：只重建一轮分页，避免逐类过期让列表连刷几次、位置连跳。 */
+    private fun expireOnline(prefixes: List<String?>) {
         viewModelScope.launch {
-            onlineRepo.expire(prefix)
-            if (prefix == null) pagers.clear() else pagers.keys.removeAll { it.startsWith(prefix) }
+            prefixes.forEach { onlineRepo.expire(it) }
+            if (prefixes.any { it == null }) pagers.clear()
+            else pagers.keys.removeAll { key -> prefixes.any { key.startsWith(it!!) } }
             update { it.copy(pagerEpoch = it.pagerEpoch + 1) }
         }
     }
@@ -1048,7 +1052,7 @@ class OnlineViewModel(
                 (marksCache[work.id] ?: state.onlineDetails[work.id]?.marks)
                     ?.let { PlaybackBus.noteAsmrFavorite(work.id, it.favorite) }
                 // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
-                listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
+                expireOnline(listOf("fav", "marks|", "pl|"))
                 update { it.copy(playlists = null) }
                 loadProgressCounts(force = true)
             } catch (e: CancellationException) {
