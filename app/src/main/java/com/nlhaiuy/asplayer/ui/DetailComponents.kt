@@ -99,13 +99,16 @@ internal fun Pill(
             }
             AppDropdownMenu(menu, { menu = false }) {
                 AppMenuItem("复制", { menu = false; copy(text) }, icon = R.drawable.ic_content_copy_rounded_fill0)
-                // 芯片动作按文案配图标，全部空心版与复制图标同风格；状态由文案区分（收藏/取消收藏、屏蔽/取消屏蔽）
+                // 芯片动作按文案配图标；已生效态实心、未生效空心（取消收藏实心心、取消屏蔽 wght600 粗描边，
+                // block 的 fill 轴两态字形相同故用 weight 区分），空心态描边与复制图标一致（80/960）
                 actions.forEach { (label, action) ->
                     AppMenuItem(
                         label,
                         { menu = false; action() },
                         icon = when {
+                            label.contains("取消屏蔽") -> R.drawable.ic_block_rounded_wght600
                             label.contains("屏蔽") -> R.drawable.ic_block_rounded_fill0
+                            label.contains("取消收藏") -> R.drawable.ic_favorite_rounded_fill1
                             label.contains("收藏") -> R.drawable.ic_favorite_rounded_fill0
                             label.startsWith("DLsite") -> R.drawable.ic_public_rounded_fill0
                             else -> null
