@@ -19,6 +19,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.compose.runtime.snapshotFlow
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -180,9 +181,25 @@ class PlaybackService : MediaSessionService() {
         scope.launch { PlaybackBus.floating.collect { updateButtons() } }
         // 本地收藏在应用内被切换时，通知图标跟着刷新
         scope.launch { container.library.localFavorites.collect { updateButtons() } }
-        // 站点收藏架落 Room，收藏在应用内被切换时跟着刷新
+        // 站点收藏与详情页读同一份内存收藏架：直接订阅架本身，
+        // 详情/长按/收藏页切换时乐观更新先行，图标立即跟随；
+        // 走 Room 流会与收藏架自身的回载竞态，图标可能读到旧架后不再刷新
         for (key in listOf("jp", "a18", "jasmr")) {
-            scope.launch { container.onlineDb.siteShelfDao().flow(key, "favorites").collect { updateButtons() } }
+            val browse = container.online.browse(key) ?: continue
+            scope.launch {
+                snapshotFlow { browse.favorites.map { it.key } }.collect { updateButtons() }
+            }
+        }
+        // ASMRONE 收藏与详情页共享 PlaybackBus 记录：详情加入列表勾选我标记的、
+        // 卡片长按等路径改动后通知图标立即跟随，不等切歌
+        scope.launch { PlaybackBus.asmrFavorite.collect { updateButtons() } }
+        // 账号切换后旧账号的收藏缓存作废，重新按当前账号拉取
+        scope.launch {
+            container.account.account.collect {
+                asmrMarks.clear()
+                PlaybackBus.asmrFavorite.value = emptyMap()
+                updateButtons()
+            }
         }
         scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
@@ -220,7 +237,9 @@ class PlaybackService : MediaSessionService() {
     private fun isFavorited(target: FavoriteTarget): Boolean = when (target) {
         is FavoriteTarget.Local -> target.workKey in container.library.localFavorites.value
         is FavoriteTarget.Site -> container.online.browse(target.siteKey)?.isFavorite(target.post) == true
-        is FavoriteTarget.Asmr -> asmrMarks[target.workId]?.favorite == true
+        // 共享记录优先：详情页刚改的收藏以它为准，本地 marks 缓存可能还没更新
+        is FavoriteTarget.Asmr -> PlaybackBus.asmrFavorite.value[target.workId]
+            ?: (asmrMarks[target.workId]?.favorite == true)
         FavoriteTarget.None -> false
     }
 
@@ -285,7 +304,8 @@ class PlaybackService : MediaSessionService() {
                             ?: withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
                         val list = marks.lists.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first
                             ?: return@launch
-                        val has = marks.favorite
+                        // 当前状态以共享记录为准（详情页可能刚改过），缓存只提供列表 id
+                        val has = PlaybackBus.asmrFavorite.value[target.workId] ?: marks.favorite
                         withContext(Dispatchers.IO) {
                             if (has) container.onlineClient.removeFromPlaylist(list.id, target.workId)
                             else container.onlineClient.addToPlaylist(list.id, target.code)
@@ -293,6 +313,8 @@ class PlaybackService : MediaSessionService() {
                         asmrMarks[target.workId] = marks.copy(
                             lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }
                         )
+                        // 写共享记录，详情页订阅后同步更新加入列表的勾选状态
+                        PlaybackBus.noteAsmrFavorite(target.workId, !has)
                         updateButtons()
                     } catch (e: Exception) {
                         Toast.makeText(

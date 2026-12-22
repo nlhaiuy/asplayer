@@ -36,6 +36,7 @@ import com.nlhaiuy.asplayer.data.SeriesLookupResult
 import com.nlhaiuy.asplayer.data.Settings
 import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.SiteBrowse
+import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
@@ -279,6 +280,22 @@ class OnlineViewModel(
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
         viewModelScope.launch { library.finished.collect { v -> update { it.copy(finishedTracks = v) } } }
+        // 通知控件点收藏写共享记录：详情页的我标记的勾选与 marks 缓存跟着同步
+        viewModelScope.launch {
+            PlaybackBus.asmrFavorite.collect { favorites ->
+                favorites.forEach { (workId, favorite) ->
+                    fun OnlineMarks.synced() = copy(
+                        lists = lists.map {
+                            if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
+                        }
+                    )
+                    marksCache[workId]?.let { if (it.favorite != favorite) marksCache[workId] = it.synced() }
+                    updateDetail(workId) { d ->
+                        d.copy(marks = d.marks?.let { if (it.favorite != favorite) it.synced() else it })
+                    }
+                }
+            }
+        }
         // 云端同步来的黑白名单不刷新当前列表：同步可能在滑动中途到达，整表刷新会让
         // 已显示的作品消失。新规则只影响之后取的页（buildPager 的 keep 实时读设置），
         // 用户显式改规则时才主动刷新（applyRulesChange）。
@@ -952,6 +969,8 @@ class OnlineViewModel(
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
                 marksCache[work.id] = marks
                 updateDetail(work.id) { it.copy(marks = marks) }
+                // 详情拉到的收藏状态同步给通知控件，不等它自己切歌时再拉
+                PlaybackBus.noteAsmrFavorite(work.id, marks.favorite)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -972,6 +991,9 @@ class OnlineViewModel(
                 withContext(Dispatchers.IO) { request() }
                 marksCache[work.id]?.let { marksCache[work.id] = change(it) }
                 updateDetail(work.id) { d -> d.copy(marks = d.marks?.let(change)) }
+                // 详情改收藏（加入列表勾选我标记的等）同步给通知控件图标
+                (marksCache[work.id] ?: state.onlineDetails[work.id]?.marks)
+                    ?.let { PlaybackBus.noteAsmrFavorite(work.id, it.favorite) }
                 // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
                 listOf("fav", "marks|", "pl|").forEach { expireOnline(it) }
                 update { it.copy(playlists = null) }

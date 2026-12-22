@@ -4,6 +4,7 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.Store
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 sealed interface SleepMode {
     data object Off : SleepMode
@@ -34,6 +35,17 @@ object PlaybackBus {
     val dsp = MutableStateFlow(DspSettings())
     val hiRes = MutableStateFlow(true)
     val audio = MutableStateFlow(AudioPath())
+
+    /**
+     * ASMRONE 收藏状态（我标记的系统列表）按作品 id 的共享记录：
+     * 详情页加入列表、通知控件点收藏都写这里，两边订阅同一份状态，
+     * 不再各存一份缓存互不同步。账号切换时由播放服务清空。
+     */
+    val asmrFavorite = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+
+    fun noteAsmrFavorite(workId: Long, favorite: Boolean) {
+        asmrFavorite.update { if (it[workId] == favorite) it else it + (workId to favorite) }
+    }
 
     /** 悬浮窗和应用界面都能修改设置，统一从这里写入。 */
     fun updateFloating(store: Store, change: (FloatingConfig) -> FloatingConfig) {
