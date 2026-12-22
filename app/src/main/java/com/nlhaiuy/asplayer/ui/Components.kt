@@ -678,7 +678,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(large = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
             Crossfade(
                 targetState = menu,

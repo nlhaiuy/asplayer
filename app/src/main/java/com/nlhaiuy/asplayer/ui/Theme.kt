@@ -47,18 +47,24 @@ private fun Typography.scaled(factor: Float): Typography {
 internal const val PAGE_TITLE_FONT_SIZE_SP = 18f
 internal const val PAGE_TITLE_LINE_HEIGHT_SP = 24f
 
+/** 页面分区标题/详情 RJ 号大一档 20/26（用户定值，行高沿用原 20sp 时代的 26）。 */
+internal const val PAGE_TITLE_LARGE_FONT_SIZE_SP = 20f
+internal const val PAGE_TITLE_LARGE_LINE_HEIGHT_SP = 26f
+
 /**
- * 页面标题共用档 18/24 Medium：分区标题、详情 RJ 号、详情右上分区名、分区菜单分区名、
- * 下钻页顶栏、Sheet 标题、「筛选」全部引用这一份，改字号只改这里。
- * 以 titleMedium（16/24 Medium）为基底按比例放大字号、行高保持 24，字重 Medium；
+ * 页面标题共用档 Medium：详情右上分区名、分区菜单分区名、下钻页顶栏、Sheet 标题、「筛选」
+ * 用 18/24；页面分区标题与详情 RJ 号用大一档 20/26（[large]），全部引用这一份，改字号只改这里。
+ * 以 titleMedium（16/24 Medium）为基底按比例派生字号/行高，字重 Medium；
  * 按比例派生而非写死 sp，字体大小设置的缩放继续生效。颜色由各表面自己定。
  */
 @Composable
-internal fun pageTitleStyle(): TextStyle {
+internal fun pageTitleStyle(large: Boolean = false): TextStyle {
     val base = MaterialTheme.typography.titleMedium
+    val fontSizeSp = if (large) PAGE_TITLE_LARGE_FONT_SIZE_SP else PAGE_TITLE_FONT_SIZE_SP
+    val lineHeightSp = if (large) PAGE_TITLE_LARGE_LINE_HEIGHT_SP else PAGE_TITLE_LINE_HEIGHT_SP
     return base.copy(
-        fontSize = base.fontSize * (PAGE_TITLE_FONT_SIZE_SP / 16f),
-        lineHeight = base.lineHeight * (PAGE_TITLE_LINE_HEIGHT_SP / 24f),
+        fontSize = base.fontSize * (fontSizeSp / 16f),
+        lineHeight = base.lineHeight * (lineHeightSp / 24f),
     )
 }
 

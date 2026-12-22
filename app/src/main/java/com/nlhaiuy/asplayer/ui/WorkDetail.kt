@@ -197,6 +197,8 @@ internal fun WorkDetailPage(
     Page(
         topTitle,
         onBack = onBack,
+        // 详情 RJ 号标题大一档 20/26，与页面分区标题同档
+        titleStyle = pageTitleStyle(large = true),
         // 顶栏右上：当前分区图标+名，点按跳该分区根部。标题 weight 省略让位，分区名不截断
         actions = { PartitionBadge(partitionKey) { onOpenPartition(partitionKey) } },
         onRefresh = onRefresh,
@@ -263,7 +265,7 @@ internal fun WorkDetailPage(
 
 /**
  * 详情顶栏右上的当前分区：分区菜单同一套图标（[sourceIcon]）+ 单一来源分区名（[sourceLabel]），
- * 整块可点，跳到该分区根部。文字与顶栏标题同档（[pageTitleStyle] 18/24 Medium），颜色次级色；
+ * 整块可点，跳到该分区根部。文字 [pageTitleStyle] 18/24 Medium，颜色与 RJ 号标题一致（onSurface 正文色）；
  * 图标 20dp 同标题行跳转图标，无底色；触摸目标补足 48dp 高，右内边距 8dp 加顶栏行自带的
  * 8dp，文字右缘与页面 16dp 边距对齐。
  */
@@ -284,12 +286,12 @@ private fun PartitionBadge(partitionKey: String, onClick: () -> Unit) {
     ) {
         Icon(
             painterResource(sourceIcon(partitionKey)), null,
-            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             label,
             style = pageTitleStyle(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }
