@@ -81,7 +81,6 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlineKinds
-import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
 import androidx.compose.ui.platform.LocalUriHandler
 import com.nlhaiuy.asplayer.core.Text as TextRules
@@ -122,7 +121,6 @@ fun LibraryScreen(
     var view by rememberSaveable { mutableStateOf(LibraryView.WORKS) }
     var sort by rememberSaveable { mutableStateOf(SortMode.ADDED) }
     var sortMenu by remember { mutableStateOf(false) }
-    var markedFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var favSheet by remember { mutableStateOf(false) }
     val onlineState by online.uiState.collectAsStateWithLifecycle()
     // 根部搜索照 Sona 原地展开：页内状态，不压栈；下钻目的地（系列/标签跳转）仍自带搜索词
@@ -133,13 +131,9 @@ fun LibraryScreen(
     // 快捷卡片小分区：发现 / 收藏 / 历史（与在线/站点分区命名一致）（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
-    val works = remember(allWorks, shelf, state.localFavorites, state.playedAt, state.localProgress, markedFilter) {
+    val works = remember(allWorks, shelf, state.localFavorites, state.playedAt) {
         when (shelf) {
             "favorites" -> allWorks.filter { it.key in state.localFavorites }
-            "marked" -> allWorks.filter {
-                val progress = state.localProgress[it.key]
-                progress != null && (markedFilter == null || progress == markedFilter)
-            }
             "history" -> allWorks.filter { it.key in state.playedAt }.sortedByDescending { state.playedAt[it.key] }
             else -> allWorks
         }
@@ -227,24 +221,12 @@ fun LibraryScreen(
         },
         tiles = listOf(
             PartitionTile({ discoverTile("发现", it) }) { library.setShelf("all") },
-            PartitionTile({ progressTile(it) }) { library.setShelf("marked") },
             PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
         tabs = {
             // 与其他分区统一：全部显示视图页签，收藏不显示，历史只显示清除历史
             when (shelf) {
-                "marked" -> SonaTabStrip {
-                    item(key = "marked-all", contentType = "tab") {
-                        SonaTab("全部 ${state.localProgress.size}", markedFilter == null) { markedFilter = null }
-                    }
-                    PROGRESS.forEach { (key, label) ->
-                        item(key = "marked-$key", contentType = "tab") {
-                            val count = state.localProgress.values.count { it == key }
-                            SonaTab("$label $count", markedFilter == key) { markedFilter = key }
-                        }
-                    }
-                }
                 "favorites" -> Unit
                 "history" -> SonaTabStrip {
                     item(key = "clear-history", contentType = "tab") { SonaTab("清除历史", false) { library.clearHistory() } }
@@ -301,7 +283,6 @@ fun LibraryScreen(
                                     when {
                                         works.isNotEmpty() -> Hint("没有匹配的作品")
                                         shelf == "favorites" -> EmptyContent("还没有收藏，在作品页点爱心就会出现在这里")
-                                        shelf == "marked" -> EmptyContent("还没有标记进度，在作品页点想听或进度就会出现在这里")
                                         shelf == "history" -> EmptyContent("还没有播放过的作品")
                                         else -> EmptyContent(
                                             if (state.scanning) "正在扫描…"

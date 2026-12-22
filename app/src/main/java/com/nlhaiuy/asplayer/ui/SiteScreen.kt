@@ -295,10 +295,11 @@ private fun SiteList(
                 if (searching) onToggleSearch?.invoke()
                 browse.show(SiteQuery.Home)
             },
-            PartitionTile({ progressTile(it) }) {
+            // 进度卡只 EMOE 保留，JPASMR/ASMR18/JASMR 不用进度快捷卡
+            if (browse.site.key == "emoe") PartitionTile({ progressTile(it) }) {
                 if (searching) onToggleSearch?.invoke()
                 browse.showShelf("marked")
-            },
+            } else null,
             // EMOE 不要收藏，进度够用：不放收藏磁贴，其他分区不动
             if (browse.site.key != "emoe") PartitionTile({ favoritesTile(it) }) {
                 if (searching) onToggleSearch?.invoke()
