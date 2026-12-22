@@ -9,9 +9,21 @@ plugins {
 
 val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
 
-// 个人项目：签名密钥随仓库保存（仓库公开，密钥视为公开），保证各版本签名一致
-val keystore = rootProject.file("signing/release.jks")
-val keystorePassword = rootProject.file("signing/password.txt").readText().trim()
+// 签名密钥只存在于 GitHub Secrets（SIGNING_KEY），CI 解析后经环境变量传入；
+// 仓库内不保存任何密钥文件。无签名环境变量时 debug 构建照常，
+// release 构建明确失败，绝不静默产出未签名包。
+val signingStorePath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBlank() }
+val signingPassword = System.getenv("SIGNING_STORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+val signingAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "asplayer"
+val hasSigning = signingStorePath != null && signingPassword != null
+if (!hasSigning && gradle.startParameter.taskNames.any {
+        it.contains("Release") || it.substringAfterLast(':') in setOf("assemble", "bundle", "build")
+    }
+) {
+    throw GradleException(
+        "缺少签名环境变量 SIGNING_STORE_FILE / SIGNING_STORE_PASSWORD，release 构建已中止（不会产出未签名包）"
+    )
+}
 
 android {
     namespace = "com.nlhaiuy.asplayer"
@@ -44,11 +56,14 @@ android {
         }
     }
     signingConfigs {
-        create("release") {
-            storeFile = keystore
-            storePassword = keystorePassword
-            keyAlias = "asplayer"
-            keyPassword = keystorePassword
+        if (hasSigning) {
+            create("release") {
+                storeFile = file(signingStorePath!!)
+                storePassword = signingPassword
+                keyAlias = signingAlias
+                keyPassword = signingPassword
+                storeType = "PKCS12"
+            }
         }
     }
     buildTypes {
@@ -56,7 +71,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

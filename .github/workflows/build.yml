@@ -28,14 +28,81 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      # 签名密钥只存 GitHub Secret SIGNING_KEY：第一行 base64（PKCS12 密钥库）、
+      # 第二行密码、第三行可选别名（无则 asplayer），store/key 同一密码。
+      # 解析出的密码立即 add-mask，密钥文件只落 RUNNER_TEMP，不进仓库不进日志。
+      - name: Prepare signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, binascii, os, sys
+
+          raw = os.environ.get("SIGNING_KEY", "")
+          is_release_ref = os.environ.get("GITHUB_REF") == "refs/heads/main" or os.environ.get(
+              "GITHUB_REF", ""
+          ).startswith("refs/heads/beta/")
+          if not raw.strip():
+              if is_release_ref:
+                  print("::error::缺少 Secret SIGNING_KEY，正式/测试构建已中止")
+                  sys.exit(1)
+              print("无 SIGNING_KEY（PR 构建），跳过签名，只做 debug 验证")
+              sys.exit(0)
+          lines = [line.rstrip("\r") for line in raw.split("\n")]
+          while lines and lines[-1] == "":
+              lines.pop()
+          if len(lines) < 2 or not lines[0].strip() or lines[1] == "":
+              print("::error::SIGNING_KEY 格式不符：需要第一行 base64、第二行密码、第三行可选别名")
+              sys.exit(1)
+          password = lines[1]
+          alias = lines[2].strip() if len(lines) >= 3 and lines[2].strip() else "asplayer"
+          for value in (lines[0].strip(), password):
+              masked = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::add-mask::{masked}")
+          try:
+              keystore = base64.b64decode("".join(lines[0].split()), validate=True)
+          except (binascii.Error, ValueError):
+              print("::error::SIGNING_KEY 第一行不是合法 base64")
+              sys.exit(1)
+          path = os.path.join(os.environ["RUNNER_TEMP"], "release.p12")
+          with open(path, "wb") as f:
+              f.write(keystore)
+          os.chmod(path, 0o600)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SIGNING_STORE_FILE={path}\n")
+              f.write(f"SIGNING_KEY_ALIAS={alias}\n")
+              f.write("SIGNING_STORE_PASSWORD<<SIGNING_PW_EOF\n")
+              f.write(password + "\n")
+              f.write("SIGNING_PW_EOF\n")
+          print(f"签名密钥已就绪（别名 {alias}）")
+          PY
+      # 用 keytool 校验密码与别名并打印证书指纹（公开信息），格式不对在此明确失败
+      - name: Verify signing key
+        if: env.SIGNING_STORE_FILE != ''
+        run: |
+          echo "::add-mask::$SIGNING_STORE_PASSWORD"
+          keytool -list -v -keystore "$SIGNING_STORE_FILE" -storetype PKCS12 \
+            -alias "$SIGNING_KEY_ALIAS" -storepass:env SIGNING_STORE_PASSWORD \
+            | grep -E 'Signature algorithm name:|Subject Public Key Algorithm:|SHA256:' || {
+              echo "::error::密钥库校验失败：密码、别名或 PKCS12 格式不符"
+              exit 1
+            }
       - name: Test and build
         run: |
-          if [ "$BETA_ONLY" = "true" ]; then
+          if [ -z "${SIGNING_STORE_FILE:-}" ]; then
+            # 无签名（PR）：只跑单测与 debug 构建验证，不产出 release 包
+            if [ "$BETA_ONLY" = "true" ]; then
+              ./gradlew testBetaDebugUnitTest assembleBetaDebug --stacktrace
+            else
+              ./gradlew testStableDebugUnitTest assembleStableDebug --stacktrace
+            fi
+          elif [ "$BETA_ONLY" = "true" ]; then
             ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace
           else
             ./gradlew testStableDebugUnitTest assembleStableRelease --stacktrace
           fi
       - name: Rename APK
+        if: env.SIGNING_STORE_FILE != ''
         run: |
           mkdir dist
           if [ "$BETA_ONLY" = "true" ]; then
@@ -57,7 +124,18 @@ jobs:
               echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
             fi
           done
+      # 打印成品 APK 的签名证书指纹（公开信息），供与生成器显示对照
+      - name: Verify APK signature
+        if: env.SIGNING_STORE_FILE != ''
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          for apk in dist/*.apk; do
+            echo "$apk"
+            "$apksigner" verify --print-certs "$apk" \
+              | grep -iE 'certificate SHA-256 digest|signature algorithm|key algorithm' || true
+          done
       - uses: actions/upload-artifact@v7
+        if: env.SIGNING_STORE_FILE != ''
         with:
           name: asplayer-apk
           path: dist/*.apk
@@ -68,7 +146,7 @@ jobs:
           path: app/build/outputs/mapping/*/mapping.txt
           if-no-files-found: ignore
       - name: Publish release
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.event_name != 'pull_request'
+        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.event_name != 'pull_request' && env.SIGNING_STORE_FILE != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
