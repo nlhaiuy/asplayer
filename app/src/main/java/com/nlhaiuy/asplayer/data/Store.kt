@@ -77,6 +77,8 @@ data class Settings(
     /** 页签诊断工具开关（诊断用，默认关）：开启后页签行下方显示帧/轨迹读数。 */
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
+    /** 封面取色：全应用配色跟随当前播放封面（默认开，参照 Sona 默认动态色）。 */
+    val coverColor: Boolean = true,
 )
 
 
@@ -175,6 +177,7 @@ class Store(context: Context) {
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
                 swipeHud = prefs.getBoolean("swipeHud", d.swipeHud),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
+                coverColor = prefs.getBoolean("coverColor", d.coverColor),
             )
         }
         set(v) = edit {
@@ -195,7 +198,17 @@ class Store(context: Context) {
             it[booleanPreferencesKey("debugLog")] = v.debugLog
             it[booleanPreferencesKey("swipeHud")] = v.swipeHud
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
+            it[booleanPreferencesKey("coverColor")] = v.coverColor
         }
+
+    /**
+     * 最近一张封面的种子色（封面取色冷启动首帧用，Sona 同做法只存最近一色）：
+     * 进程重启后播放状态恢复前先用它上色，避免首帧壁纸色再跳封面色。
+     * 0 表示没有存过。只存种子不存封面地址，恢复后按当前封面重新取色覆盖。
+     */
+    var lastCoverSeed: Int
+        get() = prefs.getInt("lastCoverSeed", 0)
+        set(v) = edit { it[intPreferencesKey("lastCoverSeed")] = v }
 
     /** 在线页快捷卡片的封面：来源 → 作品编号。 */
     fun tileCovers(): Map<String, Long> = prefs.all.mapNotNull { (key, value) ->
