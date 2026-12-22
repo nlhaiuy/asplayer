@@ -676,6 +676,12 @@ private fun ColumnScope.SourceMenuItems(
             },
             text = { Text(label, style = labelStyle) },
             shapes = MenuDefaults.itemShape(index, SOURCES.size),
+            // 选中底色用主色调（官方默认是 tertiaryContainer）：容器 primaryContainer、文字与图标 onPrimaryContainer
+            colors = MenuDefaults.selectableItemColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
             leadingIcon = { Icon(painterResource(sourceIcon(key)), null, Modifier.size(SourceItemIconSize)) },
             horizontalArrangement = Arrangement.spacedBy(SourceItemGap),
             contentPadding = contentPadding,
