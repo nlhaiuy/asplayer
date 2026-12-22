@@ -402,7 +402,7 @@ private fun AllSiteHitCard(
                     )
                 }
                 if (post.url.isNotEmpty()) AppMenuItem(
-                    "在浏览器打开",
+                    "在 ${PartitionNames.label(hit.siteKey)} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
                     icon = R.drawable.ic_public_rounded_fill1,
                 )
