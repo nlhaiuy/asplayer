@@ -15,4 +15,4 @@
 
 构建：推 `keygen/**` 分支触发 `.github/workflows/keygen.yml`，
 发布 pre-release `keygen-<run_number>`，只含 `asplayer-keygen.apk`。
-本地等价命令：`./gradlew -p keygen testReleaseUnitTest assembleRelease`
+本地等价命令：`./gradlew -p keygen testDebugUnitTest assembleRelease`

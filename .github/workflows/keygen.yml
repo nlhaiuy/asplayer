@@ -24,7 +24,7 @@ jobs:
       - name: Test and build keygen
         run: |
           set -o pipefail
-          ./gradlew -p keygen testReleaseUnitTest assembleRelease --stacktrace 2>&1 | tee /tmp/build.log
+          ./gradlew -p keygen testDebugUnitTest assembleRelease --stacktrace 2>&1 | tee /tmp/build.log
       - name: Surface build error
         if: failure()
         run: |
