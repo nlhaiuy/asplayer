@@ -34,11 +34,12 @@ data class SyncStatus(
 )
 
 /**
- * OR-Set 多设备同步：标签/社团/声优收藏、黑白名单词条、系列收藏都是集合条目，
+ * OR-Set 多设备同步：标签/社团/声优收藏与黑白名单同类词条是集合条目（系列收藏只存本地），
  * 每条带混合逻辑时钟时间戳，删除留墓碑（保留 180 天）。同步时本地与云端逐条合并，
  * 两台设备同时改不同条目互不覆盖，删除靠墓碑传播不复活。
  *
- * 云端是 ASMRONE 私享播放列表描述分片 v3（整组校验、哈希分桶，旧版可读）。
+ * 云端是 ASMRONE 私享播放列表描述分片 v4（二进制打包、整桶压缩、整组校验、哈希分桶；
+ * 旧格式 v2/v3 不读，直接覆盖）。还没解析到 id 的本地词条不进云端。
  * 拉取失败与云端无数据严格区分；重复/残留分片按校验选组并清理；
  * 校验选不出组时停同步等用户确认修复，未知新版本格式中止不覆盖。
  *
@@ -217,7 +218,7 @@ class FavoriteSync(
                 remote?.let { clock.observeAll(it) }
                 merged = SyncEntry.gc(SyncEntry.merge(local, remote.orEmpty()), now())
                 val remoteNormalized = remote?.let { SyncEntry.merge(it, emptyList()) }
-                if (remote != null && merged == remoteNormalized && selection.extraCount == 0) {
+                if (remote != null && FavoriteCodec.syncable(merged) == remoteNormalized && selection.extraCount == 0) {
                     setBucket(account, merged)
                     apply(merged)
                     finish(account)
@@ -312,7 +313,7 @@ class FavoriteSync(
             )
             val backEntries = FavoriteCodec.decodeEntries(backSelection.descriptions)
                 ?.let { SyncEntry.merge(it, emptyList()) }
-            if (backEntries != SyncEntry.merge(entries, emptyList()) || backSelection.extraCount > 0) {
+            if (backEntries != FavoriteCodec.syncable(entries) || backSelection.extraCount > 0) {
                 throw IllegalStateException("sync readback mismatch")
             }
         }

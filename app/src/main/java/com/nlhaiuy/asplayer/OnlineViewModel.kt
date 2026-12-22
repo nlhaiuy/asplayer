@@ -10,7 +10,6 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
-import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.core.OnlineGroup
 import com.nlhaiuy.asplayer.core.OnlineMarks
@@ -375,16 +374,16 @@ class OnlineViewModel(
     }
 
     /** 这个标签、声优或社团是否已在黑名单里（芯片长按菜单区分屏蔽状态用）。 */
-    fun isBlocked(kind: String, name: String): Boolean =
-        SearchSyntax.hasTerm(settingsRepo.current.blockWords, kind, name)
+    fun isBlocked(kind: String, name: String, id: String = ""): Boolean =
+        SearchSyntax.hasRuleTerm(settingsRepo.current.blockWords, kind, name, id)
 
-    /** 屏蔽/取消屏蔽一个标签、声优或社团：写全局黑名单，同步并立刻按新规则刷新列表。 */
-    fun toggleBlockWord(kind: String, name: String) {
-        val blocked = isBlocked(kind, name)
+    /** 屏蔽/取消屏蔽一个标签、声优或社团：写黑名单（带 id 同步），只在 ASMRONE 生效。 */
+    fun toggleBlockWord(kind: String, name: String, id: String = "") {
+        val blocked = isBlocked(kind, name, id)
         settingsRepo.update {
             it.copy(
                 blockWords = if (blocked) SearchSyntax.removeTerm(it.blockWords, kind, name)
-                else SearchSyntax.append(it.blockWords, kind, name),
+                else SearchSyntax.append(it.blockWords, kind, name, id.ifBlank { null }),
             )
         }
         favoritesRepo.rulesChanged()
@@ -398,10 +397,29 @@ class OnlineViewModel(
      * 只套草稿的增删，不整段覆盖复活云端已删词条。
      */
     fun updateFilterWords(block: String, allow: String, baseBlock: String = block, baseAllow: String = allow) {
+        // 草稿是显示文本（无 id 后缀）：合并在显示空间做，再按旧文本/目录把 id 补回；
+        // 普通关键词等非标签/声优/社团词条直接剥掉。
+        fun enrich(display: String, previous: String): String {
+            val known = SearchSyntax.parse(previous)
+                .filter { !it.id.isNullOrBlank() }
+                .associateBy({ it.kind to it.value.lowercase() }, { it.id!! })
+            val catalog = state.onlineCatalog.orEmpty()
+            return SearchSyntax.parse(SearchSyntax.onlyRuleTerms(display)).joinToString(" ") { term ->
+                val id = known[term.kind to term.value.lowercase()]
+                    ?: catalog.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) }?.id
+                SearchSyntax.token(term.kind!!, term.value, id)
+            }
+        }
         settingsRepo.update {
             it.copy(
-                blockWords = SearchSyntax.mergeEdit(baseBlock, block.trim(), it.blockWords),
-                allowWords = SearchSyntax.mergeEdit(baseAllow, allow.trim(), it.allowWords),
+                blockWords = enrich(
+                    SearchSyntax.mergeEdit(baseBlock, block.trim(), SearchSyntax.displayRuleTerms(it.blockWords)),
+                    it.blockWords,
+                ),
+                allowWords = enrich(
+                    SearchSyntax.mergeEdit(baseAllow, allow.trim(), SearchSyntax.displayRuleTerms(it.allowWords)),
+                    it.allowWords,
+                ),
             )
         }
         favoritesRepo.rulesChanged()
@@ -528,9 +546,6 @@ class OnlineViewModel(
 
     fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(key)
 
-    private fun onlineFields(work: OnlineWork) =
-        Fields(work.title, work.code, work.circle, work.voices, work.tags)
-
     private fun buildPager(
         key: String,
         orderOverride: String? = null,
@@ -562,12 +577,13 @@ class OnlineViewModel(
             // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏。
             // 规则每次取数时实时读最新设置：新页按新规则过滤，已显示的不动。
             keep = { work ->
-                if (source != "discover") true else {
-                    val blocked = SearchSyntax.parse(settingsRepo.current.blockWords)
-                    blocked.isEmpty() || !SearchSyntax.blocked(
-                        blocked, SearchSyntax.parse(settingsRepo.current.allowWords), onlineFields(work),
-                    )
-                }
+                // 黑白名单只过滤 ASMRONE 发现/搜索，按标签/社团 id、声优 uuid 精确匹配
+                if (source != "discover") true else !SearchSyntax.blockedById(
+                    SearchSyntax.parse(settingsRepo.current.blockWords),
+                    SearchSyntax.parse(settingsRepo.current.allowWords),
+                    work.tagIds.values, work.circleId, work.voiceIds.values,
+                    work.tags, work.circle, work.voices,
+                )
             },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->

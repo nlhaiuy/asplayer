@@ -11,7 +11,6 @@ import androidx.paging.filter
 import androidx.paging.map
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.PartitionNames
-import com.nlhaiuy.asplayer.core.Fields
 import com.nlhaiuy.asplayer.core.OnlinePage
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineWorkDto
@@ -303,7 +302,7 @@ class OnlineRepository(
     /** 网页站点的浏览状态；ASMRONE 没有。黑白名单从设置实时读。云端账号同步只 EMOE 有。 */
     private val browses: Map<String, SiteBrowse> =
         sites.all.associate {
-            it.key to SiteBrowse(it, scope, store, db, hide = ::isHidden,
+            it.key to SiteBrowse(it, scope, store, db, hide = { post -> isHidden(it.key, post) },
                 cloud = emoeAccount.takeIf { _ -> it.key == "emoe" })
         }
 
@@ -318,13 +317,14 @@ class OnlineRepository(
 
     fun refilterBrowses() = browses.values.forEach { it.refilter() }
 
-    /** 站点列表里的作品是否被全局黑白名单挡掉：按标题、编号、社团、声优、标签（列表带标签的站）判。 */
-    private fun isHidden(post: SitePost): Boolean {
-        val block = SearchSyntax.parse(settings.current.blockWords)
-        if (block.isEmpty()) return false
-        val fields = Fields(post.title, post.code, post.circle, listOfNotNull(post.cv), post.tags)
-        return SearchSyntax.blocked(block, SearchSyntax.parse(settings.current.allowWords), fields)
-    }
+    /** 黑白名单只在 ASMRONE 生效，其他分区一律不屏蔽。 */
+    private fun isHidden(partition: String, post: SitePost): Boolean =
+        SearchSyntax.ruleAppliesTo(partition) && SearchSyntax.blockedById(
+            SearchSyntax.parse(settings.current.blockWords),
+            SearchSyntax.parse(settings.current.allowWords),
+            emptyList(), null, emptyList(),
+            post.tags, post.circle, listOfNotNull(post.cv),
+        )
 
     /** 是否停留在在线模式、上次用的站点（存盘，启动时恢复）。 */
     var onlineMode: Boolean

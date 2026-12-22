@@ -193,7 +193,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
 /** 长按芯片的菜单：收藏/取消收藏、屏蔽/取消屏蔽，文案按当前状态区分。 */
 internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
-    (if (isBlocked(kind, name)) "取消屏蔽" else "屏蔽") to { toggleBlockWord(kind, name) },
+    (if (isBlocked(kind, name, id)) "取消屏蔽" else "屏蔽") to { toggleBlockWord(kind, name, id) },
 )
 
 private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =

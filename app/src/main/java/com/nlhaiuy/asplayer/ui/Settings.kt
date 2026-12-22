@@ -151,21 +151,22 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
     }
 }
 
-/** 全局筛选：黑名单（命中就不出现）和白名单（命中就保留，不受黑名单影响），作用于所有在线站点的发现、搜索列表，随账号同步。 */
+/** ASMRONE 黑白名单：只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。 */
 @Composable
 private fun FilterWordsRows(online: OnlineViewModel) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
     val block = state.settings.blockWords
     val allow = state.settings.allowWords
-    fun count(text: String) = com.nlhaiuy.asplayer.core.SearchSyntax.tokens(text).size
+    fun count(text: String) =
+        com.nlhaiuy.asplayer.core.SearchSyntax.parse(text).count { it.kind in setOf("tag", "va", "circle") }
     SettingRow(
-        "黑名单",
+        "ASMRONE 黑名单",
         detail = if (count(block) == 0) "未设置" else "${count(block)} 条",
         onClick = { editing = true },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     SettingRow(
-        "白名单",
+        "ASMRONE 白名单",
         detail = if (count(allow) == 0) "未设置" else "${count(allow)} 条",
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
@@ -173,13 +174,15 @@ private fun FilterWordsRows(online: OnlineViewModel) {
     val isBlock = editing ?: return
     // remember(isBlock) 而非 rememberTextFieldState（saveable）：弹窗重开/黑白名单切换应回到已保存词表，
     // 不恢复上次未保存的草稿，改变原行为
-    val draft = remember(isBlock) { TextFieldState(if (isBlock) block else allow) }
+    val draft = remember(isBlock) {
+        TextFieldState(com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(if (isBlock) block else allow))
+    }
     // 打开弹窗时的文本作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖
-    val baseBlock = remember(isBlock) { block }
-    val baseAllow = remember(isBlock) { allow }
+    val baseBlock = remember(isBlock) { com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(block) }
+    val baseAllow = remember(isBlock) { com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(allow) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { editing = null },
-        title = { Text(if (isBlock) "黑名单" else "白名单") },
+        title = { Text(if (isBlock) "ASMRONE 黑名单" else "ASMRONE 白名单") },
         text = {
             // 键盘弹起时对话框可用高度变小：整块可滚动，说明文字不会被挤没
             androidx.compose.foundation.layout.Column(
@@ -190,13 +193,12 @@ private fun FilterWordsRows(online: OnlineViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                     // 旧 minLines=3、无 maxLines：最少 3 行高、多行不限高
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
-                    placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
+                    placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$") },
                 )
                 Text(
-                    "空格分隔，写法同搜索：\$tag:\$ 标签、\$va:\$ 声优、\$circle:\$ 社团，普通词匹配标题等。" +
-                        (if (isBlock) "命中的作品不出现在发现和搜索里（收藏、看过的不受影响）。"
-                        else "命中的作品一律保留，不受黑名单影响。") +
-                        "\n会同步到 ${com.nlhaiuy.asplayer.core.PartitionNames.ASMR} 账号。",
+                    "只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。" +
+                        if (isBlock) "命中的作品不出现在发现和搜索里。"
+                        else "命中的作品不受黑名单影响。",
                     Modifier.padding(top = 8.dp),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,

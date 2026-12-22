@@ -67,9 +67,25 @@ object SearchSyntax {
         return if (typedTokens(text).any { it == token }) text else (text.trim() + " " + token).trim()
     }
 
-    /** 词条文本里有没有这个类型的这个名称（不分大小写，与 [blocked] 的完全匹配一致；排除标记不影响）。 */
+    /** 词条文本里有没有这个类型的这个名称（不分大小写；排除标记不影响）。 */
     fun hasTerm(text: String, kind: String, name: String): Boolean =
         parse(text).any { it.kind == kind && it.value.equals(name, true) }
+
+    /** 黑白名单词条判定：同类型且（id 相同，或还没解析到 id 时名称相同）。 */
+    fun hasRuleTerm(text: String, kind: String, name: String, id: String = ""): Boolean =
+        parse(text).any {
+            it.kind == kind && ((id.isNotBlank() && it.id == id) || it.value.equals(name, true))
+        }
+
+    /** 黑白名单只认标签/声优/社团词条；普通关键词等其余词条一律剥掉。 */
+    fun onlyRuleTerms(text: String): String =
+        tokens(text).filter { token ->
+            parse(token).firstOrNull()?.kind in setOf("tag", "va", "circle")
+        }.joinToString(" ")
+
+    /** 设置页显示用：剥掉 id 后缀与普通关键词，只剩 $类型:名称$。 */
+    fun displayRuleTerms(text: String): String =
+        parse(onlyRuleTerms(text)).joinToString(" ") { token(it.kind!!, it.value) }
 
     /** 从词条文本里去掉这个类型的这个名称（全部同名条目），其余词条原样保留。 */
     fun removeTerm(text: String, kind: String, name: String): String =
@@ -111,14 +127,31 @@ object SearchSyntax {
     fun union(a: String, b: String): String = (tokens(a) + tokens(b)).distinct().joinToString(" ")
 
     /**
-     * 黑白名单过滤：先看白名单，命中其中任何一个词条就保留；否则命中黑名单任何一个词条就屏蔽。
-     * 标签、声优、社团按名称完全匹配，普通关键词按子串匹配。词条里的排除标记在这里没有意义，当作普通词条。
+     * 黑白名单过滤（只在 ASMRONE 用）：先看白名单，命中保留；否则命中黑名单屏蔽。
+     * 标签、社团按数字 id、声优按 uuid 精确匹配；词条还没解析到 id 时按名称完全匹配兜底，
+     * 目录解析到 id 后自动转 id 匹配。普通关键词不参与。
      */
-    fun blocked(block: List<Term>, allow: List<Term>, f: Fields): Boolean {
-        if (block.isEmpty()) return false
-        if (allow.any { hit(it, f, exact = it.kind != null) }) return false
-        return block.any { hit(it, f, exact = it.kind != null) }
+    fun blockedById(
+        block: List<Term>, allow: List<Term>,
+        tagIds: Collection<String>, circleId: String?, voiceIds: Collection<String>,
+        tagNames: List<String> = emptyList(), circleName: String? = null, voiceNames: List<String> = emptyList(),
+    ): Boolean {
+        fun hitRule(term: Term): Boolean {
+            val id = term.id?.takeIf { it.isNotBlank() }
+            return when (term.kind) {
+                "tag" -> if (id != null) id in tagIds else tagNames.any { it.equals(term.value, true) }
+                "circle" -> if (id != null) id == circleId else circleName?.equals(term.value, true) == true
+                "va" -> if (id != null) id in voiceIds else voiceNames.any { it.equals(term.value, true) }
+                else -> false
+            }
+        }
+        if (block.none { it.kind in setOf("tag", "va", "circle") }) return false
+        if (allow.any(::hitRule)) return false
+        return block.any(::hitRule)
     }
+
+    /** 黑白名单只过滤 ASMRONE 分区，其他分区一律不屏蔽。 */
+    fun ruleAppliesTo(partition: String): Boolean = partition == "asmr"
 
     /**
      * 旧版把“例外”写在屏蔽关键词里（带排除标记的词条）。拆成 (黑名单, 白名单)：

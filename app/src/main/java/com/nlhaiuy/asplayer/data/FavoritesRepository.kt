@@ -19,8 +19,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
 /**
- * 收藏的单一数据源：标签/声优/社团收藏、系列收藏，以及与云端的同步
- * （黑白名单和系列收藏跟收藏放在同一组分片里一起同步，见 [FavoriteSync]）。
+ * 收藏的单一数据源：标签/声优/社团收藏与黑白名单跟云端同步（见 [FavoriteSync]），
+ * 系列收藏只存本地。
  * 账号与设置经 [AccountRepository]/[SettingsRepository] 共享。
  * 云端来的黑白名单不刷新当前列表（滑动中途整表刷新会让已显示作品消失），
  * 新规则影响之后取的页；用户显式改规则时才主动刷新。
@@ -60,7 +60,7 @@ class FavoritesRepository(
         store.seriesFavorites = AppJson.encodeToString(_seriesFavorites.value)
     }
 
-    /** 云端来的黑白名单和系列收藏。 */
+    /** 云端来的黑白名单。系列收藏只存本地，不被同步覆盖。 */
     private fun applyRules(rules: Rules) {
         // 按词条集合比较，不按原始字符串：云端回来的顺序/空格不同不算规则变化，
         // 否则每次同步都会误判变更、触发列表刷新，滑动中的作品会消失。
@@ -70,8 +70,6 @@ class FavoritesRepository(
         if (filtersChanged) {
             settings.update { it.copy(blockWords = rules.block, allowWords = rules.allow) }
         }
-        _seriesFavorites.value = rules.series
-        saveSeriesFavorites()
     }
 
     private val favoriteSync = FavoriteSync(
@@ -155,6 +153,21 @@ class FavoritesRepository(
         }.distinctBy { it.key }
         _favorites.value = resolved
         saveFavorites()
+        // 黑白名单词条靠目录补 id（补到才进同步）、云端来的 #id 占位靠目录补名
+        fun enrichRules(text: String): String =
+            SearchSyntax.parse(SearchSyntax.onlyRuleTerms(text)).joinToString(" ") { term ->
+                val byId = term.id?.let { id -> items.firstOrNull { it.kind == term.kind && it.id == id } }
+                val byName = if (term.id.isNullOrBlank())
+                    items.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) && it.id.isNotBlank() }
+                else null
+                if (byName != null) gained = true
+                SearchSyntax.token(term.kind!!, byId?.name ?: term.value, term.id ?: byName?.id)
+            }
+        val block = enrichRules(settings.current.blockWords)
+        val allow = enrichRules(settings.current.allowWords)
+        if (block != settings.current.blockWords || allow != settings.current.allowWords) {
+            settings.update { it.copy(blockWords = block, allowWords = allow) }
+        }
         if (gained) favoriteSync.changed(account.current)
     }
 
@@ -181,11 +194,11 @@ class FavoritesRepository(
     }
 
     fun toggleSeriesFavorite(id: String, name: String) {
+        // 系列收藏只存本地，不通知同步
         _seriesFavorites.update { if (id in it) it - id else it + (id to name) }
         saveSeriesFavorites()
-        rulesChanged()
     }
 
-    /** 黑白名单或系列收藏变了，通知同步。 */
+    /** 黑白名单变了，通知同步。 */
     fun rulesChanged() = favoriteSync.changed(account.current)
 }
