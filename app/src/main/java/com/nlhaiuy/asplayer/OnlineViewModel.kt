@@ -39,6 +39,7 @@ import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -184,6 +185,22 @@ data class OnlineSearchState(
  * 首次打开时以调用方给的默认值（发现根部当前值快照）初始化，
  * 之后改动只写自己那份，返回根部不污染发现排序/筛选。目的地移除后清理。
  */
+/**
+ * 黑白名单本地过滤：规则变化时对同一份 PagingData 重新过滤、原地增减条目。
+ * cachedIn 必须在 combine 之前：combine 在规则变化时会把同一份 PagingData
+ * 再次交给界面收集，cachedIn 在 combine 之后时底层 pageEventFlow 会被
+ * 收集第二次而崩溃（Attempt to collect twice from pageEventFlow）；
+ * cachedIn 在前时它共享并重放页事件，重新过滤的副本可反复收集。
+ */
+internal fun <T : Any> Flow<PagingData<T>>.filterWithRules(
+    rules: Flow<Pair<String, String>>,
+    scope: CoroutineScope,
+    visible: (T, String, String) -> Boolean,
+): Flow<PagingData<T>> =
+    cachedIn(scope).combine(rules) { data, (block, allow) ->
+        data.filter { work -> visible(work, block, allow) }
+    }
+
 /**
  * 进度计数随标记原地调整：旧档减一、新档加一（计数未知时不编造，等下次拉取）。
  * 纯逻辑，可测。
@@ -661,12 +678,14 @@ class OnlineViewModel(
                 }.also { accountRepo.rememberHost() }
             },
         )
-        val filtered = if (source != "discover") pager else pager.combine(
+        if (source != "discover") return pager.cachedIn(viewModelScope)
+        return pager.filterWithRules(
             settingsRepo.settings
                 .map { it.blockWords to it.allowWords }
                 .distinctUntilChanged(),
-        ) { data, (block, allow) -> data.filter { work -> visible(work, block, allow) } }
-        return filtered.cachedIn(viewModelScope)
+            viewModelScope,
+            ::visible,
+        )
     }
 
     /**

@@ -156,5 +156,6 @@ dependencies {
     implementation(libs.navigationevent.compose)
     implementation(libs.reorderable)
     testImplementation(libs.junit)
+    testImplementation(libs.paging.testing)
     baselineProfile(project(":baselineprofile"))
 }

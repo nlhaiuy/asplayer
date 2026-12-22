@@ -63,6 +63,7 @@ shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizu
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 paging-runtime = { module = "androidx.paging:paging-runtime", version.ref = "paging" }
 paging-compose = { module = "androidx.paging:paging-compose", version.ref = "paging" }
+paging-testing = { module = "androidx.paging:paging-testing", version.ref = "paging" }
 room3-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room3" }
 room3-paging = { module = "androidx.room3:room3-paging", version.ref = "room3" }
 room3-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room3" }
