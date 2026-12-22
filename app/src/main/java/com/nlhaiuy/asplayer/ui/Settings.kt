@@ -50,6 +50,9 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                 Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
                     library.updateSettings { it.copy(fontScale = v) }
                 }
+                SwitchRow("封面取色", settings.coverColor, detail = "全应用配色跟随当前播放封面") { v ->
+                    library.updateSettings { it.copy(coverColor = v) }
+                }
             }
         }
         item(key = "settings-播放", contentType = "settings-section") {

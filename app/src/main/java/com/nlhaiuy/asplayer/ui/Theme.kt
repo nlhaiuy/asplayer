@@ -5,14 +5,22 @@ import androidx.compose.material3.Typography
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
@@ -73,21 +81,51 @@ internal fun pageTitleStyle(large: Boolean = false): TextStyle {
     )
 }
 
-/** Material 3 Expressive；Android 12 起跟随壁纸取色。 */
+/**
+ * Material 3 Expressive；Android 12 起跟随壁纸取色。
+ * 封面取色开启且有当前播放封面种子色时，全应用配色改由封面种子生成（SPEC_2025，
+ * 见 CoverColor.kt），深浅仍由 [mode] 决定；无种子（无播放/无封面/视频/取色失败）
+ * 回退壁纸动态色。scheme 切换全角色单 progress 350ms 过渡（Sona 同做法），
+ * 中途改目标从当前显示色续接，不跳变。无纯黑模式，封面 scheme 的 surface 按规格取值。
+ */
 @Composable
-fun AppTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> Unit) {
+fun AppTheme(
+    mode: ThemeMode,
+    fontScale: Float = 1f,
+    coverSeed: Int? = null,
+    coverColorEnabled: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         else -> true
     }
     val context = LocalContext.current
-    var colors = when {
+    val coverScheme = remember(coverSeed, dark, coverColorEnabled) {
+        if (coverColorEnabled && coverSeed != null) coverColorScheme(coverSeed, dark) else null
+    }
+    val target: ColorScheme = when {
+        coverScheme != null -> coverScheme
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme()
         else -> expressiveLightColorScheme()
     }
+    // 全角色单 progress 过渡：from 记动画开始时的显示色，progress 0→1 后落定 target
+    var from by remember { mutableStateOf(target) }
+    var shown by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(target) {
+        if (shown == target) return@LaunchedEffect
+        from = shown
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(350)) {
+            shown = lerpColorScheme(from, target, value)
+        }
+        shown = target
+    }
+    val colors = shown
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
