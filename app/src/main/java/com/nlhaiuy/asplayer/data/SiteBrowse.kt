@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import com.nlhaiuy.asplayer.core.AccountScope
 import com.nlhaiuy.asplayer.core.AppJson
+import com.nlhaiuy.asplayer.core.Emoe
 import kotlinx.serialization.decodeFromString
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
@@ -117,60 +119,49 @@ class SiteBrowse(
     fun markedShown(): List<SitePost> =
         markedFilter?.let { f -> marked.filter { it.progress == f } } ?: marked.toList()
 
-    private var shelvesLoaded = 0
+    /**
+     * EMOE 本地架的账号数据空间（与 ASMRONE 的 AccountScope 同模式）：
+     * 登录/退出/换账号只切换空间不删数据，切回原样；未登录独立空间。
+     * 其他站点无账号，恒为站点 key。
+     */
+    private var shelfScope: String = currentShelfScope()
+    private var shelfJobs: List<Job> = emptyList()
+    /** 当前空间三架是否都已从 Room 载入（同步合并前等它，免得把本地独有当不存在）。 */
+    private var shelvesReadyScope: String? = null
     private var syncing = false
+    private var pendingSync = false
     private var lastSyncAt = 0L
+
+    private fun currentShelfScope(): String =
+        if (site.key == "emoe") AccountScope.of(Emoe.BASE, cloud?.current) else site.key
+
+    /** 本地架在 Room 里的 site 列值（EMOE 带账号空间）。 */
+    private fun shelfSiteKey(scope: String = shelfScope): String =
+        AccountScope.shelfSiteKey(site.key, scope)
 
     init {
         // 旧版收藏/历史是 DataStore 里的 JSON：Room 为空时导入一次，导入后清掉旧键，
-        // 免得用户清空历史后重启又被旧数据灌回来。
+        // 免得用户清空历史后重启又被旧数据灌回来。EMOE 导入当前账号空间。
         scope.launch {
-            if (store.siteShelfMigrated(site.key)) return@launch
-            for (name in listOf("favorites", "history")) {
-                runCatching {
-                    if (db.siteShelfDao().count(site.key, name) == 0) {
-                        val legacy = loadLegacyShelf(name)
-                        DebugLog.log("migrate") {
-                            "站点收藏/历史旧 JSON 导入 site=${site.key} shelf=$name 条数=${legacy.size}"
-                        }
-                        if (legacy.isNotEmpty()) {
-                            db.siteShelfDao().insertAll(
-                                legacy.distinctBy { it.key }
-                                    .mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) }
-                            )
-                        }
-                    }
-                    // Room 已是唯一数据源：旧 JSON 键删掉，不留双份
-                    store.removeSiteShelf(site.key, name)
-                }
-            }
-            store.markSiteShelfMigrated(site.key)
-        }
-        scope.launch {
-            db.siteShelfDao().flow(site.key, "favorites").collect { rows ->
-                favorites.clear(); favorites.addAll(rows.map { it.toPost() })
-                if (shelf == "favorites") rootList.updateLocal(favorites)
-                shelvesLoaded++
-            }
-        }
-        scope.launch {
-            db.siteShelfDao().flow(site.key, "history").collect { rows ->
-                history.clear(); history.addAll(rows.map { it.toPost() })
-                if (shelf == "history") rootList.updateLocal(history)
-                shelvesLoaded++
-            }
+            migrateLegacyShelves()
+            observeShelves(shelfScope)
         }
         if (site.key == "emoe") {
+            // 账号变化即切架子空间：取消旧空间观察，载入新空间（数据不删，切回还在）
             scope.launch {
-                db.siteShelfDao().flow(site.key, "marked").collect { rows ->
-                    marked.clear(); marked.addAll(rows.map { it.toPost() })
-                    if (shelf == "marked") rootList.updateLocal(markedShown())
-                    shelvesLoaded++
+                cloud?.account?.collect { account ->
+                    val target = AccountScope.of(Emoe.BASE, account)
+                    if (target != shelfScope) {
+                        shelfScope = target
+                        shelvesReadyScope = null
+                        lastSyncAt = 0L
+                        observeShelves(target)
+                        if (cloud.loggedIn) syncCloud(force = true)
+                    }
                 }
             }
         } else {
             // JPASMR/ASMR18/JASMR 不用进度：旧进度架数据一次性清掉（Room 行 + 旧 JSON 键），幂等
-            shelvesLoaded++
             scope.launch {
                 runCatching {
                     db.siteShelfDao().clear(site.key, "marked")
@@ -182,17 +173,111 @@ class SiteBrowse(
         if (cloud?.loggedIn == true) scope.launch { syncCloud(force = true) }
     }
 
+    /**
+     * 旧数据迁移（只跑一次，幂等）：
+     * - DataStore 旧 JSON 收藏/历史导入 Room 当前空间；
+     * - EMOE 旧无空间行（site="emoe"）归入升级时当前账号空间（已登录）或未登录空间，
+     *   与目标空间已有行按 postKey 合并（目标已有优先），迁完删旧行，不丢数据。
+     */
+    private suspend fun migrateLegacyShelves() {
+        val key = shelfSiteKey()
+        if (!store.siteShelfMigrated(site.key)) {
+            for (name in listOf("favorites", "history")) {
+                runCatching {
+                    if (db.siteShelfDao().count(key, name) == 0 &&
+                        db.siteShelfDao().count(site.key, name) == 0
+                    ) {
+                        val legacy = loadLegacyShelf(name)
+                        DebugLog.log("migrate") {
+                            "站点收藏/历史旧 JSON 导入 site=$key shelf=$name 条数=${legacy.size}"
+                        }
+                        if (legacy.isNotEmpty()) {
+                            db.siteShelfDao().insertAll(
+                                legacy.distinctBy { it.key }
+                                    .mapIndexed { i, post -> SiteShelfRow.of(key, name, i, post) }
+                            )
+                        }
+                    }
+                    // Room 已是唯一数据源：旧 JSON 键删掉，不留双份
+                    store.removeSiteShelf(site.key, name)
+                }
+            }
+            store.markSiteShelfMigrated(site.key)
+        }
+        if (site.key == "emoe") {
+            for (name in listOf("favorites", "history", "marked")) {
+                runCatching {
+                    val old = db.siteShelfDao().rows(site.key, name)
+                    if (old.isNotEmpty()) {
+                        val existing = db.siteShelfDao().rows(key, name).map { it.postKey }.toSet()
+                        val moved = old.filter { it.postKey !in existing }
+                            .map { it.copy(site = key) }
+                        if (moved.isNotEmpty()) db.siteShelfDao().insertAll(moved)
+                        db.siteShelfDao().clear(site.key, name)
+                        DebugLog.log("migrate") {
+                            "EMOE 旧架子行迁入账号空间 shelf=$name 条数=${moved.size}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** 观察当前空间三架（收藏/历史/EMOE 进度）：切空间时取消旧观察、镜像换成新空间数据。 */
+    private fun observeShelves(scopeKey: String) {
+        shelfJobs.forEach { it.cancel() }
+        val key = shelfSiteKey(scopeKey)
+        val loaded = mutableSetOf<String>()
+        fun markLoaded(name: String) {
+            loaded += name
+            if (shelfScope == scopeKey && loaded.size >= 3) shelvesReadyScope = scopeKey
+        }
+        shelfJobs = listOf(
+            scope.launch {
+                db.siteShelfDao().flow(key, "favorites").collect { rows ->
+                    if (shelfScope != scopeKey) return@collect
+                    favorites.clear(); favorites.addAll(rows.map { it.toPost() })
+                    if (shelf == "favorites") rootList.updateLocal(favorites)
+                    markLoaded("favorites")
+                }
+            },
+            scope.launch {
+                db.siteShelfDao().flow(key, "history").collect { rows ->
+                    if (shelfScope != scopeKey) return@collect
+                    history.clear(); history.addAll(rows.map { it.toPost() })
+                    if (shelf == "history") rootList.updateLocal(history)
+                    markLoaded("history")
+                }
+            },
+            scope.launch {
+                if (site.key == "emoe") {
+                    db.siteShelfDao().flow(key, "marked").collect { rows ->
+                        if (shelfScope != scopeKey) return@collect
+                        marked.clear(); marked.addAll(rows.map { it.toPost() })
+                        if (shelf == "marked") rootList.updateLocal(markedShown())
+                        markLoaded("marked")
+                    }
+                } else {
+                    markLoaded("marked")
+                }
+            },
+        )
+    }
+
     private fun loadLegacyShelf(name: String): List<SitePost> =
         runCatching { AppJson.decodeFromString<List<SitePost>>(store.siteShelf(site.key, name)) }
             .getOrDefault(emptyList()).filter { it.key.isNotBlank() && it.url.isNotBlank() }
 
-    /** 整架替换写回 Room（收藏/历史最多百来条，事务里删后插入即可）；本地镜像已先行更新。 */
-    private fun saveShelf(name: String, list: List<SitePost>) {
-        val rows = list.mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) }
+    /**
+     * 整架替换写回 Room（收藏/历史最多百来条，事务里删后插入即可）；本地镜像已先行更新。
+     * 空间键在调用时捕获：异步落盘途中切账号也写回原空间，不串号。
+     */
+    private fun saveShelf(name: String, list: List<SitePost>, siteKey: String = shelfSiteKey()) {
+        val rows = list.mapIndexed { i, post -> SiteShelfRow.of(siteKey, name, i, post) }
         scope.launch {
             runCatching {
                 db.useWriterConnection { it.immediateTransaction {
-                    db.siteShelfDao().clear(site.key, name)
+                    db.siteShelfDao().clear(siteKey, name)
                     db.siteShelfDao().insertAll(rows)
                 } }
             }
@@ -220,21 +305,28 @@ class SiteBrowse(
         // 进度只 EMOE 保留，其他站点兜底不写
         if (site.key != "emoe") return
         val prevMarked = marked.toList()
+        val scopeAtEdit = shelfScope
         marked.removeAll { it.key == p.key }
         if (progress != null) marked.add(0, p.copy(progress = progress))
         saveShelf("marked", marked)
         if (cloud?.loggedIn == true) {
             val account = cloud ?: return
+            val userAtEdit = account.current
             scope.launch {
                 try {
+                    // 推送途中切账号：不把旧账号的改动推到新账号令牌下
+                    if (account.current != userAtEdit) throw IllegalStateException("EMOE 账号已切换")
                     account.pushProgress(p, progress)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    marked.clear(); marked.addAll(prevMarked)
-                    saveShelf("marked", marked)
-                    if (shelf == "marked") rootList.updateLocal(markedShown())
-                    syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                    // 回滚只写回编辑时那个空间；界面已切走则不动新空间镜像
+                    saveShelf("marked", prevMarked, shelfSiteKey(scopeAtEdit))
+                    if (shelfScope == scopeAtEdit) {
+                        marked.clear(); marked.addAll(prevMarked)
+                        if (shelf == "marked") rootList.updateLocal(markedShown())
+                        syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                    }
                 }
             }
         }
@@ -245,7 +337,12 @@ class SiteBrowse(
     fun reportPlayed(p: SitePost, titles: List<String>, index: Int, seconds: Int) {
         val account = cloud ?: return
         if (!account.loggedIn) return
-        scope.launch { runCatching { account.pushHistory(p, titles, index, seconds) } }
+        val user = account.current
+        scope.launch {
+            runCatching {
+                if (account.current == user) account.pushHistory(p, titles, index, seconds)
+            }
+        }
     }
 
     fun clearHistory() {
@@ -253,7 +350,7 @@ class SiteBrowse(
         if (cloud != null && history.isNotEmpty()) {
             val hidden = historyHidden().toMutableSet()
             hidden += history.map { it.key }
-            store.emoeHistoryHidden = hidden.joinToString(",")
+            store.setEmoeHistoryHidden(shelfScope, hidden.joinToString(","))
         }
         history.clear()
         saveShelf("history", history)
@@ -261,35 +358,49 @@ class SiteBrowse(
     }
 
     private fun historyHidden(): Set<String> =
-        store.emoeHistoryHidden.split(',').filter { it.isNotBlank() }.toSet()
+        store.emoeHistoryHidden(shelfScope).split(',').filter { it.isNotBlank() }.toSet()
 
     /**
      * 与云端合并（登录后、启动已登录、进收藏/进度/历史架时，60 秒内不重复）。
      * 策略：云端为准；本地独有的标记/收藏推上云端（收藏按 marked），
      * 同一部档位冲突时云端胜出；历史云端在前、本地独有接在后面，
-     * 被用户清掉的云端历史不回来。合并结果落 Room，退出登录后保留这份快照继续本地用；
-     * 未登录期间删掉的标记下次登录会被云端带回来（无墓碑，云端为准）。
+     * 被用户清掉的云端历史不回来。合并结果落当前账号空间的 Room，
+     * 退出/换账号只切空间不删数据；未登录空间的标记登录后不串入账号空间，
+     * 账号空间里删掉的标记下次同步会被云端带回来（无墓碑，云端为准）。
      */
     suspend fun syncCloud(force: Boolean = false) {
         val account = cloud ?: return
-        if (!account.loggedIn || syncing) return
+        if (!account.loggedIn) return
+        if (syncing) {
+            // 同步途中切账号/重新登录：记下待同步，当前这轮结束立刻补一轮新空间的
+            if (force) pendingSync = true
+            return
+        }
         val now = System.currentTimeMillis()
         if (!force && now - lastSyncAt < 60_000) return
         syncing = true
+        // 本轮同步绑定的账号空间：途中切换就中止，旧结果不写进新空间
+        val scopeAtSync = shelfScope
+        val userAtSync = account.current
+        fun stillSameSpace() = shelfScope == scopeAtSync && account.current == userAtSync
         try {
-            // 等本地架先从 Room 载入，免得把本地独有条目当不存在覆盖掉
+            // 等当前空间本地架先从 Room 载入，免得把本地独有条目当不存在覆盖掉
             var waited = 0
-            while (shelvesLoaded < 3 && waited < 5_000) {
+            while (shelvesReadyScope != scopeAtSync && waited < 5_000) {
                 kotlinx.coroutines.delay(50)
                 waited += 50
             }
+            if (!stillSameSpace()) return
             if (!account.verify()) return
+            if (!stillSameSpace()) return
             val cloudMarked = account.fetchMarked()
+            if (!stillSameSpace()) return
             val cloudKeys = cloudMarked.map { it.key }.toSet()
             val localMarked = marked.toList()
             val pushed = mutableListOf<SitePost>()
             for (post in localMarked) {
                 if (post.key in cloudKeys) continue
+                if (!stillSameSpace()) return
                 val progress = post.progress ?: "marked"
                 account.pushProgress(post, progress)
                 pushed += post.copy(progress = progress)
@@ -297,15 +408,16 @@ class SiteBrowse(
             val mergedMarked = (cloudMarked + pushed).distinctBy { it.key }
             val hidden = historyHidden()
             val cloudHistory = account.fetchHistory().filter { it.key !in hidden }
+            if (!stillSameSpace()) return
             val cloudHistoryKeys = cloudHistory.map { it.key }.toSet()
             val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
                 .distinctBy { it.key }.take(100)
             marked.clear(); marked.addAll(mergedMarked)
             favorites.clear()
             history.clear(); history.addAll(mergedHistory)
-            saveShelf("marked", marked)
-            saveShelf("favorites", favorites)
-            saveShelf("history", history)
+            saveShelf("marked", marked, shelfSiteKey(scopeAtSync))
+            saveShelf("favorites", favorites, shelfSiteKey(scopeAtSync))
+            saveShelf("history", history, shelfSiteKey(scopeAtSync))
             when (shelf) {
                 "marked" -> rootList.updateLocal(markedShown())
                 "history" -> rootList.updateLocal(history)
@@ -314,9 +426,16 @@ class SiteBrowse(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+            // 切账号中止的同步不报错给新空间
+            if (stillSameSpace()) {
+                syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+            }
         } finally {
             syncing = false
+            if (pendingSync) {
+                pendingSync = false
+                if (account.loggedIn) scope.launch { syncCloud(force = true) }
+            }
         }
     }
 
@@ -406,7 +525,7 @@ class SiteBrowse(
 
     fun open(p: SitePost) {
         if (cloud != null && p.key in historyHidden()) {
-            store.emoeHistoryHidden = (historyHidden() - p.key).joinToString(",")
+            store.setEmoeHistoryHidden(shelfScope, (historyHidden() - p.key).joinToString(","))
         }
         history.removeAll { it.key == p.key }
         history.add(0, p)

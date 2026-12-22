@@ -128,6 +128,10 @@ interface SiteShelfDao {
     @Query("SELECT COUNT(*) FROM site_shelf WHERE site = :site AND shelf = :shelf")
     suspend fun count(site: String, shelf: String): Int
 
+    /** 一次性读整架：旧无空间行迁移到账号空间时用。 */
+    @Query("SELECT * FROM site_shelf WHERE site = :site AND shelf = :shelf ORDER BY pos")
+    suspend fun rows(site: String, shelf: String): List<SiteShelfRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(rows: List<SiteShelfRow>)
 

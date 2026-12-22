@@ -9,6 +9,13 @@ object AccountScope {
         "h:${host.trim().trimEnd('/')}|a:${account?.trim()?.takeIf { it.isNotEmpty() } ?: "-"}"
 
     fun cacheKey(scope: String, key: String): String = "$scope|$key"
+
+    /**
+     * 站点本地架在 Room site_shelf 里的 site 列值：EMOE 按账号空间分开
+     * （进度/历史切账号只换空间不删数据），其他站点无账号、保持原 key。
+     */
+    fun shelfSiteKey(siteKey: String, scope: String): String =
+        if (siteKey == "emoe") "emoe|$scope" else siteKey
 }
 
 /**

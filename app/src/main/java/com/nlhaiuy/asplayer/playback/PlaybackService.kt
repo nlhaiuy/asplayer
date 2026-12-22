@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.PlaybackSchedule
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
@@ -49,9 +50,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** 定时关闭前的淡出时长；停止后进度退回淡出起点。 */
@@ -203,8 +204,11 @@ class PlaybackService : MediaSessionService() {
         }
         scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
-        scope.launch { monitor() }
-        scope.launch { watchEnd() }
+        // 定时关闭/A-B 循环/进度保存/预加载：状态变化与播放器事件重排定点唤醒，不轮询
+        scope.launch { PlaybackBus.sleep.collect { reschedule() } }
+        scope.launch { PlaybackBus.abLoop.collect { reschedule() } }
+        scope.launch { store.settingsFlow.collect { reschedule() } }
+        reschedule()
     }
 
     private val lyricsCommand = SessionCommand(ACTION_FLOATING_LYRICS, Bundle.EMPTY)
@@ -402,21 +406,11 @@ class PlaybackService : MediaSessionService() {
         session?.player = new
         old.release()
         new.playWhenReady = playing
+        reschedule()
     }
 
     private var prefetchJob: kotlinx.coroutines.Job? = null
     private var prefetched: String? = null
-
-    /** 当前这首只剩最后一小段时，预加载下一首。 */
-    private suspend fun watchEnd() {
-        while (scope.isActive) {
-            delay(2_000)
-            val p = player
-            if (!p.isPlaying || !store.settings.preloadNext) continue
-            val left = p.duration - p.currentPosition
-            if (p.duration > 0 && left <= PRELOAD_BEFORE_END_MS) prefetchNext(p)
-        }
-    }
 
     /** 把下一首在线音频的开头一段下载进缓存，切歌时直接从缓存起播。 */
     private fun prefetchNext(source: ExoPlayer) {
@@ -443,6 +437,8 @@ class PlaybackService : MediaSessionService() {
     private fun playerListener(source: ExoPlayer) = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             lyrics?.refresh()
+            // 播放/暂停/拖动/倍速/缓冲/切歌都经这里：重排定点唤醒
+            if (source === this@PlaybackService.player) reschedule()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -461,8 +457,10 @@ class PlaybackService : MediaSessionService() {
             if (!playWhenReady) {
                 pausedAt = SystemClock.elapsedRealtime()
                 savePosition()
+                reschedule()
                 return
             }
+            lastSaveElapsedMs = SystemClock.elapsedRealtime()
             if (source === player && store.settings.pauseOnSpeaker && speakerOnly()) {
                 source.playWhenReady = false
                 notifySpeaker()
@@ -495,6 +493,11 @@ class PlaybackService : MediaSessionService() {
             } else if (old.mediaId != newPosition.mediaItem?.mediaId && oldPosition.positionMs > 5_000) {
                 store.savePosition(old.mediaId, oldPosition.positionMs)
             }
+            // 拖动后立刻存新位置（事件保存，不等定点）
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                newPosition.mediaItem?.let { savePositionAt(it.mediaId, newPosition.positionMs) }
+            }
+            if (source === player) reschedule()
         }
     }
 
@@ -547,58 +550,138 @@ class PlaybackService : MediaSessionService() {
         store.markFinished(uri)
     }
 
-    /** 定时关闭、A-B 循环和进度保存都在服务内执行，熄屏后依然有效。 */
-    private suspend fun monitor() {
-        var ticks = 0
-        while (scope.isActive) {
-            val sleep = PlaybackBus.sleep.value
-            player.pauseAtEndOfMediaItems = sleep == SleepMode.EndOfTrack
-            var volume = 1f
-            if (sleep is SleepMode.After) {
-                val fade = SLEEP_FADE_MS
-                val left = sleep.deadlineElapsedMs - SystemClock.elapsedRealtime()
-                if (left <= 0) {
-                    val wasPlaying = player.isPlaying
-                    player.pause()
-                    // 淡出时多半已经睡着，退回淡出起点方便下次接着听
-                    if (wasPlaying) {
-                        player.seekTo((player.currentPosition - fade).coerceAtLeast(0))
-                        savePosition()
-                    }
-                    PlaybackBus.sleep.value = SleepMode.Off
-                } else {
-                    volume = (left.toFloat() / fade).coerceIn(0f, 1f)
-                }
-            }
-            if (player.volume != volume) player.volume = volume
+    private var scheduleJob: Job? = null
+    private var lastSaveElapsedMs = 0L
 
-            val loop = PlaybackBus.abLoop.value
-            val start = loop.startMs
-            val end = loop.endMs
-            if (start != null && end != null && player.currentPosition >= end) player.seekTo(start)
-
-            if (++ticks % 25 == 0 && player.isPlaying) savePosition()
-            delay(200)
+    /**
+     * 定点调度（替代 200ms 轮询监控）：按距各目标的时间算最近一次唤醒，
+     * 事件到达（播放/暂停/拖动/倍速/切歌/缓冲/设置与定时、A-B 状态变化）就重排。
+     * 目标：定时关闭到点与淡出步进、A-B 边界、进度定点保存、下一首预加载窗口。
+     * 熄屏后依然有效（服务内协程 delay）。
+     */
+    private fun reschedule() {
+        scheduleJob?.cancel()
+        if (!::player.isInitialized) return
+        val sleep = PlaybackBus.sleep.value
+        player.pauseAtEndOfMediaItems = sleep == SleepMode.EndOfTrack
+        if (handleSleepExpiry()) return
+        updateSleepVolume()
+        if (handleAbLoop()) return
+        val now = SystemClock.elapsedRealtime()
+        val playing = player.isPlaying
+        val speed = player.playbackParameters.speed
+        val position = player.currentPosition
+        val delays = mutableListOf<Long>()
+        if (sleep is SleepMode.After) {
+            val left = sleep.deadlineElapsedMs - now
+            // 淡出窗外睡到淡出起点；淡出窗内 250ms 步进调音量（只在最后 30 秒）
+            delays += if (left > SLEEP_FADE_MS) left - SLEEP_FADE_MS
+            else minOf(250L, left.coerceAtLeast(1L))
         }
+        val loop = PlaybackBus.abLoop.value
+        val loopStart = loop.startMs
+        val loopEnd = loop.endMs
+        if (loopStart != null && loopEnd != null && loopEnd > loopStart) {
+            PlaybackSchedule.delayUntilPosition(loopEnd, position, speed, playing)
+                ?.let { delays += it }
+        }
+        if (playing) {
+            delays += PlaybackSchedule.saveDelayMs(lastSaveElapsedMs, now)
+            if (store.settings.preloadNext && player.duration > 0) {
+                val target = player.duration - PRELOAD_BEFORE_END_MS
+                if (position >= target) prefetchNext(player)
+                else PlaybackSchedule.delayUntilPosition(target, position, speed, playing)
+                    ?.let { delays += it }
+            }
+        }
+        val delayMs = delays.minOrNull() ?: return
+        scheduleJob = scope.launch {
+            delay(delayMs.coerceAtLeast(1L))
+            onScheduleWake()
+        }
+    }
+
+    /** 定点唤醒：逐项检查到期目标，处理完重排下一次。 */
+    private fun onScheduleWake() {
+        if (handleSleepExpiry()) return
+        updateSleepVolume()
+        if (handleAbLoop()) return
+        val now = SystemClock.elapsedRealtime()
+        if (player.isPlaying &&
+            PlaybackSchedule.saveDelayMs(lastSaveElapsedMs, now) <= 0L
+        ) {
+            savePosition()
+            lastSaveElapsedMs = now
+        }
+        if (player.isPlaying && store.settings.preloadNext && player.duration > 0 &&
+            player.duration - player.currentPosition <= PRELOAD_BEFORE_END_MS
+        ) {
+            prefetchNext(player)
+        }
+        reschedule()
+    }
+
+    /** 定时到点：暂停并退回淡出起点。返回 true 表示已处理（状态流会触发重排）。 */
+    private fun handleSleepExpiry(): Boolean {
+        val sleep = PlaybackBus.sleep.value as? SleepMode.After ?: return false
+        if (sleep.deadlineElapsedMs - SystemClock.elapsedRealtime() > 0) return false
+        val wasPlaying = player.isPlaying
+        player.pause()
+        // 淡出时多半已经睡着，退回淡出起点方便下次接着听
+        if (wasPlaying) {
+            player.seekTo((player.currentPosition - SLEEP_FADE_MS).coerceAtLeast(0))
+            savePosition()
+        }
+        if (player.volume != 1f) player.volume = 1f
+        PlaybackBus.sleep.value = SleepMode.Off
+        return true
+    }
+
+    private fun updateSleepVolume() {
+        val sleep = PlaybackBus.sleep.value
+        val volume = if (sleep is SleepMode.After) {
+            PlaybackSchedule.sleepVolume(
+                sleep.deadlineElapsedMs - SystemClock.elapsedRealtime(), SLEEP_FADE_MS,
+            )
+        } else 1f
+        if (player.volume != volume) player.volume = volume
+    }
+
+    /** A-B 到达 B 点回跳 A 点。返回 true 表示已回跳（拖动事件会触发重排）。 */
+    private fun handleAbLoop(): Boolean {
+        val loop = PlaybackBus.abLoop.value
+        val start = loop.startMs ?: return false
+        val end = loop.endMs ?: return false
+        if (end <= start || player.currentPosition < end) return false
+        player.seekTo(start)
+        return true
     }
 
     private fun savePosition() {
         val item = player.currentMediaItem ?: return
         if (player.playbackState != Player.STATE_READY) return
-        val position = player.currentPosition
+        savePositionAt(item.mediaId, player.currentPosition)
+        lastSaveElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    private fun savePositionAt(uri: String, position: Long) {
         val duration = player.duration
         // 距结尾不足 10 秒视为已听完（与控制器切歌存进度同一判断）
-        if (duration != C.TIME_UNSET && Resume.nearEnd(position, duration)) finish(item.mediaId)
-        else store.savePosition(item.mediaId, position)
+        if (duration != C.TIME_UNSET && Resume.nearEnd(position, duration)) finish(uri)
+        else store.savePosition(uri, position)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (!player.playWhenReady || player.mediaItemCount == 0) {
+            savePosition()
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
+        scheduleJob?.cancel()
         prefetchJob?.cancel()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(deviceCallback)
         savePosition()

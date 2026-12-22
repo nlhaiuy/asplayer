@@ -50,10 +50,15 @@ class EmoeAccountRepository(
         _account.value = null
     }
 
-    /** 启动/同步前验令牌：游客或失效就清掉本地登录态，返回是否仍登录。 */
+    /**
+     * 启动/同步前验令牌：游客或失效就清掉本地登录态，返回是否仍登录。
+     * 验证途中账号已切换（令牌变了）时不登出新账号，直接报未登录让调用方中止。
+     */
     suspend fun verify(): Boolean {
         if (!loggedIn) return false
+        val token = client.token
         val name = client.me()
+        if (client.token != token) return false
         if (name == null) {
             logout()
             return false
@@ -65,15 +70,25 @@ class EmoeAccountRepository(
         return true
     }
 
+    /** 异步请求途中账号切换的守卫：令牌或账号变了就抛错，旧结果不写进新空间。 */
+    private fun checkSameAccount(user: String?, token: String?) {
+        if (_account.value != user || client.token != token) {
+            throw IllegalStateException("EMOE 账号已切换")
+        }
+    }
+
     /**
      * 云端全部收听标记：五档逐档拉完（每档最多 20 页，防异常分页无限拉），
      * 按档位顺序合并去重。收藏架就是其中 progress=marked 的子集。
      */
     suspend fun fetchMarked(): List<SitePost> {
+        val user = current
+        val token = client.token
         val all = mutableListOf<SitePost>()
         for ((progress, _) in PROGRESS) {
             var page = 1
             while (page <= 20) {
+                checkSameAccount(user, token)
                 val result = client.reviews(progress, page)
                 all += result.items
                 if (!result.hasNext || result.items.isEmpty()) break
@@ -83,11 +98,18 @@ class EmoeAccountRepository(
         return all.distinctBy { it.key }
     }
 
-    suspend fun fetchHistory(): List<SitePost> = client.history()
+    suspend fun fetchHistory(): List<SitePost> {
+        val user = current
+        val token = client.token
+        val history = client.history()
+        checkSameAccount(user, token)
+        return history
+    }
 
     /** 播放上报云端历史；未登录直接返回，失败由调用方吞掉不打扰播放。 */
     suspend fun pushHistory(post: SitePost, titles: List<String>, index: Int, seconds: Int) {
         if (!loggedIn) return
+        checkSameAccount(current, client.token)
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
         client.reportHistory(id, titles, index, seconds)
     }
@@ -95,6 +117,7 @@ class EmoeAccountRepository(
     /** 推送一部的标记变更（null 清除）；未登录直接返回。 */
     suspend fun pushProgress(post: SitePost, progress: String?) {
         val user = current ?: return
+        checkSameAccount(user, client.token)
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
         client.setProgress(user, id, progress)
     }

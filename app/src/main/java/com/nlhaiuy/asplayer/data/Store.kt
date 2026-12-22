@@ -511,10 +511,25 @@ class Store(context: Context) {
         get() = prefs.getString("emoeUser", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("emoeUser")) else it[stringPreferencesKey("emoeUser")] = value; }
 
-    /** EMOE 云端历史里被用户在本机清掉的作品 key（逗号分隔）：云端无删除接口，合并时不再灌回来。 */
-    var emoeHistoryHidden: String
-        get() = prefs.getString("emoeHistoryHidden", "") ?: ""
-        set(value) = edit { it[stringPreferencesKey("emoeHistoryHidden")] = value; }
+    /**
+     * EMOE 云端历史里被用户在本机清掉的作品 key（逗号分隔）：云端无删除接口，合并时不再灌回来。
+     * 按账号空间分开存：一个账号清掉的历史不影响另一个账号的合并。
+     * 旧版无空间键由第一个读到的空间认领（升级时当前账号/未登录空间），认领后删旧键不串号。
+     */
+    fun emoeHistoryHidden(scope: String): String {
+        prefs.getString("emoeHistoryHidden:$scope", null)?.let { return it }
+        val legacy = prefs.getString("emoeHistoryHidden", "") ?: ""
+        if (legacy.isNotEmpty()) edit {
+            it[stringPreferencesKey("emoeHistoryHidden:$scope")] = legacy
+            it.remove(stringPreferencesKey("emoeHistoryHidden"))
+        }
+        return legacy
+    }
+
+    fun setEmoeHistoryHidden(scope: String, value: String) = edit {
+        it[stringPreferencesKey("emoeHistoryHidden:$scope")] = value
+        it.remove(stringPreferencesKey("emoeHistoryHidden"))
+    }
 
     var permissionsGranted: Boolean
         get() = prefs.getBoolean("granted", false)
