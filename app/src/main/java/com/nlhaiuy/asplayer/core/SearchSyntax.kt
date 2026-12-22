@@ -67,6 +67,16 @@ object SearchSyntax {
         return if (typedTokens(text).any { it == token }) text else (text.trim() + " " + token).trim()
     }
 
+    /** 词条文本里有没有这个类型的这个名称（不分大小写，与 [blocked] 的完全匹配一致；排除标记不影响）。 */
+    fun hasTerm(text: String, kind: String, name: String): Boolean =
+        parse(text).any { it.kind == kind && it.value.equals(name, true) }
+
+    /** 从词条文本里去掉这个类型的这个名称（全部同名条目），其余词条原样保留。 */
+    fun removeTerm(text: String, kind: String, name: String): String =
+        tokens(text).filterNot { t ->
+            parse(t).any { it.kind == kind && it.value.equals(name, true) }
+        }.joinToString(" ")
+
     private fun hit(term: Term, f: Fields, exact: Boolean): Boolean {
         fun eq(value: String?) = value != null && if (exact) value.equals(term.value, true) else value.contains(term.value, true)
         return when (term.kind) {

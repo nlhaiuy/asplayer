@@ -33,6 +33,19 @@ class RulesTest {
     }
 
     @Test
+    fun blockTermStateMatchesExactly() {
+        val words = "\$tag:甲\$ \$va:乙\$ 词 \$-circle:丙\$"
+        assertTrue(SearchSyntax.hasTerm(words, "tag", "甲"))
+        assertTrue(SearchSyntax.hasTerm(words, "circle", "丙"))
+        assertFalse(SearchSyntax.hasTerm(words, "va", "甲"))
+        assertFalse(SearchSyntax.hasTerm(words, "tag", "乙"))
+        assertTrue(SearchSyntax.hasTerm("\$tag:ABC\$", "tag", "abc"))
+        assertEquals("\$va:乙\$ 词 \$-circle:丙\$", SearchSyntax.removeTerm(words, "tag", "甲"))
+        assertEquals("词", SearchSyntax.removeTerm("\$tag:甲\$ 词 \$tag:甲\$", "tag", "甲"))
+        assertEquals(words, SearchSyntax.removeTerm(words, "tag", "丁"))
+    }
+
+    @Test
     fun codecCarriesFavoritesAndRulesTogether() {
         val long = (1..120).joinToString(" ") { "\$tag:标签$it\$" }
         val rules = Rules(long, "\$va:声优 一\$", mapOf("SRI0000000001" to "系列一", "SRI0000000002" to "系列二"))

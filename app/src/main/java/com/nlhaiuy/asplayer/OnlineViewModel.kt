@@ -374,12 +374,22 @@ class OnlineViewModel(
         }
     }
 
-    /** 屏蔽一个标签、声优或社团：写进全局黑名单，并立刻从当前列表里去掉。 */
-    fun blockWord(kind: String, name: String) {
-        settingsRepo.update { it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name)) }
+    /** 这个标签、声优或社团是否已在黑名单里（芯片长按菜单区分屏蔽状态用）。 */
+    fun isBlocked(kind: String, name: String): Boolean =
+        SearchSyntax.hasTerm(settingsRepo.current.blockWords, kind, name)
+
+    /** 屏蔽/取消屏蔽一个标签、声优或社团：写全局黑名单，同步并立刻按新规则刷新列表。 */
+    fun toggleBlockWord(kind: String, name: String) {
+        val blocked = isBlocked(kind, name)
+        settingsRepo.update {
+            it.copy(
+                blockWords = if (blocked) SearchSyntax.removeTerm(it.blockWords, kind, name)
+                else SearchSyntax.append(it.blockWords, kind, name),
+            )
+        }
         favoritesRepo.rulesChanged()
         applyRulesChange()
-        onlineRepo.toast("已屏蔽 $name，可在设置里修改")
+        onlineRepo.toast(if (blocked) "已取消屏蔽 $name" else "已屏蔽 $name，可在设置里修改")
     }
 
     /** 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。 */
