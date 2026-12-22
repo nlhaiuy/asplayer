@@ -54,7 +54,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -273,7 +272,7 @@ fun LibraryScreen(
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
                     }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                    AppDropdownMenu(sortMenu, { sortMenu = false }) {
                         SortMode.entries.forEach { mode ->
                             AppMenuItem(mode.label, { sort = mode; sortMenu = false }, checked = mode == sort)
                         }
@@ -655,7 +654,7 @@ private fun WorkGrid(
                 ),
                 Modifier.animateItem(),
             )
-            DropdownMenu(cardMenu, { cardMenu = false }) {
+            AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 val fav = item.key in localFavorites
                 AppMenuItem(
                     if (fav) "取消收藏" else "收藏",
@@ -700,8 +699,6 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     val state = trackStateOf(playing, finished)
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     val work = library.workOf(track.uri)
     val details = listOfNotNull(
         // 跨作品的列表显示声优，作品页内显示格式
@@ -724,12 +721,9 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
             // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
             number = if (showCover) null else index + 1,
             leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
-            onLongClick = { offset -> menuOffset = offset; menu = true },
+            onLongClick = { menu = true },
         ) { playback.play(list, index) }
-        DropdownMenu(
-            menu, { menu = false },
-            offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
-        ) {
+        AppDropdownMenu(menu, { menu = false }) {
             TrackQueueMenuItems(playback, track) { menu = false }
             AppMenuItem("歌曲信息", { info = true; menu = false }, icon = Icons.Rounded.Info)
         }

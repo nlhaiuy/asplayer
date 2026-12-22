@@ -93,7 +93,7 @@ internal fun TrackRow(
     number: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
-    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -143,8 +143,7 @@ internal fun TrackRow(
 }
 
 /** 长按菜单的共用队列项：本地与 ASMRONE 曲目行同一套。 */
-@Composable
-internal fun TrackQueueMenuItems(
+internal fun AppMenuScope.TrackQueueMenuItems(
     playback: com.nlhaiuy.asplayer.PlaybackViewModel,
     track: com.nlhaiuy.asplayer.core.Track,
     onDone: () -> Unit,

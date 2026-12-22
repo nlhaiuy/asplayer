@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +106,7 @@ internal fun Pill(
                     }
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
+            AppDropdownMenu(menu, { menu = false }) {
                 AppMenuItem("复制", { menu = false; copy(text) }, icon = Icons.Rounded.ContentCopy)
                 // 芯片动作只有收藏/取消收藏/屏蔽三类，按文案配图标与全应用菜单统一
                 actions.forEach { (label, action) ->
@@ -267,15 +266,13 @@ internal fun DirectoryTrackRow(
     minHeight: Dp = 60.dp,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit = {},
-    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    var pressOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(containerColor)
-            .recordPressOffset { pressOffset = it }
-            .combinedClickable(onClick = onClick, onLongClick = { onLongClick?.invoke(pressOffset) })
+            .combinedClickable(onClick = onClick, onLongClick = { onLongClick?.invoke() })
             .heightIn(min = minHeight).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

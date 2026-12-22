@@ -87,7 +87,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -796,7 +795,7 @@ private fun WorkGrid(
                 ),
                 Modifier.animateItem(),
             )
-            DropdownMenu(cardMenu, { cardMenu = false }) {
+            AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 AppMenuItem(
                     if (progress == "marked") "取消想听" else "想听",
                     {
@@ -886,7 +885,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         moreAction = {
             Box {
                 MorePill { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                AppDropdownMenu(menu, { menu = false }) {
                     AppMenuItem(
                         "在 ${PartitionNames.ASMR} 打开",
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
@@ -973,8 +972,6 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
                         var menu by remember(track.uri) { mutableStateOf(false) }
-                        var menuOffset by remember(track.uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                        val density = androidx.compose.ui.platform.LocalDensity.current
                         Box {
                             TrackRow(
                                 title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
@@ -983,15 +980,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 video = group.video,
                                 hasSubtitle = track.subtitleUri != null,
                                 number = index + 1,
-                                onLongClick = { offset -> menuOffset = offset; menu = true },
+                                onLongClick = { menu = true },
                             ) { online.playOnline(work, group, index) }
                             var trackInfo by remember(track.uri) { mutableStateOf(false) }
-                            DropdownMenu(
-                                menu, { menu = false },
-                                offset = with(density) {
-                                    androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp())
-                                },
-                            ) {
+                            AppDropdownMenu(menu, { menu = false }) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
                                 AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = Icons.Rounded.Info)
                             }
@@ -1289,7 +1281,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                     if (want) "进度" else PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                AppDropdownMenu(menu, { menu = false }) {
                     PROGRESS.forEach { (key, label) ->
                         AppMenuItem(label, { menu = false; online.setProgress(work, key) }, checked = marks.progress == key)
                     }
@@ -1360,8 +1352,6 @@ private fun PlaylistList(
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
-    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
     val lists = state.playlists?.sortedBy {
@@ -1394,7 +1384,6 @@ private fun PlaylistList(
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .recordPressOffset { menuOffset = it }
                     .combinedClickable(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
                         onLongClick = {
@@ -1428,10 +1417,7 @@ private fun PlaylistList(
                     Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(
-                menuFor?.id == list.id, { menuFor = null },
-                offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
-            ) {
+            AppDropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
                 AppMenuItem("编辑", { menuFor = null; edit = list }, icon = Icons.Rounded.Edit)
                 AppMenuItem("删除", { menuFor = null; delete = list }, icon = Icons.Rounded.Delete)
             }

@@ -57,8 +57,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
@@ -121,7 +119,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
@@ -133,6 +130,7 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -171,49 +169,93 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
 }
 
 /**
- * 选中勾，全应用统一：Rounded.Check、24dp、primary，行首固定占位。
- * 未选中时留同宽空位，文字左缘对齐、菜单宽度不随选中项跳。
- * 已听的 CheckCircle 是状态标记，单独算，不用这个。
+ * 全应用菜单统一入口（自写薄封装，名字是自起的）：容器与菜单项全是最新 M3 官方组件——
+ * [DropdownMenuPopup]（官方定位/展开动画/点外与返回关闭）+ [DropdownMenuGroup]（分组容器）+
+ * 动作项新版 [DropdownMenuItem]（带 shape 的重载）/ 单选项 [SelectableDropdownMenuItem]。
+ * 封装只做两件官方没有的事：先收集条目再渲染，好给每项算官方
+ * [MenuDefaults.itemShape] 的 index/count（条目多为条件项，调用方手数易错）；
+ * 长菜单限高滚动（官方 Popup/Group 不带滚动，经典 DropdownMenu 有，保留不回退）。
+ * 锚定按官方默认：锚到菜单所在的触发元素（按钮/行/卡片），Below 定位、空间不足官方自动翻转，
+ * 不再锚定手指按压位置。
+ * 单选选中态与分区菜单一致：选中药丸 primaryContainer 主色调，不再叠裸勾（SelectedCheck 已删）；
+ * 动作项行首图标位恒定官方 LeadingIconSize，无图标留空位保文字左缘对齐。
+ * 条目内容/文案/图标/功能由调用方原样传入，封装不改。
  */
-@Composable
-internal fun SelectedCheck(selected: Boolean) {
-    if (selected) {
-        Icon(
-            Icons.Rounded.Check, "已选",
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-    } else {
-        Spacer(Modifier.size(24.dp))
+internal class AppMenuScope {
+    internal class Entry(
+        val text: String,
+        val onClick: () -> Unit,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector?,
+        val checked: Boolean?,
+        val enabled: Boolean,
+    )
+
+    internal val entries = mutableListOf<Entry>()
+
+    /** 登记一条菜单项：动作项传 [icon]；单选项传 [checked]（选中药丸表达选中，不带图标）。 */
+    fun AppMenuItem(
+        text: String,
+        onClick: () -> Unit,
+        icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+        checked: Boolean? = null,
+        enabled: Boolean = true,
+    ) {
+        entries += Entry(text, onClick, icon, checked, enabled)
     }
 }
 
-/**
- * 全应用下拉/长按菜单项统一走这里：行首图标位恒定 24dp，文字左缘对齐、
- * 行高与内边距走官方 DropdownMenuItem 默认、禁用态走官方配色。
- * 动作项传 [icon]（Rounded 实心一套，与既有菜单图标同风格）；
- * 单选项传 [checked]，行首是 SelectedCheck；两者都不传时留空位保对齐。
- */
 @Composable
-internal fun AppMenuItem(
-    text: String,
-    onClick: () -> Unit,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    checked: Boolean? = null,
-    enabled: Boolean = true,
+internal fun AppDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: AppMenuScope.() -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(text) },
-        onClick = onClick,
-        enabled = enabled,
-        leadingIcon = {
-            when {
-                checked != null -> SelectedCheck(checked)
-                icon != null -> Icon(icon, null, Modifier.size(24.dp))
-                else -> Spacer(Modifier.size(24.dp))
+    DropdownMenuPopup(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
+    ) {
+        val entries = AppMenuScope().apply(content).entries
+        // 长菜单限高滚动：上限取屏高八成（自定值，只为不溢出屏幕；短菜单不受影响）
+        val maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.8f).dp
+        DropdownMenuGroup(
+            shapes = MenuDefaults.groupShape(0, 1),
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+        ) {
+            entries.forEachIndexed { index, entry ->
+                val shapes = MenuDefaults.itemShape(index, entries.size)
+                if (entry.checked != null) {
+                    SelectableDropdownMenuItem(
+                        selected = entry.checked,
+                        onClick = entry.onClick,
+                        text = { Text(entry.text) },
+                        shapes = shapes,
+                        enabled = entry.enabled,
+                        // 与分区菜单同一套：选中底色主色调（官方默认 tertiaryContainer 不用）
+                        colors = MenuDefaults.selectableItemColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                } else {
+                    DropdownMenuItem(
+                        onClick = entry.onClick,
+                        text = { Text(entry.text) },
+                        shape = shapes.shape,
+                        enabled = entry.enabled,
+                        leadingIcon = {
+                            if (entry.icon != null) {
+                                Icon(entry.icon, null, Modifier.size(MenuDefaults.LeadingIconSize))
+                            } else {
+                                Spacer(Modifier.size(MenuDefaults.LeadingIconSize))
+                            }
+                        },
+                    )
+                }
             }
-        },
-    )
+        }
+    }
 }
 
 /** 各类标签的源色色相（HCT 色相角），彼此隔开 90° 左右，保证主题偏灰时也分得开。 */
@@ -1113,7 +1155,7 @@ internal fun <T> PickRow(
     SettingRow(label, padding = padding, onClick = { open = true }) {
         Box {
             Text(text(selected), color = MaterialTheme.colorScheme.primary)
-            DropdownMenu(open, { open = false }) {
+            AppDropdownMenu(open, { open = false }) {
                 options.forEach { option ->
                     AppMenuItem(text(option), { onSelect(option); open = false }, checked = option == selected)
                 }
@@ -1876,14 +1918,3 @@ internal fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier
         RetryButton(onRetry)
     }
 }
-
-/** 只记录按下位置、不消费事件：配合 combinedClickable 保留波纹/触感，长按菜单锚定按压点。 */
-internal fun Modifier.recordPressOffset(onDown: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier =
-    pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                event.changes.firstOrNull { it.changedToDown() }?.let { onDown(it.position) }
-            }
-        }
-    }

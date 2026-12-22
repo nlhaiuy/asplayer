@@ -30,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -171,7 +170,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
                     prog != null,
                 ) { progMenu = true }
-                DropdownMenu(progMenu, { progMenu = false }) {
+                AppDropdownMenu(progMenu, { progMenu = false }) {
                     PROGRESS.forEach { (key, label) ->
                         AppMenuItem(label, { progMenu = false; library.setLocalProgress(entry.key, key) }, checked = prog == key)
                     }
@@ -186,7 +185,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         moreAction = {
             Box {
                 MorePill { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                AppDropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         AppMenuItem(
                             "在 ${PartitionNames.ASMR} 打开",
@@ -579,7 +578,7 @@ internal fun SeriesSection(
                             }
                         }
                     }
-                    DropdownMenu(menu, { menu = false }) {
+                    AppDropdownMenu(menu, { menu = false }) {
                         AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = Icons.Rounded.Search)
                     }
                     }

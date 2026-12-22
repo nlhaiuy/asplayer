@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -427,7 +426,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             IconButton({ menu = true }, IconButtonDefaults.shapes()) {
                                 Icon(Icons.Rounded.MoreVert, "更多")
                             }
-                            DropdownMenu(menu, { menu = false }) {
+                            AppDropdownMenu(menu, { menu = false }) {
                                 AppMenuItem(
                                     "查看信息",
                                     { info = true; menu = false },
