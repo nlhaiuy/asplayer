@@ -678,7 +678,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
             Crossfade(
                 targetState = menu,
@@ -722,7 +722,7 @@ private fun ColumnScope.SourceMenuItems(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.bodyLarge
+    val labelStyle = pageTitleStyle()
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
     val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
         if (!menuWidth.isSpecified) return@remember defaults
@@ -819,7 +819,7 @@ internal fun Header(
                             Text(
                                 title,
                                 Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
-                                style = titleStyle ?: MaterialTheme.typography.headlineSmall,
+                                style = titleStyle ?: pageTitleStyle(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1461,7 +1461,7 @@ internal fun Sheet(
                 .padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = titleStyle ?: MaterialTheme.typography.titleLarge)
+                Text(title, Modifier.weight(1f), style = titleStyle ?: pageTitleStyle())
                 headerActions()
             }
             Spacer(Modifier.height(8.dp))

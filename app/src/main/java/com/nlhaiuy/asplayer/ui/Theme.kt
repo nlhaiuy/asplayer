@@ -43,23 +43,22 @@ private fun Typography.scaled(factor: Float): Typography {
     )
 }
 
+/** 页面标题档字号/行高（sp，字体大小标准档）：官方令牌无 18 档，这是用户定的字号。 */
+internal const val PAGE_TITLE_FONT_SIZE_SP = 18f
+internal const val PAGE_TITLE_LINE_HEIGHT_SP = 24f
+
 /**
- * 正式版统一页标题档：分区名、作品页 RJ 号、筛选标题共用 20/26，
- * 播放器音频名再小一档用 18/24（与声优行 16sp 差 2sp，层级仍分明）。
- * 以 titleLarge（22/28）为基底按比例缩放，字重保持 titleLarge 的 Regular；
- * 按比例派生而非写死 sp，字体大小设置的缩放继续生效。
- * 这是用户选定的自定义档，不是官方令牌。测试版保持各处原样式（播放器为 Sona 数值）。
+ * 页面标题共用档 18/24 Medium：分区标题、详情 RJ 号、详情右上分区名、分区菜单分区名、
+ * 下钻页顶栏、Sheet 标题、「筛选」全部引用这一份，改字号只改这里。
+ * 以 titleMedium（16/24 Medium）为基底按比例放大字号、行高保持 24，字重 Medium；
+ * 按比例派生而非写死 sp，字体大小设置的缩放继续生效。颜色由各表面自己定。
  */
 @Composable
-internal fun unifiedTitleStyle(
-    original: TextStyle,
-    fontSizeSp: Float = 20f,
-    lineHeightSp: Float = 26f,
-): TextStyle {
-    val base = MaterialTheme.typography.titleLarge
+internal fun pageTitleStyle(): TextStyle {
+    val base = MaterialTheme.typography.titleMedium
     return base.copy(
-        fontSize = base.fontSize * (fontSizeSp / 22f),
-        lineHeight = base.lineHeight * (lineHeightSp / 28f),
+        fontSize = base.fontSize * (PAGE_TITLE_FONT_SIZE_SP / 16f),
+        lineHeight = base.lineHeight * (PAGE_TITLE_LINE_HEIGHT_SP / 24f),
     )
 }
 

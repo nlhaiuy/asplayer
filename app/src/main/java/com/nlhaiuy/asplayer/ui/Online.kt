@@ -601,7 +601,7 @@ internal fun FavoritesSheet(
 private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters) -> Unit, onDismiss: () -> Unit) {
     // 筛选值由调用方按目的地传入：根部是共享状态，搜索下钻是目的地自己那份
     val f = filters
-    Sheet("筛选", onDismiss, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
+    Sheet("筛选", onDismiss) {
         FilterGroup(
             "评分",
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
@@ -865,6 +865,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     WorkDetailPage(
         topTitle = work.code,
         partitionKey = "asmr",
+        onOpenPartition = { key ->
+            selectSource(online, navigator, key)
+            navigator.popToPartitionRoot(key)
+        },
         onBack = { navigator.popTop() },
         cover = online.cover(work.id),
         coverKey = onlineCoverKey(work.id),

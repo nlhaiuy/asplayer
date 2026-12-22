@@ -420,7 +420,7 @@ private fun SiteList(
     if (filterSheet && browse.site.filters.isNotEmpty()) {
         val current = list.filter ?: browse.site.filters.first()
         val ageCurrent = list.ageFilter ?: browse.site.ageFilters.firstOrNull()
-        Sheet("筛选", { filterSheet = false }, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
+        Sheet("筛选", { filterSheet = false }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("来源", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
                 ConnectedTabs(
@@ -716,6 +716,10 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     WorkDetailPage(
         topTitle = post.code ?: browse.site.name,
         partitionKey = browse.site.key,
+        onOpenPartition = { key ->
+            selectSource(online, navigator, key)
+            navigator.popToPartitionRoot(key)
+        },
         onBack = { navigator.popTop() },
         cover = detail?.cover ?: post.cover,
         coverFallbacks = detail?.coverFallbacks?.ifEmpty { post.coverFallbacks } ?: post.coverFallbacks,

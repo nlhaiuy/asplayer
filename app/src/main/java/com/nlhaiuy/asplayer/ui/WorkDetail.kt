@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -37,7 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.core.Text as TextRules
@@ -146,6 +150,7 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
  * @param topTitle 顶栏标题（编号或站点名）
  * @param partitionKey 这部作品所在分区的 key（local/asmr/jp/a18/jasmr/emoe），顶栏右上显示图标+分区名；
  * 跨站跳转进来的详情传目标站的 key，不是出发分区
+ * @param onOpenPartition 点顶栏右上分区图标+名：跳到该分区根部
  * @param coverKey 与列表卡片同一个封面标识，共享元素转场用
  * @param coverPlaceholder 封面还没加载完时先显示的图
  * @param link 标题行右侧的跳转（在网页打开）；没有就不显示
@@ -164,6 +169,7 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
 internal fun WorkDetailPage(
     topTitle: String,
     partitionKey: String,
+    onOpenPartition: (String) -> Unit,
     onBack: () -> Unit,
     cover: String?,
     coverKey: String,
@@ -191,9 +197,8 @@ internal fun WorkDetailPage(
     Page(
         topTitle,
         onBack = onBack,
-        titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
-        // 顶栏右上：当前分区图标+名（纯展示）。标题 weight 省略让位，分区名不截断
-        actions = { PartitionBadge(partitionKey) },
+        // 顶栏右上：当前分区图标+名，点按跳该分区根部。标题 weight 省略让位，分区名不截断
+        actions = { PartitionBadge(partitionKey) { onOpenPartition(partitionKey) } },
         onRefresh = onRefresh,
         refreshing = refreshing,
         listState = listState,
@@ -257,16 +262,23 @@ internal fun WorkDetailPage(
 }
 
 /**
- * 详情顶栏右上的当前分区：分区菜单同一套图标（[sourceIcon]）+ 单一来源分区名（[sourceLabel]），纯展示不可点。
- * 样式克制不抢标题：图标 20dp 同标题行跳转图标，文字 labelLarge 次级色同信息行，无底色；
- * 右内边距 8dp 加顶栏行自带的 8dp，文字右缘与页面 16dp 边距对齐。
+ * 详情顶栏右上的当前分区：分区菜单同一套图标（[sourceIcon]）+ 单一来源分区名（[sourceLabel]），
+ * 整块可点，跳到该分区根部。文字与顶栏标题同档（[pageTitleStyle] 18/24 Medium），颜色次级色；
+ * 图标 20dp 同标题行跳转图标，无底色；触摸目标补足 48dp 高，右内边距 8dp 加顶栏行自带的
+ * 8dp，文字右缘与页面 16dp 边距对齐。
  */
 @Composable
-private fun PartitionBadge(partitionKey: String) {
+private fun PartitionBadge(partitionKey: String, onClick: () -> Unit) {
     val label = sourceLabel(partitionKey)
     Row(
-        Modifier.padding(end = 8.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "当前分区：$label" },
+        Modifier.heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClickLabel = "跳到${label}分区") { onClick() }
+            .semantics(mergeDescendants = true) {
+                contentDescription = "当前分区：$label"
+                role = Role.Button
+            }
+            .padding(start = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -276,7 +288,7 @@ private fun PartitionBadge(partitionKey: String) {
         )
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge,
+            style = pageTitleStyle(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )

@@ -3,6 +3,8 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.AgeTone
 import com.nlhaiuy.asplayer.ui.DetailMeta
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.ui.PAGE_TITLE_FONT_SIZE_SP
+import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LINE_HEIGHT_SP
 import com.nlhaiuy.asplayer.ui.SOURCES
 import com.nlhaiuy.asplayer.ui.ageToneOf
 import com.nlhaiuy.asplayer.ui.downloadsLabel
@@ -33,6 +35,12 @@ class WorkDetailTest {
         assertTrue(DetailMeta(age = "", release = "").isEmpty)
         assertFalse(DetailMeta(release = "2024-01-01").isEmpty)
         assertFalse(DetailMeta(durationSec = 60).isEmpty)
+    }
+
+    @Test fun pageTitleStyleIs18Over24() {
+        // 页面标题共用档：18sp 字号 / 24sp 行高（用户定值，官方令牌无 18 档）
+        assertEquals(18f, PAGE_TITLE_FONT_SIZE_SP, 0f)
+        assertEquals(24f, PAGE_TITLE_LINE_HEIGHT_SP, 0f)
     }
 
     @Test fun partitionBadgeCoversAllSixPartitions() {
