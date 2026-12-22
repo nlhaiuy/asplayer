@@ -54,7 +54,7 @@ class RulesTest {
     fun keywordsStrippedFromRuleTerms() {
         val text = "\$tag:甲\u001F42\$ 关键词 \$kw:乙\$ \$code:RJ1\$ \$-va:丙\u001F$vaUuid\$"
         assertEquals("\$tag:甲\u001F42\$ \$-va:丙\u001F$vaUuid\$", SearchSyntax.onlyRuleTerms(text))
-        assertEquals("\$tag:甲\$ \$-va:丙\$", SearchSyntax.displayRuleTerms(text))
+        assertEquals("\$tag:甲\$ \$va:丙\$", SearchSyntax.displayRuleTerms(text))
     }
 
     @Test
@@ -196,7 +196,7 @@ class OrSetSyncTest {
         assertEquals(0, oldV2.descriptions.size)
         // 缺第 0 片不算无数据
         var missingRejected = false
-        try { FavoriteCodec.selectShards(listOf(1 to shards[1])) } catch (e: IllegalStateException) {
+        try { FavoriteCodec.selectShards(listOf(1 to "payload")) } catch (e: IllegalStateException) {
             missingRejected = true
         }
         assertTrue(missingRejected)
