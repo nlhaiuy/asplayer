@@ -301,7 +301,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     val offset = playbackState.lyricOffset + state.clipStartMs
     val latestOffset = rememberUpdatedState(offset)
     val syncProvider: () -> Long = remember(positionState) {
-        { positionState.longValue + latestOffset.value }
+        { positionState.value + latestOffset.value }
     }
     val currentStep by remember(steps) {
         derivedStateOf { currentStepIndex(steps, syncProvider()) }
