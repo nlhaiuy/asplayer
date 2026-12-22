@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("RSA 4096 · 自签名证书 · 有效期 10000 天 · PKCS12（.p12）\n"
+        info.setText("EC P-384（secp384r1）· 自签名证书 · 有效期 10000 天 · PKCS12（.p12）\n"
                 + "密钥只在本机生成，本应用无网络权限。");
         info.setPadding(0, dp(8), 0, dp(16));
         root.addView(info);
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         copyBase64Button.setEnabled(false);
         copyFingerprintButton.setEnabled(false);
         progressBar.setVisibility(View.VISIBLE);
-        statusText.setText("正在生成 RSA 4096 密钥，可能需要几秒到几十秒…");
+        statusText.setText("正在生成 EC P-384 密钥…");
 
         executor.execute(() -> {
             try {

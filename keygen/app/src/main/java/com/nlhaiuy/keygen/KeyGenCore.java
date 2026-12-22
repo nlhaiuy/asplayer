@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -21,7 +22,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * 本机生成 RSA 4096 自签名证书并打包为 PKCS12 密钥库。
+ * 本机生成 EC P-384（secp384r1）自签名证书并打包为 PKCS12 密钥库。
  *
  * 不依赖 BouncyCastle：Android 框架自带一份裁剪版 BC 在 boot classpath，
  * 应用内打包的 bcprov 同名类会被框架类遮蔽，证书构建可能运行时才失败。
@@ -31,7 +32,7 @@ import java.util.TimeZone;
  */
 public final class KeyGenCore {
 
-    public static final int KEY_BITS = 4096;
+    public static final String CURVE = "secp384r1";
     public static final int VALIDITY_DAYS = 10000;
 
     public static final class Result {
@@ -50,8 +51,8 @@ public final class KeyGenCore {
     public static Result generate(String alias, char[] password) throws Exception {
         SecureRandom random = new SecureRandom();
 
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(KEY_BITS, random);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec(CURVE), random);
         KeyPair keyPair = generator.generateKeyPair();
 
         long now = System.currentTimeMillis();
@@ -83,9 +84,8 @@ public final class KeyGenCore {
     private static X509Certificate selfSignedCertificate(
             String commonName, KeyPair keyPair, BigInteger serial,
             Date notBefore, Date notAfter) throws Exception {
-        byte[] algorithmId = sequence(concat(
-                oid(1, 2, 840, 113549, 1, 1, 11), // sha256WithRSAEncryption
-                tlv(0x05, new byte[0])));          // NULL 参数
+        // ecdsa-with-SHA384，ECDSA 算法标识无参数（RFC 5758）
+        byte[] algorithmId = sequence(oid(1, 2, 840, 10045, 4, 3, 3));
         byte[] name = distinguishedName(commonName);
         byte[] subjectPublicKeyInfo = keyPair.getPublic().getEncoded();
 
@@ -108,7 +108,7 @@ public final class KeyGenCore {
                 subjectPublicKeyInfo,
                 tlv(0xA3, extensions)));
 
-        Signature signer = Signature.getInstance("SHA256withRSA");
+        Signature signer = Signature.getInstance("SHA384withECDSA");
         signer.initSign(keyPair.getPrivate());
         signer.update(tbsCertificate);
         byte[] signature = signer.sign();
