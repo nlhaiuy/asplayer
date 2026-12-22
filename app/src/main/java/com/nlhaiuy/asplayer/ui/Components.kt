@@ -1350,7 +1350,7 @@ internal fun sheetBackTransformOriginY(offsetPx: Float, heightPx: Float): Float 
  * 底部弹窗共用壳（全应用所有 ModalBottomSheet 都走这里）：形状、底色、
  * 内边距、标题样式、拖拽/点外/返回关闭行为统一。
  * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满剩余）。
- * [maxHeightFraction] 非空时内容列最高占屏高该比例（播放队列 0.7），内容短时
+ * [maxHeightFraction] 非空时内容列最高占屏高该比例（播放队列 0.5），内容短时
  * 按实际高；表单高度跟内容走，配合 skipPartiallyExpanded 打开即到内容高、
  * 无半展开停靠点，上滑拉不过限高。默认空，其他表单行为不变。
  */
