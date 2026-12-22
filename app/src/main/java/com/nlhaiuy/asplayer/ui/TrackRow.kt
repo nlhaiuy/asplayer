@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
+/** 序号编号文本：两位补零（01、02…），超过 99 自然三位；目录编号列与播放队列共用。 */
+internal fun trackNumberText(number: Int): String = "%02d".format(number)
+
 /** 曲目此刻的状态：正在播放、已听完、普通。 */
 internal enum class TrackState { Normal, Playing, Finished }
 
@@ -110,7 +113,7 @@ internal fun TrackRow(
             Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
                 if (number != null && state == TrackState.Normal) {
                     Text(
-                        "%02d".format(number),
+                        trackNumberText(number),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                     )

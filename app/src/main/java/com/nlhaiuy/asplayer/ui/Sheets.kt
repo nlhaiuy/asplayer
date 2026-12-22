@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -31,9 +32,13 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -266,11 +271,39 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     LaunchedEffect(queue) {
         if (!reorderableState.isAnyItemDragging) arrangedRows = null
     }
-    // 队列行按 Sona SonaListRow/QueueItemHeight 规格：行高 64、横向 inset 8、行距 4、
-    // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 surfaceContainer 底 + primary 标题。
+    // 歌曲定位：只靠 initialFirstVisibleItemIndex 在半展开表单里不可靠（首帧视口
+    // 高度未定、队列状态可能晚到，当前曲常落在可见区外）。打开后等列表量好
+    // 再滚到当前曲（落在上三分之一）；之后切歌时若当前曲不在可见区且没在拖拽，
+    // 跟随滚过去，用户手动滚开看别处时不抢（切歌才跟随，平时滚动不触发）。
+    val currentIndex = playbackState.playerState.queueIndex
+    var located by remember { mutableStateOf(false) }
+    LaunchedEffect(currentIndex, rows.size) {
+        if (rows.isEmpty() || currentIndex !in rows.indices) return@LaunchedEffect
+        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
+        val visible = list.layoutInfo.visibleItemsInfo
+        if (located && visible.any { it.index == currentIndex }) return@LaunchedEffect
+        val viewport = list.layoutInfo.viewportSize.height
+        list.scrollToItem(currentIndex, if (viewport > 0) -viewport / 3 else 0)
+        located = true
+    }
+    // 标题剥前缀：与目录同一套整组连续判定（00_..08_ 从 00 开始也剥）
+    val stripNumbers = remember(queue) {
+        groupTitlesStripNumbers(queue.map { playback.trackByUri(it)?.title.orEmpty() })
+    }
+    // 副行去重判定：全队同一声优/社团时副行不重复显示（时长优先，见行内）
+    val uniformSubtitle = remember(queue) {
+        val subs = queue.map { uri ->
+            val work = library.workOf(uri)
+            work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
+                ?: work?.circle ?: playback.trackByUri(uri)?.artist?.takeIf { it.isNotBlank() }
+        }
+        subs.distinct().size <= 1
+    }
+    // 队列行按 Sona SonaListRow 规格收紧：行高 56、横向 inset 8、行距 4、
+    // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 secondaryContainer 底 + primary 标题。
     // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
-        title = "播放队列 ${queue.size}",
+        title = "播放队列 · ${queue.size}首",
         onDismiss = onDismiss,
         scrollable = false,
         headerActions = {
@@ -312,50 +345,85 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             .clip(RoundedCornerShape(16.dp))
                             .then(
                                 if (current) {
-                                    Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
                                 } else Modifier,
                             )
                             .clickable { if (queueIndex >= 0) playback.playQueueItem(queueIndex) }
                             .longPressDraggableHandle(
                                 onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                             )
-                            .height(64.dp)
-                            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            .height(56.dp)
+                            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // 序号是行当前显示的位置（拖动排序时跟着变），不是队列里的原下标
-                        Text(
-                            "${position + 1}",
-                            Modifier.width(32.dp),
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+                        // 序号是行当前显示的位置（拖动排序时跟着变），不是队列里的原下标；
+                        // 两位补零与目录编号列统一，当前曲换均衡器图标（同目录播放中样式）
+                        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+                            if (current) {
+                                Icon(
+                                    Icons.Rounded.GraphicEq, "正在播放",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Text(
+                                    trackNumberText(position + 1),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                         Column(Modifier.weight(1f).padding(start = 8.dp, end = 12.dp)) {
                             Text(
-                                track?.title ?: "未知曲目",
+                                track?.title?.let { if (stripNumbers) stripLeadingTrackNumber(it) else it }
+                                    ?: "未知曲目",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
                                 color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            // 副行优先时长（队列项自带 durationMs）；没时长才显示声优/社团，
+                            // 且全队相同时去重不显示，避免每行重复同一名字
+                            val subtitle = track?.durationMs?.takeIf { it > 0 }?.let(TextRules::time)
+                                ?: if (uniformSubtitle) "" else {
+                                    work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
+                                        ?: work?.circle ?: track?.artist?.takeIf { it.isNotBlank() }
+                                        ?: work?.title ?: track?.album.orEmpty()
+                                }
                             Text(
-                                work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
-                                    ?: work?.circle ?: track?.artist?.takeIf { it.isNotBlank() }
-                                    ?: work?.title ?: track?.album.orEmpty(),
+                                subtitle,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(
-                            { if (queueIndex >= 0) playback.removeQueueItem(queueIndex) },
-                            IconButtonDefaults.shapes(),
-                            enabled = !current,
-                        ) {
-                            Icon(Icons.Rounded.Close, "移出队列")
+                        var menu by remember(key) { mutableStateOf(false) }
+                        var info by remember(key) { mutableStateOf(false) }
+                        Box {
+                            IconButton({ menu = true }, IconButtonDefaults.shapes()) {
+                                Icon(Icons.Rounded.MoreVert, "更多")
+                            }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem(
+                                    { Text("查看信息") },
+                                    { info = true; menu = false },
+                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                    enabled = track != null,
+                                )
+                                DropdownMenuItem(
+                                    { Text("从队列移除") },
+                                    {
+                                        if (queueIndex >= 0) playback.removeQueueItem(queueIndex)
+                                        menu = false
+                                    },
+                                    enabled = !current,
+                                )
+                            }
+                        }
+                        if (info && track != null) {
+                            TrackInfoSheet(library, track) { info = false }
                         }
                     }
                 }
