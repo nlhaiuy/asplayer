@@ -1,0 +1,33 @@
+name: Generate Baseline Profile
+
+# 手动触发：在 Gradle Managed Device（aosp 镜像）上跑 BaselineProfileGenerator，
+# 生成的规则回填到 app/src/main/generated/baselineProfiles 并作为 artifact 上传，
+# 下载后提交进仓库。普通构建不跑生成，避免每次发版都起模拟器。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Generate Baseline Profile
+        run: ./gradlew :app:generateBaselineProfile --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: baseline-profile-generated
+          path: app/src/main/generated/baselineProfiles/
+          if-no-files-found: error

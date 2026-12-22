@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "asplayer"
 include(":app")
+include(":baselineprofile")
