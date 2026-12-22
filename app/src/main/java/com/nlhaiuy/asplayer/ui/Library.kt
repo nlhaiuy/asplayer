@@ -278,7 +278,6 @@ fun LibraryScreen(
                                 playingUri = playbackState.playerState.track?.uri,
                                 playing = playbackState.playerState.playing,
                                 localFavorites = state.localFavorites,
-                                localProgress = state.localProgress,
                                 empty = {
                                     when {
                                         works.isNotEmpty() -> Hint("没有匹配的作品")
@@ -486,7 +485,6 @@ private fun WorkGrid(
     playingUri: String? = null,
     playing: Boolean = false,
     localFavorites: Set<String> = emptySet(),
-    localProgress: Map<String, String> = emptyMap(),
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     onGrid: (LazyGridState?) -> Unit = {},
 ) {
@@ -609,7 +607,7 @@ private fun WorkGrid(
         },
         empty = empty,
     ) { item ->
-        // 卡片长按菜单与站点分区统一：收藏/想听/全站搜索/浏览器/DLsite
+        // 卡片长按菜单：收藏/全站搜索/浏览器/DLsite（本地不用进度）
         var cardMenu by remember(item.key) { mutableStateOf(false) }
         val uriHandler = LocalUriHandler.current
         Box {
@@ -632,15 +630,6 @@ private fun WorkGrid(
                     if (fav) "取消收藏" else "收藏",
                     { cardMenu = false; library.toggleLocalFavorite(item.key) },
                     icon = if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
-                )
-                val prog = localProgress[item.key]
-                AppMenuItem(
-                    if (prog == "marked") "取消想听" else "想听",
-                    {
-                        cardMenu = false
-                        library.setLocalProgress(item.key, if (prog == "marked") null else "marked")
-                    },
-                    icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 item.code?.let { code ->
                     AppMenuItem(

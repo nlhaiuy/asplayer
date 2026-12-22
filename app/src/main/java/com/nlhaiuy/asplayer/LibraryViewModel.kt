@@ -96,8 +96,6 @@ data class LibraryUiState(
     val workLastTracks: Map<String, String> = emptyMap(),
     /** 收藏的本地作品 key。 */
     val localFavorites: Set<String> = emptySet(),
-    /** 本地作品收听标记：作品 key → PROGRESS 档位。 */
-    val localProgress: Map<String, String> = emptyMap(),
     /** 分区根小分区：all 全部 / favorites 收藏 / history 历史，页内状态不进导航栈。 */
     val shelf: String = "all",
     /** 作品页的返回栈镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
@@ -130,7 +128,6 @@ class LibraryViewModel(
             lastTrack = library.lastTrack.value,
             workLastTracks = library.workLastTracks.value,
             localFavorites = library.localFavorites.value,
-            localProgress = library.localProgress.value,
         )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -168,7 +165,6 @@ class LibraryViewModel(
         viewModelScope.launch { library.lastTrack.collect { v -> update { it.copy(lastTrack = v) } } }
         viewModelScope.launch { library.workLastTracks.collect { v -> update { it.copy(workLastTracks = v) } } }
         viewModelScope.launch { library.localFavorites.collect { v -> update { it.copy(localFavorites = v) } } }
-        viewModelScope.launch { library.localProgress.collect { v -> update { it.copy(localProgress = v) } } }
         viewModelScope.launch {
             var previous: Settings? = null
             settingsRepo.settings.collect { new ->
@@ -220,8 +216,6 @@ class LibraryViewModel(
     fun closeWork(key: String) = update { it.copy(openWorks = it.openWorks - key) }
 
     fun toggleLocalFavorite(key: String) = library.toggleLocalFavorite(key)
-
-    fun setLocalProgress(key: String, progress: String?) = library.setLocalProgress(key, progress)
 
     // ---- 设置事件（状态在 SettingsRepository，副作用在上面的订阅里） ----
 

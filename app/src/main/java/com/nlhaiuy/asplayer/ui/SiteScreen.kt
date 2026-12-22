@@ -552,12 +552,15 @@ private fun SiteGrid(
                 { cardMenu = false; browse.toggleFavorite(post) },
                 icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
             )
-            val prog = browse.progressOf(post)
-            AppMenuItem(
-                if (prog == "marked") "取消想听" else "想听",
-                { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
-                icon = R.drawable.ic_headphones_rounded_fill1,
-            )
+            // 进度只 EMOE 保留，JPASMR/ASMR18/JASMR 不用进度
+            if (browse.site.key == "emoe") {
+                val prog = browse.progressOf(post)
+                AppMenuItem(
+                    if (prog == "marked") "取消想听" else "想听",
+                    { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
+                    icon = R.drawable.ic_headphones_rounded_fill1,
+                )
+            }
             post.code?.let { code ->
                 AppMenuItem(
                     "全站搜索",
@@ -721,29 +724,32 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                     fav,
                 ) { browse.toggleFavorite(post) }
             }
-            val prog = browse.progressOf(post)
-            val want = prog == "marked"
-            ActionPill(
-                if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                "想听",
-                want,
-            ) { browse.setProgress(post, if (want) null else "marked") }
-            var progMenu by remember(post.key) { mutableStateOf(false) }
-            Box {
+            // 进度只 EMOE 保留，JPASMR/ASMR18/JASMR 详情只有收藏
+            if (browse.site.key == "emoe") {
+                val prog = browse.progressOf(post)
+                val want = prog == "marked"
                 ActionPill(
-                    if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
-                    if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
-                    prog != null,
-                ) { progMenu = true }
-                AppDropdownMenu(progMenu, { progMenu = false }) {
-                    PROGRESS.forEach { (key, label) ->
-                        AppMenuItem(label, { progMenu = false; browse.setProgress(post, key) }, checked = prog == key)
+                    if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
+                    "想听",
+                    want,
+                ) { browse.setProgress(post, if (want) null else "marked") }
+                var progMenu by remember(post.key) { mutableStateOf(false) }
+                Box {
+                    ActionPill(
+                        if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
+                        if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
+                        prog != null,
+                    ) { progMenu = true }
+                    AppDropdownMenu(progMenu, { progMenu = false }) {
+                        PROGRESS.forEach { (key, label) ->
+                            AppMenuItem(label, { progMenu = false; browse.setProgress(post, key) }, checked = prog == key)
+                        }
+                        if (prog != null) AppMenuItem(
+                            "清除进度",
+                            { progMenu = false; browse.setProgress(post, null) },
+                            checked = false,
+                        )
                     }
-                    if (prog != null) AppMenuItem(
-                        "清除进度",
-                        { progMenu = false; browse.setProgress(post, null) },
-                        checked = false,
-                    )
                 }
             }
         },

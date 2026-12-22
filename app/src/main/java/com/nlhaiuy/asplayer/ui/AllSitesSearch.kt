@@ -293,7 +293,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
 /**
  * 全站搜索的一张命中卡：统一 [WorkCardModel]（年龄/字幕/来源标、RJ 标 8dp 边距、
  * coverKey 与列表卡同规则共享飞行，修饰符常驻、只切 isEnabled，见 SharedCover）。
- * 长按菜单与各站列表卡一致（想听/收藏/浏览器/DLsite 按站适用）；
+ * 长按菜单与各站列表卡一致（收藏/浏览器/DLsite 按站适用，想听只 ASMRONE/EMOE）；
  * 唯独不放「全站搜索」——已经在本页搜这个号，再压一层同页没有意义。
  */
 @Composable
@@ -385,15 +385,18 @@ private fun AllSiteHitCard(
                     icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1
                     else R.drawable.ic_favorite_rounded_fill0,
                 )
-                val prog = browse.progressOf(post)
-                AppMenuItem(
-                    if (prog == "marked") "取消想听" else "想听",
-                    {
-                        cardMenu = false
-                        browse.setProgress(post, if (prog == "marked") null else "marked")
-                    },
-                    icon = R.drawable.ic_headphones_rounded_fill1,
-                )
+                // 进度只 EMOE 保留，JPASMR/ASMR18/JASMR 不用进度
+                if (hit.siteKey == "emoe") {
+                    val prog = browse.progressOf(post)
+                    AppMenuItem(
+                        if (prog == "marked") "取消想听" else "想听",
+                        {
+                            cardMenu = false
+                            browse.setProgress(post, if (prog == "marked") null else "marked")
+                        },
+                        icon = R.drawable.ic_headphones_rounded_fill1,
+                    )
+                }
                 (post.code ?: code).let { postCode ->
                     AppMenuItem(
                         "在 DLsite 打开",

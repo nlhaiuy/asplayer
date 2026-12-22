@@ -394,10 +394,10 @@ class Store(context: Context) {
         get() = prefs.getString("localFavorites", "[]") ?: "[]"
         set(value) = edit { it[stringPreferencesKey("localFavorites")] = value; }
 
-    /** 本地作品收听标记（作品 key → PROGRESS 档位，JSON 对象），与站点本地进度架同语义。 */
-    var localProgress: String
-        get() = prefs.getString("localProgress", "{}") ?: "{}"
-        set(value) = edit { it[stringPreferencesKey("localProgress")] = value; }
+    init {
+        // 本地分区不用进度（v2.0.754 删快捷卡后残留清理）：旧收听标记键删掉，幂等
+        if (prefs.contains("localProgress")) edit { it.remove(stringPreferencesKey("localProgress")) }
+    }
 
     /** 在线页当前的站点：asmr、jp（JPASMR）或 a18（ASMR18）。 */
     var onlineSite: String

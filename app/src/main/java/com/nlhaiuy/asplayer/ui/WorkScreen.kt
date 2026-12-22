@@ -67,7 +67,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.PartitionNames
-import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
@@ -145,32 +144,6 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 "收藏",
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
-            // 想听/进度与站点、ASMRONE 详情统一，本地存档
-            val prog = libraryState.localProgress[entry.key]
-            val want = prog == "marked"
-            ActionPill(
-                if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                "想听",
-                want,
-            ) { library.setLocalProgress(entry.key, if (want) null else "marked") }
-            var progMenu by remember(entry.key) { mutableStateOf(false) }
-            Box {
-                ActionPill(
-                    if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
-                    if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
-                    prog != null,
-                ) { progMenu = true }
-                AppDropdownMenu(progMenu, { progMenu = false }) {
-                    PROGRESS.forEach { (key, label) ->
-                        AppMenuItem(label, { progMenu = false; library.setLocalProgress(entry.key, key) }, checked = prog == key)
-                    }
-                    if (prog != null) AppMenuItem(
-                        "清除进度",
-                        { progMenu = false; library.setLocalProgress(entry.key, null) },
-                        checked = false,
-                    )
-                }
-            }
         },
         moreAction = {
             Box {

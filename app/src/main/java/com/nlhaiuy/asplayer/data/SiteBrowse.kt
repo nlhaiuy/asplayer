@@ -93,7 +93,7 @@ class SiteBrowse(
     /** 收藏与历史存 Room（site_shelf 表），这里是 Flow 的镜像，界面读法不变。 */
     val favorites = mutableStateListOf<SitePost>()
     val history = mutableStateListOf<SitePost>()
-    /** 本地进度架（想听/在听/听过/重听/搁置）：与 ASMRONE 同一套 PROGRESS；EMOE 登录后与云端同步。 */
+    /** EMOE 进度架（想听/在听/听过/重听/搁置）：与 ASMRONE 同一套 PROGRESS，登录后与云端同步；其他站点不用进度，恒空。 */
     val marked = mutableStateListOf<SitePost>()
 
     /** 云端同步失败提示（界面弹一次就清）；null 表示没有。 */
@@ -158,11 +158,22 @@ class SiteBrowse(
                 shelvesLoaded++
             }
         }
-        scope.launch {
-            db.siteShelfDao().flow(site.key, "marked").collect { rows ->
-                marked.clear(); marked.addAll(rows.map { it.toPost() })
-                if (shelf == "marked") rootList.updateLocal(markedShown())
-                shelvesLoaded++
+        if (site.key == "emoe") {
+            scope.launch {
+                db.siteShelfDao().flow(site.key, "marked").collect { rows ->
+                    marked.clear(); marked.addAll(rows.map { it.toPost() })
+                    if (shelf == "marked") rootList.updateLocal(markedShown())
+                    shelvesLoaded++
+                }
+            }
+        } else {
+            // JPASMR/ASMR18/JASMR 不用进度：旧进度架数据一次性清掉（Room 行 + 旧 JSON 键），幂等
+            shelvesLoaded++
+            scope.launch {
+                runCatching {
+                    db.siteShelfDao().clear(site.key, "marked")
+                    store.removeSiteShelf(site.key, "marked")
+                }
             }
         }
         // 启动时已登录：本地架载入后拉云端合并一次
@@ -195,7 +206,8 @@ class SiteBrowse(
         saveShelf("favorites", favorites)
     }
 
-    fun progressOf(p: SitePost): String? = marked.firstOrNull { it.key == p.key }?.progress
+    fun progressOf(p: SitePost): String? =
+        if (site.key == "emoe") marked.firstOrNull { it.key == p.key }?.progress else null
 
     /**
      * 设/清进度（null 清除）；想听就是 progress=marked，与 ASMRONE 一致。
@@ -203,6 +215,8 @@ class SiteBrowse(
      * 推送失败回滚本地并给出提示，不留假状态。
      */
     fun setProgress(p: SitePost, progress: String?) {
+        // 进度只 EMOE 保留，其他站点兜底不写
+        if (site.key != "emoe") return
         val prevMarked = marked.toList()
         marked.removeAll { it.key == p.key }
         if (progress != null) marked.add(0, p.copy(progress = progress))
@@ -306,6 +320,7 @@ class SiteBrowse(
 
     /** 看收藏或历史小分区：页内切换，列表来自本地，不请求网站、不产生导航历史。 */
     fun showShelf(name: String) {
+        if (name == "marked" && site.key != "emoe") return
         post = null
         shelf = name
         rootList.showLocal(when (name) { "favorites" -> favorites; "marked" -> markedShown(); else -> history })

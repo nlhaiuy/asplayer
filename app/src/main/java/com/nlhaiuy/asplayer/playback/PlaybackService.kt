@@ -3,6 +3,9 @@ package com.nlhaiuy.asplayer.playback
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.SKIP_BACK
 import com.nlhaiuy.asplayer.core.SKIP_FORWARD
+import com.nlhaiuy.asplayer.core.OnlineMarks
+import com.nlhaiuy.asplayer.core.SitePost
+import com.nlhaiuy.asplayer.core.WorkCode
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -31,8 +34,10 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nlhaiuy.asplayer.MainActivity
@@ -42,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
@@ -50,6 +56,7 @@ import kotlinx.coroutines.launch
 /** 定时关闭前的淡出时长；停止后进度退回淡出起点。 */
 private const val SLEEP_FADE_MS = 30_000L
 private const val ACTION_FLOATING_LYRICS = "com.nlhaiuy.asplayer.FLOATING_LYRICS"
+private const val ACTION_FAVORITE = "com.nlhaiuy.asplayer.FAVORITE"
 
 /** 开启高解析度时以 32 位浮点输出 24/32 位音源，倍速交给 AudioTrack 处理。 */
 @OptIn(UnstableApi::class)
@@ -64,6 +71,27 @@ private class AsRenderersFactory(context: Context) : DefaultRenderersFactory(con
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
             .build()
     )
+}
+
+/**
+ * 通知动作顺序：收藏排最左，其余（上一首/播放/下一首/悬浮歌词）保持默认序。
+ * Android 13+ 系统媒体控件按槽位排（上一首/播放/下一首/overflow×2），不读通知动作序，
+ * 那里收藏在下一首之后、悬浮歌词之前——槽位是系统定的，应用改不了。
+ */
+@OptIn(UnstableApi::class)
+private class FavoriteFirstNotificationProvider(context: Context) :
+    DefaultMediaNotificationProvider(context) {
+    override fun getMediaButtons(
+        session: MediaSession,
+        playerCommands: Player.Commands,
+        mediaButtonPreferences: ImmutableList<CommandButton>,
+        showPauseButton: Boolean,
+    ): ImmutableList<CommandButton> {
+        val buttons = super.getMediaButtons(session, playerCommands, mediaButtonPreferences, showPauseButton)
+        val favorite = buttons.firstOrNull { it.sessionCommand?.customAction == ACTION_FAVORITE }
+            ?: return buttons
+        return ImmutableList.copyOf(listOf(favorite) + buttons.filter { it !== favorite })
+    }
 }
 
 @OptIn(UnstableApi::class)
@@ -96,6 +124,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        setMediaNotificationProvider(FavoriteFirstNotificationProvider(this))
         session = MediaSession.Builder(this, player)
             .setSessionActivity(activity)
             .setCallback(object : MediaSession.Callback {
@@ -107,6 +136,7 @@ class PlaybackService : MediaSessionService() {
                         .setAvailableSessionCommands(
                             MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                                 .add(lyricsCommand)
+                                .add(favoriteCommand)
                                 .build()
                         )
                         .build()
@@ -117,6 +147,10 @@ class PlaybackService : MediaSessionService() {
                     customCommand: SessionCommand,
                     args: Bundle,
                 ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction == ACTION_FAVORITE) {
+                        toggleFavorite()
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
                     if (customCommand.customAction != ACTION_FLOATING_LYRICS) {
                         return super.onCustomCommand(mediaSession, controller, customCommand, args)
                     }
@@ -142,8 +176,14 @@ class PlaybackService : MediaSessionService() {
             })
             .build()
 
-        updateLyricsButton()
-        scope.launch { PlaybackBus.floating.collect { updateLyricsButton() } }
+        updateButtons()
+        scope.launch { PlaybackBus.floating.collect { updateButtons() } }
+        // 本地收藏在应用内被切换时，通知图标跟着刷新
+        scope.launch { container.library.localFavorites.collect { updateButtons() } }
+        // 站点收藏架落 Room，收藏在应用内被切换时跟着刷新
+        for (key in listOf("jp", "a18", "jasmr")) {
+            scope.launch { container.onlineDb.siteShelfDao().flow(key, "favorites").collect { updateButtons() } }
+        }
         scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         scope.launch { monitor() }
@@ -151,20 +191,120 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val lyricsCommand = SessionCommand(ACTION_FLOATING_LYRICS, Bundle.EMPTY)
+    private val favoriteCommand = SessionCommand(ACTION_FAVORITE, Bundle.EMPTY)
 
-    /** 通知最右侧的悬浮歌词开关，图标随开关状态刷新。 */
-    private fun updateLyricsButton() {
-        val enabled = PlaybackBus.floating.value.enabled
+    /** ASMRONE 当前作品的账号状态缓存（收藏=我标记的系统列表），切歌时按需拉取。 */
+    private val asmrMarks = HashMap<Long, OnlineMarks>()
+
+    /** 当前播放作品的收藏目标：按所在分区镜像详情页收藏语义。 */
+    private sealed interface FavoriteTarget {
+        data class Local(val workKey: String) : FavoriteTarget
+        data class Site(val siteKey: String, val post: SitePost) : FavoriteTarget
+        data class Asmr(val workId: Long, val code: String) : FavoriteTarget
+        /** EMOE 无收藏（进度够用）或没有当前作品：按钮禁用。 */
+        data object None : FavoriteTarget
+    }
+
+    private fun favoriteTarget(): FavoriteTarget {
+        val uri = player.currentMediaItem?.mediaId ?: return FavoriteTarget.None
+        container.library.sitePost(uri)?.let { (key, post) ->
+            return if (key == "emoe") FavoriteTarget.None else FavoriteTarget.Site(key, post)
+        }
+        container.library.workOf(uri)?.let { return FavoriteTarget.Local(it.key) }
+        val code = container.library.find(uri)?.let { WorkCode.find(it.folderPath) }
+            ?: return FavoriteTarget.None
+        val id = code.filter { it.isDigit() }.toLongOrNull() ?: return FavoriteTarget.None
+        return FavoriteTarget.Asmr(id, code)
+    }
+
+    private fun isFavorited(target: FavoriteTarget): Boolean = when (target) {
+        is FavoriteTarget.Local -> target.workKey in container.library.localFavorites.value
+        is FavoriteTarget.Site -> container.online.browse(target.siteKey)?.isFavorite(target.post) == true
+        is FavoriteTarget.Asmr -> asmrMarks[target.workId]?.favorite == true
+        FavoriteTarget.None -> false
+    }
+
+    /**
+     * 通知按钮：收藏 + 悬浮歌词同为 overflow 槽，收藏在前。
+     * 系统媒体控件五槽固定为上一首/播放/下一首/收藏/悬浮歌词；
+     * 通知动作经 [FavoriteFirstNotificationProvider] 把收藏排最左。
+     * EMOE/无当前作品/ASMRONE 未登录时收藏禁用（media3 把禁用按钮从通知布局剔除，
+     * 其余按钮位置不变）。图标实心=已收藏、空心=未收藏。
+     */
+    private fun updateButtons() {
+        val target = favoriteTarget()
+        val enabled = target !is FavoriteTarget.None &&
+            (target !is FavoriteTarget.Asmr || container.account.current != null)
+        val favorited = enabled && isFavorited(target)
+        if (target is FavoriteTarget.Asmr && enabled && target.workId !in asmrMarks) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
+                }.onSuccess { marks ->
+                    asmrMarks[target.workId] = marks
+                    updateButtons()
+                }
+            }
+        }
+        val lyricsEnabled = PlaybackBus.floating.value.enabled
         session?.setMediaButtonPreferences(
             listOf(
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                    .setCustomIconResId(if (enabled) R.drawable.ic_lyrics_on else R.drawable.ic_lyrics_off)
-                    .setDisplayName(if (enabled) "关闭悬浮歌词" else "开启悬浮歌词")
+                    .setCustomIconResId(
+                        if (favorited) R.drawable.ic_favorite_rounded_fill1
+                        else R.drawable.ic_favorite_rounded_fill0
+                    )
+                    .setDisplayName(if (favorited) "取消收藏" else "收藏")
+                    .setSessionCommand(favoriteCommand)
+                    .setSlots(CommandButton.SLOT_OVERFLOW)
+                    .setEnabled(enabled)
+                    .build(),
+                CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(if (lyricsEnabled) R.drawable.ic_lyrics_on else R.drawable.ic_lyrics_off)
+                    .setDisplayName(if (lyricsEnabled) "关闭悬浮歌词" else "开启悬浮歌词")
                     .setSessionCommand(lyricsCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
-                    .build()
+                    .build(),
             )
         )
+    }
+
+    /** 点按收藏只切换收藏，不打断播放；语义与所在分区详情页一致。 */
+    private fun toggleFavorite() {
+        when (val target = favoriteTarget()) {
+            is FavoriteTarget.Local -> container.library.toggleLocalFavorite(target.workKey)
+            is FavoriteTarget.Site -> {
+                container.online.browse(target.siteKey)?.toggleFavorite(target.post)
+                updateButtons()
+            }
+            is FavoriteTarget.Asmr -> {
+                if (container.account.current == null) return
+                scope.launch {
+                    try {
+                        val marks = asmrMarks[target.workId]
+                            ?: withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
+                        val list = marks.lists.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first
+                            ?: return@launch
+                        val has = marks.favorite
+                        withContext(Dispatchers.IO) {
+                            if (has) container.onlineClient.removeFromPlaylist(list.id, target.workId)
+                            else container.onlineClient.addToPlaylist(list.id, target.code)
+                        }
+                        asmrMarks[target.workId] = marks.copy(
+                            lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }
+                        )
+                        updateButtons()
+                    } catch (e: Exception) {
+                        Toast.makeText(
+                            this@PlaybackService,
+                            e.message ?: "收藏失败",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+            FavoriteTarget.None -> Unit
+        }
     }
 
     private fun createPlayer(hiRes: Boolean): ExoPlayer {
@@ -285,6 +425,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             PlaybackBus.abLoop.value = AbLoop()
+            if (source === player) updateButtons()
             mediaItem?.let {
                 store.lastTrack = it.mediaId
                 if (source.playWhenReady) markPlayed(it.mediaId)
