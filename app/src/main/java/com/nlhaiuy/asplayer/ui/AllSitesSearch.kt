@@ -310,9 +310,8 @@ private fun AllSiteHitCard(
     val post = hit.post
     var cardMenu by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
     var accountSheet by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
-    // ASMRONE 列表条目的 progress 不随标记即时刷新，长按改过后本地记一份覆盖显示（同列表卡）
-    var progressOverride by remember(work?.id) { mutableStateOf<String?>(null) }
-    var overridden by remember(work?.id) { mutableStateOf(false) }
+    // 进度读标记单一数据源（同列表卡），不本地记覆盖
+    val onlineState by online.uiState.collectAsStateWithLifecycle()
     val browse = online.browse(hit.siteKey)
 
     Box(modifier) {
@@ -353,15 +352,13 @@ private fun AllSiteHitCard(
         )
         AppDropdownMenu(cardMenu, { cardMenu = false }) {
             if (work != null) {
-                val progress = if (overridden) progressOverride else work.progress
+                val progress = onlineState.marksByWork[work.id]?.progress ?: work.progress
                 AppMenuItem(
                     if (progress == "marked") "取消想听" else "想听",
                     {
                         cardMenu = false
                         if (account == null) accountSheet = true else {
                             val next = if (progress == "marked") null else "marked"
-                            progressOverride = next
-                            overridden = true
                             online.setProgress(work, next)
                         }
                     },

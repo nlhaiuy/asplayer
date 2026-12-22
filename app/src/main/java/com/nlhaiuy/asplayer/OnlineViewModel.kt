@@ -108,6 +108,13 @@ data class OnlineUiState(
     val playlistCovers: Map<String, Long> = emptyMap(),
     /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
     val progressCounts: Map<String, Int> = emptyMap(),
+    /**
+     * 标记（进度/收藏/加入列表）的单一数据源：作品 id → 标记状态。
+     * 详情页、列表卡片、通知控件都读这一份；改标记只更新这里并乐观同步云端，
+     * 不让收藏/进度/列表分页缓存过期重建，列表数据与滚动位置原地不动。
+     * 列表成员增删等下拉刷新/重新进入时反映。
+     */
+    val marksByWork: Map<Long, OnlineMarks> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
     /** 站点详情按 RJ 号取的 DLsite 资料（系列栏用）：code → 资料，null 表示查过没有。 */
@@ -155,7 +162,6 @@ data class OnlineWorkDetail(
     /** 台本与说明（txt/pdf，带所在文件夹），与本地详情同一节，默认折叠。 */
     val texts: List<com.nlhaiuy.asplayer.core.Extra> = emptyList(),
     val info: WorkInfo? = null,
-    val marks: OnlineMarks? = null,
     val error: String? = null,
 )
 
@@ -173,6 +179,18 @@ data class OnlineSearchState(
  * 首次打开时以调用方给的默认值（发现根部当前值快照）初始化，
  * 之后改动只写自己那份，返回根部不污染发现排序/筛选。目的地移除后清理。
  */
+/**
+ * 进度计数随标记原地调整：旧档减一、新档加一（计数未知时不编造，等下次拉取）。
+ * 纯逻辑，可测。
+ */
+internal fun progressCountsAfter(counts: Map<String, Int>, old: String?, new: String?): Map<String, Int> {
+    if (old == new) return counts
+    var result = counts
+    if (old != null) result[old]?.let { result = result + (old to (it - 1).coerceAtLeast(0)) }
+    if (new != null) result[new]?.let { result = result + (new to it + 1) }
+    return result
+}
+
 class OnlineSearchStates {
     private val states = mutableMapOf<Long, OnlineSearchState>()
 
@@ -254,7 +272,6 @@ class OnlineViewModel(
     // 后来的调用等同一份结果；离开页面不取消，结果进缓存，返回直接命中不重发。
     private val workInFlight = HashMap<Long, Deferred<OnlineWork?>>()
     private val marksInFlight = HashSet<Long>()
-    private val marksCache = HashMap<Long, OnlineMarks>()
     private val infoInFlight = HashSet<Long>()
     private val tracksInFlight = HashSet<Long>()
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
@@ -276,19 +293,16 @@ class OnlineViewModel(
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
         viewModelScope.launch { library.finished.collect { v -> update { it.copy(finishedTracks = v) } } }
-        // 通知控件点收藏写共享记录：详情页的我标记的勾选与 marks 缓存跟着同步
+        // 通知控件点收藏写共享记录：同步进标记单一数据源，详情与卡片跟着变
         viewModelScope.launch {
             PlaybackBus.asmrFavorite.collect { favorites ->
                 favorites.forEach { (workId, favorite) ->
-                    fun OnlineMarks.synced() = copy(
-                        lists = lists.map {
+                    val old = state.marksByWork[workId] ?: return@forEach
+                    if (old.favorite != favorite) putMarks(workId, old.copy(
+                        lists = old.lists.map {
                             if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
                         }
-                    )
-                    marksCache[workId]?.let { if (it.favorite != favorite) marksCache[workId] = it.synced() }
-                    updateDetail(workId) { d ->
-                        d.copy(marks = d.marks?.let { if (it.favorite != favorite) it.synced() else it })
-                    }
+                    ))
                 }
             }
         }
@@ -774,7 +788,6 @@ class OnlineViewModel(
                     ?: onlineImagesCache[work.id].orEmpty(),
                 texts = old?.texts?.takeIf { it.isNotEmpty() } ?: onlineTextsCache[work.id].orEmpty(),
                 info = old?.info ?: onlineInfoCache[work.id],
-                marks = old?.marks ?: marksCache[work.id],
                 error = null,
             )))
         }
@@ -1019,13 +1032,28 @@ class OnlineViewModel(
 
     // ---- 账号操作（标记、进度、播放列表） ----
 
+    /** 写标记单一数据源，并把进度计数/列表作品数按新旧差原地调整，不重拉。 */
+    private fun putMarks(workId: Long, marks: OnlineMarks) {
+        val old = state.marksByWork[workId]
+        update { s ->
+            s.copy(
+                marksByWork = s.marksByWork + (workId to marks),
+                progressCounts = progressCountsAfter(s.progressCounts, old?.progress, marks.progress),
+                playlists = s.playlists?.map { pl ->
+                    val was = old?.lists?.firstOrNull { it.first.id == pl.id }?.second == true
+                    val now = marks.lists.firstOrNull { it.first.id == pl.id }?.second == true
+                    if (was == now) pl else pl.copy(count = (pl.count + if (now) 1 else -1).coerceAtLeast(0))
+                },
+            )
+        }
+    }
+
     private fun loadMarks(work: OnlineWork) {
-        if (work.id in marksCache || !marksInFlight.add(work.id)) return
+        if (work.id in state.marksByWork || !marksInFlight.add(work.id)) return
         viewModelScope.launch {
             try {
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
-                marksCache[work.id] = marks
-                updateDetail(work.id) { it.copy(marks = marks) }
+                putMarks(work.id, marks)
                 // 详情拉到的收藏状态同步给通知控件，不等它自己切歌时再拉
                 PlaybackBus.noteAsmrFavorite(work.id, marks.favorite)
             } catch (e: CancellationException) {
@@ -1037,27 +1065,31 @@ class OnlineViewModel(
         }
     }
 
-    /** 在后台执行账号操作，成功后更新本作品的状态；失败时提示原因。 */
+    /**
+     * 乐观更新标记：先写单一数据源（详情/卡片/通知立刻变），再同步云端；
+     * 失败回滚到改前状态并提示。不让任何分页缓存过期，列表原地不动。
+     */
     private fun mutateMarks(
         work: OnlineWork,
         change: (OnlineMarks) -> OnlineMarks,
         request: suspend () -> Unit,
     ) {
+        val before = state.marksByWork[work.id]
+        if (before != null) {
+            putMarks(work.id, change(before))
+            PlaybackBus.noteAsmrFavorite(work.id, state.marksByWork[work.id]?.favorite ?: before.favorite)
+        }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { request() }
-                marksCache[work.id]?.let { marksCache[work.id] = change(it) }
-                updateDetail(work.id) { d -> d.copy(marks = d.marks?.let(change)) }
-                // 详情改收藏（加入列表勾选我标记的等）同步给通知控件图标
-                (marksCache[work.id] ?: state.onlineDetails[work.id]?.marks)
-                    ?.let { PlaybackBus.noteAsmrFavorite(work.id, it.favorite) }
-                // 收藏、标记列表里的内容已变化：缓存过期，下次显示时重新取
-                expireOnline(listOf("fav", "marks|", "pl|"))
-                update { it.copy(playlists = null) }
-                loadProgressCounts(force = true)
+                if (before == null) loadMarks(work)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (before != null) {
+                    putMarks(work.id, before)
+                    PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
+                }
                 setMessage(e.message ?: "操作失败")
             }
         }
@@ -1069,7 +1101,7 @@ class OnlineViewModel(
         }
 
     fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
-        val has = state.onlineDetails[work.id]?.marks?.lists?.firstOrNull { it.first.id == list.id }?.second == true
+        val has = state.marksByWork[work.id]?.lists?.firstOrNull { it.first.id == list.id }?.second == true
         mutateMarks(
             work,
             { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
@@ -1081,7 +1113,7 @@ class OnlineViewModel(
 
     /** 切换系统列表：收藏为 __SYS_PLAYLIST_MARKED，喜欢为 __SYS_PLAYLIST_LIKED。 */
     fun toggleSystemList(work: OnlineWork, name: String) {
-        val list = state.onlineDetails[work.id]?.marks?.lists?.firstOrNull { it.first.name == name }?.first ?: return
+        val list = state.marksByWork[work.id]?.lists?.firstOrNull { it.first.name == name }?.first ?: return
         toggleList(work, list)
     }
 
@@ -1094,10 +1126,12 @@ class OnlineViewModel(
                         .also { if (work != null) onlineRepo.client.addToPlaylist(it.id, work.code) }
                 }
                 if (work != null) {
-                    updateDetail(work.id) { d -> d.copy(marks = d.marks?.let { marks -> marks.copy(lists = marks.lists + (created to true)) }) }
+                    state.marksByWork[work.id]?.let { putMarks(work.id, it.copy(lists = it.lists + (created to true))) }
                 }
-                update { it.copy(playlists = null) }
-                loadPlaylists()
+                // 新列表原地插入一览，不整表重拉
+                update { s -> s.copy(playlists = s.playlists?.let { list ->
+                    if (list.any { it.id == created.id }) list else list + created.copy(count = if (work != null) 1 else created.count)
+                }) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1153,9 +1187,7 @@ class OnlineViewModel(
         favoritesRepo.onLogout()
         accountRepo.logout()
         favoriteId = null
-        marksCache.clear()
-                update { s -> s.copy(playlists = null, progressCounts = emptyMap(),
-                    onlineDetails = s.onlineDetails.mapValues { (_, d) -> d.copy(marks = null) }) }
+        update { it.copy(playlists = null, progressCounts = emptyMap(), marksByWork = emptyMap()) }
         forgetAccountLists()
         if (state.onlineSource != "discover") onlineShow("discover")
     }

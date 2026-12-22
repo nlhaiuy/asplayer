@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -126,11 +127,15 @@ private fun VolumeBar() {
     fun read() = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
     var volume by remember { mutableFloatStateOf(read()) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500)
-            if (!dragging) volume = read()
+    // 系统音量变化走 ContentObserver 事件，不轮询
+    DisposableEffect(context) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { if (!dragging) volume = read() }
         }
+        context.contentResolver.registerContentObserver(
+            android.provider.Settings.System.CONTENT_URI, true, observer,
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_volume_down_rounded_fill1_automirrored), null)

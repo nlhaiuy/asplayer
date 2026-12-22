@@ -718,10 +718,8 @@ private fun WorkGrid(
         var cardMenu by remember(work.id) { mutableStateOf(false) }
         var account by remember(work.id) { mutableStateOf(false) }
         val uriHandler = LocalUriHandler.current
-        // 列表条目的 progress 不随标记即时刷新，长按改过后本地记一份覆盖显示
-        var progressOverride by remember(work.id) { mutableStateOf<String?>(null) }
-        var overridden by remember(work.id) { mutableStateOf(false) }
-        val progress = if (overridden) progressOverride else work.progress
+        // 进度读标记单一数据源：详情/长按改过立刻反映，不再本地记一份覆盖
+        val progress = state.marksByWork[work.id]?.progress ?: work.progress
         Box {
             WorkCard(
                 WorkCardModel(
@@ -745,8 +743,6 @@ private fun WorkGrid(
                         cardMenu = false
                         if (state.account == null) account = true else {
                             val next = if (progress == "marked") null else "marked"
-                            progressOverride = next
-                            overridden = true
                             online.setProgress(work, next)
                         }
                     },
@@ -1221,7 +1217,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
     var account by remember { mutableStateOf(false) }
     var lists by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    val marks = state.onlineDetails[work.id]?.marks
+    val marks = state.marksByWork[work.id]
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.account == null) {
             ActionPill(R.drawable.ic_account_circle_rounded_fill1, "登录后可标记、记录进度", false) { account = true }
@@ -1284,7 +1280,7 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
     }
     // 含输入框：不要半展开（半展开时键盘会盖住输入框）
     Sheet("加入播放列表", onDismiss, skipPartiallyExpanded = true) {
-        state.onlineDetails[work.id]?.marks?.lists.orEmpty().forEach { (list, exist) ->
+        state.marksByWork[work.id]?.lists.orEmpty().forEach { (list, exist) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { online.toggleList(work, list) }
                     .heightIn(min = 52.dp).padding(horizontal = 4.dp),
