@@ -124,7 +124,7 @@ private fun DetailMetaRow(meta: DetailMeta) {
 }
 
 @Composable
-private fun MetaItem(icon: @androidx.annotation.DrawableRes Int, tint: Color, text: String, suffix: String? = null) {
+private fun MetaItem(icon: Int, tint: Color, text: String, suffix: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(painterResource(icon), null, Modifier.size(16.dp), tint = tint)
         Text(text, style = MaterialTheme.typography.labelLarge, color = tint)

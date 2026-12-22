@@ -66,7 +66,7 @@ internal fun Pill(
     color: androidx.compose.ui.graphics.Color? = null,
     dim: Boolean = false,
     /** 文字前面的小图标，见 [kindIcon]。 */
-    icon: @androidx.annotation.DrawableRes Int? = null,
+    icon: Int? = null,
     /** 长按菜单里除“复制”外的操作。 */
     actions: List<Pair<String, () -> Unit>> = emptyList(),
     onClick: () -> Unit,
@@ -290,7 +290,7 @@ internal fun DirectoryTrackRow(
 
 /** 详情页操作按钮：无胶囊底色，图标加文字用主色调。状态只靠图标实心/空心区分。文案固定不随状态变，免得操作行折行。 */
 @Composable
-internal fun ActionPill(icon: @androidx.annotation.DrawableRes Int, text: String, active: Boolean, onClick: () -> Unit) {
+internal fun ActionPill(icon: Int, text: String, active: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(TabTokens.height)
             .clip(RoundedCornerShape(8.dp))

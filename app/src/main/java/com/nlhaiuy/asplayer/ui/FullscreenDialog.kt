@@ -39,7 +39,7 @@ internal fun FullscreenDialog(
     onClose: () -> Unit,
     title: String? = null,
     titleStyle: TextStyle? = null,
-    closeIcon: @androidx.annotation.DrawableRes Int = R.drawable.ic_close_rounded_fill1,
+    closeIcon: Int = R.drawable.ic_close_rounded_fill1,
     closeDescription: String = "关闭",
     darkCloseButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit,

@@ -442,7 +442,7 @@ private fun Header(
 
 /** PlayerBarButton：44 触摸目标、22 图标、无底色，按压形变 pill→8dp。 */
 @Composable
-private fun BarButton(icon: @androidx.annotation.DrawableRes Int, label: String, color: Color, iconSize: Dp = BarIconSize, onClick: () -> Unit) {
+private fun BarButton(icon: Int, label: String, color: Color, iconSize: Dp = BarIconSize, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
         shapes = IconButtonDefaults.shapes(
@@ -1142,7 +1142,7 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
 
 /** ButtonGroup 内的无底色图标钮（playerButton）：按压 pill→8dp、变宽。 */
 private fun ButtonGroupScope.groupButton(
-    icon: @androidx.annotation.DrawableRes Int,
+    icon: Int,
     label: String,
     size: Dp,
     iconSize: Dp,

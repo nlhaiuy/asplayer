@@ -132,7 +132,7 @@ import androidx.compose.ui.unit.dp
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: @androidx.annotation.DrawableRes Int? = null) {
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null) {
     // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
@@ -167,7 +167,7 @@ internal class AppMenuScope {
     internal class Entry(
         val text: String,
         val onClick: () -> Unit,
-        val icon: @androidx.annotation.DrawableRes Int?,
+        val icon: Int?,
         val checked: Boolean?,
         val enabled: Boolean,
     )
@@ -178,7 +178,7 @@ internal class AppMenuScope {
     fun AppMenuItem(
         text: String,
         onClick: () -> Unit,
-        icon: @androidx.annotation.DrawableRes Int? = null,
+        icon: Int? = null,
         checked: Boolean? = null,
         enabled: Boolean = true,
     ) {

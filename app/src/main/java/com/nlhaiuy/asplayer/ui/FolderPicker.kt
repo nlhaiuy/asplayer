@@ -420,7 +420,7 @@ private fun AppFilePicker(
     systemMime: String,
     emptyHint: String,
     countNoun: String,
-    fileIcon: @androidx.annotation.DrawableRes Int,
+    fileIcon: Int,
     isFile: (String) -> Boolean,
     onPick: (File) -> Unit,
     onPickUri: (android.net.Uri) -> Unit,
@@ -500,7 +500,7 @@ private fun AppFileList(
     listing: FileListing,
     emptyHint: String,
     countNoun: String,
-    fileIcon: @androidx.annotation.DrawableRes Int,
+    fileIcon: Int,
     onOpen: (File) -> Unit,
     onPick: (String) -> Unit,
 ) {

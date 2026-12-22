@@ -180,7 +180,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
 /** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
     val label: String,
-    val icon: @androidx.annotation.DrawableRes Int,
+    val icon: Int,
     val shape: androidx.graphics.shapes.RoundedPolygon,
     val onClick: () -> Unit,
 )
