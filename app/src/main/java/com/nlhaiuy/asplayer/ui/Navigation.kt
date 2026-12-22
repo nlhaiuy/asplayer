@@ -158,7 +158,7 @@ data class SiteSearchKey(
     val termLabel: String? = null,
 ) : NavKey
 
-/** 全站搜索结果目的地：四在线站并发搜一个 RJ 号，按站分组；压当前栈，返回弹回原详情。 */
+/** 全站搜索结果目的地：五在线站搜一个 RJ 号，按站分组；压当前栈，返回弹回原详情。 */
 @Serializable
 data class AllSitesSearchKey(val code: String) : NavKey
 

@@ -54,8 +54,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +97,10 @@ import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.ui.platform.LocalUriHandler
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -270,13 +272,9 @@ fun LibraryScreen(
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
                     }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                    AppDropdownMenu(sortMenu, { sortMenu = false }) {
                         SortMode.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                { Text(mode.label) },
-                                { sort = mode; sortMenu = false },
-                                leadingIcon = { SelectedCheck(mode == sort) },
-                            )
+                            AppMenuItem(mode.label, { sort = mode; sortMenu = false }, checked = mode == sort)
                         }
                     }
                 }
@@ -656,32 +654,37 @@ private fun WorkGrid(
                 ),
                 Modifier.animateItem(),
             )
-            DropdownMenu(cardMenu, { cardMenu = false }) {
+            AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 val fav = item.key in localFavorites
-                DropdownMenuItem(
-                    { Text(if (fav) "取消收藏" else "收藏") },
+                AppMenuItem(
+                    if (fav) "取消收藏" else "收藏",
                     { cardMenu = false; library.toggleLocalFavorite(item.key) },
+                    icon = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 )
                 val prog = localProgress[item.key]
-                DropdownMenuItem(
-                    { Text(if (prog == "marked") "取消想听" else "想听") },
+                AppMenuItem(
+                    if (prog == "marked") "取消想听" else "想听",
                     {
                         cardMenu = false
                         library.setLocalProgress(item.key, if (prog == "marked") null else "marked")
                     },
+                    icon = Icons.Rounded.Headphones,
                 )
                 item.code?.let { code ->
-                    DropdownMenuItem(
-                        { Text("全站搜索") },
+                    AppMenuItem(
+                        "全站搜索",
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
+                        icon = Icons.Rounded.Search,
                     )
-                    DropdownMenuItem(
-                        { Text("在 ${PartitionNames.ASMR} 打开") },
+                    AppMenuItem(
+                        "在 ${PartitionNames.ASMR} 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
+                        icon = Icons.Rounded.Public,
                     )
-                    DropdownMenuItem(
-                        { Text("在 DLsite 打开") },
+                    AppMenuItem(
+                        "在 DLsite 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                        icon = Icons.Rounded.Public,
                     )
                 }
             }
@@ -696,8 +699,6 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
     val state = trackStateOf(playing, finished)
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     val work = library.workOf(track.uri)
     val details = listOfNotNull(
         // 跨作品的列表显示声优，作品页内显示格式
@@ -720,18 +721,11 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
             // 作品详情目录行首编号（组内顺序）；跨作品曲目页带封面，不编号
             number = if (showCover) null else index + 1,
             leading = if (showCover) ({ Cover(library.coverOf(track.uri), Modifier.size(56.dp), corner = 12.dp) }) else null,
-            onLongClick = { offset -> menuOffset = offset; menu = true },
+            onLongClick = { menu = true },
         ) { playback.play(list, index) }
-        DropdownMenu(
-            menu, { menu = false },
-            offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
-        ) {
+        AppDropdownMenu(menu, { menu = false }) {
             TrackQueueMenuItems(playback, track) { menu = false }
-            DropdownMenuItem(
-                { Text("歌曲信息") },
-                { info = true; menu = false },
-                leadingIcon = { Icon(Icons.Rounded.Info, null) },
-            )
+            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = Icons.Rounded.Info)
         }
     }
     if (info) TrackInfoSheet(library, track) { info = false }

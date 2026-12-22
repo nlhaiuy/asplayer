@@ -4,6 +4,7 @@ import com.nlhaiuy.asplayer.ui.TrackState
 import com.nlhaiuy.asplayer.ui.groupTitlesStripNumbers
 import com.nlhaiuy.asplayer.ui.leadingTrackNumber
 import com.nlhaiuy.asplayer.ui.stripLeadingTrackNumber
+import com.nlhaiuy.asplayer.ui.trackNumberText
 import com.nlhaiuy.asplayer.ui.trackStateOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,5 +79,24 @@ class TrackRowTest {
         assertFalse(groupTitlesStripNumbers(listOf("導入", "本編", "特典")))
         assertFalse(groupTitlesStripNumbers(listOf("2024年", "2025年")))
         assertFalse(groupTitlesStripNumbers(emptyList()))
+    }
+
+    @Test fun numberTextPadsToTwoDigits() {
+        assertEquals("01", trackNumberText(1))
+        assertEquals("09", trackNumberText(9))
+        assertEquals("10", trackNumberText(10))
+        assertEquals("99", trackNumberText(99))
+        assertEquals("100", trackNumberText(100))
+    }
+
+    @Test fun queueTitlesFromZeroStrip() {
+        // 播放队列截图型：00_..08_ 从 00 开始连续，整组剥前缀
+        val titles = listOf(
+            "00_タイトルコール", "01_プロローグ", "02_本編", "03_耳かき",
+            "04_マッサージ", "05_添い寝", "06_後日談", "07_特典", "08_フリートーク",
+        )
+        assertTrue(groupTitlesStripNumbers(titles))
+        assertEquals("タイトルコール", stripLeadingTrackNumber(titles[0]))
+        assertEquals("プロローグ", stripLeadingTrackNumber(titles[1]))
     }
 }

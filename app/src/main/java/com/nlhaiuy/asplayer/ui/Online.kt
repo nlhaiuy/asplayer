@@ -87,8 +87,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -146,6 +144,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Edit
 import com.nlhaiuy.asplayer.OnlineSearchState
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
@@ -159,7 +159,8 @@ import com.nlhaiuy.asplayer.core.WorkCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val ASMR_SITE = "https://asmr.one/work/"
+/** ASMRONE 作品页地址前缀：列表卡与全站搜索卡的「在 ASMRONE 打开」共用。 */
+internal const val ASMR_SITE = "https://asmr.one/work/"
 
 private val TILES = listOf("discover", "marks", "lists", "history")
 
@@ -600,7 +601,7 @@ internal fun FavoritesSheet(
 private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters) -> Unit, onDismiss: () -> Unit) {
     // 筛选值由调用方按目的地传入：根部是共享状态，搜索下钻是目的地自己那份
     val f = filters
-    Sheet("筛选", onDismiss, titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge)) {
+    Sheet("筛选", onDismiss) {
         FilterGroup(
             "评分",
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
@@ -795,9 +796,9 @@ private fun WorkGrid(
                 ),
                 Modifier.animateItem(),
             )
-            DropdownMenu(cardMenu, { cardMenu = false }) {
-                DropdownMenuItem(
-                    { Text(if (progress == "marked") "取消想听" else "想听") },
+            AppDropdownMenu(cardMenu, { cardMenu = false }) {
+                AppMenuItem(
+                    if (progress == "marked") "取消想听" else "想听",
                     {
                         cardMenu = false
                         if (state.account == null) account = true else {
@@ -807,18 +808,22 @@ private fun WorkGrid(
                             online.setProgress(work, next)
                         }
                     },
+                    icon = Icons.Rounded.Headphones,
                 )
-                DropdownMenuItem(
-                    { Text("全站搜索") },
+                AppMenuItem(
+                    "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
+                    icon = Icons.Rounded.Search,
                 )
-                DropdownMenuItem(
-                    { Text("在 ${PartitionNames.ASMR} 打开") },
+                AppMenuItem(
+                    "在 ${PartitionNames.ASMR} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                    icon = Icons.Rounded.Public,
                 )
-                DropdownMenuItem(
-                    { Text("在 DLsite 打开") },
+                AppMenuItem(
+                    "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                    icon = Icons.Rounded.Public,
                 )
             }
         }
@@ -859,6 +864,11 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     WorkDetailPage(
         topTitle = work.code,
+        partitionKey = "asmr",
+        onOpenPartition = { key ->
+            selectSource(online, navigator, key)
+            navigator.popToPartitionRoot(key)
+        },
         onBack = { navigator.popTop() },
         cover = online.cover(work.id),
         coverKey = onlineCoverKey(work.id),
@@ -881,18 +891,21 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         moreAction = {
             Box {
                 MorePill { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(
-                        { Text("在 ${PartitionNames.ASMR} 打开") },
+                AppDropdownMenu(menu, { menu = false }) {
+                    AppMenuItem(
+                        "在 ${PartitionNames.ASMR} 打开",
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                        icon = Icons.Rounded.Public,
                     )
-                    DropdownMenuItem(
-                        { Text("在 DLsite 打开") },
+                    AppMenuItem(
+                        "在 DLsite 打开",
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                        icon = Icons.Rounded.Public,
                     )
-                    DropdownMenuItem(
-                        { Text("全站搜索") },
+                    AppMenuItem(
+                        "全站搜索",
                         { menu = false; navigator.pushAllSitesSearch(work.code) },
+                        icon = Icons.Rounded.Search,
                     )
                 }
             }
@@ -913,7 +926,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         },
         series = {
             detail?.info?.let { i ->
-                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other, cardOrigins, pageId) } }
+                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other, from -> ifResumed { openSeries(online, navigator, other, from, cardOrigins, pageId) } }
             }
         },
         editions = work.editions.map { (label, id) -> DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } } },
@@ -965,8 +978,6 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             "%.1f MB".format(track.size / 1_048_576.0).takeIf { track.size > 0 },
                         ).joinToString(" · ")
                         var menu by remember(track.uri) { mutableStateOf(false) }
-                        var menuOffset by remember(track.uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                        val density = androidx.compose.ui.platform.LocalDensity.current
                         Box {
                             TrackRow(
                                 title = if (strip) stripLeadingTrackNumber(track.title) else track.title,
@@ -975,21 +986,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 video = group.video,
                                 hasSubtitle = track.subtitleUri != null,
                                 number = index + 1,
-                                onLongClick = { offset -> menuOffset = offset; menu = true },
+                                onLongClick = { menu = true },
                             ) { online.playOnline(work, group, index) }
                             var trackInfo by remember(track.uri) { mutableStateOf(false) }
-                            DropdownMenu(
-                                menu, { menu = false },
-                                offset = with(density) {
-                                    androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp())
-                                },
-                            ) {
+                            AppDropdownMenu(menu, { menu = false }) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
-                                DropdownMenuItem(
-                                    { Text("歌曲信息") },
-                                    { trackInfo = true; menu = false },
-                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                                )
+                                AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = Icons.Rounded.Info)
                             }
                             if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }
@@ -1285,19 +1287,15 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                     if (want) "进度" else PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
                     marks.progress != null,
                 ) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                AppDropdownMenu(menu, { menu = false }) {
                     PROGRESS.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            { menu = false; online.setProgress(work, key) },
-                            leadingIcon = { SelectedCheck(marks.progress == key) },
-                        )
+                        AppMenuItem(label, { menu = false; online.setProgress(work, key) }, checked = marks.progress == key)
                     }
                     if (marks.progress != null) {
-                        DropdownMenuItem(
-                            { Text("清除进度") },
+                        AppMenuItem(
+                            "清除进度",
                             { menu = false; online.setProgress(work, null) },
-                            leadingIcon = { SelectedCheck(false) },
+                            checked = false,
                         )
                     }
                 }
@@ -1360,8 +1358,6 @@ private fun PlaylistList(
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
-    var menuOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
     // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
     val lists = state.playlists?.sortedBy {
@@ -1394,7 +1390,6 @@ private fun PlaylistList(
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .recordPressOffset { menuOffset = it }
                     .combinedClickable(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
                         onLongClick = {
@@ -1428,12 +1423,9 @@ private fun PlaylistList(
                     Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            DropdownMenu(
-                menuFor?.id == list.id, { menuFor = null },
-                offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
-            ) {
-                DropdownMenuItem({ Text("编辑") }, { menuFor = null; edit = list })
-                DropdownMenuItem({ Text("删除") }, { menuFor = null; delete = list })
+            AppDropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
+                AppMenuItem("编辑", { menuFor = null; edit = list }, icon = Icons.Rounded.Edit)
+                AppMenuItem("删除", { menuFor = null; delete = list }, icon = Icons.Rounded.Delete)
             }
             }
         }

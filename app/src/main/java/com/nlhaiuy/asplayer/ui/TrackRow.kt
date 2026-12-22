@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
+/** 序号编号文本：两位补零（01、02…），超过 99 自然三位；目录编号列与播放队列共用。 */
+internal fun trackNumberText(number: Int): String = "%02d".format(number)
+
 /** 曲目此刻的状态：正在播放、已听完、普通。 */
 internal enum class TrackState { Normal, Playing, Finished }
 
@@ -90,7 +93,7 @@ internal fun TrackRow(
     number: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
-    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -110,7 +113,7 @@ internal fun TrackRow(
             Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
                 if (number != null && state == TrackState.Normal) {
                     Text(
-                        "%02d".format(number),
+                        trackNumberText(number),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                     )
@@ -140,20 +143,11 @@ internal fun TrackRow(
 }
 
 /** 长按菜单的共用队列项：本地与 ASMRONE 曲目行同一套。 */
-@Composable
-internal fun TrackQueueMenuItems(
+internal fun AppMenuScope.TrackQueueMenuItems(
     playback: com.nlhaiuy.asplayer.PlaybackViewModel,
     track: com.nlhaiuy.asplayer.core.Track,
     onDone: () -> Unit,
 ) {
-    androidx.compose.material3.DropdownMenuItem(
-        { Text("下一首播放") },
-        { playback.playNext(track); onDone() },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
-    )
-    androidx.compose.material3.DropdownMenuItem(
-        { Text("加入队列") },
-        { playback.addToQueue(track); onDone() },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-    )
+    AppMenuItem("下一首播放", { playback.playNext(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistPlay)
+    AppMenuItem("加入队列", { playback.addToQueue(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
 }

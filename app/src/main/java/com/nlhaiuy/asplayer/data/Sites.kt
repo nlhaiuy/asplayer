@@ -5,6 +5,7 @@ import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Asmr18Parser
 import com.nlhaiuy.asplayer.core.Japanese
+import com.nlhaiuy.asplayer.core.JapaneseParser
 import com.nlhaiuy.asplayer.core.JpPost
 import com.nlhaiuy.asplayer.core.JpQuery
 import com.nlhaiuy.asplayer.core.JpSort
@@ -43,6 +44,15 @@ interface Site {
         list(query, tab, page, filter, ageFilter)
     suspend fun detail(post: SitePost): SiteDetail?
 
+    /**
+     * 按 RJ 号精确查找收录（系列跳转/全站搜索用）：返回精确匹配的条目，空列表是确定没有；
+     * 返回 null 是页面结构异常/空页没查准，不能当作没有。默认走站内搜索过滤，
+     * 抓网页的站覆写以区分正常搜索页与反爬/改版空页。
+     */
+    suspend fun lookup(code: String): List<SitePost>? =
+        list(SiteQuery.Search(code), tabs.first(), 1).items
+            .filter { it.code.equals(code, ignoreCase = true) }
+
     /** 搜索框候选目录（标签/声优/社团带计数）；没有目录接口的站点为空，界面不显示候选。 */
     suspend fun catalog(): List<CatalogItem> = emptyList()
 }
@@ -79,6 +89,15 @@ class JapaneseSite(private val client: JapaneseClient) : Site {
         val sort = JpSort.entries.firstOrNull { it.name == tab.key } ?: JpSort.Newest
         val result = client.page(q, page, sort)
         return SitePage(result.items.map(::post), result.hasNext)
+    }
+
+    override suspend fun lookup(code: String): List<SitePost>? {
+        // 搜索页 404/结构异常按没查准：正常搜索页（有结果或无结果）带 WordPress 搜索标记，
+        // Cloudflare 验证页与空页没有，不能误判确定没有
+        val html = client.html(JapaneseParser.listUrl(JpQuery.Search(code))) ?: return null
+        val items = JapaneseParser.parseList(html, 1).items.map(::post)
+        if (items.isEmpty() && !JapaneseParser.looksLikeSearchPage(html)) return null
+        return items.filter { it.code.equals(code, ignoreCase = true) }
     }
 
     override suspend fun detail(post: SitePost): SiteDetail? {
@@ -123,6 +142,15 @@ class Asmr18Site(private val client: JapaneseClient) : Site {
         return if (paged) result else result.copy(hasNext = false)
     }
 
+    override suspend fun lookup(code: String): List<SitePost>? {
+        // 搜索页 404/结构异常按没查准：正常无结果页有「見つかりませんでした」，
+        // 反爬/改版空页没有，不能误判确定没有
+        val html = client.html(Asmr18Parser.searchUrl(code)) ?: return null
+        val items = Asmr18Parser.parseList(html).items
+        if (items.isEmpty() && !Asmr18Parser.looksLikeSearchPage(html)) return null
+        return items.filter { it.code.equals(code, ignoreCase = true) }
+    }
+
     override suspend fun detail(post: SitePost): SiteDetail? =
         client.html(post.url)?.let { Asmr18Parser.parseDetail(it, post.url) }
 }
@@ -145,6 +173,11 @@ class JasmrSite(private val client: JasmrClient) : Site {
         }
         return client.search(text, tab.key, page)
     }
+
+    override suspend fun lookup(code: String): List<SitePost>? =
+        // JSON API 返回 404/解析不出按没查准，不当确定没有
+        client.searchPage(code, tabs.first().key, 1)?.items
+            ?.filter { it.code.equals(code, ignoreCase = true) }
 
     override suspend fun detail(post: SitePost): SiteDetail? {
         val code = post.code ?: post.key.removePrefix("jasmr:")

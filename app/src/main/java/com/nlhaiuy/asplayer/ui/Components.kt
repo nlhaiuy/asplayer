@@ -57,8 +57,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
@@ -121,7 +119,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
@@ -133,6 +130,7 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
+import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -171,20 +169,92 @@ fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compos
 }
 
 /**
- * 选中勾，全应用统一：Rounded.Check、24dp、primary，行首固定占位。
- * 未选中时留同宽空位，文字左缘对齐、菜单宽度不随选中项跳。
- * 已听的 CheckCircle 是状态标记，单独算，不用这个。
+ * 全应用菜单统一入口（自写薄封装，名字是自起的）：容器与菜单项全是最新 M3 官方组件——
+ * [DropdownMenuPopup]（官方定位/展开动画/点外与返回关闭）+ [DropdownMenuGroup]（分组容器）+
+ * 动作项新版 [DropdownMenuItem]（带 shape 的重载）/ 单选项 [SelectableDropdownMenuItem]。
+ * 封装只做两件官方没有的事：先收集条目再渲染，好给每项算官方
+ * [MenuDefaults.itemShape] 的 index/count（条目多为条件项，调用方手数易错）；
+ * 长菜单限高滚动（官方 Popup/Group 不带滚动，经典 DropdownMenu 有，保留不回退）。
+ * 锚定按官方默认：锚到菜单所在的触发元素（按钮/行/卡片），Below 定位、空间不足官方自动翻转，
+ * 不再锚定手指按压位置。
+ * 单选选中态与分区菜单一致：选中药丸 primaryContainer 主色调，不再叠裸勾（SelectedCheck 已删）；
+ * 动作项行首图标位恒定官方 LeadingIconSize，无图标留空位保文字左缘对齐。
+ * 条目内容/文案/图标/功能由调用方原样传入，封装不改。
  */
+internal class AppMenuScope {
+    internal class Entry(
+        val text: String,
+        val onClick: () -> Unit,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector?,
+        val checked: Boolean?,
+        val enabled: Boolean,
+    )
+
+    internal val entries = mutableListOf<Entry>()
+
+    /** 登记一条菜单项：动作项传 [icon]；单选项传 [checked]（选中药丸表达选中，不带图标）。 */
+    fun AppMenuItem(
+        text: String,
+        onClick: () -> Unit,
+        icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+        checked: Boolean? = null,
+        enabled: Boolean = true,
+    ) {
+        entries += Entry(text, onClick, icon, checked, enabled)
+    }
+}
+
 @Composable
-internal fun SelectedCheck(selected: Boolean) {
-    if (selected) {
-        Icon(
-            Icons.Rounded.Check, "已选",
-            Modifier.size(24.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-    } else {
-        Spacer(Modifier.size(24.dp))
+internal fun AppDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: AppMenuScope.() -> Unit,
+) {
+    DropdownMenuPopup(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
+    ) {
+        val entries = AppMenuScope().apply(content).entries
+        // 长菜单限高滚动：上限取屏高八成（自定值，只为不溢出屏幕；短菜单不受影响）
+        val maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.8f).dp
+        DropdownMenuGroup(
+            shapes = MenuDefaults.groupShape(0, 1),
+            modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()),
+        ) {
+            entries.forEachIndexed { index, entry ->
+                val shapes = MenuDefaults.itemShape(index, entries.size)
+                if (entry.checked != null) {
+                    SelectableDropdownMenuItem(
+                        selected = entry.checked,
+                        onClick = entry.onClick,
+                        text = { Text(entry.text) },
+                        shapes = shapes,
+                        enabled = entry.enabled,
+                        // 与分区菜单同一套：选中底色主色调（官方默认 tertiaryContainer 不用）
+                        colors = MenuDefaults.selectableItemColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                } else {
+                    DropdownMenuItem(
+                        onClick = entry.onClick,
+                        text = { Text(entry.text) },
+                        shape = shapes.shape,
+                        enabled = entry.enabled,
+                        leadingIcon = {
+                            if (entry.icon != null) {
+                                Icon(entry.icon, null, Modifier.size(MenuDefaults.LeadingIconSize))
+                            } else {
+                                Spacer(Modifier.size(MenuDefaults.LeadingIconSize))
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -563,10 +633,12 @@ internal fun openSeries(
     online: com.nlhaiuy.asplayer.OnlineViewModel,
     navigator: Navigator,
     code: String,
+    fromCode: String,
     origins: MutableMap<String, String>? = null,
     pageId: String? = null,
+    retry: Boolean = false,
 ) {
-    online.openSeriesWork(code) { hit ->
+    online.openSeriesWork(code, fromCode, retry) { hit ->
         // 预查未命中就点按时，系列卡点按处还不知道落点 key、没记 origin；
         // 查找回来、入栈前在这里补记，目标详情才与系列卡同 origin 配对。
         if (origins != null && pageId != null) {
@@ -606,7 +678,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(large = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
             Crossfade(
                 targetState = menu,
@@ -650,7 +722,7 @@ private fun ColumnScope.SourceMenuItems(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.bodyLarge
+    val labelStyle = pageTitleStyle()
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
     val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
         if (!menuWidth.isSpecified) return@remember defaults
@@ -747,7 +819,7 @@ internal fun Header(
                             Text(
                                 title,
                                 Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
-                                style = titleStyle ?: MaterialTheme.typography.headlineSmall,
+                                style = titleStyle ?: pageTitleStyle(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1085,13 +1157,9 @@ internal fun <T> PickRow(
     SettingRow(label, padding = padding, onClick = { open = true }) {
         Box {
             Text(text(selected), color = MaterialTheme.colorScheme.primary)
-            DropdownMenu(open, { open = false }) {
+            AppDropdownMenu(open, { open = false }) {
                 options.forEach { option ->
-                    DropdownMenuItem(
-                        { Text(text(option)) },
-                        { onSelect(option); open = false },
-                        leadingIcon = { SelectedCheck(option == selected) },
-                    )
+                    AppMenuItem(text(option), { onSelect(option); open = false }, checked = option == selected)
                 }
             }
         }
@@ -1283,7 +1351,10 @@ internal fun sheetBackTransformOriginY(offsetPx: Float, heightPx: Float): Float 
 /**
  * 底部弹窗共用壳（全应用所有 ModalBottomSheet 都走这里）：形状、底色、
  * 内边距、标题样式、拖拽/点外/返回关闭行为统一。
- * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满）。
+ * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满剩余）。
+ * [maxHeightFraction] 非空时内容列最高占屏高该比例（播放队列 0.5），内容短时
+ * 按实际高；表单高度跟内容走，配合 skipPartiallyExpanded 打开即到内容高、
+ * 无半展开停靠点，上滑拉不过限高。默认空，其他表单行为不变。
  */
 @Composable
 internal fun Sheet(
@@ -1295,9 +1366,13 @@ internal fun Sheet(
     // 官方默认半展开：打开先半展开、上滑全展开；下滑/点遮罩关闭。
     // 返回直接关闭整个表单（见下方返回处理器），不走 M3 全展开先缩回半展开的默认行为。
     skipPartiallyExpanded: Boolean = false,
+    maxHeightFraction: Float? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    val maxContentHeight = maxHeightFraction?.let {
+        (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * it).dp
+    }
     val scope = rememberCoroutineScope()
     // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
     // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
@@ -1364,6 +1439,10 @@ internal fun Sheet(
         )
         Column(
             Modifier.fillMaxWidth()
+                .then(
+                    if (maxContentHeight != null) Modifier.heightIn(max = maxContentHeight)
+                    else Modifier,
+                )
                 // 内容纵向反缩放（同 M3 contentPredictiveBackScaling）：
                 // 容器纵向缩得比横向少时，内容按 scaleX/scaleY 补齐，
                 // 原点顶部中心，文字不变形。
@@ -1378,10 +1457,11 @@ internal fun Sheet(
                     }
                 }
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
+                // 左右边距 16：M3 紧凑窗口边距，与全应用列表页 contentPadding 一致
+                .padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = titleStyle ?: MaterialTheme.typography.titleLarge)
+                Text(title, Modifier.weight(1f), style = titleStyle ?: pageTitleStyle())
                 headerActions()
             }
             Spacer(Modifier.height(8.dp))
@@ -1852,14 +1932,3 @@ internal fun ErrorRetry(message: String, onRetry: () -> Unit, modifier: Modifier
         RetryButton(onRetry)
     }
 }
-
-/** 只记录按下位置、不消费事件：配合 combinedClickable 保留波纹/触感，长按菜单锚定按压点。 */
-internal fun Modifier.recordPressOffset(onDown: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier =
-    pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                event.changes.firstOrNull { it.changedToDown() }?.let { onDown(it.position) }
-            }
-        }
-    }

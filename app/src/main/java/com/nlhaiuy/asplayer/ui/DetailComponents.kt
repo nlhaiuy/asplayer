@@ -22,10 +22,12 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -104,9 +106,21 @@ internal fun Pill(
                     }
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("复制") }, { menu = false; copy(text) })
-                actions.forEach { (label, action) -> DropdownMenuItem({ Text(label) }, { menu = false; action() }) }
+            AppDropdownMenu(menu, { menu = false }) {
+                AppMenuItem("复制", { menu = false; copy(text) }, icon = Icons.Rounded.ContentCopy)
+                // 芯片动作只有收藏/取消收藏/屏蔽三类，按文案配图标与全应用菜单统一
+                actions.forEach { (label, action) ->
+                    AppMenuItem(
+                        label,
+                        { menu = false; action() },
+                        icon = when {
+                            label.startsWith("屏蔽") -> Icons.Rounded.Block
+                            label.startsWith("取消收藏") -> Icons.Rounded.Favorite
+                            label.contains("收藏") -> Icons.Rounded.FavoriteBorder
+                            else -> null
+                        },
+                    )
+                }
             }
         }
     }
@@ -252,15 +266,13 @@ internal fun DirectoryTrackRow(
     minHeight: Dp = 60.dp,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit = {},
-    onLongClick: ((androidx.compose.ui.geometry.Offset) -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    var pressOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(containerColor)
-            .recordPressOffset { pressOffset = it }
-            .combinedClickable(onClick = onClick, onLongClick = { onLongClick?.invoke(pressOffset) })
+            .combinedClickable(onClick = onClick, onLongClick = { onLongClick?.invoke() })
             .heightIn(min = minHeight).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

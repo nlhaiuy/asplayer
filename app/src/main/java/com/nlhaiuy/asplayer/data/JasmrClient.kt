@@ -30,7 +30,11 @@ class JasmrClient(private val http: Http) {
         const val PAGE_SIZE = 24
     }
 
-    suspend fun search(text: String, sort: String, page: Int): SitePage {
+    suspend fun search(text: String, sort: String, page: Int): SitePage =
+        searchPage(text, sort, page) ?: SitePage(emptyList(), false)
+
+    /** 同 [search]，但接口 404/返回解析不出时返回 null（系列查找判没查准，不当确定没有）。 */
+    suspend fun searchPage(text: String, sort: String, page: Int): SitePage? {
         val url = "$BASE/api/v1/search".toHttpUrl().newBuilder()
             .addQueryParameter("search", text)
             .addQueryParameter("page", page.toString())
@@ -46,7 +50,7 @@ class JasmrClient(private val http: Http) {
             .addQueryParameter("r15", "true")
             .addQueryParameter("all", "true")
             .build()
-        val root = getJson(url.toString()) ?: return SitePage(emptyList(), false)
+        val root = getJson(url.toString()) ?: return null
         val results = root.arr("results")
         val total = root["totalCount"]?.jsonPrimitive?.intOrNull ?: 0
         return SitePage(results.mapNotNull { (it as? JsonObject)?.let(::post) }, page * PAGE_SIZE < total)
