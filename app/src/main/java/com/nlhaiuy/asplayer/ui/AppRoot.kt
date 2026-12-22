@@ -584,6 +584,7 @@ private fun MiniPlayer(
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
+    val livePositionMs by rememberPlaybackPosition(state)
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var playerWidth by remember { mutableIntStateOf(0) }
@@ -727,7 +728,7 @@ private fun MiniPlayer(
                     CircularWavyProgressIndicator(
                         progress = {
                             if (state.durationMs > 0) {
-                                (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                                (livePositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
                             } else 0f
                         },
                         modifier = Modifier.fillMaxSize(),

@@ -178,7 +178,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         updateButtons()
-        scope.launch { PlaybackBus.floating.collect { updateButtons() } }
+        scope.launch { PlaybackBus.floating.collect { updateButtons(); lyrics?.refresh() } }
         // 本地收藏在应用内被切换时，通知图标跟着刷新
         scope.launch { container.library.localFavorites.collect { updateButtons() } }
         // 站点收藏与详情页读同一份内存收藏架：直接订阅架本身，
@@ -576,8 +576,6 @@ class PlaybackService : MediaSessionService() {
             val start = loop.startMs
             val end = loop.endMs
             if (start != null && end != null && player.currentPosition >= end) player.seekTo(start)
-
-            lyrics?.refresh()
 
             if (++ticks % 25 == 0 && player.isPlaying) savePosition()
             delay(200)

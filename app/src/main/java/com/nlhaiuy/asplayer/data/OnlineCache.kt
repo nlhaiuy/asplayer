@@ -189,15 +189,6 @@ interface OnlineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putKey(row: PageKeyRow)
 
-    /** 只删进度，不删内容：下次打开会重新请求第一页，旧内容在新数据回来之前继续显示。 */
-    @Query("DELETE FROM page_key WHERE instr(queryKey, :prefix) = 1")
-    suspend fun expire(prefix: String)
-
-    @Query("DELETE FROM page_key")
-    suspend fun expireAll()
-
-    @Query("DELETE FROM work WHERE instr(queryKey, :prefix) = 1")
-    suspend fun clearPrefix(prefix: String)
 }
 
 
@@ -396,13 +387,17 @@ fun WorkRow.decode(): OnlineWork? =
 
 /**
  * 网络到数据库的搬运：第一页（刷新）替换旧内容，后续页追加；有缓存时不自动刷新。
- * [keep] 过滤掉要屏蔽的作品，但翻页进度按取回的原始条数算。
+ * 作品全量进缓存（含被黑白名单挡住的）：过滤是本地查询条件，规则变化时
+ * 界面原地重新过滤，不重取网络。[visible] 只用来判断可见条数够不够一页、
+ * 要不要接着取下一页，以及第一页给快捷卡片选封面。
+ * 刷新语义对齐官方 PullToRefresh：旧内容保留到新第一页取回，
+ * 在同一事务里原子替换，失败保留旧内容。
  */
 @OptIn(ExperimentalPagingApi::class)
 class OnlineMediator(
     private val db: OnlineDb,
     private val key: String,
-    private val keep: (OnlineWork) -> Boolean,
+    private val visible: (OnlineWork) -> Boolean,
     private val onFirstPage: (List<OnlineWork>) -> Unit,
     private val fetch: suspend (page: Int) -> OnlinePage,
 ) : RemoteMediator<Int, WorkRow>() {
@@ -413,7 +408,7 @@ class OnlineMediator(
 
     override suspend fun initialize(): InitializeAction {
         // 有缓存就不自动刷新：点进作品再返回时整表替换会让作品换列。
-        // 刷新只由下拉刷新、黑白名单变更、换站点触发（那些路径会删掉 page_key）。
+        // 刷新只由下拉刷新触发（LazyPagingItems.refresh）。
         // 但进度在、内容空（刷新中途失败/旧数据残留）时必须重取，否则列表永远是空的。
         val cached = db.dao().pageKey(key) != null && db.dao().countWorks(key) > 0
         DebugLog.log("online") { "列表初始化 key=$key 有缓存=$cached" }
@@ -446,6 +441,7 @@ class OnlineMediator(
             var total = 0
             var end = false
             val kept = ArrayList<OnlineWork>()
+            var visibleCount = 0
             // 一页被屏蔽/与已缓存重复太多时接着取下一页：排序动态变化（热门/销量/评分）
             // 会让相邻页重叠，重复行插入时被忽略，只补一页会让列表越滑越短、看起来作品消失。
             var tries = 0
@@ -454,11 +450,13 @@ class OnlineMediator(
                 total = result.total
                 fetched += result.works.size
                 fetchedNow += result.works.size
-                kept += result.works.filter(keep).distinctBy { it.id }
+                val pageWorks = result.works.distinctBy { it.id }
+                kept += pageWorks
+                visibleCount += pageWorks.count(visible)
                 end = result.works.isEmpty() || fetched >= total
                 page++
                 tries++
-            } while (kept.size < 20 && !end && tries < 5)
+            } while (visibleCount < 20 && !end && tries < 5)
             var inserted = 0
             db.useWriterConnection { it.immediateTransaction {
                 if (first) dao.clearWorks(key)
@@ -472,7 +470,7 @@ class OnlineMediator(
                 "列表${if (first) "刷新" else "追加"} key=$key 本次取回=$fetchedNow 保留=${kept.size} " +
                     "实际插入=$inserted 重复忽略=${kept.size - inserted} 累计取回=$fetched 总数=$total 到底=$end"
             }
-            if (first) onFirstPage(kept)
+            if (first) onFirstPage(kept.filter(visible))
             MediatorResult.Success(endOfPaginationReached = end)
         } catch (e: CancellationException) {
             throw e

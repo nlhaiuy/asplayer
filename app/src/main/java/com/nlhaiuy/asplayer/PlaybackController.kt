@@ -11,7 +11,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nlhaiuy.asplayer.core.AudioHeader
@@ -34,8 +33,6 @@ import com.nlhaiuy.asplayer.playback.SleepMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,8 +107,11 @@ class PlaybackController(
             controller = c
             _uiState.update { it.copy(player = c, hasVideo = c.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
             c.addListener(object : Player.Listener {
-                override fun onTracksChanged(tracks: Tracks) {
-                    _uiState.update { it.copy(hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
+                // 播放器事件驱动状态刷新（播放/暂停/拖动/倍速/切歌/缓冲都经 onEvents），
+                // 位置只记锚点，界面按帧时钟推算，不再定时轮询采样
+                override fun onEvents(player: Player, events: Player.Events) {
+                    _uiState.update { it.copy(hasVideo = player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) }
+                    refresh()
                 }
             })
             c.addListener(object : Player.Listener {
@@ -128,15 +128,9 @@ class PlaybackController(
                 override fun onTimelineChanged(timeline: Timeline, reason: Int) = readQueue(c)
             })
             readQueue(c)
+            refresh()
             onControllerReady()
         }, ContextCompat.getMainExecutor(app))
-
-        scope.launch {
-            while (isActive) {
-                refresh()
-                delay(200)
-            }
-        }
     }
 
     fun release() {
@@ -155,6 +149,8 @@ class PlaybackController(
             track = track,
             playing = c.playWhenReady && c.playbackState != Player.STATE_ENDED,
             positionMs = c.currentPosition.coerceAtLeast(0),
+            anchorElapsedMs = SystemClock.elapsedRealtime(),
+            anchorPlaying = c.isPlaying,
             durationMs = c.duration.coerceAtLeast(0),
             repeatMode = c.repeatMode,
             shuffle = c.shuffleModeEnabled,
@@ -369,7 +365,7 @@ class PlaybackController(
     /** 依次设置 A 点、B 点、清除。 */
     fun cycleAbLoop() {
         val loop = PlaybackBus.abLoop.value
-        val now = state.positionMs
+        val now = controller?.currentPosition?.coerceAtLeast(0) ?: state.positionMs
         val start = loop.startMs
         PlaybackBus.abLoop.value = when {
             start == null -> AbLoop(startMs = now)

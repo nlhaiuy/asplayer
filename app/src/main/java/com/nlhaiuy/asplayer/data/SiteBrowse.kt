@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import com.nlhaiuy.asplayer.core.AppJson
 import kotlinx.serialization.decodeFromString
 import com.nlhaiuy.asplayer.core.SiteDetail
@@ -401,13 +402,6 @@ class SiteBrowse(
         rootList.show(query, tab)
     }
 
-    /** 黑白名单改了：把根列表与各搜索列表里新被挡掉的作品去掉（收藏、历史不动）。 */
-    fun refilter() {
-        // 只过滤各页签的网络列表，收藏/历史本地列表不动
-        rootList.refilter()
-        searchLists.values.forEach { it.refilter() }
-    }
-
     fun more() = rootList.more()
 
     fun open(p: SitePost) {
@@ -557,8 +551,11 @@ class SiteListState(
     /** 本地列表内容更新（收藏/历史 Flow 镜像变化时）。 */
     fun updateLocal(list: List<SitePost>) {
         if (!localMode) return
-        localPage.items.clear()
-        localPage.items += list
+        // 原子替换：不先清空再填充，避免中间帧整表空白/位置跳
+        Snapshot.withMutableSnapshot {
+            localPage.items.clear()
+            localPage.items += list
+        }
         localPage.hasNext = false
         localPage.loading = false
         localPage.error = null
@@ -618,11 +615,6 @@ class SiteListState(
     fun ensure(tab: SiteTab) {
         val page = pageFor(tab)
         if (!page.started) loadMore(page)
-    }
-
-    /** 黑白名单改了：把各页签页里新被挡掉的作品去掉（本地收藏/历史不动）。 */
-    fun refilter() {
-        pages.values.forEach { page -> page.items.removeAll { hide(it) } }
     }
 
     /** 当前页加载下一页（滚到底、重试、验证后重试）。 */
@@ -691,8 +683,12 @@ class SiteListState(
                     result = withContext(Dispatchers.Default) { site.list(query, pageState.tab, number, filter, ageFilter, subtitleOnly) }
                 }
                 if (generation != pageState.generation || query != this@SiteListState.query) return@launch
-                if (replace) pageState.items.clear()
-                pageState.items += fresh
+                // 刷新语义对齐官方 PullToRefresh：旧数据保留到新数据取回，
+                // 原子替换（不先清空），失败保留旧列表，滚动位置不跳
+                Snapshot.withMutableSnapshot {
+                    if (replace) pageState.items.clear()
+                    pageState.items += fresh
+                }
                 pageState.page = number
                 pageState.hasNext = result.hasNext
                 // 落 Room：杀进程重开/切分区先显示这份缓存

@@ -315,8 +315,6 @@ class OnlineRepository(
 
     fun browse(key: String): SiteBrowse? = browses[key]
 
-    fun refilterBrowses() = browses.values.forEach { it.refilter() }
-
     /** 黑白名单只在 ASMRONE 生效，其他分区一律不屏蔽。 */
     private fun isHidden(partition: String, post: SitePost): Boolean =
         SearchSyntax.ruleAppliesTo(partition) && SearchSyntax.blockedById(
@@ -394,32 +392,19 @@ class OnlineRepository(
 
     fun totalFlow(key: String): Flow<Int?> = db.dao().total(key)
 
-    /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
-    suspend fun expire(prefix: String? = null) {
-        withContext(Dispatchers.IO) {
-            if (prefix == null) db.dao().expireAll() else db.dao().expire(prefix)
-        }
-    }
-
-    /** 账号相关的列表（标记、进度、目录）连内容一起清掉：换账号或退出登录时不能留给下一个人看。 */
-    suspend fun clearAccountLists() {
-        withContext(Dispatchers.IO) {
-            listOf("fav", "marks|", "pl|").forEach { db.dao().expire(it); db.dao().clearPrefix(it) }
-        }
-    }
-
     /**
      * 某个缓存键对应的分页数据：Paging 从 Room 读，缓存过期时由 [OnlineMediator] 向站内取。
-     * [keep] 决定哪些作品进缓存（屏蔽规则），[fetch] 按页取数据，[onFirstPage] 收到第一页保留下来的作品。
+     * 作品全量进缓存，黑白名单过滤在界面数据流上做（规则变化原地重新过滤）。
+     * [visible] 只判断可见条数与第一页封面，[fetch] 按页取数据。
      */
     @OptIn(ExperimentalPagingApi::class)
     fun pager(
         key: String,
-        keep: (OnlineWork) -> Boolean,
+        visible: (OnlineWork) -> Boolean,
         onFirstPage: (List<OnlineWork>) -> Unit,
         fetch: suspend (page: Int) -> OnlinePage,
     ): Flow<PagingData<OnlineWork>> {
-        val mediator = OnlineMediator(db = db, key = key, keep = keep, onFirstPage = onFirstPage, fetch = fetch)
+        val mediator = OnlineMediator(db = db, key = key, visible = visible, onFirstPage = onFirstPage, fetch = fetch)
         return Pager(
             // 必须开 placeholders：Room 分页源在追加插入后会失效重载，关掉时 itemCount
             // 只剩当前加载窗口（initialLoadSize 条），索引整体错位，滑着滑着作品就消失/跳位。

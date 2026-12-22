@@ -18,7 +18,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -108,8 +112,17 @@ internal fun AudioInfoSheet(playback: PlaybackViewModel, library: LibraryViewMod
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val header = playbackState.header
     val device = outputDevice(manager)
-    // 读取播放进度，使耳机插拔后面板跟着更新
-    playbackState.playerState.positionMs
+    // 耳机插拔事件驱动面板更新（不靠播放进度轮询）
+    var deviceTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(manager) {
+        val callback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { deviceTick++ }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { deviceTick++ }
+        }
+        manager.registerAudioDeviceCallback(callback, null)
+        onDispose { manager.unregisterAudioDeviceCallback(callback) }
+    }
+    deviceTick
 
     Sheet("音频信息", onDismiss) {
         SelectionContainer {

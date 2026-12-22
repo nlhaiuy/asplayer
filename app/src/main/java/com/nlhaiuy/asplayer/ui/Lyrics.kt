@@ -163,6 +163,31 @@ internal fun lyricSteps(lines: List<LyricLine>): List<LyricStep> = buildList {
 }
 
 /** 当前步下标：最后一条已开始的步，未开始时 0（首行未唱时先落在首行）。 */
+/**
+ * 当前播放位置（帧时钟推算）：锚点来自播放器事件，播放中逐帧按倍速推算，
+ * 暂停/缓冲停在锚点。歌词、进度条、迷你栏共用，不轮询采样。
+ */
+@androidx.compose.runtime.Composable
+internal fun rememberPlaybackPosition(state: com.nlhaiuy.asplayer.PlayerState): androidx.compose.runtime.State<Long> {
+    val position = remember { mutableLongStateOf(state.positionMs) }
+    LaunchedEffect(state.positionMs, state.anchorElapsedMs, state.anchorPlaying, state.speed, state.durationMs) {
+        position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
+            state.positionMs, state.anchorElapsedMs, SystemClock.elapsedRealtime(),
+            state.speed, state.anchorPlaying, state.durationMs,
+        )
+        if (!state.anchorPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameMillis {
+                position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
+                    state.positionMs, state.anchorElapsedMs, SystemClock.elapsedRealtime(),
+                    state.speed, true, state.durationMs,
+                )
+            }
+        }
+    }
+    return position
+}
+
 internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int =
     steps.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
 
@@ -271,17 +296,8 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     val lines = remember(cues) { cuesToLyricLines(cues) }
     val steps = remember(lines) { lyricSteps(lines) }
     val state = playbackState.playerState
-    // 逐帧插值位置，点亮不随 200ms 状态刷新跳步
-    val positionState = remember { mutableLongStateOf(state.positionMs) }
-    LaunchedEffect(state.positionMs, state.playing) {
-        positionState.longValue = state.positionMs
-        if (!state.playing) return@LaunchedEffect
-        val base = state.positionMs
-        val started = SystemClock.elapsedRealtime()
-        while (true) {
-            withFrameMillis { positionState.longValue = base + (SystemClock.elapsedRealtime() - started) }
-        }
-    }
+    // 帧时钟推算位置（事件锚点 + 倍速），点亮不跳步
+    val positionState = rememberPlaybackPosition(state)
     val offset = playbackState.lyricOffset + state.clipStartMs
     val latestOffset = rememberUpdatedState(offset)
     val syncProvider: () -> Long = remember(positionState) {

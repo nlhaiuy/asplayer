@@ -40,7 +40,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,15 +194,20 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     Sheet("定时关闭", onDismiss) {
-        // 读取播放进度使剩余时间随界面刷新
-        playbackState.playerState.positionMs
+        // 帧时钟驱动剩余时间刷新（不靠播放进度轮询）
+        var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+        LaunchedEffect(sleep) {
+            if (sleep is SleepMode.After) while (true) {
+                withFrameMillis { nowMs = SystemClock.elapsedRealtime() }
+            }
+        }
         val current = sleep
         Text(
             when (current) {
                 SleepMode.Off -> "结束前 30 秒淡出"
                 SleepMode.EndOfTrack -> "播完当前曲目后停止"
                 is SleepMode.After ->
-                    "剩余 ${TextRules.time(current.deadlineElapsedMs - SystemClock.elapsedRealtime())}"
+                    "剩余 ${TextRules.time(current.deadlineElapsedMs - nowMs)}"
             },
             style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.primary,

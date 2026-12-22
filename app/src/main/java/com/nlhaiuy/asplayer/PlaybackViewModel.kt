@@ -16,11 +16,16 @@ import com.nlhaiuy.asplayer.playback.SleepMode
 import com.nlhaiuy.asplayer.update.UpdateManager
 import kotlinx.coroutines.flow.StateFlow
 
-/** 正在播放的曲目状态（位置每 200ms 刷新一次）。 */
+/** 正在播放的曲目状态（位置是事件锚点，界面帧时钟推算，不轮询）。 */
 data class PlayerState(
     val track: Track? = null,
     val playing: Boolean = false,
+    /** 锚点位置：播放器事件到达时的位置，界面按帧时钟从锚点推算（见 PlaybackClock）。 */
     val positionMs: Long = 0,
+    /** 锚点对应的单调时钟（elapsedRealtime）。 */
+    val anchorElapsedMs: Long = 0,
+    /** 锚点时是否真在播（缓冲/暂停不推算）。 */
+    val anchorPlaying: Boolean = false,
     val durationMs: Long = 0,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,

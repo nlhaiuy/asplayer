@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import androidx.paging.filter
+import com.nlhaiuy.asplayer.core.AccountScope
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.OnlineFilters
@@ -45,6 +47,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,7 +130,7 @@ data class OnlineUiState(
     val seriesSearching: SeriesSearching? = null,
     /** 系列查找结果弹窗（没查准/没有收录/无网络），绑定来源详情显示。 */
     val seriesDialog: SeriesDialog? = null,
-    /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
+    /** 账号数据空间切换时加一，界面据此换用新空间的分页数据流（旧空间数据保留）。 */
     val pagerEpoch: Int = 0,
     val message: String? = null,
     val onlineHost: String = "",
@@ -145,8 +150,8 @@ data class OnlineUiState(
             "history", "lists" -> null
             "favorites" -> "fav"
             "marks" -> "marks|$onlineProgress"
-            // 黑白名单不进缓存键：规则变化（尤其云端同步在滑动中途到达）不能让列表换键整表重载、
-            // 已显示的作品消失。过滤在取数时按最新规则做，显式改规则时才主动刷新（applyRulesChange）。
+            // 黑白名单不进缓存键：作品全量进缓存，过滤是本地查询条件，
+            // 规则变化时数据流原地重新过滤，不换键、不重取网络。
             else -> "d|$onlineQuery|$onlineOrder|$onlineSubtitleOnly|${onlineFilters.tokens()}"
         }
 }
@@ -254,7 +259,7 @@ class OnlineViewModel(
     private val grids = HashMap<String, LazyGridState>()
 
     fun gridState(key: String?): LazyGridState =
-        grids.getOrPut(key ?: "history") { LazyGridState() }
+        grids.getOrPut(AccountScope.cacheKey(currentScope, key ?: "history")) { LazyGridState() }
 
     /** 已打开过的在线作品缓存：详情目的地按 id 进入时先用缓存撑页面，返回上一部也不重新请求。 */
     private val onlineWorkCache = HashMap<Long, OnlineWork>()
@@ -285,6 +290,57 @@ class OnlineViewModel(
     private var playlistsAt = 0L
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
 
+    /**
+     * 账号数据空间：列表缓存键、标记、播放列表、进度计数按「站点地址 + 账号」分空间。
+     * 登录/退出/换接口地址只切换空间，不删数据；切回原账号原样还在。
+     */
+    private data class AccountSpaceState(
+        val marksByWork: Map<Long, OnlineMarks> = emptyMap(),
+        val playlists: List<OnlinePlaylist>? = null,
+        val playlistCovers: Map<String, Long> = emptyMap(),
+        val progressCounts: Map<String, Int> = emptyMap(),
+        val favoriteId: String? = null,
+        val playlistsAt: Long = 0L,
+        val progressCountsAt: Map<String, Long> = emptyMap(),
+    )
+
+    private var currentScope: String = AccountScope.of(accountRepo.host, accountRepo.current)
+    private val accountSpaces = HashMap<String, AccountSpaceState>()
+
+    /** 切到新账号空间：存下当前空间的账号相关状态，恢复目标空间的（没有则空白）。 */
+    private fun switchAccountScope() {
+        val target = AccountScope.of(accountRepo.host, accountRepo.current)
+        if (target == currentScope) return
+        accountSpaces[currentScope] = AccountSpaceState(
+            marksByWork = state.marksByWork,
+            playlists = state.playlists,
+            playlistCovers = state.playlistCovers,
+            progressCounts = state.progressCounts,
+            favoriteId = favoriteId,
+            playlistsAt = playlistsAt,
+            progressCountsAt = progressCountsAt.toMap(),
+        )
+        currentScope = target
+        val restored = accountSpaces[target] ?: AccountSpaceState()
+        favoriteId = restored.favoriteId
+        playlistsAt = restored.playlistsAt
+        progressCountsAt.clear()
+        progressCountsAt.putAll(restored.progressCountsAt)
+        update {
+            it.copy(
+                marksByWork = restored.marksByWork,
+                playlists = restored.playlists,
+                playlistCovers = restored.playlistCovers,
+                progressCounts = restored.progressCounts,
+                playlistsError = null,
+                playlistsRefreshing = false,
+                pagerEpoch = it.pagerEpoch + 1,
+            )
+        }
+    }
+
+    private fun scopedKey(key: String): String = AccountScope.cacheKey(currentScope, key)
+
     init {
         viewModelScope.launch { settingsRepo.settings.collect { s -> update { it.copy(settings = s) } } }
         viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
@@ -306,9 +362,8 @@ class OnlineViewModel(
                 }
             }
         }
-        // 云端同步来的黑白名单不刷新当前列表：同步可能在滑动中途到达，整表刷新会让
-        // 已显示的作品消失。新规则只影响之后取的页（buildPager 的 keep 实时读设置），
-        // 用户显式改规则时才主动刷新（applyRulesChange）。
+        // 黑白名单（含云端同步到达的）是本地过滤条件：规则流变化时发现/搜索
+        // 数据流原地重新过滤，只动被挡/放行的条目，不重取网络、不整表重载。
         // 启动恢复防御：历史/同步/站点预加载任一异常都不应闪退，界面先起来再说
         runCatching { onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id) }
         runCatching { syncFavorites() }
@@ -411,7 +466,6 @@ class OnlineViewModel(
             }
         }
         favoritesRepo.rulesChanged()
-        applyRulesChange()
         onlineRepo.toast(if (blocked) "已取消屏蔽 $name" else "已屏蔽 $name，可在设置里修改")
     }
 
@@ -450,7 +504,6 @@ class OnlineViewModel(
             )
         }
         favoritesRepo.rulesChanged()
-        applyRulesChange()
         if (dropped > 0) onlineRepo.toast("已剔除 $dropped 条未找到的标签/声优/社团")
     }
 
@@ -458,12 +511,6 @@ class OnlineViewModel(
     val syncStatus get() = favoritesRepo.syncStatus
     fun manualSync() = favoritesRepo.manualSync()
     fun repairSync() = favoritesRepo.repairSync()
-
-    /** 用户显式改了黑白名单（设置页/长按屏蔽）：所有发现页排序的缓存过期，按新规则重取。 */
-    private fun applyRulesChange() {
-        onlineRepo.refilterBrowses()
-        expireOnline("d|")
-    }
 
     // ---- 列表 ----
 
@@ -511,40 +558,15 @@ class OnlineViewModel(
         searchStates.close(id)
     }
 
-    /** 当前列表重新取：旧内容先留着，新的第一页回来再替换。 */
-    fun onlineReload() {
-        state.onlineKey?.let { expireOnline(it) }
-    }
-
-    /** 让某类缓存过期（[prefix] 为空是全部）：下次显示时重新取第一页，内容在新数据回来之前继续显示。 */
-    private fun expireOnline(prefix: String? = null) = expireOnline(listOf(prefix))
-
-    /** 多类缓存一次过期：只重建一轮分页，避免逐类过期让列表连刷几次、位置连跳。 */
-    private fun expireOnline(prefixes: List<String?>) {
-        viewModelScope.launch {
-            prefixes.forEach { onlineRepo.expire(it) }
-            if (prefixes.any { it == null }) pagers.clear()
-            else pagers.keys.removeAll { key -> prefixes.any { key.startsWith(it!!) } }
-            update { it.copy(pagerEpoch = it.pagerEpoch + 1) }
-        }
-    }
-
-    /** 账号相关的列表（标记、进度、目录）连内容一起清掉：换账号或退出登录时不能留给下一个人看。 */
-    private fun forgetAccountLists() {
-        viewModelScope.launch {
-            onlineRepo.clearAccountLists()
-            pagers.keys.removeAll { it == "fav" || it.startsWith("marks|") || it.startsWith("pl|") }
-            update { it.copy(pagerEpoch = it.pagerEpoch + 1) }
-        }
-    }
-
     /**
      * 某个键对应的分页数据：Paging 从 Room 读，缓存过期时向站内取。
      * [source] 是目的地自己的来源（根部小分区或播放列表下钻），不读共享状态，
      * 下层根页面与上层下钻页同时组合时各取各的。
      */
-    fun onlinePager(key: String, source: String, playlistId: String? = null): Flow<PagingData<OnlineWork>> =
-        pagers.getOrPut(key) { buildPager(key, sourceOverride = source, playlistIdOverride = playlistId) }
+    fun onlinePager(key: String, source: String, playlistId: String? = null): Flow<PagingData<OnlineWork>> {
+        val scoped = scopedKey(key)
+        return pagers.getOrPut(scoped) { buildPager(scoped, sourceOverride = source, playlistIdOverride = playlistId) }
+    }
 
     /**
      * 发现/搜索某个排序的缓存键：搜索词、字幕、筛选都是目的地自己的
@@ -564,7 +586,7 @@ class OnlineViewModel(
         subtitleOnly: Boolean = state.onlineSubtitleOnly,
         filters: OnlineFilters = state.onlineFilters,
     ): Flow<PagingData<OnlineWork>> {
-        val key = onlineKeyForOrder(order, query, subtitleOnly, filters)
+        val key = scopedKey(onlineKeyForOrder(order, query, subtitleOnly, filters))
         return pagers.getOrPut(key) {
             buildPager(key, order, queryOverride = query, subtitleOverride = subtitleOnly, filtersOverride = filters)
         }
@@ -572,11 +594,11 @@ class OnlineViewModel(
 
     /** 进度页某个分类的分页数据：HorizontalPager 每页一份，分类用该页的。 */
     fun onlinePagerForProgress(progress: String): Flow<PagingData<OnlineWork>> {
-        val key = "marks|$progress"
+        val key = scopedKey("marks|$progress")
         return pagers.getOrPut(key) { buildPager(key, progressOverride = progress) }
     }
 
-    fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(key)
+    fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(scopedKey(key))
 
     private fun buildPager(
         key: String,
@@ -604,17 +626,19 @@ class OnlineViewModel(
         val filters = filtersOverride ?: current.onlineFilters
         val progress = progressOverride ?: current.onlineProgress
         val playlistId = playlistIdOverride ?: current.onlinePlaylist?.id
-        return onlineRepo.pager(
+        // 黑白名单是本地查询条件：作品全量进缓存，规则流变化时原地重新过滤，
+        // 只动被挡/放行的条目，不重取网络。只过滤 ASMRONE 发现/搜索，
+        // 按标签/社团 id、声优 uuid 精确匹配；自己标记、收藏的作品不隐藏。
+        fun visible(work: OnlineWork, block: String, allow: String): Boolean =
+            source != "discover" || !SearchSyntax.blockedById(
+                SearchSyntax.parse(block),
+                SearchSyntax.parse(allow),
+                work.tagIds.values, work.circleId, work.voiceIds.values,
+            )
+        val pager = onlineRepo.pager(
             key = key,
-            // 屏蔽只作用于发现页的搜索结果，自己标记、收藏的作品不隐藏。
-            // 规则每次取数时实时读最新设置：新页按新规则过滤，已显示的不动。
-            keep = { work ->
-                // 黑白名单只过滤 ASMRONE 发现/搜索，按标签/社团 id、声优 uuid 精确匹配
-                if (source != "discover") true else !SearchSyntax.blockedById(
-                    SearchSyntax.parse(settingsRepo.current.blockWords),
-                    SearchSyntax.parse(settingsRepo.current.allowWords),
-                    work.tagIds.values, work.circleId, work.voiceIds.values,
-                )
+            visible = { work ->
+                visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords)
             },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->
@@ -636,7 +660,13 @@ class OnlineViewModel(
                     else -> onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
                 }.also { accountRepo.rememberHost() }
             },
-        ).cachedIn(viewModelScope)
+        )
+        val filtered = if (source != "discover") pager else pager.combine(
+            settingsRepo.settings
+                .map { it.blockWords to it.allowWords }
+                .distinctUntilChanged(),
+        ) { data, (block, allow) -> data.filter { work -> visible(work, block, allow) } }
+        return filtered.cachedIn(viewModelScope)
     }
 
     /**
@@ -682,10 +712,13 @@ class OnlineViewModel(
                 now - (progressCountsAt[key] ?: 0L) < 300_000
             ) return@forEach
             progressCountsInFlight += key
+            val scopeAtStart = currentScope
             viewModelScope.launch {
                 try {
                     runCatching { withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total } }
                         .onSuccess { total ->
+                            // 期间切了账号空间：结果不写进新空间，切回来再拉
+                            if (currentScope != scopeAtStart) return@onSuccess
                             progressCountsAt[key] = System.currentTimeMillis()
                             update { it.copy(progressCounts = it.progressCounts + (key to total)) }
                         }
@@ -702,9 +735,11 @@ class OnlineViewModel(
         if (playlistsJob?.isActive == true) return
         if (!force && state.playlists != null && System.currentTimeMillis() - playlistsAt < 300_000) return
         update { it.copy(playlistsError = null, playlistsRefreshing = true) }
+        val scopeAtStart = currentScope
         playlistsJob = viewModelScope.launch {
             try {
                 val loaded = withContext(Dispatchers.IO) { onlineRepo.client.playlists() }
+                if (currentScope != scopeAtStart) return@launch
                 playlistsAt = System.currentTimeMillis()
                 update { it.copy(playlists = loaded) }
                 val shown = loaded.filter { !it.system && it.count > 0 }
@@ -1050,9 +1085,11 @@ class OnlineViewModel(
 
     private fun loadMarks(work: OnlineWork) {
         if (work.id in state.marksByWork || !marksInFlight.add(work.id)) return
+        val scopeAtStart = currentScope
         viewModelScope.launch {
             try {
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
+                if (currentScope != scopeAtStart) return@launch
                 putMarks(work.id, marks)
                 // 详情拉到的收藏状态同步给通知控件，不等它自己切歌时再拉
                 PlaybackBus.noteAsmrFavorite(work.id, marks.favorite)
@@ -1074,6 +1111,7 @@ class OnlineViewModel(
         change: (OnlineMarks) -> OnlineMarks,
         request: suspend () -> Unit,
     ) {
+        val scopeAtStart = currentScope
         val before = state.marksByWork[work.id]
         if (before != null) {
             putMarks(work.id, change(before))
@@ -1086,7 +1124,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (before != null) {
+                if (before != null && currentScope == scopeAtStart) {
                     putMarks(work.id, before)
                     PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
                 }
@@ -1174,10 +1212,8 @@ class OnlineViewModel(
     suspend fun login(name: String, password: String): String? {
         val error = accountRepo.login(name, password)
         if (error != null) return error
-        favoriteId = null
-        playlistsAt = 0L
-        update { it.copy(playlists = null) }
-        forgetAccountLists()
+        // 切到该账号的数据空间（旧空间保留，切回来还在）
+        switchAccountScope()
         state.onlineDetails.values.forEach { loadMarks(it.work) }
         syncFavorites()
         return null
@@ -1186,9 +1222,8 @@ class OnlineViewModel(
     fun logout() {
         favoritesRepo.onLogout()
         accountRepo.logout()
-        favoriteId = null
-        update { it.copy(playlists = null, progressCounts = emptyMap(), marksByWork = emptyMap()) }
-        forgetAccountLists()
+        // 切回未登录空间：账号数据留在原空间，不删
+        switchAccountScope()
         if (state.onlineSource != "discover") onlineShow("discover")
     }
 
@@ -1207,7 +1242,8 @@ class OnlineViewModel(
     fun setOnlineHost(address: String): String {
         accountRepo.setHost(address)
         update { it.copy(onlineHost = accountRepo.host) }
-        expireOnline()
+        // 接口地址也是空间的一部分：换地址切空间，旧地址数据保留
+        switchAccountScope()
         return accountRepo.host
     }
 

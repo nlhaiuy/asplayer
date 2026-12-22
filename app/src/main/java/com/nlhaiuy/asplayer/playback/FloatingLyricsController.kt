@@ -1,10 +1,13 @@
 package com.nlhaiuy.asplayer.playback
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.media3.common.Player
 import com.nlhaiuy.asplayer.core.Cue
+import com.nlhaiuy.asplayer.core.PlaybackClock
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.data.LibraryRepository
 import com.nlhaiuy.asplayer.data.Scanner
@@ -50,6 +53,18 @@ class FloatingLyricsController(
     private var cues: List<Cue> = emptyList()
     private var loading: Job? = null
 
+    // 按下一句边界定时唤醒（事件+边界调度，不轮询）：播放器事件经服务 onEvents
+    // 调 refresh，句与句之间靠这里排的下一次唤醒；暂停/拖动/倍速/切歌都会经事件重排。
+    private val handler = Handler(Looper.getMainLooper())
+    private val wake = Runnable { refresh() }
+
+    private fun scheduleNext(positionMs: Long, speed: Float) {
+        handler.removeCallbacks(wake)
+        val delay = PlaybackClock.nextCueDelayMs(cues.map { it.startMs }, positionMs, speed) ?: return
+        // 边界后 30ms 再读位置，避开边界抖动读到上一句
+        handler.postDelayed(wake, delay + 30)
+    }
+
     fun refresh() {
         val config = PlaybackBus.floating.value
         val player = currentPlayer()
@@ -59,6 +74,7 @@ class FloatingLyricsController(
             player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
         if (!config.enabled || !active || item == null || !Settings.canDrawOverlays(context)) {
+            handler.removeCallbacks(wake)
             window.hide()
             return
         }
@@ -68,6 +84,8 @@ class FloatingLyricsController(
             store.lyricOffset(track?.uri ?: item.mediaId)
         val line = Subtitles.floatingLine(cues, position)
         if (line == null) window.hide() else window.show(config, line)
+        if (player.isPlaying) scheduleNext(position, player.playbackParameters.speed)
+        else handler.removeCallbacks(wake)
     }
 
     private fun load(id: String) {
@@ -84,10 +102,13 @@ class FloatingLyricsController(
             cues = withContext(Dispatchers.IO) {
                 scanner.readText(context, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
+            // 字幕刚载入：立刻按当前位置显示并排下一次唤醒，不等下一个播放器事件
+            refresh()
         }
     }
 
     fun release() {
+        handler.removeCallbacks(wake)
         window.hide()
     }
 }

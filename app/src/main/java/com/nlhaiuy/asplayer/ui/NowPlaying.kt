@@ -794,17 +794,8 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val state = playbackState.playerState
     val steps = remember(playbackState.cues) { previewSteps(playbackState.cues) }
     if (steps.isEmpty()) return
-    // 逐帧插值位置，长句横滑不随 200ms 状态刷新跳步
-    var positionMs by remember { mutableLongStateOf(state.positionMs) }
-    LaunchedEffect(state.positionMs, state.playing) {
-        positionMs = state.positionMs
-        if (!state.playing) return@LaunchedEffect
-        val base = state.positionMs
-        val start = SystemClock.elapsedRealtime()
-        while (true) {
-            withFrameMillis { positionMs = base + (SystemClock.elapsedRealtime() - start) }
-        }
-    }
+    // 帧时钟推算位置（事件锚点 + 倍速），长句横滑不跳步
+    val positionMs by rememberPlaybackPosition(state)
     val syncMs = positionMs + state.clipStartMs + playbackState.lyricOffset
     // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
     val syncProvider = { positionMs + state.clipStartMs + playbackState.lyricOffset }
@@ -976,14 +967,15 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
     var dragging by remember { mutableStateOf<Float?>(null) }
     // seek 落定保持（Sona 同机制）：松手后保留目标位置，直到播放位置追上（容差 1500ms）
     var settling by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(settling, state.positionMs) {
+    val livePositionMs by rememberPlaybackPosition(state)
+    LaunchedEffect(settling, livePositionMs) {
         val target = settling
-        if (target != null && abs(state.positionMs - target) <= 1500L) settling = null
+        if (target != null && abs(livePositionMs - target) <= 1500L) settling = null
     }
     val showsTotal = libraryState.settings.showsTotalDuration
     val duration = state.durationMs.coerceAtLeast(1)
     val fraction = dragging ?: settling?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
-        ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+        ?: (livePositionMs.toFloat() / duration).coerceIn(0f, 1f)
     val shown = (fraction * state.durationMs).toLong()
     val content = MaterialTheme.colorScheme.onBackground
     val timeStyle = MaterialTheme.typography.labelMedium.copy(
@@ -1225,8 +1217,13 @@ private fun BottomBar(
         Modifier.fillMaxWidth().padding(horizontal = Keyline, vertical = BarEdgeGap).height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 读取进度使剩余时间随界面刷新
-        playbackState.playerState.positionMs
+        // 帧时钟驱动剩余时间刷新（不靠播放进度轮询）
+        var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+        LaunchedEffect(sleep) {
+            if (sleep is SleepMode.After) while (true) {
+                withFrameMillis { nowMs = SystemClock.elapsedRealtime() }
+            }
+        }
         val current = sleep
         if (current is SleepMode.After) {
             val source = remember { MutableInteractionSource() }
@@ -1253,7 +1250,7 @@ private fun BottomBar(
                     .semantics { contentDescription = "定时关闭" },
             ) {
                 Text(
-                    TextRules.time(current.deadlineElapsedMs - SystemClock.elapsedRealtime()),
+                    TextRules.time(current.deadlineElapsedMs - nowMs),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
