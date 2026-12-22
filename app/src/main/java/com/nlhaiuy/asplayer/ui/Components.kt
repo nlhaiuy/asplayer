@@ -15,7 +15,11 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,10 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.isActive
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,6 +72,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
@@ -126,10 +128,11 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -576,230 +579,113 @@ internal fun openSeries(
     }
 }
 
-private val SourceItemHeight = 48.dp
-private val SourceMenuPadding = 8.dp
-private val SourceMenuGap = 4.dp
-/** 高亮块跟手滑动的时长：比展开快，跟得上手指。 */
-private const val SOURCE_HIGHLIGHT_MS = 150
-
 /**
- * 滑开菜单时手指在 y（窗口坐标）处高亮哪一项，纯函数便于单测。
- * 手指朝哪个方向走（heading = ±1），就按“再往前 leadPx”的位置判断，还没滑到下一项高亮就先吸过去。
- * 列表首尾各留一段与 leadPx 等长的缓冲：手指还在缓冲内就吸在首项或末项，序号夹在范围内，
- * 不因提前量算到列表外而丢掉高亮；滑出缓冲才算取消（返回 null，松手不选）。
- * 上缘缓冲不进标题区域（不早于 titleBottom），免得在标题里轻轻一拖就选中第一项。
- */
-internal fun sourceMenuIndexAt(
-    y: Float,
-    titleBottom: Float,
-    listTop: Float,
-    itemPx: Float,
-    count: Int,
-    leadPx: Float,
-    heading: Float,
-): Int? {
-    val listBottom = listTop + itemPx * count
-    if (y < maxOf(listTop - leadPx, titleBottom) || y > listBottom + leadPx) return null
-    return kotlin.math.floor((y + heading * leadPx - listTop) / itemPx).toInt().coerceIn(0, count - 1)
-}
-
-/**
- * 左上角的标题：点一下弹出菜单；按住往下滑，菜单跟着展开，手指移到哪一项就高亮哪一项（带震动），
- * 松手就切到那一项。整行（到右边的按钮为止）都是触发区域。点开和滑开用的是同一份菜单。
+ * 左上角的标题：点一下弹出分区菜单。菜单完全用 Material 3 官方组件：DropdownMenuPopup（位置、展开动画、
+ * 外部点击与返回关闭）、DropdownMenuGroup（容器与形状）、SelectableDropdownMenuItem（选中样式）。
+ * 整行（到右边的按钮为止）都是触发区域。菜单打开期间整个页面压一层 scrim，
+ * 标题右侧的箭头在展开时变成相对的两个箭头作为展开提示。
  */
 @Composable
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
-    var sliding by remember { mutableStateOf(false) }
-    val open = menu || sliding
-    // 菜单（点开或滑开）存在期间，整个页面压一层 scrim；标题离开组合时一并撤掉
+    // 菜单存在期间，整个页面压一层 scrim；标题离开组合时一并撤掉
     val scrim = LocalMenuScrim.current
-    if (open) DisposableEffect(Unit) {
+    if (menu) DisposableEffect(Unit) {
         scrim.visible = true
         onDispose { scrim.visible = false }
     }
-    // 展开提示：标题底下淡入一块主色浅底，说明菜单是从这里长出来的
-    val openAmount = animateFloatAsState(
-        targetValue = if (open) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
-        label = "titleOpen",
-    )
-    val openTint = MaterialTheme.colorScheme.primary
-    // 锚点是标题区域在窗口里的位置：只在手势事件时读，用普通持有者存，
-    // 不进 snapshot 状态，布局变化不触发重组（官方 onPlaced + 事件时按需取）
-    val anchorHolder = remember { object { var rect = androidx.compose.ui.geometry.Rect.Zero } }
+    // 菜单与标题的选中区域（点击区域）同宽、同左缘：量出这块区域的宽度，用在菜单上
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val itemPx = with(density) { SourceItemHeight.toPx() }
-    val firstPx = with(density) { (SourceMenuGap + SourceMenuPadding).toPx() }
-    // 手指指着哪一项：带磁吸，手指朝哪个方向走，就按“再往前一点”的位置判断，
-    // 还没滑到下一项，高亮就先吸过去（提前量约三分之一项高）
-    var hovered by remember { mutableStateOf<Int?>(null) }
-    var lastY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var heading by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val leadPx = itemPx * 0.35f
-    fun indexAt(y: Float): Int? = sourceMenuIndexAt(
-        y, titleBottom = anchorHolder.rect.bottom, listTop = anchorHolder.rect.bottom + firstPx,
-        itemPx = itemPx, count = SOURCES.size, leadPx = leadPx, heading = heading,
-    )
-    fun track(y: Float) {
-        if (kotlin.math.abs(y - lastY) > 0.5f) heading = if (y > lastY) 1f else -1f
-        lastY = y
-        hovered = indexAt(y)
-    }
-    LaunchedEffect(hovered) { if (hovered != null) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
-    val position = remember(density) {
-        val gap = with(density) { SourceMenuGap.roundToPx() }
-        val inset = with(density) { 12.dp.roundToPx() }
-        object : androidx.compose.ui.window.PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: androidx.compose.ui.unit.IntRect,
-                windowSize: androidx.compose.ui.unit.IntSize,
-                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-                popupContentSize: androidx.compose.ui.unit.IntSize,
-            ) = androidx.compose.ui.unit.IntOffset(anchorBounds.left + inset, anchorBounds.bottom + gap)
-        }
-    }
+    var menuWidth by remember { mutableStateOf(Dp.Unspecified) }
     Box(
         modifier.fillMaxHeight()
-            .onPlaced { anchorHolder.rect = it.boundsInWindow() }
-            // 放在 clickable 外层：往下拖时把事件消费掉，点击就取消，不会一边展开一边又触发点击
-            .pointerInput(Unit) {
-                val slop = viewConfiguration.touchSlop
-                while (kotlinx.coroutines.currentCoroutineContext().isActive) awaitPointerEventScope {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragging = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (dragging) {
-                                change.consume()
-                                hovered?.let {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    selectSource(online, navigator, SOURCES[it].first)
-                                }
-                            }
-                            break
-                        }
-                        if (!dragging && change.position.y - down.position.y > slop) {
-                            dragging = true
-                            sliding = true
-                            heading = 1f
-                            lastY = anchorHolder.rect.top + change.position.y
-                        }
-                        if (dragging) {
-                            change.consume()
-                            track(anchorHolder.rect.top + change.position.y)
-                        }
-                    }
-                    sliding = false
-                    hovered = null
-                }
-            }
-            .semantics { stateDescription = if (open) "已展开" else "已收起" }
+            .onSizeChanged { menuWidth = with(density) { it.width.toDp() } }
+            .semantics { stateDescription = if (menu) "已展开" else "已收起" }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .drawBehind { drawRect(openTint.copy(alpha = 0.12f * openAmount.value)) }
             .clickable(onClickLabel = "切换音声库") { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = unifiedTitleStyle(MaterialTheme.typography.headlineSmall), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.UnfoldMore, "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
+            Crossfade(
+                targetState = menu,
+                animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
+                label = "titleArrows",
+            ) { open ->
+                Icon(
+                    if (open) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                    "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
-        if (menu) {
-            androidx.compose.ui.window.Popup(
-                position,
-                onDismissRequest = { menu = false },
-                properties = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
-            ) { SourceMenuCard(online, hovered = null) { key -> menu = false; selectSource(online, navigator, key) } }
-        }
-        if (sliding) {
-            androidx.compose.ui.window.Popup(
-                position,
-                properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
-            ) { SourceMenuCard(online, hovered = hovered, onPick = null) }
+        val widthModifier = if (menuWidth.isSpecified) Modifier.width(menuWidth) else Modifier
+        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, modifier = widthModifier) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = widthModifier) {
+                SourceMenuItems(online, menuWidth) { key -> menu = false; selectSource(online, navigator, key) }
+            }
         }
     }
 }
 
+/** 菜单项里图标与文字的间距。 */
+private val SourceItemGap = 12.dp
+private val SourceItemIconSize = 24.dp
+
 /**
- * 点开和滑开共用的站点菜单：容器与菜单项用 Material 3 菜单的令牌和组件（MenuDefaults、DropdownMenuItem），
- * 行首是分区图标、行尾是当前站点的勾。展开与高亮滑动都是 tween：缩放用 Emphasized，淡入和高亮用
- * emphasized decelerate，与页面转场同一套曲线，不用弹簧。高亮是一整块，随手指在各项之间滑动，
- * 手指离开菜单时淡出。
+ * 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下 LongPress 确认震动。
+ * 只在菜单展开时才组合。
+ *
+ * 内容整块居中、块内左对齐：块宽 = 图标 + 间距 + 最宽的分区名，所有项用同一个左内边距把这一块推到菜单水平居中，
+ * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。菜单宽度还没量出来时用官方默认内边距。
  */
 @Composable
-private fun SourceMenuCard(online: com.nlhaiuy.asplayer.OnlineViewModel, hovered: Int?, onPick: ((String) -> Unit)?) {
+private fun ColumnScope.SourceMenuItems(
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    menuWidth: Dp,
+    onPick: (String) -> Unit,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val scaleIn by androidx.compose.animation.core.animateFloatAsState(
-        if (shown) 1f else 0f,
-        androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEasing),
-        label = "menuScale",
-    )
-    val fadeIn by androidx.compose.animation.core.animateFloatAsState(
-        if (shown) 1f else 0f,
-        androidx.compose.animation.core.tween(DETAIL_FADE_MS, easing = EmphasizedEnd),
-        label = "menuFade",
-    )
-    // 高亮块的位置记住最后指过的那一项，离开菜单时只淡出、不乱跳
-    var last by remember { androidx.compose.runtime.mutableIntStateOf(hovered ?: SOURCES.indexOfFirst { it.first == state.currentSource }.coerceAtLeast(0)) }
-    if (hovered != null) last = hovered
-    val slideYState = androidx.compose.animation.core.animateDpAsState(
-        SourceItemHeight * last,
-        androidx.compose.animation.core.tween(SOURCE_HIGHLIGHT_MS, easing = EmphasizedEnd),
-        label = "menuHighlightY",
-    )
-    val glow by androidx.compose.animation.core.animateFloatAsState(
-        if (hovered != null) 1f else 0f,
-        androidx.compose.animation.core.tween(120, easing = EmphasizedEnd),
-        label = "menuHighlightAlpha",
-    )
-    Surface(
-        modifier = Modifier.graphicsLayer {
-            val scale = 0.8f + 0.2f * scaleIn
-            scaleX = scale
-            scaleY = scale
-            alpha = fadeIn.coerceIn(0f, 1f)
-            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.12f, 0f)
-        },
-        shape = MenuDefaults.shape,
-        color = MenuDefaults.containerColor,
-        tonalElevation = MenuDefaults.TonalElevation,
-        shadowElevation = MenuDefaults.ShadowElevation,
-    ) {
-        Box(Modifier.width(220.dp).padding(SourceMenuPadding)) {
-            Box(
-                Modifier.fillMaxWidth().height(SourceItemHeight).offset { androidx.compose.ui.unit.IntOffset(0, slideYState.value.roundToPx()) }
-                    .graphicsLayer { alpha = glow }
-                    .background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)),
-            )
-            Column {
-                SOURCES.forEach { (key, label) ->
-                    val selected = key == state.currentSource
-                    DropdownMenuItem(
-                        text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
-                        // 滑开模式的菜单不接触摸（触摸流属于标题），点开模式才响应点击
-                        onClick = { onPick?.invoke(key) },
-                        modifier = Modifier.fillMaxWidth().height(SourceItemHeight)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-                            .semantics { this.selected = selected },
-                        leadingIcon = {
-                            Icon(
-                                painterResource(sourceIcon(key)), null,
-                                Modifier.size(24.dp),
-                                tint = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                            )
-                        },
-                        trailingIcon = if (selected) {
-                            { Icon(Icons.Rounded.Check, "已选", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary) }
-                        } else null,
-                    )
-                }
-            }
-        }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.bodyLarge
+    val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
+    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
+        if (!menuWidth.isSpecified) return@remember defaults
+        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second, labelStyle).size.width }.toDp() }
+        val block = SourceItemIconSize + SourceItemGap + textWidth
+        val group = MenuDefaults.DropdownMenuGroupContentPadding
+        val rowWidth = menuWidth - group.calculateStartPadding(direction) - group.calculateEndPadding(direction)
+        val start = ((rowWidth - block) / 2).coerceAtLeast(defaults.calculateStartPadding(direction))
+        PaddingValues(
+            start = start,
+            top = defaults.calculateTopPadding(),
+            end = defaults.calculateEndPadding(direction),
+            bottom = defaults.calculateBottomPadding(),
+        )
+    }
+    SOURCES.forEachIndexed { index, (key, label) ->
+        val selected = key == state.currentSource
+        SelectableDropdownMenuItem(
+            selected = selected,
+            onClick = {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                onPick(key)
+            },
+            text = { Text(label, style = labelStyle) },
+            shapes = MenuDefaults.itemShape(index, SOURCES.size),
+            // 选中底色用主色调（官方默认是 tertiaryContainer）：容器 primaryContainer、文字与图标 onPrimaryContainer
+            colors = MenuDefaults.selectableItemColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            leadingIcon = { Icon(painterResource(sourceIcon(key)), null, Modifier.size(SourceItemIconSize)) },
+            horizontalArrangement = Arrangement.spacedBy(SourceItemGap),
+            contentPadding = contentPadding,
+        )
     }
 }
 
