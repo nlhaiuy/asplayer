@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.CoverResolutions
 import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.WorkCode
 import com.nlhaiuy.asplayer.core.Track
 import androidx.compose.material3.AlertDialog
@@ -569,7 +570,7 @@ private fun SiteGrid(
                 )
             }
             if (post.url.isNotEmpty()) AppMenuItem(
-                "在浏览器打开",
+                "在 ${PartitionNames.label(browse.site.key)} 打开",
                 { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
                 icon = R.drawable.ic_public_rounded_fill1,
             )
@@ -701,7 +702,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
         onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
-        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在浏览器打开", it) },
+        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在 ${PartitionNames.label(browse.site.key)} 打开", it) },
         meta = DetailMeta(
             rating = detail?.rating ?: post.rating,
             ratingCount = detail?.ratingCount ?: post.ratingCount,
@@ -749,7 +750,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             Box {
                 MorePill { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
-                    AppMenuItem("在浏览器打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill1)
+                    AppMenuItem("在 ${PartitionNames.label(browse.site.key)} 打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill1)
                     code?.let { c ->
                         AppMenuItem(
                             "在 DLsite 打开",

@@ -167,9 +167,10 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     val isBlock = editing ?: return
-    // remember(isBlock) 而非 rememberTextFieldState（saveable）：弹窗重开/黑白名单切换应回到已保存词表，
-    // 不恢复上次未保存的草稿，改变原行为
-    val draft = remember(isBlock) { TextFieldState(if (isBlock) block else allow) }
+    // 官方 saveable 状态：旋转/进程重建恢复草稿；黑白名单切换经 inputs 重置为已保存词表
+    val draft = androidx.compose.runtime.saveable.rememberSaveable(
+        isBlock, saver = TextFieldState.Saver,
+    ) { TextFieldState(if (isBlock) block else allow) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { editing = null },
         title = { Text(if (isBlock) "黑名单" else "白名单") },

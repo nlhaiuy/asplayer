@@ -52,7 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
@@ -369,12 +369,11 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
     val latestPlain = rememberUpdatedState(plain)
     val latestChips = rememberUpdatedState(chips)
     val latestOnChange = rememberUpdatedState(onChange)
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，页面重开会恢复旧搜索文字，改变原行为（原 remember 同理不恢复）
-    val value = remember {
-        TextFieldState(plain, onTextChanged = { text ->
-            if (text.toString() != latestPlain.value) latestOnChange.value(syntax.compose(latestChips.value, text.toString()))
-        })
-    }
+    // 官方 rememberTextFieldState（saveable）：旋转/进程重建恢复搜索文字；
+    // 外部 query 仍是真相源，下方同步 effect 会把恢复值与 plain 对齐
+    val value = rememberTextFieldState(plain, onTextChanged = { text ->
+        if (text.toString() != latestPlain.value) latestOnChange.value(syntax.compose(latestChips.value, text.toString()))
+    })
     // 外部改了内容（比如点联想填入词条）时同步进来，光标放到末尾，方便接着输入；
     // 自己打字时 plain 随 onChange 同步更新、与框内一致，守卫挡住不触发，光标位置不被打扰
     LaunchedEffect(plain) {

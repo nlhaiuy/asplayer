@@ -1334,9 +1334,8 @@ internal fun sheetBackTransformOriginY(offsetPx: Float, heightPx: Float): Float 
  * 底部弹窗共用壳（全应用所有 ModalBottomSheet 都走这里）：形状、底色、
  * 内边距、标题样式、拖拽/点外/返回关闭行为统一。
  * [scrollable] 为假时内容自己滚动（如播放队列的 LazyColumn，用 weight 占满剩余）。
- * [maxHeightFraction] 非空时内容列最高占屏高该比例（播放队列 0.5），内容短时
- * 按实际高；表单高度跟内容走，配合 skipPartiallyExpanded 打开即到内容高、
- * 无半展开停靠点，上滑拉不过限高。默认空，其他表单行为不变。
+ * 所有弹窗统一半窗打开（官方默认 deterministic 半展开锚点，固定半屏），
+ * 可上拖全展开；短内容也先露半窗。
  */
 @Composable
 internal fun Sheet(
@@ -1345,26 +1344,18 @@ internal fun Sheet(
     titleStyle: androidx.compose.ui.text.TextStyle? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
     scrollable: Boolean = true,
-    // 官方默认半展开：打开先半展开、上滑全展开；下滑/点遮罩关闭。
-    // 返回直接关闭整个表单（见下方返回处理器），不走 M3 全展开先缩回半展开的默认行为。
-    skipPartiallyExpanded: Boolean = false,
-    maxHeightFraction: Float? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 新状态 API：skipPartiallyExpanded 改为 enabledValues 不含 PartiallyExpanded，
-    // 其余语义（打开到半展开/全展开、拖拽、遮罩、返回）与旧 rememberModalBottomSheetState 等效；
-    // 前提是 AsplayerApp 已关 deterministic 标志（见 attachBaseContext 注释）。
+    // 官方新状态 API 原样：三锚点全启用，打开停 PartiallyExpanded 半窗
+    // （deterministic 默认开，锚点固定半屏），上拖 Expanded 全展开；
+    // 下滑/点遮罩关闭。返回直接关闭整个表单（见下方返回处理器），
+    // 不走 M3 全展开先缩回半展开的默认行为。
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = if (skipPartiallyExpanded) {
-            setOf(SheetValue.Hidden, SheetValue.Expanded)
-        } else {
-            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
-        },
+        enabledValues = setOf(
+            SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded,
+        ),
     )
-    val maxContentHeight = maxHeightFraction?.let {
-        (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * it).dp
-    }
     val scope = rememberCoroutineScope()
     // 预测返回收缩跟随：照 M3 1.5.0 BottomSheet 内置参数复刻（见下方纯函数）。
     // 返回处理器被我们接管后 M3 内置进度恒为 0，收缩变换改由这里驱动。
@@ -1431,10 +1422,6 @@ internal fun Sheet(
         )
         Column(
             Modifier.fillMaxWidth()
-                .then(
-                    if (maxContentHeight != null) Modifier.heightIn(max = maxContentHeight)
-                    else Modifier,
-                )
                 // 内容纵向反缩放（同 M3 contentPredictiveBackScaling）：
                 // 容器纵向缩得比横向少时，内容按 scaleX/scaleY 补齐，
                 // 原点顶部中心，文字不变形。

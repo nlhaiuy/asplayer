@@ -36,7 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
@@ -279,8 +279,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     }
 
     if (binding) {
-        // 用 remember 而非 rememberTextFieldState：后者 saveable，弹窗重开会恢复上次未确定的编辑文字，改变原行为
-        val input = remember { TextFieldState(entry.code.orEmpty()) }
+        // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复未确定的编辑文字
+        val input = rememberTextFieldState(entry.code.orEmpty())
         val requester = remember { androidx.compose.ui.focus.FocusRequester() }
         fun confirm() { library.bindCode(entry, input.text.toString()); binding = false }
         AlertDialog(

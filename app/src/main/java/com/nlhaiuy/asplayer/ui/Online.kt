@@ -64,6 +64,7 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -611,8 +612,8 @@ private fun <T : Any> FilterGroup(
 ) {
     val extra = selected?.takeIf { s -> options.none { it.first == s } }
     var editing by remember(selected) { mutableStateOf(false) }
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，筛选弹窗重开会恢复上次自定义输入，改变原行为
-    val input = remember(selected) { TextFieldState("") }
+    // 官方 saveable 状态：旋转/进程重建恢复输入；selected 变化经 inputs 重置
+    val input = rememberSaveable(selected, saver = TextFieldState.Saver) { TextFieldState("") }
     val parsed = custom.parse(input.text.toString().trim())
     // 键：0 起是预设项，-2 是当前的自定义值，-1 是“自定义”开关
     val keys = options.mapIndexed { i, o -> i to o.second } +
@@ -977,14 +978,14 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，账号弹窗重开会恢复用户名/密码/旧接口地址，改变原行为（密码尤其不能恢复）
-    val name = remember { TextFieldState("") }
-    val password = remember { TextFieldState("") }
+    // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复用户名与密码
+    val name = rememberTextFieldState()
+    val password = rememberTextFieldState()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var hostError by remember { mutableStateOf<String?>(null) }
     // 改地址即清错误提示：旧 onValueChange 的副作用走 onTextChanged（程序化回显也会触发，此时错误本就已清）
-    val host = remember { TextFieldState(state.onlineHost, onTextChanged = { hostError = null }) }
+    val host = rememberTextFieldState(state.onlineHost, onTextChanged = { hostError = null })
     var showPassword by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1024,8 +1025,6 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
     Sheet(
         if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号",
         onDismiss,
-        // 含输入框：不要半展开。半展开时表单只露出下半屏，键盘一弹，输入框落在键盘后面
-        skipPartiallyExpanded = true,
         headerActions = {
             if (partitionKey != "local") {
                 val webUrl = when (partitionKey) {
@@ -1131,9 +1130,9 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
 internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，账号弹窗重开会恢复用户名/密码，改变原行为（密码尤其不能恢复）
-    val name = remember { TextFieldState("") }
-    val password = remember { TextFieldState("") }
+    // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复用户名与密码
+    val name = rememberTextFieldState()
+    val password = rememberTextFieldState()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
@@ -1161,7 +1160,6 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     Sheet(
         if (state.emoeAccount == null) "登录 ${PartitionNames.EMOE}" else "账号",
         onDismiss,
-        skipPartiallyExpanded = true,
         headerActions = {
             IconButton(
                 { runCatching { uriHandler.openUri("https://asmr.emoe.top") } },
@@ -1289,8 +1287,8 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
 @Composable
 private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，弹窗重开会恢复上次新建名，改变原行为
-    val name = remember { TextFieldState("") }
+    // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复上次新建名
+    val name = rememberTextFieldState()
     val keyboard = LocalSoftwareKeyboardController.current
     fun create() {
         val text = name.text.toString()
@@ -1299,8 +1297,7 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
         online.createPlaylist(text, work)
         name.clearText()
     }
-    // 含输入框：不要半展开（半展开时键盘会盖住输入框）
-    Sheet("加入播放列表", onDismiss, skipPartiallyExpanded = true) {
+    Sheet("加入播放列表", onDismiss) {
         state.onlineDetails[work.id]?.marks?.lists.orEmpty().forEach { (list, exist) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { online.toggleList(work, list) }
@@ -1426,9 +1423,10 @@ private fun PlaylistList(
 
 @Composable
 private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onDismiss: () -> Unit) {
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，弹窗重开会恢复上次未保存的编辑文字，改变原行为
-    val name = remember { TextFieldState(list.name) }
-    val description = remember { TextFieldState(list.description) }
+    // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复未保存的编辑文字，
+    // 恢复值优先于初始的列表名/简介（官方语义）
+    val name = rememberTextFieldState(list.name)
+    val description = rememberTextFieldState(list.description)
     val keyboard = LocalSoftwareKeyboardController.current
     fun save() {
         val text = name.text.toString()
@@ -1437,7 +1435,7 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
         online.editPlaylist(list, text, description.text.toString())
         onDismiss()
     }
-    Sheet("编辑列表", onDismiss, skipPartiallyExpanded = true) {
+    Sheet("编辑列表", onDismiss) {
         OutlinedTextField(
             state = name, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -1465,8 +1463,8 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
 /** 新建播放列表：页签行按钮打开的底部弹窗（共用 Sheet 壳），创建后列表自动刷新。 */
 @Composable
 private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
-    // 用 remember 而非 rememberTextFieldState：后者 saveable，弹窗重开会恢复上次新建名，改变原行为
-    val name = remember { TextFieldState("") }
+    // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复上次新建名
+    val name = rememberTextFieldState()
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     fun create() {
@@ -1476,8 +1474,8 @@ private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) 
         online.createPlaylist(text, null)
         onDismiss()
     }
-    // 只有一个输入框：打开就聚焦弹键盘；且不要半展开（半展开时键盘会盖住输入框）
-    Sheet("新建播放列表", onDismiss, skipPartiallyExpanded = true) {
+    // 只有一个输入框：打开就聚焦弹键盘
+    Sheet("新建播放列表", onDismiss) {
         // 必须放在弹窗内容里：弹窗是独立窗口，内容晚于外层组合，外面请求聚焦时输入框还没挂上
         LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
         OutlinedTextField(
