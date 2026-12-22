@@ -190,10 +190,10 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
     else Box(Modifier.fillMaxSize())
 }
 
-/** 长按芯片的菜单：收藏或取消收藏，以及屏蔽（写进设置里的屏蔽关键词）。 */
+/** 长按芯片的菜单：收藏/取消收藏、屏蔽/取消屏蔽，文案按当前状态区分。 */
 internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
-    "屏蔽这个${OnlineKinds.label(kind)}" to { blockWord(kind, name) },
+    (if (isBlocked(kind, name)) "取消屏蔽" else "屏蔽") to { toggleBlockWord(kind, name) },
 )
 
 private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =

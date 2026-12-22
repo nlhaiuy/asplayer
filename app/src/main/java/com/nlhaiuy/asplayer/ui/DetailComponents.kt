@@ -99,15 +99,15 @@ internal fun Pill(
             }
             AppDropdownMenu(menu, { menu = false }) {
                 AppMenuItem("复制", { menu = false; copy(text) }, icon = R.drawable.ic_content_copy_rounded_fill0)
-                // 芯片动作只有收藏/取消收藏/屏蔽三类，按文案配图标与全应用菜单统一
+                // 芯片动作按文案配图标，全部空心版与复制图标同风格；状态由文案区分（收藏/取消收藏、屏蔽/取消屏蔽）
                 actions.forEach { (label, action) ->
                     AppMenuItem(
                         label,
                         { menu = false; action() },
                         icon = when {
-                            label.startsWith("屏蔽") -> R.drawable.ic_block_rounded_fill1
-                            label.startsWith("取消收藏") -> R.drawable.ic_favorite_rounded_fill1
+                            label.contains("屏蔽") -> R.drawable.ic_block_rounded_fill0
                             label.contains("收藏") -> R.drawable.ic_favorite_rounded_fill0
+                            label.startsWith("DLsite") -> R.drawable.ic_public_rounded_fill0
                             else -> null
                         },
                     )
