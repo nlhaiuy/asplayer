@@ -1,0 +1,45 @@
+name: Build Keygen
+
+# 密钥生成器独立构建：只在 keygen/** 分支触发。
+# 主 workflow（build.yml）只触发 main 与 beta/**，不会误发正式/测试包；
+# 本 workflow 也不碰 main/beta。Release 用 pre-release，
+# 避免 /releases/latest 指向生成器、干扰正式版更新检查。
+on:
+  push:
+    branches: ['keygen/**']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Test and build keygen
+        run: ./gradlew -p keygen testReleaseUnitTest assembleRelease --stacktrace
+      - name: Verify no INTERNET permission
+        run: |
+          apk=keygen/app/build/outputs/apk/release/app-release.apk
+          aapt2=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions "$apk" | tee /tmp/permissions.txt
+          if grep -q "android.permission.INTERNET" /tmp/permissions.txt; then
+            echo "keygen must not request INTERNET permission" >&2
+            exit 1
+          fi
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir dist
+          cp keygen/app/build/outputs/apk/release/app-release.apk dist/asplayer-keygen.apk
+          gh release create "keygen-${{ github.run_number }}" dist/asplayer-keygen.apk \
+            --target "$GITHUB_SHA" \
+            --title "密钥生成器 keygen-${{ github.run_number }}" \
+            --notes "本机生成 asplayer 签名密钥（RSA 4096 · PKCS12 .p12 · 有效期 10000 天）。无网络权限，密钥不离开设备。生成器本身为 CI debug 签名。" \
+            --prerelease
