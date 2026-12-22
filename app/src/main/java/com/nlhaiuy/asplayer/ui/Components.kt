@@ -1365,8 +1365,6 @@ internal fun Sheet(
     // 返回直接关闭整个表单（见下方返回处理器），不走 M3 全展开先缩回半展开的默认行为。
     skipPartiallyExpanded: Boolean = false,
     maxHeightFraction: Float? = null,
-    // 内容左右边距：默认 20；播放队列传 16（M3 紧凑窗口边距，与行底色边对齐）
-    horizontalPadding: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
@@ -1457,7 +1455,8 @@ internal fun Sheet(
                     }
                 }
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = horizontalPadding).navigationBarsPadding().padding(bottom = 16.dp),
+                // 左右边距 16：M3 紧凑窗口边距，与全应用列表页 contentPadding 一致
+                .padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = titleStyle ?: MaterialTheme.typography.titleLarge)

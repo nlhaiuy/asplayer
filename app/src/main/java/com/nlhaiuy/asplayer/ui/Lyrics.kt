@@ -461,7 +461,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
     Sheet("选择字幕", onDismiss) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onDismiss(); onLocal() }
-                .heightIn(min = 56.dp).padding(horizontal = 8.dp),
+                .heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.FolderOpen, null, tint = MaterialTheme.colorScheme.primary)
@@ -469,7 +469,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
         }
         Text(
             "${PartitionNames.ASMR} 上的字幕",
-            Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp),
+            Modifier.padding(top = 16.dp, bottom = 4.dp),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -478,7 +478,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
             list == null -> Unit
             list.isEmpty() -> Text(
                 "没有找到这部作品的在线字幕",
-                Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                Modifier.padding(vertical = 12.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -486,7 +486,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .clickable { playback.useOnlineSubtitle(name, url); onDismiss() }
-                        .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Subtitles, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

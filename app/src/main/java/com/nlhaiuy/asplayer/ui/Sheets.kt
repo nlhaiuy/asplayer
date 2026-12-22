@@ -320,7 +320,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         subs.distinct().size <= 1
     }
     // 队列行按 Sona SonaListRow 规格收紧：行高 56、行距 4（横向 inset 已去掉，
-    // 底色边与标题同在壳边距 16，见下方 horizontalPadding）、
+    // 底色边与标题同在壳边距 16）、
     // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 secondaryContainer 底 + primary 标题。
     // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
@@ -332,8 +332,6 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         // 打开即到半屏（短队列按实际高），列表在弹窗内自己滚。
         skipPartiallyExpanded = true,
         maxHeightFraction = 0.5f,
-        // 边距收紧到 M3 紧凑窗口边距 16：标题左缘与当前行底色边同在 16
-        horizontalPadding = 16.dp,
         headerActions = {
             val state = playbackState.playerState
             // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
