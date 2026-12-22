@@ -950,7 +950,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             var trackInfo by remember(track.uri) { mutableStateOf(false) }
                             AppDropdownMenu(menu, { menu = false }) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
-                                AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = R.drawable.ic_info_rounded_fill1)
+                                AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
                             }
                             if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }

@@ -426,7 +426,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                                 AppMenuItem(
                                     "查看信息",
                                     { info = true; menu = false },
-                                    icon = R.drawable.ic_info_rounded_fill1,
+                                    icon = R.drawable.ic_info_rounded_fill0,
                                     enabled = track != null,
                                 )
                                 AppMenuItem(

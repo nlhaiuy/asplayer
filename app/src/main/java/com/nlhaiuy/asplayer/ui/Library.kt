@@ -686,7 +686,7 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         ) { playback.play(list, index) }
         AppDropdownMenu(menu, { menu = false }) {
             TrackQueueMenuItems(playback, track) { menu = false }
-            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = R.drawable.ic_info_rounded_fill1)
+            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
         }
     }
     if (info) TrackInfoSheet(library, track) { info = false }

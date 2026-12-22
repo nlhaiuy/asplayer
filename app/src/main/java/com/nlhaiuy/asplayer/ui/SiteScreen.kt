@@ -862,7 +862,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 var trackInfo by remember(stream.url) { mutableStateOf(false) }
                                 AppDropdownMenu(trackMenu, { trackMenu = false }) {
                                     TrackQueueMenuItems(playback, menuTrack) { trackMenu = false }
-                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = R.drawable.ic_info_rounded_fill1)
+                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = R.drawable.ic_info_rounded_fill0)
                                 }
                                 if (trackInfo) TrackInfoSheet(menuTrack, detail.code ?: post.code) { trackInfo = false }
                                 }
@@ -937,7 +937,7 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
         )
         AppDropdownMenu(menu, { menu = false }) {
             AppMenuItem("从此处播放", { menu = false; onClick() }, icon = R.drawable.ic_play_arrow_rounded_fill1)
-            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = R.drawable.ic_info_rounded_fill1)
+            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = R.drawable.ic_info_rounded_fill0)
         }
     }
     if (fullName) {
