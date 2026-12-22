@@ -14,6 +14,7 @@ import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -51,10 +52,13 @@ internal const val PAGE_TITLE_LINE_HEIGHT_SP = 24f
 internal const val PAGE_TITLE_LARGE_FONT_SIZE_SP = 20f
 internal const val PAGE_TITLE_LARGE_LINE_HEIGHT_SP = 26f
 
+/** 页面标题档字重 Regular 400（用户定值：统一 18sp 那批连同详情右上分区名全部改回 400）。 */
+internal val PAGE_TITLE_FONT_WEIGHT = FontWeight.Normal
+
 /**
- * 页面标题共用档 Medium：详情右上分区名、分区菜单分区名、下钻页顶栏、Sheet 标题、「筛选」
+ * 页面标题共用档 Regular 400：详情右上分区名、分区菜单分区名、下钻页顶栏、Sheet 标题、「筛选」
  * 用 18/24；页面分区标题与详情 RJ 号用大一档 20/26（[large]），全部引用这一份，改字号只改这里。
- * 以 titleMedium（16/24 Medium）为基底按比例派生字号/行高，字重 Medium；
+ * 以 titleMedium（16/24）为基底按比例派生字号/行高，字重覆盖为 [PAGE_TITLE_FONT_WEIGHT]；
  * 按比例派生而非写死 sp，字体大小设置的缩放继续生效。颜色由各表面自己定。
  */
 @Composable
@@ -65,6 +69,7 @@ internal fun pageTitleStyle(large: Boolean = false): TextStyle {
     return base.copy(
         fontSize = base.fontSize * (fontSizeSp / 16f),
         lineHeight = base.lineHeight * (lineHeightSp / 24f),
+        fontWeight = PAGE_TITLE_FONT_WEIGHT,
     )
 }
 

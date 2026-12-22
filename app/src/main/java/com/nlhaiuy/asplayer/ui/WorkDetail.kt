@@ -257,7 +257,7 @@ internal fun WorkDetailPage(
 
 /**
  * 详情顶栏右上的当前分区：分区菜单同一套图标（[sourceIcon]）+ 单一来源分区名（[sourceLabel]），
- * 整块可点，跳到该分区根部。文字 [pageTitleStyle] 18/24 Medium，颜色与 RJ 号标题一致（onSurface 正文色）；
+ * 整块可点，跳到该分区根部。文字 [pageTitleStyle] 18/24 Regular 400，颜色与 RJ 号标题一致（onSurface 正文色）；
  * 图标 20dp 同标题行跳转图标，无底色；触摸目标补足 48dp 高，右内边距 8dp 加顶栏行自带的
  * 8dp，文字右缘与页面 16dp 边距对齐。
  */
