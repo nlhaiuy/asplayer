@@ -8,7 +8,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -167,10 +166,10 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     val isBlock = editing ?: return
-    // 官方 saveable 状态：旋转/进程重建恢复草稿；黑白名单切换经 inputs 重置为已保存词表
-    val draft = androidx.compose.runtime.saveable.rememberSaveable(
-        isBlock, saver = TextFieldState.Saver,
-    ) { TextFieldState(if (isBlock) block else allow) }
+    // 官方 rememberTextFieldState（saveable）：旋转/进程重建恢复草稿，不自加重置键
+    val draft = androidx.compose.foundation.text.input.rememberTextFieldState(
+        if (isBlock) block else allow,
+    )
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { editing = null },
         title = { Text(if (isBlock) "黑名单" else "白名单") },

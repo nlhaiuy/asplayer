@@ -11,8 +11,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
@@ -53,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.WindowInsets
@@ -358,31 +355,23 @@ fun LibraryScreen(
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @Composable
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
-    val requester = remember { FocusRequester() }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
     val syntax = com.nlhaiuy.asplayer.core.SearchSyntax
     val chips = syntax.typedTokens(query)
     val plain = syntax.plainText(query)
     // onTextChanged 在 remember 时定死，回调里要读最新 plain/chips/onChange，经 rememberUpdatedState 转一手，
-    // 否则闭包抓的是首帧的值；守卫 text != plain 防下方外部同步 setTextAndPlaceCursorAtEnd 回环触发 onChange
+    // 否则闭包抓的是首帧的值；守卫 text != plain 防恢复值与外部 query 不一致时回环触发 onChange
     val latestPlain = rememberUpdatedState(plain)
     val latestChips = rememberUpdatedState(chips)
     val latestOnChange = rememberUpdatedState(onChange)
     // 官方 rememberTextFieldState（saveable）：旋转/进程重建恢复搜索文字；
-    // 外部 query 仍是真相源，下方同步 effect 会把恢复值与 plain 对齐
+    // 不自加外部同步：联想填入只改外部 query，框内文字不跟随（官方默认）
     val value = rememberTextFieldState(plain, onTextChanged = { text ->
         if (text.toString() != latestPlain.value) latestOnChange.value(syntax.compose(latestChips.value, text.toString()))
     })
-    // 外部改了内容（比如点联想填入词条）时同步进来，光标放到末尾，方便接着输入；
-    // 自己打字时 plain 随 onChange 同步更新、与框内一致，守卫挡住不触发，光标位置不被打扰
-    LaunchedEffect(plain) {
-        if (value.text.toString() != plain) value.setTextAndPlaceCursorAtEnd(plain)
-    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     androidx.compose.foundation.text.BasicTextField(
         state = value,
-        modifier = Modifier.weight(1f).height(56.dp).focusRequester(requester)
+        modifier = Modifier.weight(1f).height(56.dp)
             .onPreviewKeyEvent { event ->
                 // 输入框是空的、光标在最前面时按退格，删掉最后一个芯片
                 val backspace = event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
@@ -393,9 +382,6 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                 } else false
             },
         lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        // 不调 performDefaultAction：同旧 KeyboardActions(onSearch) 覆盖默认，自己收键盘
-        onKeyboardAction = { onSubmit?.invoke(); keyboard?.hide() },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
         decorator = { inner ->
@@ -404,9 +390,8 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                 Modifier.fillMaxWidth().height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 芯片和输入位置在同一个横向滚动的行里：加芯片、打字时自动滚到末尾，输入位置始终看得到；两端有渐隐提示还能滑
+                // 芯片和输入位置在同一个横向滚动的行里；两端有渐隐提示还能滑
                 val scroll = androidx.compose.foundation.rememberScrollState()
-                LaunchedEffect(chips.size, value.text.toString()) { scroll.animateScrollTo(scroll.maxValue) }
                 Row(
                     Modifier.weight(1f).fadeEdges(scroll).horizontalScroll(scroll).padding(start = 8.dp, end = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -44,15 +44,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Badge
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Button
@@ -63,11 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -612,8 +604,8 @@ private fun <T : Any> FilterGroup(
 ) {
     val extra = selected?.takeIf { s -> options.none { it.first == s } }
     var editing by remember(selected) { mutableStateOf(false) }
-    // 官方 saveable 状态：旋转/进程重建恢复输入；selected 变化经 inputs 重置
-    val input = rememberSaveable(selected, saver = TextFieldState.Saver) { TextFieldState("") }
+    // 官方 rememberTextFieldState（saveable）：旋转/进程重建恢复输入，不自加重置键
+    val input = rememberTextFieldState()
     val parsed = custom.parse(input.text.toString().trim())
     // 键：0 起是预设项，-2 是当前的自定义值，-1 是“自定义”开关
     val keys = options.mapIndexed { i, o -> i to o.second } +
@@ -634,11 +626,9 @@ private fun <T : Any> FilterGroup(
             }
         }
         if (editing) {
-            val requester = remember { androidx.compose.ui.focus.FocusRequester() }
-            LaunchedEffect(Unit) { requester.requestFocus() }
             androidx.compose.foundation.text.BasicTextField(
                 state = input,
-                modifier = Modifier.padding(start = 40.dp, top = 6.dp).width(160.dp).height(36.dp).focusRequester(requester),
+                modifier = Modifier.padding(start = 40.dp, top = 6.dp).width(160.dp).height(36.dp),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = if (input.text.isNotBlank() && parsed == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
@@ -646,10 +636,7 @@ private fun <T : Any> FilterGroup(
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                 ),
-                // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认（不自动收键盘/移焦点）
-                onKeyboardAction = { parsed?.let(onSelect) ?: run { editing = false } },
                 decorator = { inner ->
                     Box(
                         Modifier.fillMaxSize().clip(CircleShape)
@@ -984,21 +971,14 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var hostError by remember { mutableStateOf<String?>(null) }
-    // 改地址即清错误提示：旧 onValueChange 的副作用走 onTextChanged（程序化回显也会触发，此时错误本就已清）
-    val host = rememberTextFieldState(state.onlineHost, onTextChanged = { hostError = null })
-    var showPassword by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
+    val host = rememberTextFieldState(state.onlineHost)
     val canLogin = !busy && name.text.isNotBlank() && password.text.isNotEmpty()
 
-    // 键盘回车、点按钮走同一条提交路径；提交时先收键盘，免得错误提示和按钮被挡住
     fun login() {
         if (!canLogin) return
         // 先快照成字符串再进协程：登录途中框内文字变化不影响本次提交
         val userName = name.text.toString()
         val userPassword = password.text.toString()
-        keyboard?.hide()
-        focus.clearFocus()
         busy = true
         error = null
         scope.launch {
@@ -1016,9 +996,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
             return
         }
         hostError = null
-        keyboard?.hide()
-        focus.clearFocus()
-        host.setTextAndPlaceCursorAtEnd(online.setOnlineHost(value))
+        online.setOnlineHost(value)
     }
 
     val uriHandler = LocalUriHandler.current
@@ -1062,29 +1040,16 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
                 ),
             )
             Spacer(Modifier.height(8.dp))
-            // 官方安全输入框恒单行、默认遮罩 •；用 Hidden 不用 System：System 可能短暂露出末位字符，
-            // 旧 PasswordVisualTransformation 恒全遮罩，Hidden 才与原观感一致，眼睛图标切 Visible
+            // 官方安全输入框默认遮罩，无自加眼睛切换
             OutlinedSecureTextField(
                 state = password,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
                 enabled = !busy,
                 label = { Text("密码") },
-                textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                trailingIcon = {
-                    IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
-                        Icon(
-                            painterResource(if (showPassword) R.drawable.ic_visibility_off_rounded_fill1 else R.drawable.ic_visibility_rounded_fill1),
-                            if (showPassword) "隐藏密码" else "显示密码",
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，login 内自己收键盘
-                onKeyboardAction = { login() },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
             error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(
@@ -1107,14 +1072,10 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Done,
             ),
-            // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，applyHost 内自己收键盘
-            onKeyboardAction = { applyHost() },
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            // 先设置、再用返回的实际地址回显：state 要等下一次重组才更新，直接读会拿到旧地址
-            TextButton({ hostError = null; host.setTextAndPlaceCursorAtEnd(online.setOnlineHost("")) }, ButtonDefaults.shapes()) { Text("恢复默认") }
+            TextButton({ hostError = null; online.setOnlineHost("") }, ButtonDefaults.shapes()) { Text("恢复默认") }
             TextButton({ applyHost() }, ButtonDefaults.shapes()) { Text("应用") }
         }
     }
@@ -1135,9 +1096,6 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     val password = rememberTextFieldState()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var showPassword by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
     val uriHandler = LocalUriHandler.current
     val canLogin = !busy && name.text.isNotBlank() && password.text.isNotEmpty()
 
@@ -1146,8 +1104,6 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
         // 先快照成字符串再进协程：登录途中框内文字变化不影响本次提交
         val userName = name.text.toString()
         val userPassword = password.text.toString()
-        keyboard?.hide()
-        focus.clearFocus()
         busy = true
         error = null
         scope.launch {
@@ -1196,29 +1152,16 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
                     keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
                 ),
             )
             Spacer(Modifier.height(8.dp))
-            // 官方安全输入框恒单行、默认遮罩 •；用 Hidden 不用 System：System 可能短暂露出末位字符，
-            // 旧 PasswordVisualTransformation 恒全遮罩，Hidden 才与原观感一致，眼睛图标切 Visible
+            // 官方安全输入框默认遮罩，无自加眼睛切换
             OutlinedSecureTextField(
                 state = password,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
                 enabled = !busy,
                 label = { Text("密码") },
-                textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                trailingIcon = {
-                    IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
-                        Icon(
-                            painterResource(if (showPassword) R.drawable.ic_visibility_off_rounded_fill1 else R.drawable.ic_visibility_rounded_fill1),
-                            if (showPassword) "隐藏密码" else "显示密码",
-                        )
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，login 内自己收键盘
-                onKeyboardAction = { login() },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
             error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(
@@ -1289,13 +1232,10 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
     val state by online.uiState.collectAsStateWithLifecycle()
     // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复上次新建名
     val name = rememberTextFieldState()
-    val keyboard = LocalSoftwareKeyboardController.current
     fun create() {
         val text = name.text.toString()
         if (text.isBlank()) return
-        keyboard?.hide()
         online.createPlaylist(text, work)
-        name.clearText()
     }
     Sheet("加入播放列表", onDismiss) {
         state.onlineDetails[work.id]?.marks?.lists.orEmpty().forEach { (list, exist) ->
@@ -1313,9 +1253,6 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
             state = name, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             lineLimits = TextFieldLineLimits.SingleLine,
             label = { Text("新建播放列表") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，create 内自己收键盘
-            onKeyboardAction = { create() },
             trailingIcon = {
                 IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.text.isNotBlank()) {
                     Icon(painterResource(R.drawable.ic_add_rounded_fill1), "创建并加入")
@@ -1427,11 +1364,9 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
     // 恢复值优先于初始的列表名/简介（官方语义）
     val name = rememberTextFieldState(list.name)
     val description = rememberTextFieldState(list.description)
-    val keyboard = LocalSoftwareKeyboardController.current
     fun save() {
         val text = name.text.toString()
         if (text.isBlank()) return
-        keyboard?.hide()
         online.editPlaylist(list, text, description.text.toString())
         onDismiss()
     }
@@ -1440,7 +1375,6 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
             state = name, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
             label = { Text("列表名") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -1448,9 +1382,6 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
             // 旧版无 singleLine/maxLines：多行不限高
             lineLimits = TextFieldLineLimits.MultiLine(),
             label = { Text("简介") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，save 内自己收键盘
-            onKeyboardAction = { save() },
         )
         Button(
             { save() }, ButtonDefaults.shapes(),
@@ -1465,26 +1396,17 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
 private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复上次新建名
     val name = rememberTextFieldState()
-    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
     fun create() {
         val text = name.text.toString()
         if (text.isBlank()) return
-        keyboard?.hide()
         online.createPlaylist(text, null)
         onDismiss()
     }
-    // 只有一个输入框：打开就聚焦弹键盘
     Sheet("新建播放列表", onDismiss) {
-        // 必须放在弹窗内容里：弹窗是独立窗口，内容晚于外层组合，外面请求聚焦时输入框还没挂上
-        LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
         OutlinedTextField(
-            state = name, modifier = Modifier.fillMaxWidth().focusRequester(requester),
+            state = name, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
             label = { Text("列表名") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，create 内自己收键盘
-            onKeyboardAction = { create() },
             trailingIcon = {
                 IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.text.isNotBlank()) {
                     Icon(painterResource(R.drawable.ic_add_rounded_fill1), "创建")

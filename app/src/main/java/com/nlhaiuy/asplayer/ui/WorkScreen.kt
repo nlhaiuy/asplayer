@@ -52,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -281,26 +280,19 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     if (binding) {
         // 官方 rememberTextFieldState（saveable）：弹窗重开/旋转恢复未确定的编辑文字
         val input = rememberTextFieldState(entry.code.orEmpty())
-        val requester = remember { androidx.compose.ui.focus.FocusRequester() }
         fun confirm() { library.bindCode(entry, input.text.toString()); binding = false }
         AlertDialog(
             onDismissRequest = { binding = false },
             title = { Text("指定 RJ 号") },
             text = {
-                // 放在对话框内容里：对话框是独立窗口，外层请求聚焦时输入框还没挂上
-                LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
                 TextField(
                     state = input,
-                    modifier = Modifier.focusRequester(requester),
                     lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text("例如 RJ299717") },
-                    // 编号是大写字母+数字：给大写、不联想；回车直接确定
+                    // 编号是大写字母+数字：给大写、不联想
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
                         autoCorrectEnabled = false,
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                     ),
-                    // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认
-                    onKeyboardAction = { confirm() },
                 )
             },
             confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text("确定") } },

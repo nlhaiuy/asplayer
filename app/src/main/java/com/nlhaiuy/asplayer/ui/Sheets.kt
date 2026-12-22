@@ -59,7 +59,6 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import com.nlhaiuy.asplayer.playback.SleepMode
-import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
@@ -220,7 +219,7 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
 internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = playbackState.playerState.queueIndex)
+    val list = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
     // 行的稳定键：同一 uri 可在队列出现多次，用出现次序区分，拖拽中键随行走
     val queueRows = remember(queue) {
@@ -259,43 +258,6 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     // 播放队列的回应（或任何队列变化）接管显示
     LaunchedEffect(queue) {
         if (!reorderableState.isAnyItemDragging) arrangedRows = null
-    }
-    // 歌曲定位。上一版半展开时定位失效的真因不在下标（queueIndex 是时间线下标，
-    // 与显示顺序一致，随机也不改时间线序），在视口：表单内容列没有高度约束，
-    // LazyColumn 用 weight 占满整屏高，layoutInfo 的视口是整屏；半展开时表单
-    // 只露上半截，下半截在屏外。队列总高小于整屏视口时列表根本无从滚动
-    // （scrollToItem 被钳到 0），当前曲在后半截就落在屏外那半里，怎么滚都露不出来；
-    // 手势同理，半展开时上滑先被表单的嵌套滚动吃掉去全展开，列表要全展开后才滚。
-    // 现统一半窗打开（官方 deterministic 半展开锚点）且不限高：长队列总高超过
-    // 视口时定位照常滚入可见区（落点上三分之一，在半窗内）；短/中队列总高小于
-    // 视口时列表无从滚动，当前曲若在下半截，半窗内看不到、上拖全展开才露出来
-    // ——这是半窗语义的已知代价，不用限高抵消。
-    // 下面等列表量好再滚、滚完校验
-    // 当前曲确实进了可见区，没进再补滚一次；之后切歌时若当前曲不在可见区且
-    // 没在拖拽，跟随滚过去，用户手动滚开看别处时不抢。
-    val currentIndex = playbackState.playerState.queueIndex
-    var located by remember { mutableStateOf(false) }
-    LaunchedEffect(currentIndex, rows.size) {
-        if (rows.isEmpty() || currentIndex !in rows.indices) return@LaunchedEffect
-        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
-        if (located && list.layoutInfo.visibleItemsInfo.any { it.index == currentIndex }) {
-            return@LaunchedEffect
-        }
-        // 等首帧布局量好（视口高度与总项数就绪），最多等约半秒
-        var waited = 0
-        while (waited < 30 &&
-            (list.layoutInfo.viewportSize.height <= 0 || list.layoutInfo.totalItemsCount <= currentIndex)
-        ) {
-            delay(16)
-            waited++
-        }
-        for (attempt in 0..1) {
-            val viewport = list.layoutInfo.viewportSize.height
-            list.scrollToItem(currentIndex, if (viewport > 0) -viewport / 3 else 0)
-            delay(16)
-            if (list.layoutInfo.visibleItemsInfo.any { it.index == currentIndex }) break
-        }
-        located = true
     }
     // 标题剥前缀：与目录同一套整组连续判定（00_..08_ 从 00 开始也剥）
     val stripNumbers = remember(queue) {
