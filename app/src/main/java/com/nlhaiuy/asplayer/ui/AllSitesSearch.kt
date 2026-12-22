@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,15 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -143,7 +136,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (offline) {
                         Icon(
-                            Icons.Rounded.CloudOff, null,
+                            painterResource(R.drawable.ic_cloud_off_rounded_fill0), null,
                             Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.error,
                         )
@@ -198,9 +191,8 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             )
                         }
                         if (siteKey in searching && result != null) {
-                            CircularProgressIndicator(
+                            AppLoadingIndicator(
                                 Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp).size(14.dp),
-                                strokeWidth = 2.dp,
                             )
                         }
                     }
@@ -210,7 +202,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            AppLoadingIndicator(Modifier.size(18.dp))
                             Text(
                                 "搜索中…",
                                 Modifier.padding(start = 10.dp),
@@ -223,7 +215,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.Rounded.CloudOff, null,
+                                painterResource(R.drawable.ic_cloud_off_rounded_fill0), null,
                                 Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -239,7 +231,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.Rounded.ErrorOutline, null,
+                                painterResource(R.drawable.ic_error_rounded_fill0), null,
                                 Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.error,
                             )
@@ -259,7 +251,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                Icons.Rounded.SearchOff, null,
+                                painterResource(R.drawable.ic_search_off_rounded_fill0), null,
                                 Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -373,25 +365,25 @@ private fun AllSiteHitCard(
                             online.setProgress(work, next)
                         }
                     },
-                    icon = Icons.Rounded.Headphones,
+                    icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 AppMenuItem(
                     "在 ${PartitionNames.ASMR} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
-                    icon = Icons.Rounded.Public,
+                    icon = R.drawable.ic_public_rounded_fill1,
                 )
                 AppMenuItem(
                     "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
-                    icon = Icons.Rounded.Public,
+                    icon = R.drawable.ic_public_rounded_fill1,
                 )
             } else if (post != null && browse != null) {
                 // EMOE 不要收藏（进度够用），与 EMOE 列表卡一致不放收藏项
                 if (hit.siteKey != "emoe") AppMenuItem(
                     if (browse.isFavorite(post)) "取消收藏" else "收藏",
                     { cardMenu = false; browse.toggleFavorite(post) },
-                    icon = if (browse.isFavorite(post)) Icons.Rounded.Favorite
-                    else Icons.Rounded.FavoriteBorder,
+                    icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1
+                    else R.drawable.ic_favorite_rounded_fill0,
                 )
                 val prog = browse.progressOf(post)
                 AppMenuItem(
@@ -400,19 +392,19 @@ private fun AllSiteHitCard(
                         cardMenu = false
                         browse.setProgress(post, if (prog == "marked") null else "marked")
                     },
-                    icon = Icons.Rounded.Headphones,
+                    icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 (post.code ?: code).let { postCode ->
                     AppMenuItem(
                         "在 DLsite 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(postCode)) } },
-                        icon = Icons.Rounded.Public,
+                        icon = R.drawable.ic_public_rounded_fill1,
                     )
                 }
                 if (post.url.isNotEmpty()) AppMenuItem(
                     "在浏览器打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
-                    icon = Icons.Rounded.Public,
+                    icon = R.drawable.ic_public_rounded_fill1,
                 )
             }
         }

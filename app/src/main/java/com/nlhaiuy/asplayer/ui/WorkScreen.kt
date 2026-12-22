@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -21,11 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
@@ -38,16 +35,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
@@ -58,8 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,15 +68,6 @@ import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.PROGRESS
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Tag
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
@@ -156,7 +141,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         actions = {
             val fav = entry.key in libraryState.localFavorites
             ActionPill(
-                if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
                 "收藏",
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
@@ -164,14 +149,14 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             val prog = libraryState.localProgress[entry.key]
             val want = prog == "marked"
             ActionPill(
-                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
+                if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
                 "想听",
                 want,
             ) { library.setLocalProgress(entry.key, if (want) null else "marked") }
             var progMenu by remember(entry.key) { mutableStateOf(false) }
             Box {
                 ActionPill(
-                    if (prog != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
+                    if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
                     if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
                     prog != null,
                 ) { progMenu = true }
@@ -195,24 +180,24 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         AppMenuItem(
                             "在 ${PartitionNames.ASMR} 打开",
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
-                            icon = Icons.Rounded.Public,
+                            icon = R.drawable.ic_public_rounded_fill1,
                         )
                         AppMenuItem(
                             "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                            icon = Icons.Rounded.Public,
+                            icon = R.drawable.ic_public_rounded_fill1,
                         )
                         AppMenuItem(
                             "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(code) },
-                            icon = Icons.Rounded.Search,
+                            icon = R.drawable.ic_search_rounded_fill1,
                         )
                     }
-                    AppMenuItem("更换封面", { menu = false; pickingCover = true }, icon = Icons.Rounded.Image)
+                    AppMenuItem("更换封面", { menu = false; pickingCover = true }, icon = R.drawable.ic_image_rounded_fill1)
                     if (entry.customCover) {
-                        AppMenuItem("恢复默认封面", { menu = false; library.setCover(entry, null) }, icon = Icons.Rounded.RestartAlt)
+                        AppMenuItem("恢复默认封面", { menu = false; library.setCover(entry, null) }, icon = R.drawable.ic_restart_alt_rounded_fill1)
                     }
-                    AppMenuItem("指定 RJ 号", { menu = false; binding = true }, icon = Icons.Rounded.Tag)
+                    AppMenuItem("指定 RJ 号", { menu = false; binding = true }, icon = R.drawable.ic_tag_rounded_fill1)
                 }
             }
         },
@@ -294,9 +279,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     }
 
     if (binding) {
-        var input by remember { mutableStateOf(entry.code.orEmpty()) }
+        // 用 remember 而非 rememberTextFieldState：后者 saveable，弹窗重开会恢复上次未确定的编辑文字，改变原行为
+        val input = remember { TextFieldState(entry.code.orEmpty()) }
         val requester = remember { androidx.compose.ui.focus.FocusRequester() }
-        fun confirm() { library.bindCode(entry, input); binding = false }
+        fun confirm() { library.bindCode(entry, input.text.toString()); binding = false }
         AlertDialog(
             onDismissRequest = { binding = false },
             title = { Text("指定 RJ 号") },
@@ -304,16 +290,17 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 // 放在对话框内容里：对话框是独立窗口，外层请求聚焦时输入框还没挂上
                 LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
                 TextField(
-                    input, { input = it },
-                    Modifier.focusRequester(requester),
-                    singleLine = true, placeholder = { Text("例如 RJ299717") },
+                    state = input,
+                    modifier = Modifier.focusRequester(requester),
+                    lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text("例如 RJ299717") },
                     // 编号是大写字母+数字：给大写、不联想；回车直接确定
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
                         autoCorrectEnabled = false,
                         imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                     ),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { confirm() }),
+                    // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认
+                    onKeyboardAction = { confirm() },
                 )
             },
             confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text("确定") } },
@@ -353,7 +340,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     fun rows(docs: List<Extra>): androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         items(docs, key = { it.uri }, contentType = { "text" }) { extra ->
             TextButton({ onOpen(extra) }, ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Description, null)
+                Icon(painterResource(R.drawable.ic_description_rounded_fill1), null)
                 Text(extra.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -598,7 +585,7 @@ internal fun SeriesSection(
                         }
                     }
                     AppDropdownMenu(menu, { menu = false }) {
-                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = Icons.Rounded.Search)
+                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill1)
                     }
                     }
                 }
@@ -616,9 +603,7 @@ internal fun SeriesSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            Modifier.size(14.dp), strokeWidth = 2.dp,
-                        )
+                        AppLoadingIndicator(Modifier.size(14.dp))
                         Text("正在查找 ${searching.code} …", style = MaterialTheme.typography.labelMedium)
                     }
                 }

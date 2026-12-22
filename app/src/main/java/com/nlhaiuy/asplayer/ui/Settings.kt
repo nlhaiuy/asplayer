@@ -1,22 +1,24 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.data.Storage
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -115,7 +117,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                     val path = Storage.pathOf(root)
                     val shown = path?.let { Storage.display(it, volumes) }
                     SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
-                        IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "移除文件夹") }
+                        IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "移除文件夹") }
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,7 +167,9 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     val isBlock = editing ?: return
-    var draft by androidx.compose.runtime.remember(isBlock) { androidx.compose.runtime.mutableStateOf(if (isBlock) block else allow) }
+    // remember(isBlock) 而非 rememberTextFieldState（saveable）：弹窗重开/黑白名单切换应回到已保存词表，
+    // 不恢复上次未保存的草稿，改变原行为
+    val draft = remember(isBlock) { TextFieldState(if (isBlock) block else allow) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { editing = null },
         title = { Text(if (isBlock) "黑名单" else "白名单") },
@@ -175,10 +179,10 @@ private fun FilterWordsRows(online: OnlineViewModel) {
                 Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
             ) {
                 androidx.compose.material3.OutlinedTextField(
-                    draft,
-                    { draft = it },
-                    Modifier.fillMaxWidth(),
-                    minLines = 3,
+                    state = draft,
+                    modifier = Modifier.fillMaxWidth(),
+                    // 旧 minLines=3、无 maxLines：最少 3 行高、多行不限高
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
                     placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$ 关键词") },
                 )
                 Text(
@@ -194,7 +198,8 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         },
         confirmButton = {
             androidx.compose.material3.TextButton({
-                if (isBlock) online.updateFilterWords(draft, allow) else online.updateFilterWords(block, draft)
+                val text = draft.text.toString()
+                if (isBlock) online.updateFilterWords(text, allow) else online.updateFilterWords(block, text)
                 editing = null
             }, ButtonDefaults.shapes()) { Text("保存") }
         },

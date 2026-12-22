@@ -2,12 +2,10 @@
 
 package com.nlhaiuy.asplayer.ui
 
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
@@ -48,18 +46,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -76,14 +71,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,11 +83,6 @@ import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.ui.platform.LocalUriHandler
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -220,7 +202,7 @@ fun LibraryScreen(
             SearchField(
                 query, focus = query.isEmpty(),
                 trailing = {
-                    IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") }
+                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), "我的标签收藏") }
                 },
             ) { query = it }
         },
@@ -270,7 +252,7 @@ fun LibraryScreen(
                 else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
-                        Icon(Icons.AutoMirrored.Outlined.Sort, "排序")
+                        Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), "排序")
                     }
                     AppDropdownMenu(sortMenu, { sortMenu = false }) {
                         SortMode.entries.forEach { mode ->
@@ -374,7 +356,6 @@ fun LibraryScreen(
 
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
@@ -383,16 +364,25 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
     val syntax = com.nlhaiuy.asplayer.core.SearchSyntax
     val chips = syntax.typedTokens(query)
     val plain = syntax.plainText(query)
-    // 外部改了内容（比如点联想填入词条）时，光标放到末尾，方便接着输入
-    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))) }
-    if (value.text != plain) value = androidx.compose.ui.text.input.TextFieldValue(plain, androidx.compose.ui.text.TextRange(plain.length))
+    // onTextChanged 在 remember 时定死，回调里要读最新 plain/chips/onChange，经 rememberUpdatedState 转一手，
+    // 否则闭包抓的是首帧的值；守卫 text != plain 防下方外部同步 setTextAndPlaceCursorAtEnd 回环触发 onChange
+    val latestPlain = rememberUpdatedState(plain)
+    val latestChips = rememberUpdatedState(chips)
+    val latestOnChange = rememberUpdatedState(onChange)
+    // 用 remember 而非 rememberTextFieldState：后者 saveable，页面重开会恢复旧搜索文字，改变原行为（原 remember 同理不恢复）
+    val value = remember {
+        TextFieldState(plain, onTextChanged = { text ->
+            if (text.toString() != latestPlain.value) latestOnChange.value(syntax.compose(latestChips.value, text.toString()))
+        })
+    }
+    // 外部改了内容（比如点联想填入词条）时同步进来，光标放到末尾，方便接着输入；
+    // 自己打字时 plain 随 onChange 同步更新、与框内一致，守卫挡住不触发，光标位置不被打扰
+    LaunchedEffect(plain) {
+        if (value.text.toString() != plain) value.setTextAndPlaceCursorAtEnd(plain)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     androidx.compose.foundation.text.BasicTextField(
-        value = value,
-        onValueChange = {
-            value = it
-            if (it.text != plain) onChange(syntax.compose(chips, it.text))
-        },
+        state = value,
         modifier = Modifier.weight(1f).height(56.dp).focusRequester(requester)
             .onPreviewKeyEvent { event ->
                 // 输入框是空的、光标在最前面时按退格，删掉最后一个芯片
@@ -403,12 +393,13 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
                     true
                 } else false
             },
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit?.invoke(); keyboard?.hide() }),
+        // 不调 performDefaultAction：同旧 KeyboardActions(onSearch) 覆盖默认，自己收键盘
+        onKeyboardAction = { onSubmit?.invoke(); keyboard?.hide() },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-        decorationBox = { inner ->
+        decorator = { inner ->
             // 照 Sona：无底色无描边，标题变可编辑文本；词条芯片自带底色仍看得出形状
             Row(
                 Modifier.fillMaxWidth().height(56.dp),
@@ -416,7 +407,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
             ) {
                 // 芯片和输入位置在同一个横向滚动的行里：加芯片、打字时自动滚到末尾，输入位置始终看得到；两端有渐隐提示还能滑
                 val scroll = androidx.compose.foundation.rememberScrollState()
-                LaunchedEffect(chips.size, value.text) { scroll.animateScrollTo(scroll.maxValue) }
+                LaunchedEffect(chips.size, value.text.toString()) { scroll.animateScrollTo(scroll.maxValue) }
                 Row(
                     Modifier.weight(1f).fadeEdges(scroll).horizontalScroll(scroll).padding(start = 8.dp, end = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -459,7 +450,7 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
             )
-            Icon(Icons.Rounded.Close, "删除 ${term.value}", Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_close_rounded_fill1), "删除 ${term.value}", Modifier.size(14.dp))
         }
     }
 }
@@ -601,21 +592,21 @@ private fun WorkGrid(
                                                         )
                                                     }
                                                     if (fraction > 0f) {
-                                                        androidx.compose.material3.LinearProgressIndicator(
+                                                        // 波浪进度条需容纳波幅，高度 3→10dp；
+                                                        // stopSize=0 去掉末端小圆点（旧 drawStopIndicator={} 的等效）。
+                                                        androidx.compose.material3.LinearWavyProgressIndicator(
                                                             progress = { fraction },
-                                                            Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp)
-                                                                .clip(RoundedCornerShape(2.dp)),
+                                                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(10.dp),
                                                             color = androidx.compose.ui.graphics.Color.White,
                                                             trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.35f),
-                                                            // 去掉两端小圆点，只留细线
-                                                            drawStopIndicator = {},
+                                                            stopSize = 0.dp,
                                                         )
                                                     }
                                                 }
                                             }
                                             if (isPlayingWork) {
                                                 Icon(
-                                                    Icons.Rounded.GraphicEq,
+                                                    painterResource(R.drawable.ic_graphic_eq_rounded_fill1),
                                                     "正在播放",
                                                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                                                         .size(20.dp)
@@ -659,7 +650,7 @@ private fun WorkGrid(
                 AppMenuItem(
                     if (fav) "取消收藏" else "收藏",
                     { cardMenu = false; library.toggleLocalFavorite(item.key) },
-                    icon = if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    icon = if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
                 )
                 val prog = localProgress[item.key]
                 AppMenuItem(
@@ -668,23 +659,23 @@ private fun WorkGrid(
                         cardMenu = false
                         library.setLocalProgress(item.key, if (prog == "marked") null else "marked")
                     },
-                    icon = Icons.Rounded.Headphones,
+                    icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 item.code?.let { code ->
                     AppMenuItem(
                         "全站搜索",
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
-                        icon = Icons.Rounded.Search,
+                        icon = R.drawable.ic_search_rounded_fill1,
                     )
                     AppMenuItem(
                         "在 ${PartitionNames.ASMR} 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
-                        icon = Icons.Rounded.Public,
+                        icon = R.drawable.ic_public_rounded_fill1,
                     )
                     AppMenuItem(
                         "在 DLsite 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                        icon = Icons.Rounded.Public,
+                        icon = R.drawable.ic_public_rounded_fill1,
                     )
                 }
             }
@@ -725,7 +716,7 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         ) { playback.play(list, index) }
         AppDropdownMenu(menu, { menu = false }) {
             TrackQueueMenuItems(playback, track) { menu = false }
-            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = Icons.Rounded.Info)
+            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = R.drawable.ic_info_rounded_fill1)
         }
     }
     if (info) TrackInfoSheet(library, track) { info = false }

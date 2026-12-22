@@ -1,8 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -49,7 +48,7 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
     ) {
         model.ageTag?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
         // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
-        if (model.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = Icons.Rounded.Subtitles)
+        if (model.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         model.sourceTag?.let { CoverTag(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
     }

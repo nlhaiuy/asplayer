@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -13,11 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -72,14 +69,14 @@ internal fun VideoFrame(
         // 同一个播放器同时只能把画面交给一个界面，全屏时这里先不显示
         if (!full) ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         IconButton({ full = true }, Modifier.align(Alignment.BottomEnd)) {
-            Icon(Icons.Rounded.Fullscreen, "全屏", tint = Color.White)
+            Icon(painterResource(R.drawable.ic_fullscreen_rounded_fill1), "全屏", tint = Color.White)
         }
     }
     if (full) {
         // 全屏弹窗共用壳：背景随主题、右上关闭、返回关闭，与插画/文档/验证一致
         FullscreenDialog(
             onClose = { full = false; landscape = false },
-            closeIcon = Icons.Rounded.FullscreenExit,
+            closeIcon = R.drawable.ic_fullscreen_exit_rounded_fill1,
             closeDescription = "退出全屏",
             darkCloseButton = true,
         ) {
@@ -106,7 +103,7 @@ internal fun VideoFrame(
                     Modifier.align(Alignment.Center).size(72.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, "播放", Modifier.size(40.dp), tint = Color.White)
+                    Icon(painterResource(R.drawable.ic_play_arrow_rounded_fill1), "播放", Modifier.size(40.dp), tint = Color.White)
                 }
             }
             IconButton(
@@ -115,7 +112,7 @@ internal fun VideoFrame(
                     .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
             ) {
                 Icon(
-                    Icons.Rounded.ScreenRotation,
+                    painterResource(R.drawable.ic_screen_rotation_rounded_fill0),
                     if (landscape) "竖屏" else "横屏",
                     tint = Color.White,
                 )

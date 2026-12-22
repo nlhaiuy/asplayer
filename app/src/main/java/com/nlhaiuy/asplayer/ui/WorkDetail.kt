@@ -1,11 +1,11 @@
 package com.nlhaiuy.asplayer.ui
 
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +16,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.ShoppingCart
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -36,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -98,7 +92,6 @@ internal fun ageToneOf(label: String): AgeTone {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailMetaRow(meta: DetailMeta) {
     if (meta.isEmpty) return
@@ -107,9 +100,9 @@ private fun DetailMetaRow(meta: DetailMeta) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (meta.rating > 0) MetaItem(Icons.Rounded.Star, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
-        if (meta.durationSec > 0) MetaItem(Icons.Rounded.Schedule, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
-        if (meta.downloads > 0) MetaItem(Icons.Rounded.ShoppingCart, Color(0xFF8E4FC9), downloadsLabel(meta.downloads))
+        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
+        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
+        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads))
         meta.age?.takeIf { it.isNotEmpty() }?.let { label ->
             val color = when (ageToneOf(label)) {
                 AgeTone.All -> Color(0xFF2E9E5B)
@@ -131,9 +124,9 @@ private fun DetailMetaRow(meta: DetailMeta) {
 }
 
 @Composable
-private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: String? = null) {
+private fun MetaItem(icon: @androidx.annotation.DrawableRes Int, tint: Color, text: String, suffix: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(icon, null, Modifier.size(16.dp), tint = tint)
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = tint)
         Text(text, style = MaterialTheme.typography.labelLarge, color = tint)
         // 用半角括号：全角括号自带半个字宽的空白，会让这一项后面的间距显得更大
         if (suffix != null) Text(suffix, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -164,7 +157,6 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
  * @param listState 滚动状态；各分区都按目的地 saveable 保存，返回时恢复位置
  * @param body 详情下方的内容：目录、曲目、章节、图片、台本等
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkDetailPage(
     topTitle: String,
@@ -223,7 +215,7 @@ internal fun WorkDetailPage(
                 DetailTitleRow(title, coverKey) {
                     if (link != null) {
                         IconButton({ runCatching { uriHandler.openUri(link.url) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, link.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(painterResource(R.drawable.ic_open_in_new_rounded_fill1_automirrored), link.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

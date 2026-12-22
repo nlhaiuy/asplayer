@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -13,8 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +39,7 @@ internal fun FullscreenDialog(
     onClose: () -> Unit,
     title: String? = null,
     titleStyle: TextStyle? = null,
-    closeIcon: ImageVector = Icons.Rounded.Close,
+    closeIcon: @androidx.annotation.DrawableRes Int = R.drawable.ic_close_rounded_fill1,
     closeDescription: String = "关闭",
     darkCloseButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
@@ -76,7 +75,7 @@ internal fun FullscreenDialog(
                     else Modifier,
                 ) {
                     Icon(
-                        closeIcon,
+                        painterResource(closeIcon),
                         closeDescription,
                         tint = if (darkCloseButton) Color.White else MaterialTheme.colorScheme.onSurface,
                     )

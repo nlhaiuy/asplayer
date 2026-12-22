@@ -2,6 +2,8 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,12 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -61,7 +57,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -185,7 +180,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
 /** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
     val label: String,
-    val icon: ImageVector,
+    val icon: @androidx.annotation.DrawableRes Int,
     val shape: androidx.graphics.shapes.RoundedPolygon,
     val onClick: () -> Unit,
 )
@@ -274,7 +269,7 @@ private fun ButtonGroupScope.tileItem(
                     Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(tile.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(painterResource(tile.icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
                     tile.label,
@@ -491,11 +486,11 @@ internal object ShortcutShapes {
 }
 
 /** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
-internal fun discoverTile(label: String, onClick: () -> Unit) = Tile(label, Icons.Outlined.Explore, ShortcutShapes.discover, onClick)
-internal fun progressTile(onClick: () -> Unit) = Tile("进度", Icons.Outlined.Checklist, ShortcutShapes.progress, onClick)
-internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", Icons.Outlined.FavoriteBorder, ShortcutShapes.progress, onClick)
-internal fun listTile(onClick: () -> Unit) = Tile("列表", Icons.AutoMirrored.Outlined.QueueMusic, ShortcutShapes.list, onClick)
-internal fun historyTile(onClick: () -> Unit) = Tile("历史", Icons.Outlined.History, ShortcutShapes.history, onClick)
+internal fun discoverTile(label: String, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
+internal fun progressTile(onClick: () -> Unit) = Tile("进度", R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun listTile(onClick: () -> Unit) = Tile("列表", R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
+internal fun historyTile(onClick: () -> Unit) = Tile("历史", R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
 
 /** 当前折叠头状态，测试工具算总位移（收卡片 + 橡皮筋）用。 */
 internal val LocalCollapsingHeader = compositionLocalOf<CollapsingHeaderState?> { null }

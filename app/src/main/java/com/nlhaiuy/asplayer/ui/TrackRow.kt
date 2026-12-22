@@ -1,18 +1,12 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -119,12 +113,12 @@ internal fun TrackRow(
                     )
                 } else {
                     Icon(
-                        when {
-                            state == TrackState.Playing -> Icons.Rounded.GraphicEq
-                            state == TrackState.Finished -> Icons.Rounded.CheckCircle
-                            video -> Icons.Rounded.PlayArrow
-                            else -> Icons.Rounded.MusicNote
-                        },
+                        painterResource(when {
+                            state == TrackState.Playing -> R.drawable.ic_graphic_eq_rounded_fill1
+                            state == TrackState.Finished -> R.drawable.ic_check_circle_rounded_fill1
+                            video -> R.drawable.ic_play_arrow_rounded_fill1
+                            else -> R.drawable.ic_music_note_rounded_fill1
+                        }),
                         if (state == TrackState.Finished) "已听" else null,
                         tint = if (state == TrackState.Normal) colors.onSurfaceVariant else colors.primary,
                     )
@@ -133,7 +127,7 @@ internal fun TrackRow(
         },
         trailing = {
             if (hasSubtitle) {
-                Icon(Icons.Rounded.Subtitles, "有字幕", Modifier.padding(start = 8.dp).size(20.dp), tint = colors.tertiary)
+                Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), "有字幕", Modifier.padding(start = 8.dp).size(20.dp), tint = colors.tertiary)
             }
             trailing()
         },
@@ -148,6 +142,6 @@ internal fun AppMenuScope.TrackQueueMenuItems(
     track: com.nlhaiuy.asplayer.core.Track,
     onDone: () -> Unit,
 ) {
-    AppMenuItem("下一首播放", { playback.playNext(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistPlay)
-    AppMenuItem("加入队列", { playback.addToQueue(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
+    AppMenuItem("下一首播放", { playback.playNext(track); onDone() }, icon = R.drawable.ic_playlist_play_rounded_fill1_automirrored)
+    AppMenuItem("加入队列", { playback.addToQueue(track); onDone() }, icon = R.drawable.ic_playlist_add_rounded_fill1_automirrored)
 }

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.IconButtonDefaults
@@ -25,18 +27,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -118,10 +108,10 @@ internal fun OptionsSheet(
             detail = "${if (playbackState.lyricOffset >= 0) "+" else ""}${playbackState.lyricOffset / 1000f} 秒",
         ) {
             IconButton({ playback.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Remove, "歌词延后 0.5 秒")
+                Icon(painterResource(R.drawable.ic_remove_rounded_fill1), "歌词延后 0.5 秒")
             }
             IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.Add, "歌词提前 0.5 秒")
+                Icon(painterResource(R.drawable.ic_add_rounded_fill1), "歌词提前 0.5 秒")
             }
         }
     }
@@ -143,7 +133,7 @@ private fun VolumeBar() {
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null)
+        Icon(painterResource(R.drawable.ic_volume_down_rounded_fill1_automirrored), null)
         ValueSlider(
             volume,
             "音量",
@@ -155,7 +145,7 @@ private fun VolumeBar() {
             },
             onFinished = { dragging = false },
         )
-        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null)
+        Icon(painterResource(R.drawable.ic_volume_up_rounded_fill1_automirrored), null)
     }
 }
 
@@ -337,7 +327,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
             // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
             ButtonGroup(overflowIndicator = {}) {
                 toggleIconItem(state.shuffle, if (state.shuffle) "关闭随机播放" else "随机播放", playback::toggleShuffle) {
-                    Icon(Icons.Rounded.Shuffle, null)
+                    Icon(painterResource(R.drawable.ic_shuffle_rounded_fill1), null)
                 }
                 toggleIconItem(
                     state.repeatMode != Player.REPEAT_MODE_OFF,
@@ -348,7 +338,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                     },
                     playback::cycleRepeat,
                 ) {
-                    Icon(if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null)
+                    Icon(painterResource(if (state.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one_rounded_fill1 else R.drawable.ic_repeat_rounded_fill1), null)
                 }
             }
         },
@@ -388,7 +378,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
                             if (current) {
                                 Icon(
-                                    Icons.Rounded.GraphicEq, "正在播放",
+                                    painterResource(R.drawable.ic_graphic_eq_rounded_fill1), "正在播放",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             } else {
@@ -430,13 +420,13 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                         var info by remember(key) { mutableStateOf(false) }
                         Box {
                             IconButton({ menu = true }, IconButtonDefaults.shapes()) {
-                                Icon(Icons.Rounded.MoreVert, "更多")
+                                Icon(painterResource(R.drawable.ic_more_vert_rounded_fill1), "更多")
                             }
                             AppDropdownMenu(menu, { menu = false }) {
                                 AppMenuItem(
                                     "查看信息",
                                     { info = true; menu = false },
-                                    icon = Icons.Rounded.Info,
+                                    icon = R.drawable.ic_info_rounded_fill1,
                                     enabled = track != null,
                                 )
                                 AppMenuItem(
@@ -445,7 +435,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                                         if (queueIndex >= 0) playback.removeQueueItem(queueIndex)
                                         menu = false
                                     },
-                                    icon = Icons.Rounded.PlaylistRemove,
+                                    icon = R.drawable.ic_playlist_remove_rounded_fill1,
                                     enabled = !current,
                                 )
                             }

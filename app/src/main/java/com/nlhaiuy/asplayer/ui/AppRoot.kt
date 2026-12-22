@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.animation.SharedTransitionLayout
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
@@ -74,10 +75,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.remember
@@ -812,7 +809,7 @@ private fun MiniPlayer(
                             modifier = Modifier.animateWidth(source).size(48.dp),
                         ) {
                             Icon(
-                                if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                painterResource(if (state.playing) R.drawable.ic_pause_rounded_fill1 else R.drawable.ic_play_arrow_rounded_fill1),
                                 if (state.playing) "暂停" else "播放",
                                 Modifier.size(24.dp),
                             )
@@ -838,7 +835,7 @@ private fun MiniPlayer(
                             ),
                             interactionSource = source,
                             modifier = Modifier.animateWidth(source).size(48.dp),
-                        ) { Icon(Icons.Rounded.SkipNext, "下一曲", Modifier.size(20.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_skip_next_rounded_fill1), "下一曲", Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -894,7 +891,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset
             },
     ) {
         Icon(
-            if (toPrevious) Icons.Rounded.SkipPrevious else Icons.Rounded.SkipNext,
+            painterResource(if (toPrevious) R.drawable.ic_skip_previous_rounded_fill1 else R.drawable.ic_skip_next_rounded_fill1),
             null, tint = glyph, modifier = Modifier.size(20.dp),
         )
     }
