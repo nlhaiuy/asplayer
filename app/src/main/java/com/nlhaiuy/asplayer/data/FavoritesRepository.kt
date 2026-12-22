@@ -126,7 +126,7 @@ class FavoritesRepository(
 
     /** 用站内目录补全收藏：只有名字的补编号（之后会同步），只有编号的补名字。目录没加载时什么也不做。 */
     fun resolveFavorites(catalog: List<CatalogItem>?) {
-        // 目录为空视为没加载成功：不解析、不剔除，等确认失败后走 dropUnresolvedRules
+        // 目录为空视为没加载成功：不解析、不剔除
         if (!catalog.isNullOrEmpty()) lastCatalog = catalog
         val items = catalog?.takeIf { it.isNotEmpty() } ?: return
         var gained = false
@@ -186,27 +186,6 @@ class FavoritesRepository(
             if (existing == null) "已收藏 $name" else "已取消收藏",
             Toast.LENGTH_SHORT,
         ).show()
-    }
-
-    /**
-     * 目录加载失败时清理黑白名单：没解析到 id 的词条剔除并提示，不留本地兜底。
-     * 只在确认加载失败后调用，目录还没加载完时不能调（会误删有效词条）。
-     */
-    fun dropUnresolvedRules() {
-        var dropped = 0
-        fun clean(text: String): String =
-            SearchSyntax.parse(SearchSyntax.onlyRuleTerms(text)).filter { term ->
-                val keep = !term.id.isNullOrBlank()
-                if (!keep) dropped++
-                keep
-            }.joinToString(" ") { SearchSyntax.token(it.kind!!, it.value, it.id) }
-        val block = clean(settings.current.blockWords)
-        val allow = clean(settings.current.allowWords)
-        if (block != settings.current.blockWords || allow != settings.current.allowWords) {
-            settings.update { it.copy(blockWords = block, allowWords = allow) }
-            favoriteSync.changed(account.current)
-        }
-        if (dropped > 0) toastDropped(dropped)
     }
 
     private fun toastDropped(count: Int) {

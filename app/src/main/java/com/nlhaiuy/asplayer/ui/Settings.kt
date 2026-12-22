@@ -154,8 +154,6 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
 /** ASMRONE 黑白名单：只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。 */
 @Composable
 private fun FilterWordsRows(online: OnlineViewModel) {
-    // 打开设置先预加载目录，保存黑白名单时不用等、也不会因目录没加载误删词条
-    androidx.compose.runtime.LaunchedEffect(Unit) { online.loadCatalog() }
     val state by online.uiState.collectAsStateWithLifecycle()
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
     val block = state.settings.blockWords
