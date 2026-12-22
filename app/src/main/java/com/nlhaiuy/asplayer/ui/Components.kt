@@ -18,8 +18,8 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.Crossfade
-import androidx.compose.material3.MenuAnchorPosition
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -592,10 +592,12 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         scrim.visible = true
         onDispose { scrim.visible = false }
     }
-    // 菜单整体往右挪一点，左缘与标题文字对齐
-    val position = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below, DpOffset(12.dp, 0.dp))
+    // 菜单与标题的选中区域（点击区域）同宽、同左缘：量出这块区域的宽度，用在菜单上
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var menuWidth by remember { mutableStateOf(Dp.Unspecified) }
     Box(
         modifier.fillMaxHeight()
+            .onSizeChanged { menuWidth = with(density) { it.width.toDp() } }
             .semantics { stateDescription = if (menu) "已展开" else "已收起" }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
             .clickable(onClickLabel = "切换音声库") { menu = true },
@@ -615,15 +617,16 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 )
             }
         }
-        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, popupPositionProvider = position) {
-            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+        val widthModifier = if (menuWidth.isSpecified) Modifier.width(menuWidth) else Modifier
+        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, modifier = widthModifier) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = widthModifier) {
                 SourceMenuItems(online) { key -> menu = false; selectSource(online, navigator, key) }
             }
         }
     }
 }
 
-/** 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下较轻的确认震动。只在菜单展开时才组合。 */
+/** 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下 LongPress 确认震动。只在菜单展开时才组合。 */
 @Composable
 private fun ColumnScope.SourceMenuItems(online: com.nlhaiuy.asplayer.OnlineViewModel, onPick: (String) -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
@@ -633,8 +636,7 @@ private fun ColumnScope.SourceMenuItems(online: com.nlhaiuy.asplayer.OnlineViewM
         SelectableDropdownMenuItem(
             selected = selected,
             onClick = {
-                // Compose 的触感只有类型、没有强度参数：比 LongPress 轻的 ContextClick 作确认
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 onPick(key)
             },
             text = { Text(label) },
