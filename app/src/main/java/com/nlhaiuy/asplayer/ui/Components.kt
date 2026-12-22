@@ -620,17 +620,50 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         val widthModifier = if (menuWidth.isSpecified) Modifier.width(menuWidth) else Modifier
         DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, modifier = widthModifier) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = widthModifier) {
-                SourceMenuItems(online) { key -> menu = false; selectSource(online, navigator, key) }
+                SourceMenuItems(online, menuWidth) { key -> menu = false; selectSource(online, navigator, key) }
             }
         }
     }
 }
 
-/** 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下 LongPress 确认震动。只在菜单展开时才组合。 */
+/** 菜单项里图标与文字的间距。 */
+private val SourceItemGap = 12.dp
+private val SourceItemIconSize = 24.dp
+
+/**
+ * 菜单里的分区项：行首分区图标，当前站点用官方的选中样式。点选时给一下 LongPress 确认震动。
+ * 只在菜单展开时才组合。
+ *
+ * 内容整块居中、块内左对齐：块宽 = 图标 + 间距 + 最宽的分区名，所有项用同一个左内边距把这一块推到菜单水平居中，
+ * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。菜单宽度还没量出来时用官方默认内边距。
+ */
 @Composable
-private fun ColumnScope.SourceMenuItems(online: com.nlhaiuy.asplayer.OnlineViewModel, onPick: (String) -> Unit) {
+private fun ColumnScope.SourceMenuItems(
+    online: com.nlhaiuy.asplayer.OnlineViewModel,
+    menuWidth: Dp,
+    onPick: (String) -> Unit,
+) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.bodyLarge
+    val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
+    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
+        if (!menuWidth.isSpecified) return@remember defaults
+        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second, labelStyle).size.width }.toDp() }
+        val block = SourceItemIconSize + SourceItemGap + textWidth
+        val group = MenuDefaults.DropdownMenuGroupContentPadding
+        val rowWidth = menuWidth - group.calculateStartPadding(direction) - group.calculateEndPadding(direction)
+        val start = ((rowWidth - block) / 2).coerceAtLeast(defaults.calculateStartPadding(direction))
+        PaddingValues(
+            start = start,
+            top = defaults.calculateTopPadding(),
+            end = defaults.calculateEndPadding(direction),
+            bottom = defaults.calculateBottomPadding(),
+        )
+    }
     SOURCES.forEachIndexed { index, (key, label) ->
         val selected = key == state.currentSource
         SelectableDropdownMenuItem(
@@ -639,9 +672,11 @@ private fun ColumnScope.SourceMenuItems(online: com.nlhaiuy.asplayer.OnlineViewM
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 onPick(key)
             },
-            text = { Text(label) },
+            text = { Text(label, style = labelStyle) },
             shapes = MenuDefaults.itemShape(index, SOURCES.size),
-            leadingIcon = { Icon(painterResource(sourceIcon(key)), null) },
+            leadingIcon = { Icon(painterResource(sourceIcon(key)), null, Modifier.size(SourceItemIconSize)) },
+            horizontalArrangement = Arrangement.spacedBy(SourceItemGap),
+            contentPadding = contentPadding,
         )
     }
 }
