@@ -565,18 +565,18 @@ private fun SiteGrid(
                 AppMenuItem(
                     "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
-                    icon = R.drawable.ic_search_rounded_fill1,
+                    icon = R.drawable.ic_search_rounded_fill0,
                 )
                 AppMenuItem(
                     "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
             }
             if (post.url.isNotEmpty()) AppMenuItem(
                 "在 ${PartitionNames.label(browse.site.key)} 打开",
                 { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
-                icon = R.drawable.ic_public_rounded_fill1,
+                icon = R.drawable.ic_public_rounded_fill0,
             )
         }
         }
@@ -757,17 +757,17 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             Box {
                 MorePill { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
-                    AppMenuItem("在 ${PartitionNames.label(browse.site.key)} 打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill1)
+                    AppMenuItem("在 ${PartitionNames.label(browse.site.key)} 打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill0)
                     code?.let { c ->
                         AppMenuItem(
                             "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
-                            icon = R.drawable.ic_public_rounded_fill1,
+                            icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
                             "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(c) },
-                            icon = R.drawable.ic_search_rounded_fill1,
+                            icon = R.drawable.ic_search_rounded_fill0,
                         )
                     }
                     detail?.downloadUrl?.let { link ->

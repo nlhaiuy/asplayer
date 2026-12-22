@@ -772,17 +772,17 @@ private fun WorkGrid(
                 AppMenuItem(
                     "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
-                    icon = R.drawable.ic_search_rounded_fill1,
+                    icon = R.drawable.ic_search_rounded_fill0,
                 )
                 AppMenuItem(
                     "在 ${PartitionNames.ASMR} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
                     "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
             }
         }
@@ -854,17 +854,17 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                     AppMenuItem(
                         "在 ${PartitionNames.ASMR} 打开",
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
-                        icon = R.drawable.ic_public_rounded_fill1,
+                        icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
                         "在 DLsite 打开",
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
-                        icon = R.drawable.ic_public_rounded_fill1,
+                        icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
                         "全站搜索",
                         { menu = false; navigator.pushAllSitesSearch(work.code) },
-                        icon = R.drawable.ic_search_rounded_fill1,
+                        icon = R.drawable.ic_search_rounded_fill0,
                     )
                 }
             }

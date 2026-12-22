@@ -154,7 +154,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭") } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -463,7 +463,7 @@ private fun AppFilePicker(
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭") } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }

@@ -117,7 +117,7 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
                     val path = Storage.pathOf(root)
                     val shown = path?.let { Storage.display(it, volumes) }
                     SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
-                        IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "移除文件夹") }
+                        IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "移除文件夹") }
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

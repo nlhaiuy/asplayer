@@ -153,17 +153,17 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         AppMenuItem(
                             "在 ${PartitionNames.ASMR} 打开",
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
-                            icon = R.drawable.ic_public_rounded_fill1,
+                            icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
                             "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                            icon = R.drawable.ic_public_rounded_fill1,
+                            icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
                             "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(code) },
-                            icon = R.drawable.ic_search_rounded_fill1,
+                            icon = R.drawable.ic_search_rounded_fill0,
                         )
                     }
                     AppMenuItem("更换封面", { menu = false; pickingCover = true }, icon = R.drawable.ic_image_rounded_fill1)
@@ -558,7 +558,7 @@ internal fun SeriesSection(
                         }
                     }
                     AppDropdownMenu(menu, { menu = false }) {
-                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill1)
+                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill0)
                     }
                     }
                 }

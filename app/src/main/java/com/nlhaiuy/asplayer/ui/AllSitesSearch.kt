@@ -370,12 +370,12 @@ private fun AllSiteHitCard(
                 AppMenuItem(
                     "在 ${PartitionNames.ASMR} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
                     "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
             } else if (post != null && browse != null) {
                 // EMOE 不要收藏（进度够用），与 EMOE 列表卡一致不放收藏项
@@ -401,13 +401,13 @@ private fun AllSiteHitCard(
                     AppMenuItem(
                         "在 DLsite 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(postCode)) } },
-                        icon = R.drawable.ic_public_rounded_fill1,
+                        icon = R.drawable.ic_public_rounded_fill0,
                     )
                 }
                 if (post.url.isNotEmpty()) AppMenuItem(
                     "在 ${PartitionNames.label(hit.siteKey)} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
-                    icon = R.drawable.ic_public_rounded_fill1,
+                    icon = R.drawable.ic_public_rounded_fill0,
                 )
             }
         }

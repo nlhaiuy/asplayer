@@ -430,7 +430,7 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
             )
-            Icon(painterResource(R.drawable.ic_close_rounded_fill1), "删除 ${term.value}", Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除 ${term.value}", Modifier.size(14.dp))
         }
     }
 }
@@ -635,17 +635,17 @@ private fun WorkGrid(
                     AppMenuItem(
                         "全站搜索",
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
-                        icon = R.drawable.ic_search_rounded_fill1,
+                        icon = R.drawable.ic_search_rounded_fill0,
                     )
                     AppMenuItem(
                         "在 ${PartitionNames.ASMR} 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
-                        icon = R.drawable.ic_public_rounded_fill1,
+                        icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
                         "在 DLsite 打开",
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                        icon = R.drawable.ic_public_rounded_fill1,
+                        icon = R.drawable.ic_public_rounded_fill0,
                     )
                 }
             }
