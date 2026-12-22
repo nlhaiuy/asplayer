@@ -12,7 +12,6 @@ import com.nlhaiuy.asplayer.data.CachedSiteList
 import com.nlhaiuy.asplayer.data.LocalExtraRow
 import com.nlhaiuy.asplayer.data.LocalSnapshotDiff
 import com.nlhaiuy.asplayer.data.LocalTrackRow
-import com.nlhaiuy.asplayer.data.MIGRATION_2_3
 import com.nlhaiuy.asplayer.data.Site
 import com.nlhaiuy.asplayer.data.SiteCachePolicy
 import com.nlhaiuy.asplayer.data.SiteListCache
@@ -27,14 +26,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 第三批回归：本地库 Room 增量、站点列表缓存、迁移版本。 */
+/** 第三批回归：本地库 Room 增量、站点列表缓存。 */
 class Batch3Test {
-
-    @Test
-    fun migrationIsAdditiveVersionStep() {
-        assertEquals(2, MIGRATION_2_3.startVersion)
-        assertEquals(3, MIGRATION_2_3.endVersion)
-    }
 
     @Test
     fun localDiffOnlyChangedAndDeleted() {

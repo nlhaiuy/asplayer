@@ -7,19 +7,21 @@ import androidx.paging.LoadType
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.paging.RemoteMediator
-import androidx.room.Dao
-import androidx.room.Database
-import androidx.room.Entity
-import androidx.room.Index
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
-import androidx.room.PrimaryKey
-import androidx.room.Query
-import androidx.room.Room
-import androidx.room.RoomDatabase
-import androidx.room.withTransaction
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room3.Dao
+import androidx.room3.Database
+import androidx.room3.Entity
+import androidx.room3.Index
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.PrimaryKey
+import androidx.room3.Query
+import androidx.room3.Room
+import androidx.room3.RoomDatabase
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
+import androidx.room3.DaoReturnTypeConverters
+import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.SiteQuery
 import com.nlhaiuy.asplayer.core.Track
@@ -155,6 +157,7 @@ interface WorkInfoDao {
 }
 
 @Dao
+@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
 interface OnlineDao {
     // 旧缓存里同一作品可能有多行（两套数据并存期写入）：只取最早一行，
     // 否则网格出现重复 key 直接闪退，且只在进 ASMRONE 时触发
@@ -347,7 +350,7 @@ class RoomSiteListCache(private val db: OnlineDb) : SiteListCache {
     ) {
         val dao = db.siteListDao()
         val now = System.currentTimeMillis()
-        db.withTransaction {
+        db.useWriterConnection { it.immediateTransaction {
             dao.clearRows(cacheKey)
             dao.putRows(items.distinctBy { it.key }.mapIndexed { i, post ->
                 SiteListRow(cacheKey, i, AppJson.encodeToString(post))
@@ -357,35 +360,7 @@ class RoomSiteListCache(private val db: OnlineDb) : SiteListCache {
             val overflow = dao.overflowKeys(SiteCachePolicy.MAX_KEYS)
             if (overflow.isNotEmpty()) dao.deleteKeys(overflow)
             dao.pruneOrphanRows()
-        }
-    }
-}
-
-/** v2→v3：只加本地库与站点列表缓存新表，收藏/历史/资料等旧表原样保留。 */
-val MIGRATION_2_3 = object : Migration(2, 3) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS `local_track` (`uri` TEXT NOT NULL, `folderPath` TEXT NOT NULL, `workKey` TEXT NOT NULL, `size` INTEGER NOT NULL, `modified` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`uri`))")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_track_workKey` ON `local_track` (`workKey`)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_track_folderPath` ON `local_track` (`folderPath`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `local_extra` (`uri` TEXT NOT NULL, `folderPath` TEXT NOT NULL, `kind` TEXT NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`uri`))")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_local_extra_folderPath` ON `local_extra` (`folderPath`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `site_list_key` (`cacheKey` TEXT NOT NULL, `site` TEXT NOT NULL, `queryKey` TEXT NOT NULL, `tabKey` TEXT NOT NULL, `page` INTEGER NOT NULL, `hasNext` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))")
-        db.execSQL("CREATE INDEX IF NOT EXISTS `index_site_list_key_updatedAt` ON `site_list_key` (`updatedAt`)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS `site_list` (`cacheKey` TEXT NOT NULL, `pos` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`cacheKey`, `pos`))")
-    }
-}
-
-/** v3→v4：站点架子加 progress 列，进度档位重启不丢；旧行该列为 null。 */
-val MIGRATION_3_4 = object : Migration(3, 4) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL("ALTER TABLE `site_shelf` ADD COLUMN `progress` TEXT")
-    }
-}
-
-/** v4→v5：只加系列跨站查找结果新表，旧表原样保留。 */
-val MIGRATION_4_5 = object : Migration(4, 5) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS `series_lookup` (`code` TEXT NOT NULL, `siteKey` TEXT, `siteName` TEXT, `json` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`code`))")
+        } }
     }
 }
 
@@ -393,7 +368,7 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class,
         LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class,
         SeriesLookupRow::class],
-    version = 5,
+    version = 1,
     exportSchema = true,
 )
 abstract class OnlineDb : RoomDatabase() {
@@ -405,11 +380,13 @@ abstract class OnlineDb : RoomDatabase() {
     abstract fun seriesLookupDao(): SeriesLookupDao
 
     companion object {
-        // v2→v3 正式迁移只加新表，不动收藏/历史/资料；更旧版本沿用以往的重建策略
         fun build(context: Context): OnlineDb =
             Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                .fallbackToDestructiveMigrationFrom(true, 1)
+                // Room 3 官方接法：显式给 SQLiteDriver，AndroidSQLiteDriver 走系统 SQLite。
+                // 林原确认无旧数据要保留：schema 从 version 1 重新起步，不带 Room 2.x 迁移链，
+                // 旧库文件打开时破坏性重建（缓存/架子数据重新拉取）。
+                .setDriver(AndroidSQLiteDriver())
+                .fallbackToDestructiveMigration(true)
                 .build()
     }
 }
@@ -483,14 +460,14 @@ class OnlineMediator(
                 tries++
             } while (kept.size < 20 && !end && tries < 5)
             var inserted = 0
-            db.withTransaction {
+            db.useWriterConnection { it.immediateTransaction {
                 if (first) dao.clearWorks(key)
                 val base = if (first) 0 else dao.lastPos(key) + 1
                 inserted = dao.insertWorks(
                     kept.mapIndexed { i, w -> WorkRow(key, w.id, base + i, AppJson.encodeToString(OnlineWorkDto.fromWork(w))) },
                 ).count { it != -1L }
                 dao.putKey(PageKeyRow(key, page, fetched, total, System.currentTimeMillis(), end))
-            }
+            } }
             DebugLog.log("online") {
                 "列表${if (first) "刷新" else "追加"} key=$key 本次取回=$fetchedNow 保留=${kept.size} " +
                     "实际插入=$inserted 重复忽略=${kept.size - inserted} 累计取回=$fetched 总数=$total 到底=$end"
