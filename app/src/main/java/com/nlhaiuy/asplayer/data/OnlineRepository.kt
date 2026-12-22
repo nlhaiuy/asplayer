@@ -323,7 +323,6 @@ class OnlineRepository(
             SearchSyntax.parse(settings.current.blockWords),
             SearchSyntax.parse(settings.current.allowWords),
             emptyList(), null, emptyList(),
-            post.tags, post.circle, listOfNotNull(post.cv),
         )
 
     /** 是否停留在在线模式、上次用的站点（存盘，启动时恢复）。 */

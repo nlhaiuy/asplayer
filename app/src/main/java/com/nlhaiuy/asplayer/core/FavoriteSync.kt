@@ -8,18 +8,16 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-/** 要跟账号同步的“规则”：黑名单、白名单词条文本。系列收藏只存本地，不进同步。 */
+/** 要跟账号同步的“规则”：黑名单、白名单词条文本。 */
 data class Rules(
     val block: String = "",
     val allow: String = "",
-    val series: Map<String, String> = emptyMap(),
 )
 
 /**
  * OR-Set 同步条目：集合里的一项（标签/社团/声优收藏、黑白名单的标签/社团/声优词条）。
  * 键形如 `f:t:<数字id>`、`b:c:<数字id>`、`a:v:<uuid>`：标签、社团存 ASMRONE 数字 id，
- * 声优存 uuid，黑白名单与收藏同存法。还没解析到 id 的本地词条键为 `b:t?=<小写名>`，
- * 只留本地桶、不进云端，等目录解析到 id 后自动转成 id 条目同步。
+ * 声优存 uuid，黑白名单与收藏同存法。解析不到 id 的词条不建条目、不保留。
  * [removed] 是墓碑：删除不消失，靠时间戳传播到其他设备；合并逐条取时间戳最新者，
  * 同一毫秒冲突时添加胜（add-wins）。多设备同时改不同条目互不覆盖。
  */
@@ -72,8 +70,8 @@ data class SyncEntry(
         private val kindPrefix = mapOf("tag" to "t", "circle" to "c", "va" to "v")
 
         /**
-         * 当前收藏+黑白名单快照转条目。只认标签/声优/社团：普通关键词、系列收藏不进同步；
-         * 词条带 id（文本里 \u001F 后缀）按 id 建键，没 id 的建本地待解析键（值存原名）。
+         * 当前收藏+黑白名单快照转条目。只认带 id 的标签/声优/社团词条：
+         * 普通关键词不进同步，解析不到 id 的词条直接剔除、不保留。
          */
         fun fromSnapshot(favorites: List<Favorite>, rules: Rules, at: Long): List<SyncEntry> = buildList {
             favorites.forEach { f ->
@@ -83,9 +81,8 @@ data class SyncEntry(
             fun terms(text: String, set: String) {
                 SearchSyntax.parse(text).forEach { term ->
                     val p = kindPrefix[term.kind] ?: return@forEach
-                    val id = term.id?.takeIf { it.isNotBlank() }
-                    if (id != null) add(SyncEntry("$set:$p:$id", at = at))
-                    else add(SyncEntry("$set:$p?=${term.value.lowercase()}", term.value, at))
+                    val id = term.id?.takeIf { it.isNotBlank() } ?: return@forEach
+                    add(SyncEntry("$set:$p:$id", at = at))
                 }
             }
             terms(rules.block, "b")
@@ -132,7 +129,6 @@ fun favoritesOf(entries: Collection<SyncEntry>): List<Favorite> {
  * 存活条目还原黑白名单文本（词条带 \u001F id 后缀，设置页显示时剥掉）。
  * 给了 [previous]（本地现文本）时保持本地原顺序与原写法，云端新增的按时间戳追加；
  * 名字从 previous 同 id 词条取，取不到先用 `#id` 占位，等目录加载后补名。
- * 系列收藏不进同步，原样保留 previous 的。
  */
 fun rulesOf(entries: Collection<SyncEntry>, previous: Rules? = null): Rules {
     val alive = entries.filter { !it.removed }.map { it.normalized() }
@@ -142,28 +138,35 @@ fun rulesOf(entries: Collection<SyncEntry>, previous: Rules? = null): Rules {
         val byKey = mine.associateBy { it.key }
         fun keyOf(term: Term): String? {
             val p = mapOf("tag" to "t", "circle" to "c", "va" to "v")[term.kind] ?: return null
-            val id = term.id?.takeIf { it.isNotBlank() }
-            return if (id != null) "$set:$p:$id" else "$set:$p?=${term.value.lowercase()}"
+            val id = term.id?.takeIf { it.isNotBlank() } ?: return null
+            return "$set:$p:$id"
         }
+        // previous 里没解析到 id 的词条先原样留着：等目录加载完解析/剔除，
+        // 不能在目录还没加载时被同步还原误删；它们不建条目、不进云端。
         val kept = SearchSyntax.tokens(before.orEmpty())
-            .filter { token -> SearchSyntax.parse(token).firstOrNull()?.let { keyOf(it) in byKey } == true }
-            .distinctBy { token -> SearchSyntax.parse(token).firstOrNull()?.let { keyOf(it) } }
+            .filter { token ->
+                val term = SearchSyntax.parse(token).firstOrNull() ?: return@filter false
+                if (term.kind !in setOf("tag", "va", "circle")) false
+                else keyOf(term)?.let { it in byKey } ?: true
+            }
+            .distinctBy { token ->
+                val term = SearchSyntax.parse(token).firstOrNull()
+                term?.let { keyOf(it) } ?: token
+            }
         val keptKeys = kept.mapNotNull { token -> SearchSyntax.parse(token).firstOrNull()?.let { keyOf(it) } }.toSet()
         val added = mine.filter { it.key !in keptKeys }
             .sortedWith(compareBy({ it.at }, { it.key }))
             .mapNotNull { e ->
                 val rest = e.key.drop(2)
-                val p = rest.substringBefore(':').substringBefore('?')
-                val kind = kindName[p] ?: return@mapNotNull null
-                if ("?=" in rest) SearchSyntax.token(kind, e.value.ifBlank { rest.substringAfter("?=") })
-                else SearchSyntax.token(kind, "#${rest.substringAfter(':')}", rest.substringAfter(':'))
+                val kind = kindName[rest.substringBefore(':')] ?: return@mapNotNull null
+                val id = rest.substringAfter(':', "")
+                if (id.isBlank()) null else SearchSyntax.token(kind, "#$id", id)
             }
         return (kept + added).joinToString(" ")
     }
     return Rules(
         block = ordered("b", previous?.block),
         allow = ordered("a", previous?.allow),
-        series = previous?.series ?: emptyMap(),
     )
 }
 
@@ -173,7 +176,7 @@ fun rulesOf(entries: Collection<SyncEntry>, previous: Rules? = null): Rules {
  * 按键哈希分桶，每桶 DEFLATE 压缩后 Base64URL 进一片；第 0 片 `v4:<base36 时间戳>|` 开头，
  * 末片附 `|h:<CRC32>` 校验整组，分片写一半被读到时校验失败、整次同步作废重试。
  * 旧格式 v2/v3 不读：选组时识别为待覆盖的旧分片，新格式直接写覆盖。
- * 未知更新版本中止同步不覆盖。本地待解析词条、系列、关键词不进云端（见 [syncable]）。
+ * 未知更新版本中止同步不覆盖。非 id 条目不进云端（见 [syncable]）。
  */
 object FavoriteCodec {
     const val PREFIX = "__APP_SYNC_"
@@ -186,7 +189,7 @@ object FavoriteCodec {
             name.substring(PREFIX.length, name.length - 2).toIntOrNull()
         else null
 
-    /** 能进云端的条目：收藏/黑白名单的标签、社团数字 id 与声优 uuid。其余只留本地。 */
+    /** 能进云端的条目：收藏/黑白名单的标签、社团数字 id 与声优 uuid。其余一律剔除。 */
     fun syncable(entries: Collection<SyncEntry>): List<SyncEntry> =
         SyncEntry.merge(entries, emptyList()).filter { parseKey(it.key) != null }
 

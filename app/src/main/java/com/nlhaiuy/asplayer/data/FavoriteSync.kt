@@ -34,12 +34,12 @@ data class SyncStatus(
 )
 
 /**
- * OR-Set 多设备同步：标签/社团/声优收藏与黑白名单同类词条是集合条目（系列收藏只存本地），
+ * OR-Set 多设备同步：标签/社团/声优收藏与黑白名单同类词条是集合条目，
  * 每条带混合逻辑时钟时间戳，删除留墓碑（保留 180 天）。同步时本地与云端逐条合并，
  * 两台设备同时改不同条目互不覆盖，删除靠墓碑传播不复活。
  *
  * 云端是 ASMRONE 私享播放列表描述分片 v4（二进制打包、整桶压缩、整组校验、哈希分桶；
- * 旧格式 v2/v3 不读，直接覆盖）。还没解析到 id 的本地词条不进云端。
+ * 旧格式 v2/v3 不读，直接覆盖）。解析不到 id 的词条不建条目、不保留。
  * 拉取失败与云端无数据严格区分；重复/残留分片按校验选组并清理；
  * 校验选不出组时停同步等用户确认修复，未知新版本格式中止不覆盖。
  *
@@ -90,7 +90,8 @@ class FavoriteSync(
         val json = store.syncBucket(key) ?: return null
         val entries = runCatching { AppJson.decodeFromString<List<SyncEntry>>(json) }
             .getOrDefault(emptyList())
-        val normalized = SyncEntry.merge(entries, emptyList())
+        // 非 id 条目（旧待解析键、系列键等）载入时直接剔除，存储里不留残留
+        val normalized = FavoriteCodec.syncable(entries)
         buckets[key] = normalized
         clock.observeAll(normalized)
         return normalized
@@ -154,7 +155,7 @@ class FavoriteSync(
                 map[e.key] = e.copy(at = clock.stamp(now()), removed = true)
             }
         }
-        val result = SyncEntry.gc(map.values.sortedBy { it.key }, now())
+        val result = FavoriteCodec.syncable(SyncEntry.gc(map.values.sortedBy { it.key }, now()))
         setBucket(key, result)
         return result
     }

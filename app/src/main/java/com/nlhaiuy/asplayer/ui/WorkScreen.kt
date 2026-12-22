@@ -178,7 +178,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             entry.circle?.let { c -> add(DetailChip(c, "circle", actions = online.pillActions("circle", c)) { search(c) }) }
             entry.voices.forEach { v -> add(DetailChip(v, "va", actions = online.pillActions("va", v)) { search(v) }) }
             info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                add(DetailChip("系列 $s", "series", actions = seriesActions(online, onlineState, info, navigator) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+                add(DetailChip("系列 $s", "series", actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
             }
         },
         series = {
@@ -392,7 +392,7 @@ internal fun SeriesSection(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("系列", style = MaterialTheme.typography.titleSmall)
                 info.series?.let { name ->
-                    Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, info, navigator) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+                    Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -463,7 +463,7 @@ internal fun SeriesSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
             info.series?.let { name ->
-                Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(online, state, info, navigator) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
+                Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,12 +586,11 @@ internal fun SeriesSection(
     }
 }
 
-/** 系列标签的长按菜单：收藏系列、DLsite 系列页。 */
-internal fun seriesActions(online: OnlineViewModel, state: com.nlhaiuy.asplayer.OnlineUiState, info: com.nlhaiuy.asplayer.core.WorkInfo, navigator: Navigator, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
+/** 系列标签的长按菜单：DLsite 系列页（复制由芯片菜单通用注入）。 */
+internal fun seriesActions(info: com.nlhaiuy.asplayer.core.WorkInfo, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
     val id = info.seriesId ?: return emptyList()
-    val name = info.series ?: return emptyList()
+    if (info.series == null) return emptyList()
     return listOf(
-        favoriteActionLabel(id in state.seriesFavorites) to { online.toggleSeriesFavorite(id, name) },
         "DLsite 系列页" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }

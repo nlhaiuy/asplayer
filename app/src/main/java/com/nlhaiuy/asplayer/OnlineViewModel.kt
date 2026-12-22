@@ -67,7 +67,7 @@ sealed interface SeriesDialog {
 
 /**
  * 在线浏览的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
- * 账号、收藏、系列收藏、快捷卡片封面、系列查找结果来自 Repository 的共享状态，
+ * 账号、收藏、快捷卡片封面、系列查找结果来自 Repository 的共享状态，
  * 这里镜像进 UiState；其余是在线页自己的浏览状态。
  */
 data class OnlineUiState(
@@ -80,7 +80,6 @@ data class OnlineUiState(
     /** EMOE 账号用户名（与 ASMRONE 账号分开）；null 表示未登录 EMOE。 */
     val emoeAccount: String? = null,
     val favorites: List<Favorite> = emptyList(),
-    val seriesFavorites: Map<String, String> = emptyMap(),
     val tileCovers: Map<String, Long> = emptyMap(),
     val seriesLookup: Map<String, List<SeriesHit>> = emptyMap(),
     /** 浏览来源：discover 发现 / favorites 收藏 / marks 收听标记 / lists 播放列表一览 / playlist 某个列表。 */
@@ -214,7 +213,6 @@ class OnlineViewModel(
             account = accountRepo.current,
             emoeAccount = emoeAccountRepo.current,
             favorites = favoritesRepo.favorites.value,
-            seriesFavorites = favoritesRepo.seriesFavorites.value,
             tileCovers = onlineRepo.tileCovers.value,
             onlineHost = accountRepo.host,
             finishedTracks = library.finished.value,
@@ -261,7 +259,7 @@ class OnlineViewModel(
     private val tracksInFlight = HashSet<Long>()
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
     private var pendingWorkId: Long? = null
-    private var catalogJob: Job? = null
+    private var catalogJob: Deferred<List<CatalogItem>?>? = null
     // 进度计数按分类分别记在途与时间：旧实现全有全无缓存，任一分类失败/
     // 未齐就整批重发 5 次，且当前分类与列表分页的 review 重复请求同一份数据
     private val progressCountsInFlight = HashSet<String>()
@@ -275,7 +273,6 @@ class OnlineViewModel(
         viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
         viewModelScope.launch { emoeAccountRepo.account.collect { a -> update { it.copy(emoeAccount = a) } } }
         viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
-        viewModelScope.launch { favoritesRepo.seriesFavorites.collect { f -> update { it.copy(seriesFavorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
         viewModelScope.launch { library.finished.collect { v -> update { it.copy(finishedTracks = v) } } }
@@ -356,7 +353,6 @@ class OnlineViewModel(
     fun toggleFavorite(kind: String, name: String, id: String = "") =
         favoritesRepo.toggleFavorite(kind, name, id)
 
-    fun toggleSeriesFavorite(id: String, name: String) = favoritesRepo.toggleSeriesFavorite(id, name)
 
     fun flushFavorites() = favoritesRepo.flushFavorites()
 
@@ -364,13 +360,27 @@ class OnlineViewModel(
 
     fun loadCatalog() {
         if (state.onlineCatalog != null || state.account == null || catalogJob?.isActive == true) return
-        catalogJob = viewModelScope.launch {
+        viewModelScope.launch { ensureCatalog(dropOnFailure = true) }
+    }
+
+    /**
+     * 确保站内目录已加载：已加载直接返回；在途的等它完成；没加载先触发加载并等待。
+     * 加载失败（未登录/网络/空目录）返回 null，调用方才按解析不到处理，
+     * 不因目录还没加载完误删有效词条。
+     */
+    private suspend fun ensureCatalog(dropOnFailure: Boolean = false): List<CatalogItem>? {
+        state.onlineCatalog?.let { return it }
+        if (state.account == null) return null
+        val job = catalogJob?.takeIf { it.isActive } ?: viewModelScope.async {
             val catalog = runCatching {
                 withContext(Dispatchers.IO) { onlineRepo.client.catalog() }
-            }.getOrNull()
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
             update { it.copy(onlineCatalog = catalog) }
-            favoritesRepo.resolveFavorites(catalog)
-        }
+            if (catalog != null) favoritesRepo.resolveFavorites(catalog)
+            else if (dropOnFailure) favoritesRepo.dropUnresolvedRules()
+            catalog
+        }.also { catalogJob = it }
+        return job.await()
     }
 
     /** 这个标签、声优或社团是否已在黑名单里（芯片长按菜单区分屏蔽状态用）。 */
@@ -380,50 +390,82 @@ class OnlineViewModel(
     /** 屏蔽/取消屏蔽一个标签、声优或社团：写黑名单（带 id 同步），只在 ASMRONE 生效。 */
     fun toggleBlockWord(kind: String, name: String, id: String = "") {
         val blocked = isBlocked(kind, name, id)
-        settingsRepo.update {
-            it.copy(
-                blockWords = if (blocked) SearchSyntax.removeTerm(it.blockWords, kind, name)
-                else SearchSyntax.append(it.blockWords, kind, name, id.ifBlank { null }),
-            )
+        if (blocked) {
+            settingsRepo.update { it.copy(blockWords = SearchSyntax.removeTerm(it.blockWords, kind, name)) }
+            favoritesRepo.rulesChanged()
+            applyRulesChange()
+            onlineRepo.toast("已取消屏蔽 $name")
+            return
         }
-        favoritesRepo.rulesChanged()
-        applyRulesChange()
-        onlineRepo.toast(if (blocked) "已取消屏蔽 $name" else "已屏蔽 $name，可在设置里修改")
+        if (id.isNotBlank()) {
+            settingsRepo.update {
+                it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name, id))
+            }
+            favoritesRepo.rulesChanged()
+            applyRulesChange()
+            onlineRepo.toast("已屏蔽 $name，可在设置里修改")
+            return
+        }
+        // 芯片没带 id：先确保目录加载完再解析，不因目录没加载误删/误拒
+        onlineRepo.toast("正在加载目录…")
+        viewModelScope.launch {
+            val resolved = ensureCatalog()?.firstOrNull {
+                it.kind == kind && it.name.equals(name, true) && it.id.isNotBlank()
+            }?.id
+            if (resolved == null) {
+                onlineRepo.toast("未找到 $name，未屏蔽")
+                return@launch
+            }
+            settingsRepo.update {
+                it.copy(blockWords = SearchSyntax.append(it.blockWords, kind, name, resolved))
+            }
+            favoritesRepo.rulesChanged()
+            applyRulesChange()
+            onlineRepo.toast("已屏蔽 $name，可在设置里修改")
+        }
     }
 
     /**
-     * 在设置里改了黑白名单：保存、同步到账号，并让所有站点的列表按新规则刷新。
+     * 在设置里改了黑白名单：保存、同步到账号，并让列表按新规则刷新。
+     * 保存前先确保目录已加载（未加载先加载并等待，加载中提示），
+     * 目录加载失败或目录里没有的词条才剔除并提示，不留本地兜底。
      * [baseBlock]/[baseAllow] 是编辑弹窗打开时的文本：期间云端改过同一名单时，
      * 只套草稿的增删，不整段覆盖复活云端已删词条。
      */
     fun updateFilterWords(block: String, allow: String, baseBlock: String = block, baseAllow: String = allow) {
-        // 草稿是显示文本（无 id 后缀）：合并在显示空间做，再按旧文本/目录把 id 补回；
-        // 普通关键词等非标签/声优/社团词条直接剥掉。
-        fun enrich(display: String, previous: String): String {
-            val known = SearchSyntax.parse(previous)
-                .filter { !it.id.isNullOrBlank() }
-                .associateBy({ it.kind to it.value.lowercase() }, { it.id!! })
-            val catalog = state.onlineCatalog.orEmpty()
-            return SearchSyntax.parse(SearchSyntax.onlyRuleTerms(display)).joinToString(" ") { term ->
-                val id = known[term.kind to term.value.lowercase()]
-                    ?: catalog.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) }?.id
-                SearchSyntax.token(term.kind!!, term.value, id)
+        if (state.onlineCatalog == null) onlineRepo.toast("正在加载目录…")
+        viewModelScope.launch {
+            val catalog = ensureCatalog().orEmpty()
+            var dropped = 0
+            // 草稿是显示文本（无 id 后缀）：合并在显示空间做，再按旧文本/目录把 id 补回；
+            // 普通关键词等非标签/声优/社团词条直接剥掉，解析不到 id 的剔除并计数提示。
+            fun enrich(display: String, previous: String): String {
+                val known = SearchSyntax.parse(previous)
+                    .filter { !it.id.isNullOrBlank() }
+                    .associateBy({ it.kind to it.value.lowercase() }, { it.id!! })
+                return SearchSyntax.parse(SearchSyntax.onlyRuleTerms(display)).mapNotNull { term ->
+                    val id = known[term.kind to term.value.lowercase()]
+                        ?: catalog.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) }?.id
+                    if (id.isNullOrBlank()) { dropped++; null }
+                    else SearchSyntax.token(term.kind!!, term.value, id)
+                }.joinToString(" ")
             }
+            settingsRepo.update {
+                it.copy(
+                    blockWords = enrich(
+                        SearchSyntax.mergeEdit(baseBlock, block.trim(), SearchSyntax.displayRuleTerms(it.blockWords)),
+                        it.blockWords,
+                    ),
+                    allowWords = enrich(
+                        SearchSyntax.mergeEdit(baseAllow, allow.trim(), SearchSyntax.displayRuleTerms(it.allowWords)),
+                        it.allowWords,
+                    ),
+                )
+            }
+            favoritesRepo.rulesChanged()
+            applyRulesChange()
+            if (dropped > 0) onlineRepo.toast("已剔除 $dropped 条未找到的标签/声优/社团")
         }
-        settingsRepo.update {
-            it.copy(
-                blockWords = enrich(
-                    SearchSyntax.mergeEdit(baseBlock, block.trim(), SearchSyntax.displayRuleTerms(it.blockWords)),
-                    it.blockWords,
-                ),
-                allowWords = enrich(
-                    SearchSyntax.mergeEdit(baseAllow, allow.trim(), SearchSyntax.displayRuleTerms(it.allowWords)),
-                    it.allowWords,
-                ),
-            )
-        }
-        favoritesRepo.rulesChanged()
-        applyRulesChange()
     }
 
     /** 同步状态与设置页手动同步/修复入口。 */
@@ -582,7 +624,6 @@ class OnlineViewModel(
                     SearchSyntax.parse(settingsRepo.current.blockWords),
                     SearchSyntax.parse(settingsRepo.current.allowWords),
                     work.tagIds.values, work.circleId, work.voiceIds.values,
-                    work.tags, work.circle, work.voices,
                 )
             },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面

@@ -30,14 +30,14 @@ class RulesTest {
         assertFalse(
             SearchSyntax.blockedById(
                 SearchSyntax.parse("关键词"), emptyList(),
-                listOf("42"), null, emptyList(), listOf("关键词"), "关键词", listOf("关键词"),
+                listOf("42"), null, emptyList(),
             )
         )
-        // 还没解析到 id 的词条按名称兜底
-        assertTrue(
+        // 没解析到 id 的词条不参与匹配、不保留
+        assertFalse(
             SearchSyntax.blockedById(
                 SearchSyntax.parse("\$tag:甲\$"), emptyList(),
-                emptyList(), null, emptyList(), listOf("甲"),
+                listOf("42"), null, emptyList(),
             )
         )
     }
@@ -128,7 +128,7 @@ class OrSetSyncTest {
     }
 
     @Test
-    fun emptyAndLocalOnlyEntriesEncodeToEmptyGroup() {
+    fun emptyAndNonIdEntriesEncodeToEmptyGroup() {
         val shards = FavoriteCodec.encodeEntries(
             listOf(SyncEntry("s:S1", "系列一", 100), SyncEntry("b:t?=甲", "甲", 100)),
             1000,
@@ -147,35 +147,34 @@ class OrSetSyncTest {
         val rules = Rules(
             block = "\$tag:甲\u001F42\$ 关键词 \$va:乙\$ \$circle:丙\u001F71522\$",
             allow = "\$tag:丁\$",
-            series = mapOf("S1" to "系列一"),
         )
         val entries = SyncEntry.fromSnapshot(favorites, rules, 100)
-        assertEquals(
-            setOf("f:t:42", "f:v:$vaUuid", "b:t:42", "b:v?=乙", "b:c:71522", "a:t?=丁"),
-            entries.map { it.key }.toSet(),
-        )
-        // 只有 id/uuid 条目进云端，待解析词条留本地
+        // 解析不到 id 的词条直接剔除，不建条目、不留本地
         assertEquals(
             setOf("f:t:42", "f:v:$vaUuid", "b:t:42", "b:c:71522"),
+            entries.map { it.key }.toSet(),
+        )
+        assertEquals(
+            entries.map { it.key }.toSet(),
             FavoriteCodec.syncable(entries).map { it.key }.toSet(),
         )
     }
 
     @Test
-    fun rulesOfKeepsLocalOrderNamesAndSeries() {
+    fun rulesOfKeepsLocalOrderAndNames() {
         val entries = listOf(
             SyncEntry("b:t:43", at = 100),
             SyncEntry("b:t:42", at = 100),
             SyncEntry("b:c:71522", at = 200),
+            // 旧待解析键不还原、不保留
             SyncEntry("b:v?=乙", "乙", at = 300),
         )
         val previous = Rules(
-            block = "\$tag:甲\u001F42\$ \$tag:乙\u001F43\$",
-            series = mapOf("S1" to "系列一"),
+            block = "\$tag:甲\u001F42\$ \$tag:乙\u001F43\$ \$va:未解析\$",
         )
         val rules = rulesOf(entries, previous)
-        assertEquals("\$tag:甲\u001F42\$ \$tag:乙\u001F43\$ \$circle:#71522\u001F71522\$ \$va:乙\$", rules.block)
-        assertEquals(mapOf("S1" to "系列一"), rules.series)
+        // 目录还没加载时未解析词条先留着，等目录加载完再解析/剔除，不被同步误删
+        assertEquals("\$tag:甲\u001F42\$ \$tag:乙\u001F43\$ \$va:未解析\$ \$circle:#71522\u001F71522\$", rules.block)
     }
 
     @Test

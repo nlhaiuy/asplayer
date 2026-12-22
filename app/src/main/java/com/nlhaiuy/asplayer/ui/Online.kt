@@ -501,7 +501,7 @@ internal fun FavoritesSheet(
     val state by online.uiState.collectAsStateWithLifecycle()
     Sheet("我的标签收藏", onDismiss) {
         val named = state.favorites.filter { it.name.isNotBlank() }
-        if (named.isEmpty() && state.seriesFavorites.isEmpty()) {
+        if (named.isEmpty()) {
             Hint("还没有收藏。长按作品页里的标签、声优、社团，选“收藏”就会出现在这里")
             return@Sheet
         }
@@ -511,23 +511,6 @@ internal fun FavoritesSheet(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (state.seriesFavorites.isNotEmpty()) {
-            Text(
-                "系列 · ${state.seriesFavorites.size}",
-                Modifier.padding(top = 14.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.seriesFavorites.entries.toList().forEach { (id, name) ->
-                    Pill(name, kindContainer("series"), actions = listOf(favoriteActionLabel(true) to { online.toggleSeriesFavorite(id, name) })) {
-                        onDismiss()
-                        if (onPick != null) onPick(name)
-                        else navigator.pushOnlineSearch(online.onlineSearchQuery(name, baseQuery))
-                    }
-                }
-            }
-        }
         listOf("circle", "va", "tag").forEach { kind ->
             val items = named.filter { it.kind == kind }
             if (items.isEmpty()) return@forEach
@@ -879,7 +862,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             }
             detail?.info?.let { i ->
                 i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                    add(DetailChip("系列 $s", "series", actions = seriesActions(online, state, i, navigator) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+                    add(DetailChip("系列 $s", "series", actions = seriesActions(i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                 }
             }
         },

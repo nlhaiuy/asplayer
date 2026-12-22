@@ -378,10 +378,10 @@ class Store(context: Context) {
         get() = prefs.getString("onlineResume", null)
         set(value) = edit { if (value == null) it.remove(stringPreferencesKey("onlineResume")) else it[stringPreferencesKey("onlineResume")] = value; }
 
-    /** 收藏的作品系列（DLsite 系列编号 → 系列名，JSON 对象）；只存在本机，不参与云端同步。 */
-    var seriesFavorites: String
-        get() = prefs.getString("seriesFavorites", "{}") ?: "{}"
-        set(value) = edit { it[stringPreferencesKey("seriesFavorites")] = value; }
+    init {
+        // 系列收藏功能已删除：启动一次性清掉旧存储键，不留残留数据
+        if (prefs.contains("seriesFavorites")) edit { it.remove(stringPreferencesKey("seriesFavorites")) }
+    }
 
     /** 收藏的标签、声优、社团（JSON 数组）。 */
     var favorites: String

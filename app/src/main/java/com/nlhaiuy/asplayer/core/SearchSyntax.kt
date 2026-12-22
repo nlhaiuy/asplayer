@@ -71,7 +71,7 @@ object SearchSyntax {
     fun hasTerm(text: String, kind: String, name: String): Boolean =
         parse(text).any { it.kind == kind && it.value.equals(name, true) }
 
-    /** 黑白名单词条判定：同类型且（id 相同，或还没解析到 id 时名称相同）。 */
+    /** 黑白名单词条判定：同类型且 id 相同；芯片没带 id 时按名称认已有词条（取消屏蔽用）。 */
     fun hasRuleTerm(text: String, kind: String, name: String, id: String = ""): Boolean =
         parse(text).any {
             it.kind == kind && ((id.isNotBlank() && it.id == id) || it.value.equals(name, true))
@@ -128,20 +128,19 @@ object SearchSyntax {
 
     /**
      * 黑白名单过滤（只在 ASMRONE 用）：先看白名单，命中保留；否则命中黑名单屏蔽。
-     * 标签、社团按数字 id、声优按 uuid 精确匹配；词条还没解析到 id 时按名称完全匹配兜底，
-     * 目录解析到 id 后自动转 id 匹配。普通关键词不参与。
+     * 标签、社团按数字 id、声优按 uuid 精确匹配；没解析到 id 的词条不参与、不保留。
+     * 普通关键词不参与。
      */
     fun blockedById(
         block: List<Term>, allow: List<Term>,
         tagIds: Collection<String>, circleId: String?, voiceIds: Collection<String>,
-        tagNames: List<String> = emptyList(), circleName: String? = null, voiceNames: List<String> = emptyList(),
     ): Boolean {
         fun hitRule(term: Term): Boolean {
-            val id = term.id?.takeIf { it.isNotBlank() }
+            val id = term.id?.takeIf { it.isNotBlank() } ?: return false
             return when (term.kind) {
-                "tag" -> if (id != null) id in tagIds else tagNames.any { it.equals(term.value, true) }
-                "circle" -> if (id != null) id == circleId else circleName?.equals(term.value, true) == true
-                "va" -> if (id != null) id in voiceIds else voiceNames.any { it.equals(term.value, true) }
+                "tag" -> id in tagIds
+                "circle" -> id == circleId
+                "va" -> id in voiceIds
                 else -> false
             }
         }

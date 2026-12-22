@@ -19,8 +19,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
 /**
- * 收藏的单一数据源：标签/声优/社团收藏与黑白名单跟云端同步（见 [FavoriteSync]），
- * 系列收藏只存本地。
+ * 收藏的单一数据源：标签/声优/社团收藏与黑白名单跟云端同步（见 [FavoriteSync]）。
  * 账号与设置经 [AccountRepository]/[SettingsRepository] 共享。
  * 云端来的黑白名单不刷新当前列表（滑动中途整表刷新会让已显示作品消失），
  * 新规则影响之后取的页；用户显式改规则时才主动刷新。
@@ -39,28 +38,16 @@ class FavoritesRepository(
     )
     val favorites: StateFlow<List<Favorite>> = _favorites.asStateFlow()
 
-    /** 收藏的作品系列：系列编号 → 系列名。 */
-    private val _seriesFavorites = MutableStateFlow(
-        runCatching { AppJson.decodeFromString<Map<String, String>>(store.seriesFavorites) }
-            .getOrDefault(emptyMap())
-    )
-    val seriesFavorites: StateFlow<Map<String, String>> = _seriesFavorites.asStateFlow()
-
     private fun readRules() = Rules(
         settings.current.blockWords,
         settings.current.allowWords,
-        _seriesFavorites.value,
     )
 
     private fun saveFavorites() {
         store.favorites = AppJson.encodeToString(_favorites.value)
     }
 
-    private fun saveSeriesFavorites() {
-        store.seriesFavorites = AppJson.encodeToString(_seriesFavorites.value)
-    }
-
-    /** 云端来的黑白名单。系列收藏只存本地，不被同步覆盖。 */
+    /** 云端来的黑白名单。 */
     private fun applyRules(rules: Rules) {
         // 按词条集合比较，不按原始字符串：云端回来的顺序/空格不同不算规则变化，
         // 否则每次同步都会误判变更、触发列表刷新，滑动中的作品会消失。
@@ -139,8 +126,9 @@ class FavoritesRepository(
 
     /** 用站内目录补全收藏：只有名字的补编号（之后会同步），只有编号的补名字。目录没加载时什么也不做。 */
     fun resolveFavorites(catalog: List<CatalogItem>?) {
-        if (catalog != null) lastCatalog = catalog
-        val items = catalog ?: return
+        // 目录为空视为没加载成功：不解析、不剔除，等确认失败后走 dropUnresolvedRules
+        if (!catalog.isNullOrEmpty()) lastCatalog = catalog
+        val items = catalog?.takeIf { it.isNotEmpty() } ?: return
         var gained = false
         val resolved = _favorites.value.map { f ->
             val hit = when {
@@ -153,22 +141,29 @@ class FavoritesRepository(
         }.distinctBy { it.key }
         _favorites.value = resolved
         saveFavorites()
-        // 黑白名单词条靠目录补 id（补到才进同步）、云端来的 #id 占位靠目录补名
+        // 目录已加载：黑白名单词条靠目录补 id、云端来的 #id 占位靠目录补名；
+        // 目录里解析不到 id 的词条直接剔除，不留本地兜底
+        var dropped = 0
         fun enrichRules(text: String): String =
-            SearchSyntax.parse(SearchSyntax.onlyRuleTerms(text)).joinToString(" ") { term ->
+            SearchSyntax.parse(SearchSyntax.onlyRuleTerms(text)).mapNotNull { term ->
                 val byId = term.id?.let { id -> items.firstOrNull { it.kind == term.kind && it.id == id } }
                 val byName = if (term.id.isNullOrBlank())
                     items.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) && it.id.isNotBlank() }
                 else null
-                if (byName != null) gained = true
-                SearchSyntax.token(term.kind!!, byId?.name ?: term.value, term.id ?: byName?.id)
-            }
+                val id = term.id ?: byName?.id
+                if (id.isNullOrBlank()) { dropped++; null }
+                else {
+                    if (byName != null) gained = true
+                    SearchSyntax.token(term.kind!!, byId?.name ?: term.value, id)
+                }
+            }.joinToString(" ")
         val block = enrichRules(settings.current.blockWords)
         val allow = enrichRules(settings.current.allowWords)
         if (block != settings.current.blockWords || allow != settings.current.allowWords) {
             settings.update { it.copy(blockWords = block, allowWords = allow) }
         }
-        if (gained) favoriteSync.changed(account.current)
+        if (dropped > 0) toastDropped(dropped)
+        if (gained || dropped > 0) favoriteSync.changed(account.current)
     }
 
     private fun sameFavorite(f: Favorite, kind: String, name: String, id: String) =
@@ -193,10 +188,29 @@ class FavoritesRepository(
         ).show()
     }
 
-    fun toggleSeriesFavorite(id: String, name: String) {
-        // 系列收藏只存本地，不通知同步
-        _seriesFavorites.update { if (id in it) it - id else it + (id to name) }
-        saveSeriesFavorites()
+    /**
+     * 目录加载失败时清理黑白名单：没解析到 id 的词条剔除并提示，不留本地兜底。
+     * 只在确认加载失败后调用，目录还没加载完时不能调（会误删有效词条）。
+     */
+    fun dropUnresolvedRules() {
+        var dropped = 0
+        fun clean(text: String): String =
+            SearchSyntax.parse(SearchSyntax.onlyRuleTerms(text)).filter { term ->
+                val keep = !term.id.isNullOrBlank()
+                if (!keep) dropped++
+                keep
+            }.joinToString(" ") { SearchSyntax.token(it.kind!!, it.value, it.id) }
+        val block = clean(settings.current.blockWords)
+        val allow = clean(settings.current.allowWords)
+        if (block != settings.current.blockWords || allow != settings.current.allowWords) {
+            settings.update { it.copy(blockWords = block, allowWords = allow) }
+            favoriteSync.changed(account.current)
+        }
+        if (dropped > 0) toastDropped(dropped)
+    }
+
+    private fun toastDropped(count: Int) {
+        Toast.makeText(context, "已剔除 $count 条未找到的标签/声优/社团", Toast.LENGTH_SHORT).show()
     }
 
     /** 黑白名单变了，通知同步。 */
