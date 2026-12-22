@@ -24,7 +24,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import androidx.room.withTransaction
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
 
 /**
  * 一个网页站点的浏览状态：分区根列表（发现/收藏/历史小分区）、搜索下钻各自的列表、打开的作品。
@@ -189,10 +190,10 @@ class SiteBrowse(
         val rows = list.mapIndexed { i, post -> SiteShelfRow.of(site.key, name, i, post) }
         scope.launch {
             runCatching {
-                db.withTransaction {
+                db.useWriterConnection { it.immediateTransaction {
                     db.siteShelfDao().clear(site.key, name)
                     db.siteShelfDao().insertAll(rows)
-                }
+                } }
             }
         }
     }
