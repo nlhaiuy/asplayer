@@ -855,13 +855,17 @@ class OnlineViewModel(
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
     fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
 
-    /** 全站搜索：四站并发，哪站先回先回调。 */
-    fun searchAllSites(code: String, onResult: (com.nlhaiuy.asplayer.data.AllSiteResult) -> Unit) =
-        onlineRepo.searchAllSites(code, onResult)
-
-    /** 全站搜索重试一站。 */
-    fun searchSite(code: String, siteKey: String, onResult: (com.nlhaiuy.asplayer.data.AllSiteResult) -> Unit) =
-        onlineRepo.searchSite(code, siteKey, onResult)
+    /**
+     * 全站搜索一轮会话：五在线站搜一个 RJ 号，先预填系列缓存与上次每站结果、
+     * 只现查没查准/未知站；[onlyKeys] 单站/全部重试，[forceAll] 下拉强制全查。
+     * 返回会话 Job，离开页面取消只停回调、不误取消共享查询（见 OnlineRepository）。
+     */
+    fun searchAllSites(
+        code: String,
+        forceAll: Boolean = false,
+        onlyKeys: Set<String>? = null,
+        onUpdate: (com.nlhaiuy.asplayer.data.AllSitesUpdate) -> Unit,
+    ): kotlinx.coroutines.Job = onlineRepo.searchAllSites(code, forceAll, onlyKeys, onUpdate)
 
     /**
      * 打开系列里的一部：五站并行查、等 ASMRONE 定案（见 OnlineRepository.lookupSeries），

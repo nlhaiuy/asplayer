@@ -159,7 +159,8 @@ import com.nlhaiuy.asplayer.core.WorkCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val ASMR_SITE = "https://asmr.one/work/"
+/** ASMRONE 作品页地址前缀：列表卡与全站搜索卡的「在 ASMRONE 打开」共用。 */
+internal const val ASMR_SITE = "https://asmr.one/work/"
 
 private val TILES = listOf("discover", "marks", "lists", "history")
 

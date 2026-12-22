@@ -52,12 +52,26 @@ class SeriesHit(
     val post: SitePost? = null,
 )
 
-/** 全站搜索里一站的结果：[hit] 非空是收录；[unsure] 是超时/失败没查准；两者皆空是确定无结果。 */
+/**
+ * 全站搜索里一站的结果：[hits] 非空是收录（同站多命中全带回，界面全显示）；
+ * [unsureKind] 非空是超时/失败没查准并带原因；两者皆空是确定无结果。
+ * [fromCache] 表示这份结果来自系列缓存预填、不是本轮现查，界面要注明。
+ */
 class AllSiteResult(
     val siteKey: String,
     val siteName: String,
-    val hit: SeriesHit? = null,
-    val unsure: Boolean = false,
+    val hits: List<SeriesHit> = emptyList(),
+    val unsureKind: SeriesFailKind? = null,
+    val fromCache: Boolean = false,
+) {
+    val unsure: Boolean get() = unsureKind != null
+}
+
+/** 全站搜索一轮的回调事件：单站结果陆续到，[offline] 是无网络未发查询，[done] 是本轮结束。 */
+class AllSitesUpdate(
+    val result: AllSiteResult? = null,
+    val offline: Boolean = false,
+    val done: Boolean = false,
 )
 
 /** 五站统一的系列查找超时，不各站不同。 */
@@ -107,7 +121,10 @@ sealed interface SeriesLookupResult {
 internal sealed interface SeriesSiteOutcome {
     val siteKey: String
     val siteName: String
-    data class Found(val hit: SeriesHit) : SeriesSiteOutcome {
+    /** 找到：[hits] 是该站全部命中（网页站同 RJ 可能多条），[hit] 是系列跳转用的第一条。 */
+    data class Found(val hits: List<SeriesHit>) : SeriesSiteOutcome {
+        constructor(hit: SeriesHit) : this(listOf(hit))
+        val hit: SeriesHit get() = hits.first()
         override val siteKey: String get() = hit.siteKey
         override val siteName: String get() = hit.siteName
     }
@@ -148,6 +165,80 @@ internal fun decideSeriesLookup(
 /** 重试只查上次没查准的站；已确认没有的不重查。 */
 internal fun seriesRetryKeys(prior: Map<String, SeriesSiteOutcome>): Set<String> =
     prior.values.filterIsInstance<SeriesSiteOutcome.Unsure>().map { it.siteKey }.toSet()
+
+/** 全站搜索进页预填：已定案站的结果、还要现查的站、其中哪些来自系列缓存。 */
+internal class AllSitesPrefill(
+    val settled: Map<String, SeriesSiteOutcome>,
+    val toQuery: List<String>,
+    val fromCacheKeys: Set<String>,
+)
+
+/**
+ * 全站搜索与系列缓存双向复用的预填定案（纯函数，单测覆盖）：
+ * 系列缓存只存定案一家——缓存全没有则五站直接无结果；缓存找到网页站时 ASMRONE
+ * 已确认没有（缓存定案的前提）一并预填，其余站未知照查，绝不把未知站显示成无结果；
+ * 缓存找到 ASMRONE 时其余站同样未知照查。[last] 是上次每站结果，已定案站预填、
+ * 没查准/未知站现查。两份来源冲突时新的一份赢（同刻 last 赢：它带同站多命中全表，
+ * 缓存只有定案一条）；旧的一份只补新的一份没覆盖的站。
+ */
+internal fun allSitesPrefill(
+    siteKeys: List<String>,
+    cachedHit: SeriesHit?,
+    cacheAllMissing: Boolean,
+    cacheAt: Long,
+    last: Map<String, SeriesSiteOutcome>?,
+    lastAt: Long,
+): AllSitesPrefill {
+    val fromCache = mutableMapOf<String, SeriesSiteOutcome>()
+    if (cacheAllMissing) {
+        siteKeys.forEach { fromCache[it] = SeriesSiteOutcome.Missing(it, PartitionNames.label(it)) }
+    } else if (cachedHit != null) {
+        fromCache[cachedHit.siteKey] = SeriesSiteOutcome.Found(cachedHit)
+        if (cachedHit.siteKey != "asmr") {
+            fromCache["asmr"] = SeriesSiteOutcome.Missing("asmr", PartitionNames.ASMR)
+        }
+    }
+    val fromLast = last?.values
+        ?.filter { it !is SeriesSiteOutcome.Unsure }
+        ?.associateBy { it.siteKey }
+        .orEmpty()
+    val settled = LinkedHashMap<String, SeriesSiteOutcome>()
+    val cacheKeys = mutableSetOf<String>()
+    fun putAll(source: Map<String, SeriesSiteOutcome>, isCache: Boolean) {
+        source.forEach { (key, outcome) ->
+            settled[key] = outcome
+            if (isCache) cacheKeys += key else cacheKeys -= key
+        }
+    }
+    if (lastAt >= cacheAt) {
+        putAll(fromCache, isCache = true)
+        putAll(fromLast, isCache = false)
+    } else {
+        putAll(fromLast, isCache = false)
+        putAll(fromCache, isCache = true)
+    }
+    return AllSitesPrefill(
+        settled = settled,
+        toQuery = siteKeys.filter { it !in settled },
+        fromCacheKeys = cacheKeys,
+    )
+}
+
+/**
+ * 全站搜索一轮查完的写回定案（纯函数，单测覆盖）：五站结果齐了才按系列同一套
+ * [decideSeriesLookup] 定案（ASMRONE 没查准时其他站找到可显示但不缓存）；
+ * 缺站（单站重试时其余站还未知）返回 null，只记每站结果、不动系列缓存。
+ * [outcomes] 里其他站按 [siteKeys] 固定站序进定案，不按到达顺序抢跳。
+ */
+internal fun allSitesWriteback(
+    code: String,
+    siteKeys: List<String>,
+    outcomes: Map<String, SeriesSiteOutcome>,
+): SeriesLookupResult? {
+    val asmr = outcomes["asmr"] ?: return null
+    val others = siteKeys.filter { it != "asmr" }.map { outcomes[it] ?: return null }
+    return decideSeriesLookup(code, asmr, others)
+}
 
 /** 缓存是否还在有效期内：找到 24 小时、确定没有 1 小时。 */
 internal fun seriesCacheFresh(found: Boolean, updatedAt: Long, now: Long): Boolean =
@@ -408,6 +499,26 @@ class OnlineRepository(
     }
 
     /**
+     * 系列缓存里还新鲜的定案：找到返回单条列表、确定没有返回空列表、没缓存/已过期返回 null。
+     * 内存先看，内存没有/过期再看 Room 并回填内存（启动预载还没跑完时也命中）。
+     * 系列跳转与全站搜索预填共用这一份读法。
+     */
+    private suspend fun freshSeriesCache(code: String, now: Long): List<SeriesHit>? {
+        _seriesLookup.value[code]?.let { cached ->
+            if (seriesCacheFresh(cached.isNotEmpty(), lookupAt[code] ?: 0L, now)) return cached
+        }
+        val row = runCatching { db.seriesLookupDao().get(code) }.getOrNull() ?: return null
+        val hit = row.toHit()
+        if ((row.siteKey != null && hit == null) ||
+            !seriesCacheFresh(hit != null, row.updatedAt, now)
+        ) return null
+        val cached = listOfNotNull(hit)
+        _seriesLookup.update { it + (code to cached) }
+        lookupAt[code] = row.updatedAt
+        return cached
+    }
+
+    /**
      * 查一部作品先在哪个站点找到：五站并行查，跳转等 ASMRONE 定案——ASMRONE 有货跳
      * ASMRONE，ASMRONE 没结果（404 确定没有、或超时/失败没查准）才放行其他站已找到的
      * 结果，不弹选站框。五站统一超时 [SERIES_LOOKUP_TIMEOUT_MS]，最坏等待一个超时周期。
@@ -418,22 +529,9 @@ class OnlineRepository(
     suspend fun lookupSeries(code: String, retryOnlyUnsure: Boolean = false): SeriesLookupResult {
         val id = code.filter { it.isDigit() }.toLongOrNull() ?: return SeriesLookupResult.NotFound
         val now = System.currentTimeMillis()
-        _seriesLookup.value[code]?.let { cached ->
-            if (seriesCacheFresh(cached.isNotEmpty(), lookupAt[code] ?: 0L, now)) {
-                return cached.firstOrNull()?.let { SeriesLookupResult.Found(it) }
-                    ?: SeriesLookupResult.NotFound
-            }
-        }
-        // 内存没有/过期再看 Room（启动预载还没跑完时点击也即跳）
-        runCatching { db.seriesLookupDao().get(code) }.getOrNull()?.let { row ->
-            val hit = row.toHit()
-            if ((row.siteKey == null || hit != null) &&
-                seriesCacheFresh(hit != null, row.updatedAt, now)
-            ) {
-                _seriesLookup.update { it + (code to listOfNotNull(hit)) }
-                lookupAt[code] = row.updatedAt
-                return hit?.let { SeriesLookupResult.Found(it) } ?: SeriesLookupResult.NotFound
-            }
+        freshSeriesCache(code, now)?.let { cached ->
+            return cached.firstOrNull()?.let { SeriesLookupResult.Found(it) }
+                ?: SeriesLookupResult.NotFound
         }
         if (!hasNetwork()) return SeriesLookupResult.Offline
         val prior = if (retryOnlyUnsure) {
@@ -532,25 +630,34 @@ class OnlineRepository(
         }
         val posts = outcome.getOrNull()
             ?: return SeriesSiteOutcome.Unsure(site.key, site.name, SeriesFailKind.PARSE)
-        return posts.firstOrNull()
-            ?.let { SeriesSiteOutcome.Found(SeriesHit(code, site.key, site.name, post = it)) }
+        // 同站多命中全带回：系列跳转取第一条，全站搜索全显示
+        return posts.takeIf { it.isNotEmpty() }
+            ?.let { list ->
+                SeriesSiteOutcome.Found(list.map { SeriesHit(code, site.key, site.name, post = it) })
+            }
             ?: SeriesSiteOutcome.Missing(site.key, site.name)
     }
 
-    /** 一轮结果落状态：查准的双写内存+Room；没查准记退避与每站结果，并清掉过期旧命中。 */
+    /**
+     * 一轮结果落状态：查准的双写内存+Room；没查准记退避并清掉过期旧命中。
+     * 每站结果一律保留进 [lastOutcomes]（含查准的轮次）：系列重试只查没查准站、
+     * 全站搜索进页预填已定案站都靠它；系列跳转先看缓存，不受保留影响。
+     * 本轮有没查准的站就记退避时间戳（预查退避用，点击不受限）。
+     */
     private suspend fun recordSeriesResult(
         code: String,
         result: SeriesLookupResult,
         outcomes: List<SeriesSiteOutcome>,
     ) {
         val now = System.currentTimeMillis()
+        if (outcomes.isNotEmpty()) lastOutcomes[code] = now to outcomes.associateBy { it.siteKey }
+        if (outcomes.any { it is SeriesSiteOutcome.Unsure }) unsureAt[code] = now
         when {
             seriesLookupCacheable(result) -> {
                 val hit = (result as? SeriesLookupResult.Found)?.hit
                 _seriesLookup.update { it + (code to listOfNotNull(hit)) }
                 lookupAt[code] = now
-                unsureAt.remove(code)
-                lastOutcomes.remove(code)
+                if (outcomes.none { it is SeriesSiteOutcome.Unsure }) unsureAt.remove(code)
                 val row = SeriesLookupRow(
                     code = code,
                     siteKey = hit?.siteKey,
@@ -565,81 +672,172 @@ class OnlineRepository(
                 }
             }
             result is SeriesLookupResult.Found -> {
-                // ASMRONE 没查准、其他站找到：可跳不缓存；记退避防预查反复打 ASMRONE
-                unsureAt[code] = now
+                // ASMRONE 没查准、其他站找到：可跳不缓存，不把没查准锁成“ASMRONE 没有”；
+                // 每站结果已保留，全站搜索重进只重查 ASMRONE
                 _seriesLookup.update { it - code }
                 lookupAt.remove(code)
-                lastOutcomes.remove(code)
             }
             result is SeriesLookupResult.Unsure -> {
-                unsureAt[code] = now
                 _seriesLookup.update { it - code }
                 lookupAt.remove(code)
-                lastOutcomes[code] = now to outcomes.associateBy { it.siteKey }
             }
             else -> Unit
         }
     }
 
-    /**
-     * 全站搜索：五在线站并发搜一个 RJ 号，哪站先回先回调哪站，不等全部。
-     * 单站超时与系列查找统一 [SERIES_LOOKUP_TIMEOUT_MS]；ASMRONE 只有 404 算确定没有，
-     * 其余失败/超时算没查准。回调切回主线程，界面可直接写状态。
-     */
-    fun searchAllSites(code: String, onResult: (AllSiteResult) -> Unit) {
-        listOf("asmr").plus(sites.all.map { it.key }).forEach { key ->
-            searchSite(code, key, onResult)
+    /** 全站搜索的五站固定站序（ASMRONE 在前，其余按站点表序），界面与定案共用。 */
+    private val allSiteKeys: List<String> get() = listOf("asmr") + sites.all.map { it.key }
+
+    private fun SeriesSiteOutcome.toAllSiteResult(fromCache: Boolean = false): AllSiteResult =
+        when (this) {
+            is SeriesSiteOutcome.Found -> AllSiteResult(siteKey, siteName, hits = hits, fromCache = fromCache)
+            is SeriesSiteOutcome.Missing -> AllSiteResult(siteKey, siteName, fromCache = fromCache)
+            is SeriesSiteOutcome.Unsure -> AllSiteResult(siteKey, siteName, unsureKind = kind)
+        }
+
+    /** 命中网页站顺带暖详情（并发名额与去重在 [SiteBrowse.warmDetail] 内），点过去章节直接出。 */
+    private fun warmHits(outcome: SeriesSiteOutcome) {
+        if (outcome is SeriesSiteOutcome.Found) {
+            outcome.hits.forEach { hit -> hit.post?.let { browse(hit.siteKey)?.warmDetail(it) } }
         }
     }
 
-    /** 全站搜索查一站（重试未查准的站也走这里）：结果经 [onResult] 主线程回调。 */
-    fun searchSite(code: String, siteKey: String, onResult: (AllSiteResult) -> Unit) {
-        scope.launch {
-            val result = try {
-                withTimeoutOrNull(SERIES_LOOKUP_TIMEOUT_MS) {
-                    if (siteKey == "asmr") {
-                        val id = code.filter { it.isDigit() }.toLongOrNull()
-                        if (id == null) {
-                            AllSiteResult(siteKey, PartitionNames.ASMR)
-                        } else {
-                            val outcome = scope.async(Dispatchers.IO) { runCatching { client.work(id) } }.await()
-                            val work = outcome.getOrNull()
-                            when {
-                                work != null -> AllSiteResult(
-                                    siteKey, PartitionNames.ASMR,
-                                    hit = SeriesHit(code, "asmr", PartitionNames.ASMR, work = work),
-                                )
-                                outcome.isFailure &&
-                                    (outcome.exceptionOrNull() as? OnlineException)?.httpCode == 404 ->
-                                    AllSiteResult(siteKey, PartitionNames.ASMR)
-                                else -> AllSiteResult(siteKey, PartitionNames.ASMR, unsure = true)
-                            }
-                        }
-                    } else {
-                        val site = sites.find(siteKey)
-                        if (site == null) {
-                            AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
-                        } else {
-                            val posts = site.lookup(code)
-                            if (posts == null) {
-                                AllSiteResult(siteKey, site.name, unsure = true)
-                            } else {
-                                AllSiteResult(
-                                    siteKey, site.name,
-                                    hit = posts.firstOrNull()
-                                        ?.let { SeriesHit(code, site.key, site.name, post = it) },
-                                )
-                            }
-                        }
-                    }
-                } ?: AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
+    /**
+     * 全站搜索一轮会话：五在线站搜一个 RJ 号，与系列查询同一套分类与缓存双向复用。
+     * 进页先按 [allSitesPrefill] 预填（系列缓存 + 上次每站结果），只现查没查准/未知站；
+     * [onlyKeys] 是单站/全部重试，只查指定站；[forceAll] 是下拉刷新，五站强制全查
+     * （已有在查的共享任务时先等它定案、只补查它没定案的站，不重复打刚查完的站）。
+     * 无网络不发查询：预填照常回调并报 [AllSitesUpdate.offline]，界面注明缓存结果。
+     * 与系列 [lookupJobs] 去重：已有在查任务先等它，再补查未知站；本轮登记进
+     * [lookupJobs]，系列点击可直接等本轮定案。返回的 Job 是本页会话：离开页面取消它
+     * 只停回调转发，已登记的共享轮次不误取消（查完照常写回缓存，阻塞式 HTTP 本就取消不掉）。
+     * 查完五站齐了按 [allSitesWriteback] 写回 Room series_lookup + 每站结果 + 退避；
+     * 缺站只记每站结果。回调切主线程，界面可直接写状态。
+     */
+    fun searchAllSites(
+        code: String,
+        forceAll: Boolean = false,
+        onlyKeys: Set<String>? = null,
+        onUpdate: (AllSitesUpdate) -> Unit,
+    ): kotlinx.coroutines.Job = scope.launch {
+        suspend fun emit(update: AllSitesUpdate) = withContext(Dispatchers.Main) { onUpdate(update) }
+        val id = code.filter { it.isDigit() }.toLongOrNull()
+        if (id == null) {
+            // 不是 RJ 号：五站直接无结果，不发查询（入口只传 RJ 号，这里兜底）
+            allSiteKeys.forEach { emit(AllSitesUpdate(AllSiteResult(it, PartitionNames.label(it)))) }
+            emit(AllSitesUpdate(done = true))
+            return@launch
+        }
+        // 已有系列/全站共享任务在查：先等它定案（去重），再按最新缓存与每站结果补查
+        val joined = lookupJobs[code]?.takeIf { it.isActive }
+        if (joined != null) {
+            try {
+                joined.await()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                AllSiteResult(siteKey, PartitionNames.label(siteKey), unsure = true)
+            } catch (_: Exception) {
+                // 共享任务失败不连累本页：按没查准处理，下面照常补查未知站
             }
-            withContext(Dispatchers.Main) { onResult(result) }
+            if (lookupJobs[code] === joined && joined.isCompleted) lookupJobs.remove(code)
         }
+        val now = System.currentTimeMillis()
+        val cached = freshSeriesCache(code, now)
+        val last = lastOutcomes[code]?.takeIf { now - it.first < SERIES_OUTCOME_RETAIN_MS }
+        val prefill = allSitesPrefill(
+            siteKeys = allSiteKeys,
+            cachedHit = cached?.firstOrNull(),
+            cacheAllMissing = cached?.isEmpty() == true,
+            cacheAt = if (cached != null) lookupAt[code] ?: 0L else 0L,
+            last = last?.second,
+            lastAt = last?.first ?: 0L,
+        )
+        // 本轮底账：上次每站结果（含没查准）打底，预填定案覆盖；写回完整性靠它
+        val base = LinkedHashMap<String, SeriesSiteOutcome>()
+        last?.second?.let { base.putAll(it) }
+        base.putAll(prefill.settled)
+        // 下拉强制全查不预填（旧结果先留着、查完替换）；但等过共享任务时只补查未知站，定案站要预填出来
+        val online = hasNetwork()
+        if (onlyKeys == null && (!forceAll || joined != null)) {
+            prefill.settled.values.forEach { outcome ->
+                if (online) warmHits(outcome)
+                emit(AllSitesUpdate(outcome.toAllSiteResult(fromCache = outcome.siteKey in prefill.fromCacheKeys)))
+            }
+        }
+        val toQuery = when {
+            onlyKeys != null -> allSiteKeys.filter { it in onlyKeys }
+            forceAll && joined == null -> allSiteKeys
+            else -> prefill.toQuery
+        }
+        if (!online) {
+            // 无网络不发五站查询：预填照常显示，界面注明当前无网络并给重试
+            emit(AllSitesUpdate(offline = true, done = true))
+            return@launch
+        }
+        if (toQuery.isEmpty()) {
+            emit(AllSitesUpdate(done = true))
+            return@launch
+        }
+        val round = scope.async {
+            runAllSitesRound(code, id, base, toQuery) { outcome ->
+                emit(AllSitesUpdate(outcome.toAllSiteResult()))
+            }
+        }
+        // 登记共享任务：系列点击/预查与本轮去重；已有更新的任务登记时不覆盖
+        if (lookupJobs[code]?.isActive != true) lookupJobs[code] = round
+        try {
+            round.await()
+        } finally {
+            if (lookupJobs[code] === round && round.isCompleted) lookupJobs.remove(code)
+        }
+        emit(AllSitesUpdate(done = true))
+    }
+
+    /**
+     * 全站搜索现查一轮：[toQuery] 五站内并行（与系列同一套 [queryAsmr]/[querySite] 分类、
+     * 同一超时），哪站先回先回调哪站、命中顺带暖详情；不等先到定案，五站全齐才写回。
+     * 返回系列定案供共享任务的等待方（系列点击）直接用。
+     */
+    private suspend fun runAllSitesRound(
+        code: String,
+        id: Long,
+        base: Map<String, SeriesSiteOutcome>,
+        toQuery: List<String>,
+        onOutcome: suspend (SeriesSiteOutcome) -> Unit,
+    ): SeriesLookupResult {
+        val outcomes = LinkedHashMap(base)
+        val channel = Channel<SeriesSiteOutcome>(toQuery.size)
+        toQuery.forEach { key ->
+            scope.launch {
+                val outcome = if (key == "asmr") {
+                    queryAsmr(code, id)
+                } else {
+                    sites.find(key)?.let { querySite(code, it) }
+                        ?: SeriesSiteOutcome.Unsure(key, PartitionNames.label(key), SeriesFailKind.PARSE)
+                }
+                channel.trySend(outcome)
+            }
+        }
+        repeat(toQuery.size) {
+            val outcome = channel.receive()
+            outcomes[outcome.siteKey] = outcome
+            warmHits(outcome)
+            onOutcome(outcome)
+        }
+        val ordered = allSiteKeys.mapNotNull { outcomes[it] }
+        val result = allSitesWriteback(code, allSiteKeys, outcomes)
+        if (result != null) {
+            recordSeriesResult(code, result, ordered)
+            return result
+        }
+        // 缺站（单站重试时其余站还未知）：只记每站结果与退避，不动系列缓存
+        val now = System.currentTimeMillis()
+        lastOutcomes[code] = now to outcomes
+        if (ordered.any { it is SeriesSiteOutcome.Unsure }) unsureAt[code] = now
+        return decideSeriesLookup(
+            code,
+            outcomes["asmr"] ?: SeriesSiteOutcome.Unsure("asmr", PartitionNames.ASMR, SeriesFailKind.PARSE),
+            allSiteKeys.filter { it != "asmr" }.mapNotNull { outcomes[it] },
+        )
     }
 
     /**
