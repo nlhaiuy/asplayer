@@ -56,6 +56,10 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -64,7 +68,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
@@ -570,28 +573,33 @@ private fun SiteGrid(
             Modifier.animateItem(),
         )
         DropdownMenu(cardMenu, { cardMenu = false }) {
-            if (browse.site.key != "emoe") DropdownMenuItem(
-                { Text(if (browse.isFavorite(post)) "取消收藏" else "收藏") },
+            if (browse.site.key != "emoe") AppMenuItem(
+                if (browse.isFavorite(post)) "取消收藏" else "收藏",
                 { cardMenu = false; browse.toggleFavorite(post) },
+                icon = if (browse.isFavorite(post)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             )
             val prog = browse.progressOf(post)
-            DropdownMenuItem(
-                { Text(if (prog == "marked") "取消想听" else "想听") },
+            AppMenuItem(
+                if (prog == "marked") "取消想听" else "想听",
                 { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
+                icon = Icons.Rounded.Headphones,
             )
             post.code?.let { code ->
-                DropdownMenuItem(
-                    { Text("全站搜索") },
+                AppMenuItem(
+                    "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
+                    icon = Icons.Rounded.Search,
                 )
-                DropdownMenuItem(
-                    { Text("在 DLsite 打开") },
+                AppMenuItem(
+                    "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                    icon = Icons.Rounded.Public,
                 )
             }
-            if (post.url.isNotEmpty()) DropdownMenuItem(
-                { Text("在浏览器打开") },
+            if (post.url.isNotEmpty()) AppMenuItem(
+                "在浏览器打开",
                 { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
+                icon = Icons.Rounded.Public,
             )
         }
         }
@@ -750,16 +758,12 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 ) { progMenu = true }
                 DropdownMenu(progMenu, { progMenu = false }) {
                     PROGRESS.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            { progMenu = false; browse.setProgress(post, key) },
-                            leadingIcon = { SelectedCheck(prog == key) },
-                        )
+                        AppMenuItem(label, { progMenu = false; browse.setProgress(post, key) }, checked = prog == key)
                     }
-                    if (prog != null) DropdownMenuItem(
-                        { Text("清除进度") },
+                    if (prog != null) AppMenuItem(
+                        "清除进度",
                         { progMenu = false; browse.setProgress(post, null) },
-                        leadingIcon = { SelectedCheck(false) },
+                        checked = false,
                     )
                 }
             }
@@ -768,19 +772,21 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             Box {
                 MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("在浏览器打开") }, { menu = false; runCatching { uriHandler.openUri(pageUrl) } })
+                    AppMenuItem("在浏览器打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = Icons.Rounded.Public)
                     code?.let { c ->
-                        DropdownMenuItem(
-                            { Text("在 DLsite 打开") },
+                        AppMenuItem(
+                            "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
+                            icon = Icons.Rounded.Public,
                         )
-                        DropdownMenuItem(
-                            { Text("全站搜索") },
+                        AppMenuItem(
+                            "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(c) },
+                            icon = Icons.Rounded.Search,
                         )
                     }
                     detail?.downloadUrl?.let { link ->
-                        DropdownMenuItem({ Text("打开下载页") }, { menu = false; runCatching { uriHandler.openUri(link) } })
+                        AppMenuItem("打开下载页", { menu = false; runCatching { uriHandler.openUri(link) } }, icon = Icons.Rounded.Download)
                     }
                 }
             }
@@ -878,11 +884,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                     },
                                 ) {
                                     TrackQueueMenuItems(playback, menuTrack) { trackMenu = false }
-                                    DropdownMenuItem(
-                                        { Text("歌曲信息") },
-                                        { trackInfo = true; trackMenu = false },
-                                        leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                                    )
+                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = Icons.Rounded.Info)
                                 }
                                 if (trackInfo) TrackInfoSheet(menuTrack, detail.code ?: post.code) { trackInfo = false }
                                 }
@@ -963,16 +965,8 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             menu, { menu = false },
             offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
         ) {
-            DropdownMenuItem(
-                { Text("从此处播放") },
-                { menu = false; onClick() },
-                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-            )
-            DropdownMenuItem(
-                { Text("查看全名") },
-                { menu = false; fullName = true },
-                leadingIcon = { Icon(Icons.Rounded.Info, null) },
-            )
+            AppMenuItem("从此处播放", { menu = false; onClick() }, icon = Icons.Rounded.PlayArrow)
+            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = Icons.Rounded.Info)
         }
     }
     if (fullName) {

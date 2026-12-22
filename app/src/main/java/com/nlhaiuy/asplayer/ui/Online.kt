@@ -88,7 +88,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -146,6 +145,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Edit
 import com.nlhaiuy.asplayer.OnlineSearchState
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
@@ -796,8 +797,8 @@ private fun WorkGrid(
                 Modifier.animateItem(),
             )
             DropdownMenu(cardMenu, { cardMenu = false }) {
-                DropdownMenuItem(
-                    { Text(if (progress == "marked") "取消想听" else "想听") },
+                AppMenuItem(
+                    if (progress == "marked") "取消想听" else "想听",
                     {
                         cardMenu = false
                         if (state.account == null) account = true else {
@@ -807,18 +808,22 @@ private fun WorkGrid(
                             online.setProgress(work, next)
                         }
                     },
+                    icon = Icons.Rounded.Headphones,
                 )
-                DropdownMenuItem(
-                    { Text("全站搜索") },
+                AppMenuItem(
+                    "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
+                    icon = Icons.Rounded.Search,
                 )
-                DropdownMenuItem(
-                    { Text("在 ${PartitionNames.ASMR} 打开") },
+                AppMenuItem(
+                    "在 ${PartitionNames.ASMR} 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                    icon = Icons.Rounded.Public,
                 )
-                DropdownMenuItem(
-                    { Text("在 DLsite 打开") },
+                AppMenuItem(
+                    "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                    icon = Icons.Rounded.Public,
                 )
             }
         }
@@ -882,17 +887,20 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             Box {
                 MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(
-                        { Text("在 ${PartitionNames.ASMR} 打开") },
+                    AppMenuItem(
+                        "在 ${PartitionNames.ASMR} 打开",
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
+                        icon = Icons.Rounded.Public,
                     )
-                    DropdownMenuItem(
-                        { Text("在 DLsite 打开") },
+                    AppMenuItem(
+                        "在 DLsite 打开",
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
+                        icon = Icons.Rounded.Public,
                     )
-                    DropdownMenuItem(
-                        { Text("全站搜索") },
+                    AppMenuItem(
+                        "全站搜索",
                         { menu = false; navigator.pushAllSitesSearch(work.code) },
+                        icon = Icons.Rounded.Search,
                     )
                 }
             }
@@ -985,11 +993,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 },
                             ) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
-                                DropdownMenuItem(
-                                    { Text("歌曲信息") },
-                                    { trackInfo = true; menu = false },
-                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                                )
+                                AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = Icons.Rounded.Info)
                             }
                             if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }
@@ -1287,17 +1291,13 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                 ) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     PROGRESS.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            { menu = false; online.setProgress(work, key) },
-                            leadingIcon = { SelectedCheck(marks.progress == key) },
-                        )
+                        AppMenuItem(label, { menu = false; online.setProgress(work, key) }, checked = marks.progress == key)
                     }
                     if (marks.progress != null) {
-                        DropdownMenuItem(
-                            { Text("清除进度") },
+                        AppMenuItem(
+                            "清除进度",
                             { menu = false; online.setProgress(work, null) },
-                            leadingIcon = { SelectedCheck(false) },
+                            checked = false,
                         )
                     }
                 }
@@ -1432,8 +1432,8 @@ private fun PlaylistList(
                 menuFor?.id == list.id, { menuFor = null },
                 offset = with(density) { androidx.compose.ui.unit.DpOffset(menuOffset.x.toDp(), menuOffset.y.toDp()) },
             ) {
-                DropdownMenuItem({ Text("编辑") }, { menuFor = null; edit = list })
-                DropdownMenuItem({ Text("删除") }, { menuFor = null; delete = list })
+                AppMenuItem("编辑", { menuFor = null; edit = list }, icon = Icons.Rounded.Edit)
+                AppMenuItem("删除", { menuFor = null; delete = list }, icon = Icons.Rounded.Delete)
             }
             }
         }

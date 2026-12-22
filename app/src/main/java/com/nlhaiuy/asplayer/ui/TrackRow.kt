@@ -149,14 +149,6 @@ internal fun TrackQueueMenuItems(
     track: com.nlhaiuy.asplayer.core.Track,
     onDone: () -> Unit,
 ) {
-    androidx.compose.material3.DropdownMenuItem(
-        { Text("下一首播放") },
-        { playback.playNext(track); onDone() },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
-    )
-    androidx.compose.material3.DropdownMenuItem(
-        { Text("加入队列") },
-        { playback.addToQueue(track); onDone() },
-        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-    )
+    AppMenuItem("下一首播放", { playback.playNext(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistPlay)
+    AppMenuItem("加入队列", { playback.addToQueue(track); onDone() }, icon = Icons.AutoMirrored.Rounded.PlaylistAdd)
 }

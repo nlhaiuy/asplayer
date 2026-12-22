@@ -36,9 +36,9 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.PlaylistRemove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -271,19 +271,38 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     LaunchedEffect(queue) {
         if (!reorderableState.isAnyItemDragging) arrangedRows = null
     }
-    // 歌曲定位：只靠 initialFirstVisibleItemIndex 在半展开表单里不可靠（首帧视口
-    // 高度未定、队列状态可能晚到，当前曲常落在可见区外）。打开后等列表量好
-    // 再滚到当前曲（落在上三分之一）；之后切歌时若当前曲不在可见区且没在拖拽，
-    // 跟随滚过去，用户手动滚开看别处时不抢（切歌才跟随，平时滚动不触发）。
+    // 歌曲定位。上一版半展开时定位失效的真因不在下标（queueIndex 是时间线下标，
+    // 与显示顺序一致，随机也不改时间线序），在视口：表单内容列没有高度约束，
+    // LazyColumn 用 weight 占满整屏高，layoutInfo 的视口是整屏；半展开时表单
+    // 只露上半截，下半截在屏外。队列总高小于整屏视口时列表根本无从滚动
+    // （scrollToItem 被钳到 0），当前曲在后半截就落在屏外那半里，怎么滚都露不出来；
+    // 手势同理，半展开时上滑先被表单的嵌套滚动吃掉去全展开，列表要全展开后才滚。
+    // 修法：队列表单直接全展开（skipPartiallyExpanded，同输入类表单），视口即
+    // 可见区，定位与手势滚动都按列表自身走。下面等列表量好再滚、滚完校验
+    // 当前曲确实进了可见区，没进再补滚一次；之后切歌时若当前曲不在可见区且
+    // 没在拖拽，跟随滚过去，用户手动滚开看别处时不抢。
     val currentIndex = playbackState.playerState.queueIndex
     var located by remember { mutableStateOf(false) }
     LaunchedEffect(currentIndex, rows.size) {
         if (rows.isEmpty() || currentIndex !in rows.indices) return@LaunchedEffect
         if (reorderableState.isAnyItemDragging) return@LaunchedEffect
-        val visible = list.layoutInfo.visibleItemsInfo
-        if (located && visible.any { it.index == currentIndex }) return@LaunchedEffect
-        val viewport = list.layoutInfo.viewportSize.height
-        list.scrollToItem(currentIndex, if (viewport > 0) -viewport / 3 else 0)
+        if (located && list.layoutInfo.visibleItemsInfo.any { it.index == currentIndex }) {
+            return@LaunchedEffect
+        }
+        // 等首帧布局量好（视口高度与总项数就绪），最多等约半秒
+        var waited = 0
+        while (waited < 30 &&
+            (list.layoutInfo.viewportSize.height <= 0 || list.layoutInfo.totalItemsCount <= currentIndex)
+        ) {
+            delay(16)
+            waited++
+        }
+        for (attempt in 0..1) {
+            val viewport = list.layoutInfo.viewportSize.height
+            list.scrollToItem(currentIndex, if (viewport > 0) -viewport / 3 else 0)
+            delay(16)
+            if (list.layoutInfo.visibleItemsInfo.any { it.index == currentIndex }) break
+        }
         located = true
     }
     // 标题剥前缀：与目录同一套整组连续判定（00_..08_ 从 00 开始也剥）
@@ -306,6 +325,9 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         title = "播放队列 · ${queue.size}首",
         onDismiss = onDismiss,
         scrollable = false,
+        // 直接全展开：半展开时列表视口是整屏、只露上半截，定位与手势滚动都被
+        // 表单展开手势挡住（见上方定位注释）；全展开后列表自己滚。
+        skipPartiallyExpanded = true,
         headerActions = {
             val state = playbackState.playerState
             // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
@@ -406,18 +428,19 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                                 Icon(Icons.Rounded.MoreVert, "更多")
                             }
                             DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem(
-                                    { Text("查看信息") },
+                                AppMenuItem(
+                                    "查看信息",
                                     { info = true; menu = false },
-                                    leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                    icon = Icons.Rounded.Info,
                                     enabled = track != null,
                                 )
-                                DropdownMenuItem(
-                                    { Text("从队列移除") },
+                                AppMenuItem(
+                                    "从队列移除",
                                     {
                                         if (queueIndex >= 0) playback.removeQueueItem(queueIndex)
                                         menu = false
                                     },
+                                    icon = Icons.Rounded.PlaylistRemove,
                                     enabled = !current,
                                 )
                             }

@@ -31,7 +31,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +79,11 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tag
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 
@@ -169,16 +173,12 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 ) { progMenu = true }
                 DropdownMenu(progMenu, { progMenu = false }) {
                     PROGRESS.forEach { (key, label) ->
-                        DropdownMenuItem(
-                            { Text(label) },
-                            { progMenu = false; library.setLocalProgress(entry.key, key) },
-                            leadingIcon = { SelectedCheck(prog == key) },
-                        )
+                        AppMenuItem(label, { progMenu = false; library.setLocalProgress(entry.key, key) }, checked = prog == key)
                     }
-                    if (prog != null) DropdownMenuItem(
-                        { Text("清除进度") },
+                    if (prog != null) AppMenuItem(
+                        "清除进度",
                         { progMenu = false; library.setLocalProgress(entry.key, null) },
-                        leadingIcon = { SelectedCheck(false) },
+                        checked = false,
                     )
                 }
             }
@@ -188,24 +188,27 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 MorePill { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
-                        DropdownMenuItem(
-                            { Text("在 ${PartitionNames.ASMR} 打开") },
+                        AppMenuItem(
+                            "在 ${PartitionNames.ASMR} 打开",
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
+                            icon = Icons.Rounded.Public,
                         )
-                        DropdownMenuItem(
-                            { Text("在 DLsite 打开") },
+                        AppMenuItem(
+                            "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
+                            icon = Icons.Rounded.Public,
                         )
-                        DropdownMenuItem(
-                            { Text("全站搜索") },
+                        AppMenuItem(
+                            "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(code) },
+                            icon = Icons.Rounded.Search,
                         )
                     }
-                    DropdownMenuItem({ Text("更换封面") }, { menu = false; pickingCover = true })
+                    AppMenuItem("更换封面", { menu = false; pickingCover = true }, icon = Icons.Rounded.Image)
                     if (entry.customCover) {
-                        DropdownMenuItem({ Text("恢复默认封面") }, { menu = false; library.setCover(entry, null) })
+                        AppMenuItem("恢复默认封面", { menu = false; library.setCover(entry, null) }, icon = Icons.Rounded.RestartAlt)
                     }
-                    DropdownMenuItem({ Text("指定 RJ 号") }, { menu = false; binding = true })
+                    AppMenuItem("指定 RJ 号", { menu = false; binding = true }, icon = Icons.Rounded.Tag)
                 }
             }
         },
@@ -577,7 +580,7 @@ internal fun SeriesSection(
                         }
                     }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("全站搜索") }, { menu = false; navigator.pushAllSitesSearch(work.code) })
+                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = Icons.Rounded.Search)
                     }
                     }
                 }

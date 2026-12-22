@@ -188,6 +188,34 @@ internal fun SelectedCheck(selected: Boolean) {
     }
 }
 
+/**
+ * 全应用下拉/长按菜单项统一走这里：行首图标位恒定 24dp，文字左缘对齐、
+ * 行高与内边距走官方 DropdownMenuItem 默认、禁用态走官方配色。
+ * 动作项传 [icon]（Rounded 实心一套，与既有菜单图标同风格）；
+ * 单选项传 [checked]，行首是 SelectedCheck；两者都不传时留空位保对齐。
+ */
+@Composable
+internal fun AppMenuItem(
+    text: String,
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    checked: Boolean? = null,
+    enabled: Boolean = true,
+) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onClick,
+        enabled = enabled,
+        leadingIcon = {
+            when {
+                checked != null -> SelectedCheck(checked)
+                icon != null -> Icon(icon, null, Modifier.size(24.dp))
+                else -> Spacer(Modifier.size(24.dp))
+            }
+        },
+    )
+}
+
 /** 各类标签的源色色相（HCT 色相角），彼此隔开 90° 左右，保证主题偏灰时也分得开。 */
 private fun kindHue(kind: String): Double? = when (kind) {
     "circle" -> 235.0 // 蓝
@@ -1087,11 +1115,7 @@ internal fun <T> PickRow(
             Text(text(selected), color = MaterialTheme.colorScheme.primary)
             DropdownMenu(open, { open = false }) {
                 options.forEach { option ->
-                    DropdownMenuItem(
-                        { Text(text(option)) },
-                        { onSelect(option); open = false },
-                        leadingIcon = { SelectedCheck(option == selected) },
-                    )
+                    AppMenuItem(text(option), { onSelect(option); open = false }, checked = option == selected)
                 }
             }
         }
