@@ -3,7 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
+    alias(libs.plugins.room3)
+    alias(libs.plugins.baselineprofile)
 }
 
 val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
@@ -77,8 +78,15 @@ android {
     }
 }
 
-room {
+room3 {
     schemaDirectory("$projectDir/schemas")
+}
+
+// Baseline Profile 由 :baselineprofile 模块在 Gradle Managed Device 上生成后回填到 src/main/generated，
+// 与手写通配规则 src/main/baseline-prof.txt 合并打包（官方插件合并两处规则）。
+baselineProfile {
+    mergeIntoMain = true
+    saveInSrc = true
 }
 
 kotlin {
@@ -109,9 +117,10 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
-    implementation(libs.room.runtime)
-    implementation(libs.room.paging)
-    ksp(libs.room.compiler)
+    implementation(libs.room3.runtime)
+    implementation(libs.room3.paging)
+    implementation(libs.sqlite.framework)
+    ksp(libs.room3.compiler)
     implementation(libs.color.utilities)
     implementation(libs.guava)
     implementation(libs.coroutines.android)
@@ -130,4 +139,5 @@ dependencies {
     implementation(libs.navigationevent.compose)
     implementation(libs.reorderable)
     testImplementation(libs.junit)
+    baselineProfile(project(":baselineprofile"))
 }
