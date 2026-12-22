@@ -111,15 +111,20 @@ fun UpdateBanner(playback: PlaybackViewModel, modifier: Modifier = Modifier) {
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             if (state is UpdateState.Downloading) {
-                androidx.compose.material3.CircularProgressIndicator(
+                // 横幅是 inverseSurface 底：容器 inversePrimary、中心 inverseSurface，
+                // 与 AppLoadingIndicator 的 primaryContainer 配色区分，不走共用件。
+                androidx.compose.material3.ContainedLoadingIndicator(
                     progress = { state.progress },
                     modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.inversePrimary,
-                    trackColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.3f),
+                    containerColor = MaterialTheme.colorScheme.inversePrimary,
+                    indicatorColor = MaterialTheme.colorScheme.inverseSurface,
                 )
             } else {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inversePrimary)
+                androidx.compose.material3.ContainedLoadingIndicator(
+                    modifier = Modifier.size(16.dp),
+                    containerColor = MaterialTheme.colorScheme.inversePrimary,
+                    indicatorColor = MaterialTheme.colorScheme.inverseSurface,
+                )
             }
             Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelLarge)
         }

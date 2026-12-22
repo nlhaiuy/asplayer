@@ -39,6 +39,7 @@
              activity 级再显式声明一次，避免 OEM 只读 activity 属性。 -->
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.ASPlayer.Splash"
             android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTop"

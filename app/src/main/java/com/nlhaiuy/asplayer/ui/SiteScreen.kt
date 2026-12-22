@@ -2,13 +2,14 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,40 +27,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.CoverResolutions
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.WorkCode
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.nlhaiuy.asplayer.core.Track
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -257,7 +230,7 @@ private fun SiteList(
             SearchField(
                 text, focus = text.isEmpty(), hint = browse.site.searchHint,
                 trailing = {
-                    IconButton({ favSheet = true }) { Icon(Icons.Outlined.BookmarkBorder, "我的标签收藏") }
+                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), "我的标签收藏") }
                 },
                 onSubmit = if (isEmoe) ({ submitEmoe() }) else null,
             ) {
@@ -347,9 +320,9 @@ private fun SiteList(
                         val on = list.subtitleOnly
                         val toggle = { browse.toggleSubtitle(list) }
                         if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) {
-                            Icon(Icons.Rounded.Subtitles, "只看有字幕（已开启）")
+                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), "只看有字幕（已开启）")
                         } else IconButton(toggle, IconButtonDefaults.shapes()) {
-                            Icon(Icons.Outlined.Subtitles, "只看有字幕")
+                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill0), "只看有字幕")
                         }
                     }
                     // 筛选按 ASMRONE 做：页签行最右图标按钮（选中非全部带角标），点开筛选 Sheet
@@ -362,7 +335,7 @@ private fun SiteList(
                         IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
                             BadgedBox(badge = { if (active) Badge { Text(activeCount.toString()) } }) {
                                 Icon(
-                                    Icons.Outlined.FilterList,
+                                    painterResource(R.drawable.ic_filter_list_rounded_fill0),
                                     "筛选",
                                     tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
@@ -575,30 +548,30 @@ private fun SiteGrid(
             if (browse.site.key != "emoe") AppMenuItem(
                 if (browse.isFavorite(post)) "取消收藏" else "收藏",
                 { cardMenu = false; browse.toggleFavorite(post) },
-                icon = if (browse.isFavorite(post)) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
             )
             val prog = browse.progressOf(post)
             AppMenuItem(
                 if (prog == "marked") "取消想听" else "想听",
                 { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
-                icon = Icons.Rounded.Headphones,
+                icon = R.drawable.ic_headphones_rounded_fill1,
             )
             post.code?.let { code ->
                 AppMenuItem(
                     "全站搜索",
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
-                    icon = Icons.Rounded.Search,
+                    icon = R.drawable.ic_search_rounded_fill1,
                 )
                 AppMenuItem(
                     "在 DLsite 打开",
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
-                    icon = Icons.Rounded.Public,
+                    icon = R.drawable.ic_public_rounded_fill1,
                 )
             }
             if (post.url.isNotEmpty()) AppMenuItem(
                 "在浏览器打开",
                 { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
-                icon = Icons.Rounded.Public,
+                icon = R.drawable.ic_public_rounded_fill1,
             )
         }
         }
@@ -646,7 +619,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
     val post = detailState.post
@@ -741,7 +714,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             if (browse.site.key != "emoe") {
                 val fav = browse.isFavorite(post)
                 ActionPill(
-                    if (fav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
                     "收藏",
                     fav,
                 ) { browse.toggleFavorite(post) }
@@ -749,14 +722,14 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             val prog = browse.progressOf(post)
             val want = prog == "marked"
             ActionPill(
-                if (want) Icons.Rounded.Headphones else Icons.Outlined.Headphones,
+                if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
                 "想听",
                 want,
             ) { browse.setProgress(post, if (want) null else "marked") }
             var progMenu by remember(post.key) { mutableStateOf(false) }
             Box {
                 ActionPill(
-                    if (prog != null) Icons.Rounded.Flag else Icons.Outlined.Flag,
+                    if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
                     if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
                     prog != null,
                 ) { progMenu = true }
@@ -776,21 +749,21 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             Box {
                 MorePill { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
-                    AppMenuItem("在浏览器打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = Icons.Rounded.Public)
+                    AppMenuItem("在浏览器打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill1)
                     code?.let { c ->
                         AppMenuItem(
                             "在 DLsite 打开",
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
-                            icon = Icons.Rounded.Public,
+                            icon = R.drawable.ic_public_rounded_fill1,
                         )
                         AppMenuItem(
                             "全站搜索",
                             { menu = false; navigator.pushAllSitesSearch(c) },
-                            icon = Icons.Rounded.Search,
+                            icon = R.drawable.ic_search_rounded_fill1,
                         )
                     }
                     detail?.downloadUrl?.let { link ->
-                        AppMenuItem("打开下载页", { menu = false; runCatching { uriHandler.openUri(link) } }, icon = Icons.Rounded.Download)
+                        AppMenuItem("打开下载页", { menu = false; runCatching { uriHandler.openUri(link) } }, icon = R.drawable.ic_download_rounded_fill1)
                     }
                 }
             }
@@ -881,7 +854,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 var trackInfo by remember(stream.url) { mutableStateOf(false) }
                                 AppDropdownMenu(trackMenu, { trackMenu = false }) {
                                     TrackQueueMenuItems(playback, menuTrack) { trackMenu = false }
-                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = Icons.Rounded.Info)
+                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = R.drawable.ic_info_rounded_fill1)
                                 }
                                 if (trackInfo) TrackInfoSheet(menuTrack, detail.code ?: post.code) { trackInfo = false }
                                 }
@@ -927,7 +900,7 @@ private fun TranslateToggle(browse: SiteBrowse) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.Translate, "翻译", Modifier.size(18.dp),
+            painterResource(R.drawable.ic_translate_rounded_fill1), "翻译", Modifier.size(18.dp),
             tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -955,8 +928,8 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             onClick = onClick,
         )
         AppDropdownMenu(menu, { menu = false }) {
-            AppMenuItem("从此处播放", { menu = false; onClick() }, icon = Icons.Rounded.PlayArrow)
-            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = Icons.Rounded.Info)
+            AppMenuItem("从此处播放", { menu = false; onClick() }, icon = R.drawable.ic_play_arrow_rounded_fill1)
+            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = R.drawable.ic_info_rounded_fill1)
         }
     }
     if (fullName) {

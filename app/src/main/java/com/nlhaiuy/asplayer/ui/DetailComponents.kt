@@ -1,12 +1,13 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,15 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,7 +40,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,7 +66,7 @@ internal fun Pill(
     color: androidx.compose.ui.graphics.Color? = null,
     dim: Boolean = false,
     /** 文字前面的小图标，见 [kindIcon]。 */
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    icon: Int? = null,
     /** 长按菜单里除“复制”外的操作。 */
     actions: List<Pair<String, () -> Unit>> = emptyList(),
     onClick: () -> Unit,
@@ -101,22 +92,22 @@ internal fun Pill(
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (icon != null) Icon(icon, null, Modifier.size(16.dp))
+                        if (icon != null) Icon(painterResource(icon), null, Modifier.size(16.dp))
                         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
                 }
             }
             AppDropdownMenu(menu, { menu = false }) {
-                AppMenuItem("复制", { menu = false; copy(text) }, icon = Icons.Rounded.ContentCopy)
+                AppMenuItem("复制", { menu = false; copy(text) }, icon = R.drawable.ic_content_copy_rounded_fill0)
                 // 芯片动作只有收藏/取消收藏/屏蔽三类，按文案配图标与全应用菜单统一
                 actions.forEach { (label, action) ->
                     AppMenuItem(
                         label,
                         { menu = false; action() },
                         icon = when {
-                            label.startsWith("屏蔽") -> Icons.Rounded.Block
-                            label.startsWith("取消收藏") -> Icons.Rounded.Favorite
-                            label.contains("收藏") -> Icons.Rounded.FavoriteBorder
+                            label.startsWith("屏蔽") -> R.drawable.ic_block_rounded_fill1
+                            label.startsWith("取消收藏") -> R.drawable.ic_favorite_rounded_fill1
+                            label.contains("收藏") -> R.drawable.ic_favorite_rounded_fill0
                             else -> null
                         },
                     )
@@ -136,7 +127,6 @@ internal fun DetailSection(title: String, content: @Composable () -> Unit) {
 }
 
 /** “插画”一栏：标题和插画作者排在同一行，下面接 [content]（插画缩略图等）。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun IllustSection(title: String, names: List<String>, onName: (String) -> Unit, content: @Composable () -> Unit = {}) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -170,7 +160,7 @@ internal fun DetailPlayButton(enabled: Boolean = true, fillWidth: Boolean = true
         if (fillWidth) Modifier.fillMaxWidth().height(44.dp) else Modifier,
         enabled = enabled,
     ) {
-        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+        Icon(painterResource(R.drawable.ic_play_arrow_rounded_fill1), null, Modifier.size(20.dp))
         Text("播放", Modifier.padding(start = 6.dp))
     }
 }
@@ -185,7 +175,6 @@ internal class DetailChip(
 )
 
 /** 详情芯片分段：小标题 + 自动换行的芯片行（社团|声优、标签等共用）。 */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailChipsSection(title: String?, chips: List<DetailChip>) {
     if (chips.isEmpty()) return
@@ -243,7 +232,7 @@ internal fun DirectoryGroupHeader(
         )
         trailing?.invoke()
         // 不能折叠的组没有箭头
-        if (onToggle != null) Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+        if (onToggle != null) Icon(painterResource(if (open) R.drawable.ic_expand_less_rounded_fill1 else R.drawable.ic_expand_more_rounded_fill1), null)
     }
 }
 
@@ -301,7 +290,7 @@ internal fun DirectoryTrackRow(
 
 /** 详情页操作按钮：无胶囊底色，图标加文字用主色调。状态只靠图标实心/空心区分。文案固定不随状态变，免得操作行折行。 */
 @Composable
-internal fun ActionPill(icon: ImageVector, text: String, active: Boolean, onClick: () -> Unit) {
+internal fun ActionPill(icon: Int, text: String, active: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.height(TabTokens.height)
             .clip(RoundedCornerShape(8.dp))
@@ -311,7 +300,7 @@ internal fun ActionPill(icon: ImageVector, text: String, active: Boolean, onClic
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(icon), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         Text(text, style = TabTokens.labelStyle, color = MaterialTheme.colorScheme.primary)
     }
 }
@@ -326,6 +315,6 @@ internal fun MorePill(onClick: () -> Unit) {
             .semantics { contentDescription = "更多"; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.MoreVert, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_more_vert_rounded_fill1), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }

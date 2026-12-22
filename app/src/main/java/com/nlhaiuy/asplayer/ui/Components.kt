@@ -2,21 +2,12 @@ package com.nlhaiuy.asplayer.ui
 
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
-import androidx.compose.material.icons.rounded.Brush
-import androidx.compose.material.icons.rounded.CollectionsBookmark
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.UnfoldLess
-import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.isSpecified
@@ -25,7 +16,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
@@ -56,7 +47,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
@@ -84,14 +74,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CardDefaults
@@ -150,14 +132,14 @@ import androidx.compose.ui.unit.dp
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null) {
     // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(12.dp), tint = Color.White)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(12.dp), tint = Color.White)
         if (text != null) Text(
             text,
             Modifier.padding(start = if (icon != null) 3.dp else 0.dp),
@@ -185,7 +167,7 @@ internal class AppMenuScope {
     internal class Entry(
         val text: String,
         val onClick: () -> Unit,
-        val icon: androidx.compose.ui.graphics.vector.ImageVector?,
+        val icon: Int?,
         val checked: Boolean?,
         val enabled: Boolean,
     )
@@ -196,7 +178,7 @@ internal class AppMenuScope {
     fun AppMenuItem(
         text: String,
         onClick: () -> Unit,
-        icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+        icon: Int? = null,
         checked: Boolean? = null,
         enabled: Boolean = true,
     ) {
@@ -246,7 +228,7 @@ internal fun AppDropdownMenu(
                         enabled = entry.enabled,
                         leadingIcon = {
                             if (entry.icon != null) {
-                                Icon(entry.icon, null, Modifier.size(MenuDefaults.LeadingIconSize))
+                                Icon(painterResource(entry.icon), null, Modifier.size(MenuDefaults.LeadingIconSize))
                             } else {
                                 Spacer(Modifier.size(MenuDefaults.LeadingIconSize))
                             }
@@ -287,11 +269,11 @@ fun kindContainer(kind: String): Color {
 }
 
 /** 各类标签前面的小图标；普通标签不带。 */
-fun kindIcon(kind: String): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
-    "circle" -> Icons.Rounded.Groups
-    "va" -> Icons.Rounded.Mic
-    "series" -> Icons.Rounded.CollectionsBookmark
-    "illust" -> Icons.Rounded.Brush
+fun kindIcon(kind: String): Int? = when (kind) {
+    "circle" -> R.drawable.ic_groups_rounded_fill1
+    "va" -> R.drawable.ic_mic_rounded_fill1
+    "series" -> R.drawable.ic_collections_bookmark_rounded_fill1
+    "illust" -> R.drawable.ic_brush_rounded_fill1
     else -> null
 }
 
@@ -370,7 +352,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         ) {
             if (shown == null) {
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f), Alignment.Center) {
-                    Icon(Icons.Rounded.Headphones, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(painterResource(R.drawable.ic_headphones_rounded_fill1), null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
             val under = shown
@@ -422,7 +404,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.Headphones,
+            painterResource(R.drawable.ic_headphones_rounded_fill1),
             null,
             Modifier.fillMaxSize(0.42f),
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -686,7 +668,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 label = "titleArrows",
             ) { open ->
                 Icon(
-                    if (open) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                    painterResource(if (open) R.drawable.ic_unfold_less_rounded_fill1 else R.drawable.ic_unfold_more_rounded_fill1),
                     "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -808,12 +790,12 @@ internal fun Header(
                 ) {
                     if (searchingMode) {
                         IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "关闭搜索")
+                            Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "关闭搜索")
                         }
                         search?.invoke(this)
                     } else {
                         if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                            Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "返回")
                         }
                         if (sources == null) {
                             Text(
@@ -1369,7 +1351,17 @@ internal fun Sheet(
     maxHeightFraction: Float? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    // 新状态 API：skipPartiallyExpanded 改为 enabledValues 不含 PartiallyExpanded，
+    // 其余语义（打开到半展开/全展开、拖拽、遮罩、返回）与旧 rememberModalBottomSheetState 等效；
+    // 前提是 AsplayerApp 已关 deterministic 标志（见 attachBaseContext 注释）。
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = if (skipPartiallyExpanded) {
+            setOf(SheetValue.Hidden, SheetValue.Expanded)
+        } else {
+            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+        },
+    )
     val maxContentHeight = maxHeightFraction?.let {
         (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * it).dp
     }
@@ -1679,7 +1671,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                     // EMOE 分区看 EMOE 登录态，其余分区看 ASMRONE 登录态
                     val loggedIn = if (partitionKey == "emoe") state.emoeAccount != null else state.account != null
                     Icon(
-                        Icons.Outlined.AccountCircle,
+                        painterResource(R.drawable.ic_account_circle_rounded_fill0),
                         if (!loggedIn) "登录" else "账号",
                         tint = if (!loggedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
@@ -1708,9 +1700,9 @@ internal fun HeaderActions(
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
     androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
         iconItem(onSearch) {
-            if (searching) Icon(Icons.Outlined.Close, "关闭搜索") else Icon(Icons.Outlined.Search, "搜索")
+            if (searching) Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭搜索") else Icon(painterResource(R.drawable.ic_search_rounded_fill0), "搜索")
         }
-        iconItem(onSettings) { Icon(Icons.Outlined.Settings, "设置") }
+        iconItem(onSettings) { Icon(painterResource(R.drawable.ic_settings_rounded_fill0), "设置") }
         accountItem(online, navigator, partitionKey, onAccount)
     }
 }

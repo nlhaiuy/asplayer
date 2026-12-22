@@ -2,4 +2,14 @@
     <style name="Theme.ASPlayer" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
     </style>
+
+    <!-- 启动屏（core-splashscreen）：背景与窗口底色一致（浅 #FEF7FF / 夜 #141218），
+         图标为 adaptive 图标前景音符，置于 icon_bg 紫底圆内，与桌面图标一致；
+         postSplashScreenTheme 回到正式主题。只挂 MainActivity。 -->
+    <style name="Theme.ASPlayer.Splash" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/window_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/icon_bg</item>
+        <item name="postSplashScreenTheme">@style/Theme.ASPlayer</item>
+    </style>
 </resources>

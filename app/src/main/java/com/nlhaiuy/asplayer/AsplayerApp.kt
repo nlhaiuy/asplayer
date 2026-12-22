@@ -26,6 +26,12 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
     // 尽早安装：ContentProvider 和 Application 启动阶段的崩溃也要记下来
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        // 官方用法：新 rememberBottomSheetState 默认 deterministic=true，半展开锚点
+        // 固定半屏，短弹窗也只露一半；关掉后恢复旧 rememberModalBottomSheetState
+        // 语义（内容短于半屏时按内容高展开）。须在任何弹窗组合前设置，故放这里。
+        // 该 flag 是过渡开关，官方移除时需重新定弹窗展开语义，勿直接删这行了事。
+        androidx.compose.material3.ComposeMaterial3Flags
+            .isBottomSheetPartiallyExpandedDeterministicEnabled = false
         CrashLog.install(base)
         DebugLog.init(base)
     }

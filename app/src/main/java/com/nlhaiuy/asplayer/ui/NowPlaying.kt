@@ -5,6 +5,8 @@
 
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.net.Uri
@@ -56,19 +58,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.Forward30
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Replay5
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupScope
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -122,7 +111,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -425,7 +413,7 @@ private fun Header(
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(Icons.Rounded.KeyboardArrowDown, "收起", content, onClick = onCollapse)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "收起", content, onClick = onCollapse)
         Column(
             Modifier.weight(1f).padding(start = 4.dp)
                 .clickable(enabled = onTitle != null) { onTitle?.invoke() },
@@ -447,14 +435,14 @@ private fun Header(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        // Sona 顶栏右上同款：Icons.Rounded.Equalizer（三条竖滑杆），原为 GraphicEq（声波条）
-        BarButton(Icons.Rounded.Equalizer, "声场与音量", content, onClick = onEqualizer)
+        // Sona 顶栏右上同款：equalizer 图标（三条竖滑杆），原为 GraphicEq（声波条）
+        BarButton(R.drawable.ic_equalizer_rounded_fill1, "声场与音量", content, onClick = onEqualizer)
     }
 }
 
 /** PlayerBarButton：44 触摸目标、22 图标、无底色，按压形变 pill→8dp。 */
 @Composable
-private fun BarButton(icon: ImageVector, label: String, color: Color, iconSize: Dp = BarIconSize, onClick: () -> Unit) {
+private fun BarButton(icon: Int, label: String, color: Color, iconSize: Dp = BarIconSize, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
         shapes = IconButtonDefaults.shapes(
@@ -462,7 +450,7 @@ private fun BarButton(icon: ImageVector, label: String, color: Color, iconSize: 
         ),
         colors = IconButtonColors(Color.Transparent, color, Color.Transparent, color.copy(alpha = 0.38f)),
         modifier = Modifier.size(BarButtonSize),
-    ) { Icon(icon, label, Modifier.size(iconSize)) }
+    ) { Icon(painterResource(icon), label, Modifier.size(iconSize)) }
 }
 
 /** carousel 遮罩一帧：可见区间 [left, right] 与内容视差位移（像素）。 */
@@ -628,7 +616,7 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
         }
         Spacer(Modifier.width(12.dp))
         // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多
-        BarButton(Icons.Rounded.MoreVert, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
     }
 }
 
@@ -1086,10 +1074,10 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            groupButton(Icons.Rounded.Replay5, "后退 $SKIP_BACK 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_replay_5_rounded_fill1, "后退 $SKIP_BACK 秒", BarButtonSize, BarIconSize) {
                 playback.skip(-SKIP_BACK)
             }
-            groupButton(Icons.Rounded.SkipPrevious, "上一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_previous_rounded_fill1, "上一曲", SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.previous()
             }
@@ -1124,11 +1112,11 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                             CircularWavyProgressIndicator(Modifier.size(PlayIconSize), color = content)
                         } else {
                             Icon(
-                                when {
-                                    state.ended -> Icons.Rounded.Replay
-                                    state.playing -> Icons.Rounded.Pause
-                                    else -> Icons.Rounded.PlayArrow
-                                },
+                                painterResource(when {
+                                    state.ended -> R.drawable.ic_replay_rounded_fill1
+                                    state.playing -> R.drawable.ic_pause_rounded_fill1
+                                    else -> R.drawable.ic_play_arrow_rounded_fill1
+                                }),
                                 when {
                                     state.ended -> "重播"
                                     state.playing -> "暂停"
@@ -1141,11 +1129,11 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                 },
                 menuContent = {},
             )
-            groupButton(Icons.Rounded.SkipNext, "下一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_next_rounded_fill1, "下一曲", SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.next()
             }
-            groupButton(Icons.Rounded.Forward30, "前进 $SKIP_FORWARD 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_forward_30_rounded_fill1, "前进 $SKIP_FORWARD 秒", BarButtonSize, BarIconSize) {
                 playback.skip(SKIP_FORWARD)
             }
         }
@@ -1154,7 +1142,7 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
 
 /** ButtonGroup 内的无底色图标钮（playerButton）：按压 pill→8dp、变宽。 */
 private fun ButtonGroupScope.groupButton(
-    icon: ImageVector,
+    icon: Int,
     label: String,
     size: Dp,
     iconSize: Dp,
@@ -1171,7 +1159,7 @@ private fun ButtonGroupScope.groupButton(
             colors = IconButtonColors(Color.Transparent, content, Color.Transparent, content.copy(alpha = 0.38f)),
             interactionSource = source,
             modifier = Modifier.animateWidth(source).size(size),
-        ) { Icon(icon, label, Modifier.size(iconSize)) }
+        ) { Icon(painterResource(icon), label, Modifier.size(iconSize)) }
     },
     menuContent = {},
 )
@@ -1295,7 +1283,7 @@ private fun BottomBar(
                 ),
                 interactionSource = source,
                 modifier = Modifier.size(BarButtonSize),
-            ) { Icon(Icons.Rounded.DarkMode, "定时关闭", Modifier.size(BarIconSize)) }
+            ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), "定时关闭", Modifier.size(BarIconSize)) }
         }
         Spacer(Modifier.weight(1f))
         ButtonGroup(
@@ -1317,7 +1305,7 @@ private fun BottomBar(
                 },
                 size = BarButtonSize,
             ) { playback.cycleAbLoop() }
-            groupButton(Icons.AutoMirrored.Rounded.QueueMusic, "播放列表", BarButtonSize, BarIconSize, onQueue)
+            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, "播放列表", BarButtonSize, BarIconSize, onQueue)
         }
     }
 }
@@ -1335,7 +1323,7 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(Icons.Rounded.KeyboardArrowDown, "关闭歌词", content, onClick = onClose)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "关闭歌词", content, onClick = onClose)
         Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp)
         Column(
             Modifier.weight(1f).padding(start = 12.dp),
@@ -1357,6 +1345,6 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BarButton(Icons.Rounded.MoreVert, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
     }
 }

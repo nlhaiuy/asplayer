@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.asplayer.R
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,15 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
@@ -161,7 +154,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "关闭") } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -219,7 +212,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                     },
                     enabled = !atVolumeRoot && coveredBy == null && current?.readable == true,
                     modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) {
-                    Icon(Icons.Rounded.Check, null)
+                    Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
                     Spacer(Modifier.width(8.dp))
                     Text("添加此文件夹", style = MaterialTheme.typography.titleMedium)
                 }
@@ -255,7 +248,7 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
             val (name, target) = crumbs[index]
             val last = index == crumbs.lastIndex
             if (index > 0) {
-                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
             }
             Text(
                 name,
@@ -293,7 +286,7 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
                     Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Rounded.Folder,
+                        painterResource(R.drawable.ic_folder_rounded_fill1),
                         null,
                         tint = if (work) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -314,7 +307,7 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
                         )
                     }
                 }
-                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
+                Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, tint = MaterialTheme.colorScheme.outline)
             }
         }
         // 音频只作预览，帮助确认是否进对了文件夹
@@ -324,7 +317,7 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
-                    Icon(Icons.Rounded.Audiotrack, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
+                    Icon(painterResource(R.drawable.ic_audiotrack_rounded_fill1), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
                 }
                 Text(
                     name,
@@ -391,7 +384,7 @@ internal fun SubtitleFilePicker(
     title = "选择字幕文件",
     message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
     systemMime = "*/*", emptyHint = "这里没有文件夹或字幕文件", countNoun = "字幕",
-    fileIcon = Icons.Rounded.Subtitles, isFile = Files::isSubtitle,
+    fileIcon = R.drawable.ic_subtitles_rounded_fill1, isFile = Files::isSubtitle,
     onPick = onPick,
     onPickUri = { uri -> playback.loadManualSubtitle(uri); onClose() },
 )
@@ -411,7 +404,7 @@ internal fun CoverFilePicker(
     title = "选择封面图片",
     message = "授权后直接在应用里选择封面图片。\n只读取你选中的图片，不会改动任何文件。",
     systemMime = "image/*", emptyHint = "这里没有文件夹或图片文件", countNoun = "图片",
-    fileIcon = Icons.Rounded.Image, isFile = Files::isImage,
+    fileIcon = R.drawable.ic_image_rounded_fill1, isFile = Files::isImage,
     onPick = { file -> onPick(android.net.Uri.fromFile(file)) },
     onPickUri = { uri -> onPick(uri); onClose() },
 )
@@ -427,7 +420,7 @@ private fun AppFilePicker(
     systemMime: String,
     emptyHint: String,
     countNoun: String,
-    fileIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    fileIcon: Int,
     isFile: (String) -> Boolean,
     onPick: (File) -> Unit,
     onPickUri: (android.net.Uri) -> Unit,
@@ -470,7 +463,7 @@ private fun AppFilePicker(
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill1), "关闭") } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -507,7 +500,7 @@ private fun AppFileList(
     listing: FileListing,
     emptyHint: String,
     countNoun: String,
-    fileIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    fileIcon: Int,
     onOpen: (File) -> Unit,
     onPick: (String) -> Unit,
 ) {
@@ -532,7 +525,7 @@ private fun AppFileList(
                     Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Rounded.Folder,
+                        painterResource(R.drawable.ic_folder_rounded_fill1),
                         null,
                         tint = if (work) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -552,7 +545,7 @@ private fun AppFileList(
                         )
                     }
                 }
-                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
+                Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, tint = MaterialTheme.colorScheme.outline)
             }
         }
         items(listing.files, key = { it }, contentType = { "file" }) { name ->
@@ -562,7 +555,7 @@ private fun AppFileList(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(48.dp, 24.dp), Alignment.Center) {
-                    Icon(fileIcon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(painterResource(fileIcon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 Text(
                     name,
@@ -608,7 +601,7 @@ private fun AccessRequest(
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 Alignment.Center,
             ) {
-                Icon(Icons.Rounded.FolderOpen, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Spacer(Modifier.height(28.dp))
             Text("需要$name", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)

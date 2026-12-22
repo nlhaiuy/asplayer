@@ -4,6 +4,7 @@ import com.nlhaiuy.asplayer.ui.AgeTone
 import com.nlhaiuy.asplayer.ui.DetailMeta
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_FONT_SIZE_SP
+import com.nlhaiuy.asplayer.ui.PAGE_TITLE_FONT_WEIGHT
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LARGE_FONT_SIZE_SP
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LARGE_LINE_HEIGHT_SP
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LINE_HEIGHT_SP
@@ -46,6 +47,8 @@ class WorkDetailTest {
         // 页面分区标题/详情 RJ 号大一档：20sp 字号 / 26sp 行高（用户定值）
         assertEquals(20f, PAGE_TITLE_LARGE_FONT_SIZE_SP, 0f)
         assertEquals(26f, PAGE_TITLE_LARGE_LINE_HEIGHT_SP, 0f)
+        // 字重 Regular 400（用户定值：整批含详情右上分区名统一 400）
+        assertEquals(400, PAGE_TITLE_FONT_WEIGHT.weight)
     }
 
     @Test fun partitionBadgeCoversAllSixPartitions() {
