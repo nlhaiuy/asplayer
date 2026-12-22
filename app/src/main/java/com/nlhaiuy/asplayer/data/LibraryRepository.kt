@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
-import androidx.room.withTransaction
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
 import java.io.File
 
 data class Snapshot(val tracks: List<Track> = emptyList(), val extras: List<Extra> = emptyList()) {
@@ -229,14 +230,14 @@ class LibraryRepository(
         val dao = db.localDao()
         val newTracks = value.tracks.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.map(LocalTrackRow::of)
         val newExtras = value.extras.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.map(LocalExtraRow::of)
-        db.withTransaction {
+        db.useWriterConnection { it.immediateTransaction {
             val oldTracks = dao.tracks()
             val oldExtras = dao.extras()
             LocalSnapshotDiff.changedTracks(oldTracks, newTracks).chunked(400).forEach { dao.putTracks(it) }
             LocalSnapshotDiff.changedExtras(oldExtras, newExtras).chunked(400).forEach { dao.putExtras(it) }
             LocalSnapshotDiff.deletedTracks(oldTracks, newTracks).chunked(400).forEach { dao.deleteTracks(it) }
             LocalSnapshotDiff.deletedExtras(oldExtras, newExtras).chunked(400).forEach { dao.deleteExtras(it) }
-        }
+        } }
         loaded = true
         snapshot.value = value
         deleteLegacy()

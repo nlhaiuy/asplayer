@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -87,6 +88,8 @@ import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -743,7 +746,7 @@ private fun ColumnScope.SourceMenuItems(
     }
 }
 
-/** 顶部色块：状态栏、标题行以及可选的附加内容。 */
+/** 顶部色块：状态栏、官方 TopAppBar 标题行以及可选的附加内容（below 区自写，官方无此槽位）。 */
 @Composable
 internal fun Header(
     title: String,
@@ -781,36 +784,52 @@ internal fun Header(
                 },
                 label = "headerSearchMode",
             ) { searchingMode ->
-                Row(
-                    Modifier.fillMaxWidth().height(64.dp).padding(
-                        start = if (onBack != null || searchingMode) 8.dp else if (sources != null) 12.dp else 24.dp,
-                        end = 8.dp,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (searchingMode) {
-                        IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "关闭搜索")
-                        }
-                        search?.invoke(this)
-                    } else {
-                        if (onBack != null) IconButton(onBack, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "返回")
-                        }
-                        if (sources == null) {
-                            Text(
+                // 栏容器用官方 M3 TopAppBar（高 64dp 与原自写 Row 一致）；搜索变身动画、分区菜单
+                // 标题整行触发、below 区（快捷卡/页签）官方无对应槽位，保留自写，见 Header 注释。
+                // contentPadding 按官方测量逻辑补偿到原位置（源码核对 material3 1.6.0-alpha03）：
+                // 标题 x = max(12dp, 导航钮宽) + startPadding，动作右缘 = 宽 - endPadding。
+                // 返回/搜索 start=8（导航钮原位，标题文字再靠自身 4dp 内边距到原 x=60）；
+                // 分区标题 start=0（标题槽 x=12、宽与原触发区一致，文字内边距 12 到 x=24）；
+                // 无返回纯标题 start=12（文字 x=24）；end=8 动作右缘不变。
+                TopAppBar(
+                    title = {
+                        when {
+                            searchingMode -> Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) { search?.invoke(this) }
+                            sources == null -> Text(
                                 title,
-                                Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
+                                Modifier.padding(start = if (onBack == null) 0.dp else 4.dp).copyable(title),
                                 style = titleStyle ?: pageTitleStyle(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            SourceTitle(title, sources, navigator!!, Modifier.weight(1f))
+                            else -> SourceTitle(title, sources, navigator!!, Modifier.fillMaxWidth().height(64.dp))
                         }
-                        actions()
-                    }
-                }
+                    },
+                    navigationIcon = {
+                        when {
+                            searchingMode -> IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "关闭搜索")
+                            }
+                            onBack != null -> IconButton(onBack, IconButtonDefaults.shapes()) {
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "返回")
+                            }
+                        }
+                    },
+                    actions = { if (!searchingMode) actions() },
+                    // 状态栏内边距外层 Column 已加，官方默认再加会双倍
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    contentPadding = PaddingValues(
+                        start = if (onBack != null || searchingMode) 8.dp else if (sources != null) 0.dp else 12.dp,
+                        end = 8.dp,
+                    ),
+                )
             }
             Column(if (collapse == null) Modifier else Modifier.collapsingHeader(collapse)) { below() }
         }
