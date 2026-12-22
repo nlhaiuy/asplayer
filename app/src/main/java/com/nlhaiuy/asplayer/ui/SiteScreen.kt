@@ -798,8 +798,8 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         },
         series = {
             info?.let { i ->
-                SeriesSection(online, i, navigator, onSearch = { search(SiteQuery.Search(it)) }) { other ->
-                    ifResumed { openSeries(online, navigator, other, cardOrigins, pageId) }
+                SeriesSection(online, i, navigator, onSearch = { search(SiteQuery.Search(it)) }) { other, from ->
+                    ifResumed { openSeries(online, navigator, other, from, cardOrigins, pageId) }
                 }
             }
         },

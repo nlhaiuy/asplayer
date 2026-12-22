@@ -49,6 +49,14 @@ object Asmr18Parser {
         return "%s-%02d-%02d".format(y, mo.toInt(), d.toInt())
     }
 
+    /**
+     * 是不是正常搜索页：无结果页正文有「作品が見つかりませんでした」（2026-12-22 实测
+     * 搜不存在的 RJ 号），有结果页带作品列表结构。反爬/改版空页两者都没有，
+     * 系列查找据此把空结果判没查准而非确定没有。
+     */
+    fun looksLikeSearchPage(html: String): Boolean =
+        html.contains("作品が見つかりませんでした") || html.contains("post-list")
+
     fun parseList(html: String): SitePage {
         val doc = Jsoup.parse(html)
         val seen = HashSet<String>()

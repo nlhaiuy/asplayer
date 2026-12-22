@@ -920,7 +920,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         },
         series = {
             detail?.info?.let { i ->
-                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other -> ifResumed { openSeries(online, navigator, other, cardOrigins, pageId) } }
+                SeriesSection(online, i, navigator, onSearch = { search(it) }) { other, from -> ifResumed { openSeries(online, navigator, other, from, cardOrigins, pageId) } }
             }
         },
         editions = work.editions.map { (label, id) -> DetailChip(label) { ifResumed { navigator.openOnlineWork(id) } } },

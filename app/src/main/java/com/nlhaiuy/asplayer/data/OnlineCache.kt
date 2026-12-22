@@ -89,6 +89,35 @@ data class WorkInfoRow(val code: String, val locale: String, val json: String?, 
 @Entity(tableName = "series_cache", primaryKeys = ["titleId", "locale"])
 data class SeriesRow(val titleId: String, val locale: String, val json: String, val updatedAt: Long)
 
+/**
+ * 系列跨站查找结果一行：[siteKey] 为收录站（asmr/jp/a18/jasmr/emoe），null 表示五站都确定没有；
+ * [json] 为跳转所需对象（ASMRONE 是 OnlineWorkDto，网页站是 SitePost），[updatedAt] 判断有效期
+ * （找到 24 小时、确定没有 1 小时）。没查准不落盘。
+ */
+@Entity(tableName = "series_lookup")
+data class SeriesLookupRow(
+    @PrimaryKey val code: String,
+    val siteKey: String?,
+    val siteName: String?,
+    val json: String?,
+    val updatedAt: Long,
+)
+
+@Dao
+interface SeriesLookupDao {
+    @Query("SELECT * FROM series_lookup WHERE code = :code")
+    suspend fun get(code: String): SeriesLookupRow?
+
+    @Query("SELECT * FROM series_lookup")
+    suspend fun all(): List<SeriesLookupRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(row: SeriesLookupRow)
+
+    @Query("DELETE FROM series_lookup WHERE updatedAt < :before")
+    suspend fun prune(before: Long)
+}
+
 @Dao
 interface SiteShelfDao {
     @Query("SELECT * FROM site_shelf WHERE site = :site AND shelf = :shelf ORDER BY pos")
@@ -353,10 +382,18 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** v4→v5：只加系列跨站查找结果新表，旧表原样保留。 */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `series_lookup` (`code` TEXT NOT NULL, `siteKey` TEXT, `siteName` TEXT, `json` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`code`))")
+    }
+}
+
 @Database(
     entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class,
-        LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class],
-    version = 4,
+        LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class,
+        SeriesLookupRow::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class OnlineDb : RoomDatabase() {
@@ -365,12 +402,13 @@ abstract class OnlineDb : RoomDatabase() {
     abstract fun workInfoDao(): WorkInfoDao
     abstract fun localDao(): LocalDao
     abstract fun siteListDao(): SiteListDao
+    abstract fun seriesLookupDao(): SeriesLookupDao
 
     companion object {
         // v2→v3 正式迁移只加新表，不动收藏/历史/资料；更旧版本沿用以往的重建策略
         fun build(context: Context): OnlineDb =
             Room.databaseBuilder(context, OnlineDb::class.java, "online-cache.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigrationFrom(true, 1)
                 .build()
     }

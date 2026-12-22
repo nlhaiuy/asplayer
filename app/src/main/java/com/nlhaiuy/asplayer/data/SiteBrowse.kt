@@ -326,6 +326,9 @@ class SiteBrowse(
     private val prefetchJobs = HashMap<String, Job>()
     private val prefetchGate = Semaphore(2)
 
+    /** 系列预查暖详情的任务，与列表预取分开记，互不取消。 */
+    private val warmJobs = HashMap<String, Job>()
+
     private fun cacheDetail(key: String, d: SiteDetail) {
         detailCache[key] = d
         while (detailCache.size > 60) detailCache.remove(detailCache.keys.first())
@@ -359,6 +362,19 @@ class SiteBrowse(
             prefetchJobs[p.key] = scope.launch {
                 runCatching { prefetchGate.withPermit { fetchDetail(p) } }
             }
+        }
+    }
+
+    /**
+     * 暖一部作品的详情缓存（系列预查命中时）：与列表预取共用并发名额（2）与在途去重，
+     * 已缓存/在途跳过，失败静默、点开时正常加载。不取消列表预取的任务。
+     */
+    fun warmDetail(post: SitePost) {
+        if (post.key in detailCache || post.key in detailInFlight ||
+            warmJobs[post.key]?.isActive == true || prefetchJobs[post.key]?.isActive == true
+        ) return
+        warmJobs[post.key] = scope.launch {
+            runCatching { prefetchGate.withPermit { fetchDetail(post) } }
         }
     }
 

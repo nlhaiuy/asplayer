@@ -49,6 +49,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 系列查找进行中：[code] 是在查的 RJ 号，[fromCode] 是发起查找的详情作品（指示只显示在来源详情）。 */
+data class SeriesSearching(val code: String, val fromCode: String)
+
+/** 系列查找结果弹窗：绑定来源详情 [fromCode]，只在来源详情的系列栏显示，不悬空到别的作品。 */
+sealed interface SeriesDialog {
+    val code: String
+    val fromCode: String
+    data class Unsure(
+        override val code: String,
+        override val fromCode: String,
+        val result: SeriesLookupResult.Unsure,
+    ) : SeriesDialog
+    data class NotFound(override val code: String, override val fromCode: String) : SeriesDialog
+    data class Offline(override val code: String, override val fromCode: String) : SeriesDialog
+}
+
 /**
  * 在线浏览的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
  * 账号、收藏、系列收藏、快捷卡片封面、系列查找结果来自 Repository 的共享状态，
@@ -99,10 +115,10 @@ data class OnlineUiState(
     val siteInfos: Map<String, WorkInfo?> = emptyMap(),
     /** 正在加载系列作品的系列编号：界面据此显示一次骨架占位，不先闪系列标签再闪作品。 */
     val seriesLoading: Set<String> = emptySet(),
-    /** 系列里的一部三站都确定没有：弹窗提示，可跳转 DLsite 作品页。 */
-    val seriesNotFound: String? = null,
-    /** 系列查找全部没找到且任一站没查准：弹窗说明查询未完成，可重试或去 DLsite。 */
-    val seriesUnsure: SeriesLookupResult.Unsure? = null,
+    /** 系列查找进行中（非模态指示，不挡操作）。 */
+    val seriesSearching: SeriesSearching? = null,
+    /** 系列查找结果弹窗（没查准/没有收录/无网络），绑定来源详情显示。 */
+    val seriesDialog: SeriesDialog? = null,
     /** 缓存被清掉、要重新取时加一，界面据此换用新的分页数据流。 */
     val pagerEpoch: Int = 0,
     val message: String? = null,
@@ -836,12 +852,6 @@ class OnlineViewModel(
 
     // ---- 系列跨站跳转 ----
 
-    /**
-     * 打开系列里的一部：ASMRONE 查到直接跳；没有或没查准时 JPASMR 与 ASMR18 竞速，
-     * 先查找到的直接跳，不弹选站框；三站都确定没有才提示没有站点收录，
-     * 全部没找到且任一站没查准提示查询未完成可重试。查过的有缓存，提前查过的点了就是现成的。
-     * 跳转是自然入栈：[onHit] 由界面层把详情目的地叠到当前页面上，返回逐层弹回。
-     */
     /** 系列一栏里看得到的几部，后台提前查好并缓存，点的时候就是现成的。 */
     fun prefetchSeries(codes: List<String>) = onlineRepo.prefetchSeries(codes)
 
@@ -853,27 +863,38 @@ class OnlineViewModel(
     fun searchSite(code: String, siteKey: String, onResult: (com.nlhaiuy.asplayer.data.AllSiteResult) -> Unit) =
         onlineRepo.searchSite(code, siteKey, onResult)
 
-    fun openSeriesWork(code: String, onHit: (SeriesHit) -> Unit) {
+    /**
+     * 打开系列里的一部：五站并行查、等 ASMRONE 定案（见 OnlineRepository.lookupSeries），
+     * 找到直接跳，没查准/没有收录/无网络弹绑定来源详情的弹窗。[retry] 是弹窗重试，
+     * 只重查上次没查准的站。查找中显示非模态指示，不挡操作。
+     */
+    fun openSeriesWork(code: String, fromCode: String, retry: Boolean = false, onHit: (SeriesHit) -> Unit) {
         workJob?.cancel()
         workJob = viewModelScope.launch {
             val uncached = state.seriesLookup[code] == null
-            if (uncached) setMessage("正在查找 $code …")
-            val result = onlineRepo.lookupSeries(code)
-            setMessage(null)
+            if (uncached) {
+                update { it.copy(seriesSearching = SeriesSearching(code, fromCode), seriesDialog = null) }
+            }
+            val result = onlineRepo.lookupSeries(code, retryOnlyUnsure = retry)
+            update { it.copy(seriesSearching = null) }
             // 预查未命中就点按：查找结果刚写进缓存，系列卡要先重组注册共享元素，
             // 等几帧再入栈，否则目标详情进场时源卡还没注册、没有飞行。
             if (uncached && result is SeriesLookupResult.Found) kotlinx.coroutines.delay(64)
             when (result) {
                 is SeriesLookupResult.Found -> openSeriesHit(result.hit, onHit)
-                SeriesLookupResult.NotFound -> update { it.copy(seriesNotFound = code) }
-                is SeriesLookupResult.Unsure -> update { it.copy(seriesUnsure = result) }
+                SeriesLookupResult.NotFound ->
+                    update { it.copy(seriesDialog = SeriesDialog.NotFound(code, fromCode)) }
+                is SeriesLookupResult.Unsure ->
+                    update { it.copy(seriesDialog = SeriesDialog.Unsure(code, fromCode, result)) }
+                SeriesLookupResult.Offline ->
+                    update { it.copy(seriesDialog = SeriesDialog.Offline(code, fromCode)) }
             }
         }
     }
 
     fun openSeriesHit(hit: SeriesHit, onHit: (SeriesHit) -> Unit) {
         if (hit.work == null && hit.post == null) return
-        update { it.copy(seriesUnsure = null, message = null) }
+        update { it.copy(seriesDialog = null, seriesSearching = null) }
         // 详情按 id / site+postKey 加载，不切 source：selectSource 会持久化在线站点，
         // 返回原分区后列表状态与下次启动分区都会被污染。
         if (hit.work != null) {
@@ -884,9 +905,14 @@ class OnlineViewModel(
         onHit(hit)
     }
 
-    fun dismissSeriesNotFound() = update { it.copy(seriesNotFound = null) }
+    fun dismissSeriesDialog() = update { it.copy(seriesDialog = null) }
 
-    fun dismissSeriesUnsure() = update { it.copy(seriesUnsure = null) }
+    /** 切到别的作品详情时清掉不属于它的待弹弹窗，堵悬空错位。 */
+    fun clearSeriesDialogIfFromOther(fromCode: String) {
+        if (state.seriesDialog?.fromCode != null && state.seriesDialog?.fromCode != fromCode) {
+            update { it.copy(seriesDialog = null) }
+        }
+    }
 
     /** 从正在播放的在线曲目回到它所属的作品页；返回目标供界面层入栈，找不到返回 null。 */
     fun openOnlineFromTrack(uri: String): OnlineTarget? {

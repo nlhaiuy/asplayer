@@ -227,11 +227,11 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     localCoverKeyFor = { code ->
                         libraryState.works.firstOrNull { it.code == code }?.let { localCoverKey(it.key) }
                     },
-                ) { other ->
-                    // 资料库里有就直接打开，否则找 ASMRONE，站内没有再让人选别的站点
+                ) { other, from ->
+                    // 资料库里有就直接打开，否则五站并行查、等 ASMRONE 定案
                     val owned = libraryState.works.firstOrNull { it.code == other }
                     ifResumed {
-                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other, cardOrigins, pageId)
+                        if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other, from, cardOrigins, pageId)
                     }
                 }
             }
@@ -412,7 +412,7 @@ internal fun SeriesSection(
     navigator: Navigator,
     onSearch: (String) -> Unit,
     localCoverKeyFor: (String) -> String? = { null },
-    onOpen: (String) -> Unit,
+    onOpen: (String, String) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val sectionOrigins = LocalCardOrigins.current
@@ -443,41 +443,54 @@ internal fun SeriesSection(
     }
     if (works.size < 2) return
     val uriHandler = LocalUriHandler.current
-    state.seriesUnsure?.let { unsure ->
+    // 弹窗绑定来源详情：切到别的作品时清掉不属于它的待弹弹窗，不悬空错位
+    LaunchedEffect(info.code, state.seriesDialog?.fromCode) {
+        online.clearSeriesDialogIfFromOther(info.code)
+    }
+    state.seriesDialog?.takeIf { it.fromCode == info.code }?.let { dialog ->
+        val unsure = (dialog as? com.nlhaiuy.asplayer.SeriesDialog.Unsure)?.result
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { online.dismissSeriesUnsure() },
-            title = { Text("查询未完成") },
+            onDismissRequest = { online.dismissSeriesDialog() },
+            title = if (dialog is com.nlhaiuy.asplayer.SeriesDialog.NotFound) {
+                null
+            } else {
+                { Text("查询未完成") }
+            },
             text = {
-                Text("${unsure.unsureSites.joinToString("、")} 查询超时或失败，${unsure.code} 是否收录还没查准。可以重试，或在 DLsite 打开。")
+                Text(
+                    when (dialog) {
+                        is com.nlhaiuy.asplayer.SeriesDialog.Unsure ->
+                            com.nlhaiuy.asplayer.data.seriesUnsureMessage(dialog.result)
+                        is com.nlhaiuy.asplayer.SeriesDialog.Offline ->
+                            "当前无网络，${dialog.code} 还没查准，请检查网络后重试。"
+                        is com.nlhaiuy.asplayer.SeriesDialog.NotFound ->
+                            "没有站点收录 ${dialog.code}，可以在 DLsite 打开"
+                    },
+                )
             },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    RetryTextButton {
-                        online.dismissSeriesUnsure()
-                        openSeries(online, navigator, unsure.code, sectionOrigins, sectionPageId)
+                    if (dialog !is com.nlhaiuy.asplayer.SeriesDialog.NotFound) {
+                        RetryTextButton {
+                            online.dismissSeriesDialog()
+                            openSeries(
+                                online, navigator, dialog.code, info.code,
+                                sectionOrigins, sectionPageId,
+                                retry = unsure != null,
+                            )
+                        }
                     }
                     androidx.compose.material3.TextButton({
-                        online.dismissSeriesUnsure()
-                        runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(unsure.code)) }
+                        online.dismissSeriesDialog()
+                        navigator.pushAllSitesSearch(dialog.code)
+                    }) { Text("全站搜索") }
+                    androidx.compose.material3.TextButton({
+                        online.dismissSeriesDialog()
+                        runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(dialog.code)) }
                     }) { Text("在 DLsite 打开") }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesUnsure() }) { Text("取消") } },
-        )
-    }
-    state.seriesNotFound?.let { code ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { online.dismissSeriesNotFound() },
-            text = { Text("没有站点收录 $code，可以在 DLsite 打开") },
-            confirmButton = {
-                androidx.compose.material3.TextButton({
-                    online.dismissSeriesNotFound()
-                    runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(code)) }
-                }) { Text("在 DLsite 打开") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton({ online.dismissSeriesNotFound() }) { Text("取消") }
-            },
+            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesDialog() }) { Text("取消") } },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -497,6 +510,7 @@ internal fun SeriesSection(
             }
             val origins = LocalCardOrigins.current
             val pageId = LocalPageId.current
+            Box {
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }, contentType = { "series-work" }) { work ->
                     val current = work.code == info.code
@@ -515,7 +529,7 @@ internal fun SeriesSection(
                         onClick = {
                             if (!current) {
                                 if (targetCoverKey != null) origins[targetCoverKey] = pageId
-                                onOpen(work.code)
+                                onOpen(work.code, info.code)
                             }
                         },
                         onLongClick = { menu = true },
@@ -583,6 +597,27 @@ internal fun SeriesSection(
                     }
                     }
                 }
+            }
+            // 查找中非模态指示：浮在系列栏右上，不挡操作、不用点掉，结果回来自动消失
+            state.seriesSearching?.takeIf { it.fromCode == info.code }?.let { searching ->
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 2.dp,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            Modifier.size(14.dp), strokeWidth = 2.dp,
+                        )
+                        Text("正在查找 ${searching.code} …", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
             }
         }
     }

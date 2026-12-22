@@ -118,6 +118,15 @@ object JapaneseParser {
         scope.select("*").firstOrNull { it.children().isEmpty() && it.text().trim().startsWith("CV:") }
             ?.text()?.trim()?.removePrefix("CV:")?.trim()
 
+    /**
+     * 是不是正常搜索页：WordPress 在 body class 带 search-results（有结果）或
+     * search-no-results（无结果），列表容器带 site-archive-posts。Cloudflare 验证页、
+     * 空页、改版后的陌生结构都没有这些标记，系列查找据此把空结果判没查准而非确定没有。
+     */
+    fun looksLikeSearchPage(html: String): Boolean =
+        html.contains("search-results") || html.contains("search-no-results") ||
+            html.contains("site-archive-posts")
+
     fun parseList(html: String, page: Int): JpPage {
         val doc = Jsoup.parse(html)
         val postClass = Regex("""^post-(\d+)$""")
