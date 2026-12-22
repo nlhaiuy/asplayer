@@ -22,7 +22,18 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       - name: Test and build keygen
-        run: ./gradlew -p keygen testReleaseUnitTest assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew -p keygen testReleaseUnitTest assembleRelease --stacktrace 2>&1 | tee /tmp/build.log
+      - name: Surface build error
+        if: failure()
+        run: |
+          grep -E "error:|FAILED|Exception|What went wrong" -A 3 /tmp/build.log | head -60 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -30 /tmp/build.log | while IFS= read -r line; do
+            echo "::error::$line"
+          done
       - name: Verify no INTERNET permission
         run: |
           apk=keygen/app/build/outputs/apk/release/app-release.apk
