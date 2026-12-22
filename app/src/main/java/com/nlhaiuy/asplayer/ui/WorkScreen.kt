@@ -137,6 +137,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
 
     WorkDetailPage(
         topTitle = entry.code ?: "作品",
+        partitionKey = "local",
         onBack = { navigator.closeWork() },
         cover = entry.cover,
         coverKey = localCoverKey(entry.key),

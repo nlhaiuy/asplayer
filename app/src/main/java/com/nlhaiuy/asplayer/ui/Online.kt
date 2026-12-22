@@ -864,6 +864,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     WorkDetailPage(
         topTitle = work.code,
+        partitionKey = "asmr",
         onBack = { navigator.popTop() },
         cover = online.cover(work.id),
         coverKey = onlineCoverKey(work.id),

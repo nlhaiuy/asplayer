@@ -715,6 +715,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     val date = detail?.date?.ifEmpty { null } ?: post.date
     WorkDetailPage(
         topTitle = post.code ?: browse.site.name,
+        partitionKey = browse.site.key,
         onBack = { navigator.popTop() },
         cover = detail?.cover ?: post.cover,
         coverFallbacks = detail?.coverFallbacks?.ifEmpty { post.coverFallbacks } ?: post.coverFallbacks,

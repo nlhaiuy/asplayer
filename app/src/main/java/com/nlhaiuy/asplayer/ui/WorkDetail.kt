@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.core.Text as TextRules
 
@@ -141,6 +144,8 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
  * 各分区只提供自己的数据、点击动作，以及各自不同的 [body]（曲目、章节、文件夹等）。
  *
  * @param topTitle 顶栏标题（编号或站点名）
+ * @param partitionKey 这部作品所在分区的 key（local/asmr/jp/a18/jasmr/emoe），顶栏右上显示图标+分区名；
+ * 跨站跳转进来的详情传目标站的 key，不是出发分区
  * @param coverKey 与列表卡片同一个封面标识，共享元素转场用
  * @param coverPlaceholder 封面还没加载完时先显示的图
  * @param link 标题行右侧的跳转（在网页打开）；没有就不显示
@@ -158,6 +163,7 @@ private fun MetaItem(icon: ImageVector, tint: Color, text: String, suffix: Strin
 @Composable
 internal fun WorkDetailPage(
     topTitle: String,
+    partitionKey: String,
     onBack: () -> Unit,
     cover: String?,
     coverKey: String,
@@ -186,6 +192,8 @@ internal fun WorkDetailPage(
         topTitle,
         onBack = onBack,
         titleStyle = unifiedTitleStyle(MaterialTheme.typography.titleLarge),
+        // 顶栏右上：当前分区图标+名（纯展示）。标题 weight 省略让位，分区名不截断
+        actions = { PartitionBadge(partitionKey) },
         onRefresh = onRefresh,
         refreshing = refreshing,
         listState = listState,
@@ -245,5 +253,32 @@ internal fun WorkDetailPage(
             }
         }
         body()
+    }
+}
+
+/**
+ * 详情顶栏右上的当前分区：分区菜单同一套图标（[sourceIcon]）+ 单一来源分区名（[sourceLabel]），纯展示不可点。
+ * 样式克制不抢标题：图标 20dp 同标题行跳转图标，文字 labelLarge 次级色同信息行，无底色；
+ * 右内边距 8dp 加顶栏行自带的 8dp，文字右缘与页面 16dp 边距对齐。
+ */
+@Composable
+private fun PartitionBadge(partitionKey: String) {
+    val label = sourceLabel(partitionKey)
+    Row(
+        Modifier.padding(end = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "当前分区：$label" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            painterResource(sourceIcon(partitionKey)), null,
+            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
