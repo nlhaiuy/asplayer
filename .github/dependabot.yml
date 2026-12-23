@@ -1,0 +1,26 @@
+# 审计 25：依赖更新只开 PR 人工审，不自动合并。
+# native 钉版（libarchive/xz/bzip2）不在 Dependabot 范围，维持手动升级决策；
+# NDK/CMake 版本在 gradle/libs.versions.toml，Dependabot 不管，手动对齐。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch

@@ -16,8 +16,12 @@ val signingStorePath = System.getenv("SIGNING_STORE_FILE")?.takeIf { it.isNotBla
 val signingPassword = System.getenv("SIGNING_STORE_PASSWORD")?.takeIf { it.isNotEmpty() }
 val signingAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "asplayer"
 val hasSigning = signingStorePath != null && signingPassword != null
+// 只拦真正产出 release 包的任务；lintVitalRelease 等校验任务无签名也应能跑
+// （审计 41：PR 无签名时跑 lintVital）。assemble/bundle/build 的聚合任务同拦。
 if (!hasSigning && gradle.startParameter.taskNames.any {
-        it.contains("Release") || it.substringAfterLast(':') in setOf("assemble", "bundle", "build")
+        val task = it.substringAfterLast(':')
+        task in setOf("assemble", "bundle", "build") ||
+            ((task.startsWith("assemble") || task.startsWith("bundle")) && task.contains("Release"))
     }
 ) {
     throw GradleException(
@@ -32,7 +36,8 @@ android {
     }
 
     // 字幕包解压核心（libarchive）只编 arm64：自用机型即 arm64，包体积最小
-    ndkVersion = "27.2.12479018"
+    // 版本单源在 gradle/libs.versions.toml（审计 27），此处只引用
+    ndkVersion = libs.versions.ndk.get()
     defaultConfig {
         applicationId = "com.nlhaiuy.asplayer"
         minSdk = 26
@@ -100,7 +105,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
+            version = libs.versions.cmake.get()
         }
     }
     buildFeatures {
