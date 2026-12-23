@@ -140,10 +140,14 @@ fun SettingsScreen(
                     SettingsSection.Subpacks.title,
                     detail = run {
                         val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+                        val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
                         when {
-                            !subpackState.loaded -> "加载中…"
-                            subpackState.totalWorks == 0 -> "未导入"
-                            else -> "已导入 ${subpackState.totalWorks} 部"
+                            !subpackState.loaded || !onlineSubState.loaded -> "加载中…"
+                            else -> listOfNotNull(
+                                "本地 ${subpackState.totalWorks} 部".takeIf { subpackState.totalWorks > 0 },
+                                "在线 ${onlineSubState.codes.size} 部"
+                                    .takeIf { onlineSubState.enabled && onlineSubState.codes.isNotEmpty() },
+                            ).joinToString(" · ").ifEmpty { "未导入" }
                         }
                     },
                 ) { onOpenSection(SettingsSection.Subpacks) }
@@ -563,13 +567,14 @@ private fun CacheSection(library: LibraryViewModel) {
 }
 
 /**
- * 本地字幕包：导入 zip/rar/7z（含分卷与包中包，可多选，内置文件选择优先、
- * 系统选择器兜底），只在 ASMRONE 生效，站内有字幕时用站内的，包只补缺。
- * 同一作品多来源并存，默认用最近导入的。导入在后台进行，进度与结果显示在本节。
+ * 字幕包页：本地包导入（zip/rar/7z 含分卷与包中包，可多选）与在线字幕源。
+ * 都只在 ASMRONE 生效；优先级手动 > 站内 > 在线人工 > 本地包 > 在线AI，
+ * 同一作品多来源并存，可在字幕菜单切换。本地占用与在线缓存分开显示。
  */
 @Composable
 private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
     val state by playback.subpackState.collectAsStateWithLifecycle()
+    val online by playback.onlineSubState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     fun size(bytes: Long): String =
         android.text.format.Formatter.formatShortFileSize(context, bytes)
@@ -577,14 +582,10 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
         SettingRow(
             "导入字幕包",
             detail = state.importing?.let { "正在导入 $it…" }
-                ?: "zip / rar / 7z，含分卷与包中包，可多选；只在 ASMRONE 生效，站内字幕优先",
+                ?: "zip / rar / 7z，含分卷与包中包，可多选；只在 ASMRONE 生效",
             enabled = state.importing == null,
             onClick = onPick,
         ) { Chevron() }
-        // 临时探针：只在测试版显示，正式接入在线字幕源时与 OnlineSubProbe.kt 一起删除
-        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
-            OnlineSubProbeRow()
-        }
         if (state.message != null) {
             SettingRow(state.message!!)
         }
@@ -601,8 +602,42 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
         if (state.packs.isNotEmpty()) {
             SettingRow(
                 "共 ${state.totalWorks} 部 · 占用 ${size(state.totalBytes)}",
-                detail = "同一作品多来源并存，默认用最近导入的，可在字幕菜单切换",
+                detail = "同一作品多来源并存，可在字幕菜单切换",
             )
+        }
+    }
+    Section("在线字幕源") {
+        SwitchRow(
+            "启用",
+            online.enabled,
+            detail = "按作品在线拉取字幕，下载后缓存；只在 ASMRONE 生效",
+        ) { v -> playback.setOnlineSubtitlesEnabled(v) }
+        SettingRow(
+            "索引",
+            detail = when {
+                !online.loaded -> "加载中…"
+                online.codes.isEmpty() -> online.lastError ?: "尚未拉到索引"
+                else -> "AI ${online.aiWorks} 部 · 人工 ${online.manualWorks} 部" +
+                    (online.updatedAt.take(10).takeIf { it.isNotEmpty() }
+                        ?.let { " · 更新于 $it" } ?: "") +
+                    (online.lastError?.let { "\n$it" } ?: "")
+            },
+        ) {
+            TextButton(
+                { playback.refreshOnlineSubs() },
+                ButtonDefaults.shapes(),
+                enabled = online.enabled && !online.refreshing,
+            ) { Text(if (online.refreshing) "刷新中…" else "立即刷新") }
+        }
+        SettingRow(
+            "已缓存 ${online.cachedWorks} 部 · 占用 ${size(online.cachedBytes)}",
+            detail = "与本地字幕包分开计算，清除不影响本地包",
+        ) {
+            TextButton(
+                { playback.clearOnlineSubCache() },
+                ButtonDefaults.shapes(),
+                enabled = online.cachedWorks > 0,
+            ) { Text("清除缓存") }
         }
     }
 }

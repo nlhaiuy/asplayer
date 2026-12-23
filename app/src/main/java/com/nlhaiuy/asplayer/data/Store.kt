@@ -79,6 +79,8 @@ data class Settings(
     val showsTotalDuration: Boolean = false,
     /** 封面取色：全应用配色跟随当前播放封面（默认开，参照 Sona 默认动态色）。 */
     val coverColor: Boolean = true,
+    /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
+    val onlineSubtitles: Boolean = true,
 )
 
 
@@ -178,6 +180,7 @@ class Store(context: Context) {
                 swipeHud = prefs.getBoolean("swipeHud", d.swipeHud),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
                 coverColor = prefs.getBoolean("coverColor", d.coverColor),
+                onlineSubtitles = prefs.getBoolean("onlineSubtitles", d.onlineSubtitles),
             )
         }
         set(v) = edit {
@@ -199,6 +202,7 @@ class Store(context: Context) {
             it[booleanPreferencesKey("swipeHud")] = v.swipeHud
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
             it[booleanPreferencesKey("coverColor")] = v.coverColor
+            it[booleanPreferencesKey("onlineSubtitles")] = v.onlineSubtitles
         }
 
     /**

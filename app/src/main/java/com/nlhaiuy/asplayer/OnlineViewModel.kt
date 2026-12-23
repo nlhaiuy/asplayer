@@ -639,6 +639,15 @@ class OnlineViewModel(
             viewModelScope, SharingStarted.Eagerly, emptySet(),
         )
 
+    /** 进入 ASMRONE 时索引过期则后台刷新（仓库内单飞+1 小时节流）。 */
+    fun ensureOnlineSubsFresh() = playbackRepo.ensureOnlineFresh()
+
+    /** 在线字幕源索引编号集（卡片「在线」徽标、字幕筛选参与用）；开关关时为空。 */
+    val onlineSubCodes: StateFlow<Set<String>> =
+        playbackRepo.onlineSubState.map { if (it.enabled) it.codes else emptySet() }.stateIn(
+            viewModelScope, SharingStarted.Eagerly, emptySet(),
+        )
+
     // ---- 列表 ----
 
     fun onlineFilter(
@@ -725,15 +734,26 @@ class OnlineViewModel(
                 SearchSyntax.parse(allow),
                 work.tagIds.values, work.circleId, work.voiceIds.values,
             )
-        // 只看有字幕含本地字幕包：服务端字幕参数只认站内字幕，
-        // 开启时改拉全量、本地按「站内有字幕或编号在字幕包」过滤
-        fun subtitleVisible(work: OnlineWork, codes: Set<String>): Boolean =
-            !subtitle || work.hasSubtitle || work.code.uppercase() in codes
+        // 只看有字幕含本地字幕包与在线字幕源：服务端字幕参数只认站内字幕，
+        // 开启时改拉全量、本地按「站内有字幕或编号在本地包/在线索引」过滤
+        fun subtitleVisible(
+            work: OnlineWork,
+            codes: Set<String>,
+            onlineCodes: Set<String>,
+        ): Boolean = !subtitle || com.nlhaiuy.asplayer.core.OnlineSubRules.subtitleVisible(
+            work.hasSubtitle, work.code, codes, onlineCodes,
+        )
         val pager = onlineRepo.pager(
             key = key,
             visible = { work ->
                 visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords) &&
-                    subtitleVisible(work, playbackRepo.subpackState.value.codes)
+                    subtitleVisible(
+                        work,
+                        playbackRepo.subpackState.value.codes,
+                        playbackRepo.onlineSubState.value.let {
+                            if (it.enabled) it.codes else emptySet()
+                        },
+                    )
             },
             // 发现页第一页第一部作品当作快捷卡片封面；只取没带搜索条件的默认列表
             onFirstPage = { kept ->
@@ -750,10 +770,14 @@ class OnlineViewModel(
             combine(
                 settingsRepo.settings.map { it.blockWords to it.allowWords }.distinctUntilChanged(),
                 playbackRepo.subpackState.map { it.codes }.distinctUntilChanged(),
-            ) { rules, codes -> rules to codes },
+                playbackRepo.onlineSubState
+                    .map { if (it.enabled) it.codes else emptySet() }
+                    .distinctUntilChanged(),
+            ) { rules, codes, onlineCodes -> Triple(rules, codes, onlineCodes) },
             viewModelScope,
-        ) { work, (rules, codes) ->
-            visible(work, rules.first, rules.second) && subtitleVisible(work, codes)
+        ) { work, (rules, codes, onlineCodes) ->
+            visible(work, rules.first, rules.second) &&
+                subtitleVisible(work, codes, onlineCodes)
         }
     }
 

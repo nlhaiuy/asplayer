@@ -468,11 +468,20 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
 }
 
-/** 选择字幕：本机文件、本地字幕包各来源（可切换/诊断手动选），或 ASMRONE 上的字幕。 */
+/**
+ * 选择字幕：本机文件、在线字幕源（人工/AI，未下载点选下载）、
+ * 本地字幕包各来源（可切换/诊断手动选），或 ASMRONE 上的字幕。
+ * 选任意一份都按手动字幕记住，优先级最高。
+ */
 @Composable
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { playback.loadOnlineSubtitles() }
+    // 在线下载就绪/失败后刷新选项（占位项变文件、或显示失败原因）
+    LaunchedEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
+        playback.loadSubtitleChoices()
+    }
     Sheet("选择字幕", onDismiss) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onDismiss(); onLocal() }
@@ -481,6 +490,51 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
         ) {
             Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, tint = MaterialTheme.colorScheme.primary)
             Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        val onlineChoices = playbackState.onlineSubChoices
+        if (onlineChoices.isNotEmpty()) {
+            Text(
+                "在线字幕源",
+                Modifier.padding(top = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            onlineChoices.forEach { choice ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !choice.downloading) {
+                            if (choice.downloaded) playback.useSubpackSubtitle(choice)
+                            else playback.useOnlineSubSource(choice)
+                            onDismiss()
+                        }
+                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(
+                            if (choice.downloaded) choice.fileName else choice.packName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            when {
+                                choice.downloading -> "下载中…"
+                                !choice.downloaded && choice.error != null ->
+                                    "下载失败：${choice.error}，点按重试"
+                                !choice.downloaded -> "未下载，点按下载"
+                                choice.matched -> choice.packName
+                                else -> "${choice.packName} · 未匹配当前音轨，可手动选"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         val choices = playbackState.subpackChoices
         if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {

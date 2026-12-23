@@ -56,6 +56,8 @@ object SubpackRules {
         val packName: String,
         val importedAt: Long,
         val names: List<String>,
+        /** 来源类别：local 本地包 / online-manual 在线人工 / online-ai 在线AI。 */
+        val kind: String = "local",
     )
 
     /**
@@ -305,10 +307,18 @@ object SubpackRules {
     }
 }
 
-/** 字幕菜单里的一个本地字幕包选项：来源包名、文件名、地址、是否与当前音轨匹配。 */
+/**
+ * 字幕菜单里的一个字幕来源选项：来源名、文件名、地址、是否与当前音轨匹配。
+ * 在线来源（[onlineKind] 非空）未下载时是占位项：[uri] 为空、[downloaded] 为 false，
+ * 点选触发下载；[downloading] 下载中，[error] 上次下载失败原因（可重试）。
+ */
 data class SubpackChoice(
     val packName: String,
     val fileName: String,
     val uri: String,
     val matched: Boolean,
+    val onlineKind: OnlineSubRules.Kind? = null,
+    val downloaded: Boolean = true,
+    val downloading: Boolean = false,
+    val error: String? = null,
 )
