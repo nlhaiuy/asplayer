@@ -408,7 +408,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             ) { openPlaylistId = null; localSearch = false; online.onlineShow(source) }
         },
         tabs = {
-            if (source == "lists") CollapsedTitleStrip(collapse, "列表", scrollTop) {
+            if (source == "lists") ScrollTopArrowStrip(collapse, scrollTop) {
                 item(key = "new-playlist", contentType = "tab") { SonaTab("＋ 新建列表", false) { createListSheet = true } }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
@@ -449,10 +449,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                         ) { scrollTop() }
                     }
                     }
-                    "history" -> CollapsedTitleStrip(collapse, "历史", scrollTop) {
+                    "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
                         item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
                     }
-                    "favorites" -> CollapsedTitleStrip(collapse, "收藏", scrollTop)
+                    "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                     else -> Unit
                     }
         },

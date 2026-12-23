@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.pager.HorizontalPager
@@ -18,10 +20,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.OnlineViewModel
+import com.nlhaiuy.asplayer.R
 
 /**
  * 快捷卡片行里的一张卡片：[tile] 用给定的点击动作造出卡片，[onSelect] 是选中它要做的事。
@@ -143,28 +150,32 @@ internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
     )
 }
 
-/** 折叠过半才留小标题：展开时快捷卡片本身就标着当前小分区，不重复显示。 */
-internal fun collapsedTitleShown(fraction: Float): Boolean = fraction >= 0.5f
+/** 折叠过半才出回顶部箭头：展开时在顶部附近，不需要。 */
+internal fun scrollTopArrowShown(fraction: Float): Boolean = fraction >= 0.5f
 
 /**
- * 无页签页（列表/历史/收藏）的芯片带：快捷卡片折叠过半后，左侧留一枚小标题芯片
- * （小分区名，选中样式），点它平滑滚回顶部并展开，与页签点当前项同一语义；
- * 展开状态不显示，动作芯片（新建列表/清空历史等）位置随标题出现平移动画让位。
+ * 无页签页（列表/历史/收藏）的芯片带：快捷卡片折叠过半后，正中间显示一个扁平上箭头
+ * （无文字无底），点它平滑滚回顶部并展开，与页签点当前项同一语义；
+ * 展开状态不显示，动作芯片（新建列表/清空历史等）保持原位。
  */
 @Composable
-internal fun CollapsedTitleStrip(
+internal fun ScrollTopArrowStrip(
     collapse: CollapsingHeaderState,
-    title: String,
-    onTitleClick: () -> Unit,
+    onArrowClick: () -> Unit,
     content: LazyListScope.() -> Unit = {},
 ) {
-    SonaTabStrip {
-        if (collapsedTitleShown(collapse.fraction)) {
-            item(key = "collapsed-title", contentType = "tab") {
-                SonaTab(title, true, Modifier.animateItem()) { onTitleClick() }
+    Box(Modifier.fillMaxWidth().height(TabTokens.rowHeight)) {
+        SonaTabStrip(content)
+        if (scrollTopArrowShown(collapse.fraction)) {
+            IconButton(onArrowClick, Modifier.align(Alignment.Center)) {
+                Icon(
+                    painterResource(R.drawable.ic_expand_less_rounded_fill1),
+                    "回到顶部",
+                    Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        content()
     }
 }
 

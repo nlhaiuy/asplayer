@@ -345,6 +345,12 @@ private fun SiteList(
                         }
                     }
                 })
+            } else if (browse.shelf == "history") {
+                ScrollTopArrowStrip(collapse, scrollTop) {
+                    item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
+                }
+            } else if (browse.shelf == "favorites" && !searching) {
+                ScrollTopArrowStrip(collapse, scrollTop)
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf == "marked" && !searching -> {
@@ -360,21 +366,6 @@ private fun SiteList(
                                 SonaTab("$label $count", browse.markedFilter == key) {
                                     if (browse.markedFilter == key) scrollTop() else browse.selectMarkedFilter(key)
                                 }
-                            }
-                        }
-                    }
-                    browse.shelf == "history" -> {
-                        if (collapsedTitleShown(collapse.fraction)) {
-                            item(key = "collapsed-title", contentType = "tab") {
-                                SonaTab("历史", true, Modifier.animateItem()) { scrollTop() }
-                            }
-                        }
-                        item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
-                    }
-                    browse.shelf == "favorites" && !searching -> {
-                        if (collapsedTitleShown(collapse.fraction)) {
-                            item(key = "collapsed-title", contentType = "tab") {
-                                SonaTab("收藏", true, Modifier.animateItem()) { scrollTop() }
                             }
                         }
                     }
