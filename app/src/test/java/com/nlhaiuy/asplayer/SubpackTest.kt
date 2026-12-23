@@ -186,7 +186,7 @@ val picked = SubpackRules.pickSource("01 本篇.mp3", listOf(old, new))
 assertEquals(2L, picked!!.first.packId)
 assertEquals("01 本篇.lrc", picked.second)
 // 新来源没匹配上时回落旧来源
-val onlyOld = SubpackRules.SourceFiles(3L, "新包.zip", 300L, listOf("99 特典.lrc"))
+val onlyOld = SubpackRules.SourceFiles(3L, "新包.zip", 300L, listOf("98 特典.lrc", "99 特典.lrc"))
 assertEquals(1L, SubpackRules.pickSource("02 后篇.mp3", listOf(old, onlyOld))!!.first.packId)
 // 诊断：有这部但音轨对不上，给出全部候选手动选
 val diagnosis = SubpackRules.diagnose("77 不存在.mp3", listOf(old, new))
