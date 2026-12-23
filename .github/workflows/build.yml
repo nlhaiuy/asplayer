@@ -216,21 +216,21 @@ jobs:
             fi
             echo "签名证书指纹断言通过"
             if [ "$BETA_ONLY" = "true" ]; then
-              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest \
-                lintStableRelease lintBetaRelease assembleBetaRelease --stacktrace
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleBetaRelease \
+                lintStableRelease lintBetaRelease --continue --stacktrace
             else
-              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest \
-                lintStableRelease lintBetaRelease assembleStableRelease --stacktrace
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleStableRelease \
+                lintStableRelease lintBetaRelease --continue --stacktrace
             fi
           else
             # 无签名（非发布 ref）：两 flavor 单测 + lintVital + 渠道 debug 构建，
             # 不产出 release 包（审计 20/41）。
             if [ "$BETA_ONLY" = "true" ]; then
-              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest \
-                lintVitalStableRelease lintVitalBetaRelease assembleBetaDebug --stacktrace
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleBetaDebug \
+                lintVitalStableRelease lintVitalBetaRelease --continue --stacktrace
             else
-              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest \
-                lintVitalStableRelease lintVitalBetaRelease assembleStableDebug --stacktrace
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleStableDebug \
+                lintVitalStableRelease lintVitalBetaRelease --continue --stacktrace
             fi
           fi
       - name: Rename APK
@@ -312,6 +312,13 @@ jobs:
           name: asplayer-apk
           path: dist/*.apk
           if-no-files-found: error
+      # lint 报告：full lint 失败时也要能读到全部 error，不只日志第一条（审计 41）
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: asplayer-lint-reports
+          path: app/build/reports/lint-results-*.*
+          if-no-files-found: ignore
       # R8 混淆映射：崩溃日志里的类名是混淆后的，要靠它还原（按构建保留，不发布到 Release）
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
