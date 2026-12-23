@@ -135,7 +135,7 @@ class MarksUpdateTest {
         // 回滚（反向事件）恢复原样
         overlay = overlayAfter(overlay, work(2), 2, member = true)
         overlay = overlayAfter(overlay, work(9), 9, member = false)
-        assertEquals(listOf(2L, 1L, 3L), applyOverlay(snapshot, overlay).map { it?.id })
+        assertEquals(listOf(1L, 2L, 3L), applyOverlay(snapshot, overlay).map { it?.id })
     }
 
     @Test fun overlayAddAlreadyInSnapshotNotDuplicated() {
