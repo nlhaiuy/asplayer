@@ -53,17 +53,36 @@ set(ENABLE_ZLIB ON CACHE BOOL "" FORCE)
 set(ENABLE_LZMA ON CACHE BOOL "" FORCE)
 set(ENABLE_BZip2 ON CACHE BOOL "" FORCE)
 # 让 libarchive 的 find 模块用上面编好的静态库，而不是去系统里找。
-# 注意 CMake 的 FindLibLZMA 认 LIBLZMA_LIBRARY_RELEASE/DEBUG（与 FindBZip2
-# 同形），只设 LIBLZMA_LIBRARY 会被 select_library_configurations 覆盖成
-# NOTFOUND，liblzma 静默缺席、7z 的 LZMA 解压没编进去（v2.0.807/808 的
-# 1934 包里 5 个 7z 全部读取失败即此因）。
+# 证据链（v2.0.810 成品 libasarchive.so 实测）：BZ2_* 符号在、lzma_* 符号
+# 为零、含 "LZMA codec is unsupported" 字符串，即 liblzma 仍未链入。
+# 根源：FindLibLZMA 在 select_library_configurations 之后还会用
+# CHECK_LIBRARY_EXISTS(liblzma lzma_auto_decoder ...) 做 try_compile 链接
+# 检查；那是独立子工程，"liblzma" 在那里只是普通库名（-lliblzma），不是
+# 本工程的 CMake 目标，链接必然失败，三个 LIBLZMA_HAS_* 全为假，
+# find_package_handle_standard_args 随即判 LIBLZMA_FOUND 为假，libarchive
+# 静默关掉 LZMA（FindBZip2 无此检查，故 bzip2 一直正常）。
+# liblzma 由上面钉死版本的 xz 源码自编，三个符号必然存在，直接预置检查
+# 结果跳过注定失败的 try_compile；下面的 config.h 硬校验兜底防静默降级。
 set(LIBLZMA_INCLUDE_DIR ${THIRD_PARTY}/xz/src/liblzma/api CACHE PATH "" FORCE)
 set(LIBLZMA_LIBRARY_RELEASE liblzma CACHE STRING "" FORCE)
 set(LIBLZMA_LIBRARY_DEBUG liblzma CACHE STRING "" FORCE)
+set(LIBLZMA_HAS_AUTO_DECODER 1 CACHE INTERNAL "")
+set(LIBLZMA_HAS_EASY_ENCODER 1 CACHE INTERNAL "")
+set(LIBLZMA_HAS_LZMA_PRESET 1 CACHE INTERNAL "")
 set(BZIP2_INCLUDE_DIR ${THIRD_PARTY}/bzip2 CACHE PATH "" FORCE)
 set(BZIP2_LIBRARY_RELEASE bz2static CACHE STRING "" FORCE)
 set(BZIP2_LIBRARY_DEBUG bz2static CACHE STRING "" FORCE)
 add_subdirectory(${THIRD_PARTY}/libarchive libarchive-build EXCLUDE_FROM_ALL)
+
+# 配置期硬校验：libarchive 生成的 config.h 必须确认四项能力全开，
+# 任一缺失直接配置失败，CI 红，不许再静默降级出包。
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/libarchive-build/config.h _asarchive_config_h)
+foreach(_cap HAVE_LIBLZMA HAVE_LZMA_H HAVE_LIBBZ2 HAVE_ZLIB_H)
+    if(NOT _asarchive_config_h MATCHES "#define ${_cap} 1")
+        message(FATAL_ERROR "libarchive 未启用 ${_cap}，7z/zip 解压能力不完整，构建中止")
+    endif()
+    message(STATUS "asarchive capability check: ${_cap}=1")
+endforeach()
 
 add_library(asarchive SHARED archive_jni.c)
 target_include_directories(asarchive PRIVATE ${THIRD_PARTY}/libarchive/libarchive)

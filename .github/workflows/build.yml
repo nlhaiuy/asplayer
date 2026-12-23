@@ -149,6 +149,23 @@ jobs:
               echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
             fi
           done
+      # 产物符号硬校验：libasarchive.so 必须真含 liblzma/bzip2 解压符号，
+      # 缺失说明构建静默降级（v2.0.807-810 的 7z 读取失败即此），直接 CI 失败。
+      - name: Verify native archive symbols
+        if: env.SIGNING_STORE_FILE != ''
+        run: |
+          set -euo pipefail
+          nm="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          for apk in dist/*.apk; do
+            unzip -p "$apk" lib/arm64-v8a/libasarchive.so > /tmp/libasarchive.so
+            for sym in lzma_raw_decoder lzma_auto_decoder BZ2_bzDecompress; do
+              if ! "$nm" -D /tmp/libasarchive.so | grep -q " T $sym\$"; then
+                echo "::error::$apk 的 libasarchive.so 缺少符号 $sym，解压能力不完整"
+                exit 1
+              fi
+              echo "$apk symbol ok: $sym"
+            done
+          done
       # 打印成品 APK 的签名证书指纹（公开信息），供与生成器显示对照
       - name: Verify APK signature
         if: env.SIGNING_STORE_FILE != ''
