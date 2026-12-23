@@ -191,25 +191,28 @@ class PlaybackController(
     }
 
     fun loadSubtitle(track: Track?) {
-        // 优先级：手动选 > 站内自带 > 本地字幕包补缺
-        val source = track?.let { t ->
-            store.manualSubtitle(t.uri)
-                ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
-                ?: subpackLookup(t)
-        }
-        val key = "${track?.uri}|${source?.first}"
-        if (key == subtitleKey) return
-        subtitleKey = key
-        // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
-        _uiState.update {
-            it.copy(
-                cues = emptyList(),
-                subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
-                lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
-            )
-        }
-        if (source == null) return
+        // 字幕包查找查库走 IO：主线程同步查库会被导入/补算写锁堵住触发 ANR
         scope.launch {
+            // 优先级：手动选 > 站内自带 > 本地字幕包补缺
+            val source = withContext(Dispatchers.IO) {
+                track?.let { t ->
+                    store.manualSubtitle(t.uri)
+                        ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
+                        ?: subpackLookup(t)
+                }
+            }
+            val key = "${track?.uri}|${source?.first}"
+            if (key == subtitleKey) return@launch
+            subtitleKey = key
+            // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
+            _uiState.update {
+                it.copy(
+                    cues = emptyList(),
+                    subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
+                    lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
+                )
+            }
+            if (source == null) return@launch
             val loaded = withContext(Dispatchers.IO) {
                 scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
             }
@@ -390,12 +393,15 @@ class PlaybackController(
 
     fun loadOnlineSubtitles() {
         val track = state.track ?: return
-        val (choices, diagnosis) = runCatching { subpackChoices(track) }
-            .getOrElse { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null }
-        _uiState.update {
-            it.copy(onlineSubtitles = null, subpackChoices = choices, subpackDiagnosis = diagnosis)
-        }
         scope.launch {
+            // 字幕包候选查库走 IO，不堵主线程
+            val (choices, diagnosis) = withContext(Dispatchers.IO) {
+                runCatching { subpackChoices(track) }
+                    .getOrElse { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null }
+            }
+            _uiState.update {
+                it.copy(onlineSubtitles = null, subpackChoices = choices, subpackDiagnosis = diagnosis)
+            }
             val found = try {
                 withContext(Dispatchers.IO) {
                     val id = WorkCode.find(track.folderPath)?.takeIf { it.startsWith("RJ", true) }

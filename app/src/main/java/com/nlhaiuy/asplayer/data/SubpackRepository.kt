@@ -160,11 +160,14 @@ class SubpackRepository(
             while (c.moveToNext()) unknown += c.getString(0)
         }
         if (unknown.isEmpty()) return
+        // stat 必须在事务外：事务内逐个 stat 全部旧文件会长时间持写锁，
+        // 详情页/播放的字幕查询被堵在锁上，主线程等待触发 ANR（v2.0.818 真机）。
+        val sizes = unknown.map { it to File(it).length() }
         db.beginTransaction()
         try {
             val update = db.compileStatement("UPDATE subs SET size = ? WHERE path = ?")
-            for (path in unknown) {
-                update.bindLong(1, File(path).length())
+            for ((path, size) in sizes) {
+                update.bindLong(1, size)
                 update.bindString(2, path)
                 update.executeUpdateDelete()
                 update.clearBindings()

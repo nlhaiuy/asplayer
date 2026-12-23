@@ -88,6 +88,7 @@ import androidx.paging.compose.itemKey
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -920,9 +921,18 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     val current = playbackState.playerState.track?.uri
     // 本地字幕包来源（各来源文件名）：音轨行字幕标识按与播放相同的匹配判定
     val subpackState by playback.subpackState.collectAsStateWithLifecycle()
-    val subpackSources = remember(work.code, subpackState.codes, subpackState.packs) {
-        if (work.code.uppercase() in subpackState.codes) playback.subpackSources(work.code.uppercase())
-        else emptyList()
+    // 查库走 IO：组合在主线程，同步查库会被导入/补算的写锁堵住触发 ANR
+    val subpackSources by produceState(
+        emptyList<com.nlhaiuy.asplayer.core.SubpackRules.SourceFiles>(),
+        work.code, subpackState.codes, subpackState.packs,
+    ) {
+        value = if (work.code.uppercase() in subpackState.codes) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                playback.subpackSources(work.code.uppercase())
+            }
+        } else {
+            emptyList()
+        }
     }
 
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：系列跳转压入新详情后，
