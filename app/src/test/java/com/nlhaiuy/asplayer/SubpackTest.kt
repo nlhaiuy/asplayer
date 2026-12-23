@@ -109,6 +109,41 @@ assertEquals(60250L, cues[1].startMs)
 }
 
 @Test
+fun archiveKindByMagicNotExtension() {
+// 1934 包实测：内层包扩展名写 .zip，实际是 RAR5/7z 魔数
+assertEquals(
+SubpackRules.ArchiveKind.RAR,
+SubpackRules.archiveKind(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)),
+)
+assertEquals(
+SubpackRules.ArchiveKind.RAR,
+SubpackRules.archiveKind(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00)),
+)
+assertEquals(
+SubpackRules.ArchiveKind.SEVEN_ZIP,
+SubpackRules.archiveKind(byteArrayOf(0x37, 0x7A, 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C)),
+)
+assertEquals(
+SubpackRules.ArchiveKind.ZIP,
+SubpackRules.archiveKind(byteArrayOf(0x50, 0x4B, 0x03, 0x04)),
+)
+assertNull(SubpackRules.archiveKind("[00:01.00]字幕".toByteArray()))
+assertNull(SubpackRules.archiveKind(ByteArray(0)))
+// docx 台本魔数是 zip，但不递归
+assertTrue(SubpackRules.isDocumentName("RJ01000879 汉化台本.docx"))
+assertFalse(SubpackRules.isDocumentName("RJ01000879.zip"))
+}
+
+@Test
+fun subtitleKindByContent() {
+assertEquals("lrc", SubpackRules.subtitleKind("[00:01.00]你好".toByteArray()))
+assertEquals("srt", SubpackRules.subtitleKind("1\n00:00:01,000 --> 00:00:03,000\n你好".toByteArray()))
+assertEquals("vtt", SubpackRules.subtitleKind("WEBVTT\n\n00:01.000 --> 00:03.000".toByteArray()))
+assertEquals("ass", SubpackRules.subtitleKind("[Events]\nDialogue: 0,0:00:01.00".toByteArray()))
+assertNull(SubpackRules.subtitleKind("普通文本说明".toByteArray()))
+}
+
+@Test
 fun encryptedArchiveVerdict() {
 // libarchive 原始值：负值=读条目前不知道/不支持判定，绝不能当加密
 // （v2.0.807 把非零当真，每个包都被整包跳过导入 0 部）

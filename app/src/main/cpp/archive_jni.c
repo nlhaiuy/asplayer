@@ -19,10 +19,9 @@ Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeOpen(
     (void) thiz;
     struct archive *a = archive_read_new();
     if (!a) return 0;
-    archive_read_support_format_zip(a);
-    archive_read_support_format_rar(a);
-    archive_read_support_format_rar5(a);
-    archive_read_support_format_7zip(a);
+    /* 不限制格式：libarchive 按内容魔数嗅探，扩展名伪装（rar5/7z 改名
+     * .zip 等）也能读；上层 Kotlin 再按魔数决定是否递归。 */
+    archive_read_support_format_all(a);
     archive_read_support_filter_all(a);
 
     jsize count = (*env)->GetArrayLength(env, paths);

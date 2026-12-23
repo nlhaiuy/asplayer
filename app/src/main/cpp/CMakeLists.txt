@@ -52,13 +52,23 @@ set(ENABLE_PCRE2POSIX OFF CACHE BOOL "" FORCE)
 set(ENABLE_ZLIB ON CACHE BOOL "" FORCE)
 set(ENABLE_LZMA ON CACHE BOOL "" FORCE)
 set(ENABLE_BZip2 ON CACHE BOOL "" FORCE)
-# 让 libarchive 的 find 模块用上面编好的静态库，而不是去系统里找
+# 让 libarchive 的 find 模块用上面编好的静态库，而不是去系统里找。
+# 注意 CMake 的 FindLibLZMA 认 LIBLZMA_LIBRARY_RELEASE/DEBUG（与 FindBZip2
+# 同形），只设 LIBLZMA_LIBRARY 会被 select_library_configurations 覆盖成
+# NOTFOUND，liblzma 静默缺席、7z 的 LZMA 解压没编进去（v2.0.807/808 的
+# 1934 包里 5 个 7z 全部读取失败即此因）。
 set(LIBLZMA_INCLUDE_DIR ${THIRD_PARTY}/xz/src/liblzma/api CACHE PATH "" FORCE)
-set(LIBLZMA_LIBRARY liblzma CACHE STRING "" FORCE)
+set(LIBLZMA_LIBRARY_RELEASE liblzma CACHE STRING "" FORCE)
+set(LIBLZMA_LIBRARY_DEBUG liblzma CACHE STRING "" FORCE)
 set(BZIP2_INCLUDE_DIR ${THIRD_PARTY}/bzip2 CACHE PATH "" FORCE)
 set(BZIP2_LIBRARY_RELEASE bz2static CACHE STRING "" FORCE)
 set(BZIP2_LIBRARY_DEBUG bz2static CACHE STRING "" FORCE)
 add_subdirectory(${THIRD_PARTY}/libarchive libarchive-build EXCLUDE_FROM_ALL)
+# liblzma 没找到时 libarchive 只会静默关掉 LZMA，7z 包到真机才读失败；
+# 在配置期就地报错，不让这种包再发出去。
+if(NOT LIBLZMA_LIBRARY OR LIBLZMA_LIBRARY MATCHES "NOTFOUND")
+    message(FATAL_ERROR "liblzma 未被 libarchive 找到，7z/LZMA 支持会缺失")
+endif()
 
 add_library(asarchive SHARED archive_jni.c)
 target_include_directories(asarchive PRIVATE ${THIRD_PARTY}/libarchive/libarchive)

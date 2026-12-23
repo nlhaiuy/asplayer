@@ -25,6 +25,49 @@ object SubpackRules {
      */
     fun isEncryptedArchive(raw: Int): Boolean = raw == 1
 
+    /** 压缩包种类，按文件头魔数判定，不信扩展名（社区包常把 rar5/7z 改名 .zip）。 */
+    enum class ArchiveKind { ZIP, RAR, SEVEN_ZIP }
+
+    /**
+     * 按魔数判定压缩包：zip 的 PK\x03\x04（空包 PK\x05\x06、分卷 PK\x07\x08）、
+     * rar 的 "Rar!\x1a\x07"（RAR4 后跟 \x00、RAR5 后跟 \x01\x00）、
+     * 7z 的 "7z\xbc\xaf'\x1c"。都不是返回 null。
+     * docx/epub 等 zip 容器文档魔数同为 PK，靠 [isDocumentName] 在上层排除。
+     */
+    fun archiveKind(head: ByteArray): ArchiveKind? {
+        fun startsWith(vararg bytes: Int): Boolean =
+            head.size >= bytes.size && bytes.indices.all { head[it] == bytes[it].toByte() }
+        return when {
+            startsWith(0x50, 0x4B, 0x03, 0x04) ||
+                startsWith(0x50, 0x4B, 0x05, 0x06) ||
+                startsWith(0x50, 0x4B, 0x07, 0x08) -> ArchiveKind.ZIP
+            startsWith(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07) -> ArchiveKind.RAR
+            startsWith(0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C) -> ArchiveKind.SEVEN_ZIP
+            else -> null
+        }
+    }
+
+    /** zip 容器文档（台本 docx 等）：魔数是 zip 但不是字幕包，不递归。 */
+    fun isDocumentName(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in
+            setOf("docx", "xlsx", "pptx", "epub", "odt", "jar", "apk")
+
+    /**
+     * 按内容判定字幕并推断扩展名（扩展名伪装/缺失时用）：
+     * WEBVTT 头、ASS 的 [Events]/Dialogue:、srt 的时间轴箭头、lrc 的 [mm:ss] 标签。
+     * 不是字幕返回 null。
+     */
+    fun subtitleKind(head: ByteArray): String? {
+        val text = decodeText(head)
+        return when {
+            text.trimStart().startsWith("WEBVTT") -> "vtt"
+            text.contains("[Events]") || text.contains("\nDialogue:") -> "ass"
+            Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->""").containsMatchIn(text) -> "srt"
+            Regex("""\[\d{1,3}:\d{2}([.:]\d{1,3})?]""").containsMatchIn(text) -> "lrc"
+            else -> null
+        }
+    }
+
     /** 内层压缩包（递归解包对象）：zip/rar/7z，含分卷首卷命名。 */
     fun isArchiveName(name: String): Boolean {
         val lower = name.lowercase()

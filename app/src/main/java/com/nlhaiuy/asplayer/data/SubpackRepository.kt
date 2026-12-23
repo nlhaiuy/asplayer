@@ -193,24 +193,24 @@ class SubpackRepository(
                 if (entry.directory) continue
                 val entryPath = SubpackRules.decodeText(entry.pathBytes)
                 val entryName = entryPath.substringAfterLast('/').substringAfterLast('\\')
+                if (entry.encrypted) {
+                    stats.encrypted++
+                    drain(handle, buffer)
+                    continue
+                }
+                // 先读一口内容按魔数/内容判定，不信扩展名：社区包常把
+                // rar5/7z 改名 .zip，也有字幕文件扩展名伪装或缺失。
+                val head = readHead(handle, buffer)
+                if (head == null) {
+                    stats.failed++
+                    continue
+                }
+                val kind = SubpackRules.archiveKind(head)
                 when {
-                    entry.encrypted -> {
-                        stats.encrypted++
-                        drain(handle, buffer)
-                    }
-                    SubpackRules.isSubtitleName(entryName) -> {
-                        val code = SubpackRules.codeOf(entryPath) ?: SubpackRules.codeOf(contextName)
-                        if (code == null) {
-                            stats.dropped++
-                            drain(handle, buffer)
-                        } else {
-                            saveSubtitle(handle, buffer, code, entryName, packId, stats, overwritten)
-                        }
-                    }
-                    SubpackRules.isArchiveName(entryName) && depth < MAX_DEPTH -> {
+                    kind != null && depth < MAX_DEPTH && !SubpackRules.isDocumentName(entryName) -> {
                         val temp = File.createTempFile("subpack", ".bin", app.cacheDir)
                         try {
-                            val ok = copyEntry(handle, buffer, temp)
+                            val ok = copyEntry(handle, buffer, head, temp)
                             if (ok) {
                                 val innerContext = "$contextName/$entryPath"
                                 importArchive(
@@ -221,6 +221,22 @@ class SubpackRepository(
                             }
                         } finally {
                             temp.delete()
+                        }
+                    }
+                    SubpackRules.isSubtitleName(entryName) ||
+                        SubpackRules.subtitleKind(head) != null -> {
+                        val code = SubpackRules.codeOf(entryPath) ?: SubpackRules.codeOf(contextName)
+                        if (code == null) {
+                            stats.dropped++
+                            drain(handle, buffer)
+                        } else {
+                            // 扩展名伪装/缺失：按内容推断补上，播放解析靠扩展名分流
+                            val name = if (SubpackRules.isSubtitleName(entryName)) {
+                                entryName
+                            } else {
+                                "$entryName.${SubpackRules.subtitleKind(head)}"
+                            }
+                            saveSubtitle(handle, buffer, head, code, name, packId, stats, overwritten)
                         }
                     }
                     else -> drain(handle, buffer)
@@ -245,13 +261,14 @@ class SubpackRepository(
     private fun saveSubtitle(
         handle: Long,
         buffer: ByteArray,
+        head: ByteArray,
         code: String,
         name: String,
         packId: Long,
         stats: Stats,
         overwritten: MutableSet<String>,
     ) {
-        val bytes = readEntry(handle, buffer)
+        val bytes = readEntry(handle, buffer, head)
         if (bytes == null) {
             stats.failed++
             return
@@ -285,8 +302,17 @@ class SubpackRepository(
         stats.files++
     }
 
-    private fun readEntry(handle: Long, buffer: ByteArray): ByteArray? {
+    /** 读条目第一口内容（至多一个 buffer）做魔数/内容判定；空条目返回空数组，出错 null。 */
+    private fun readHead(handle: Long, buffer: ByteArray): ByteArray? {
+        val n = ArchiveNative.nativeRead(handle, buffer)
+        if (n < 0) return null
+        return buffer.copyOf(n)
+    }
+
+    private fun readEntry(handle: Long, buffer: ByteArray, head: ByteArray): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
+        out.write(head)
+        if (out.size() > MAX_SUBTITLE_BYTES) return null
         while (true) {
             val n = ArchiveNative.nativeRead(handle, buffer)
             if (n < 0) return null
@@ -297,8 +323,9 @@ class SubpackRepository(
         return out.toByteArray()
     }
 
-    private fun copyEntry(handle: Long, buffer: ByteArray, target: File): Boolean {
+    private fun copyEntry(handle: Long, buffer: ByteArray, head: ByteArray, target: File): Boolean {
         FileOutputStream(target).use { out ->
+            out.write(head)
             while (true) {
                 val n = ArchiveNative.nativeRead(handle, buffer)
                 if (n < 0) return false
