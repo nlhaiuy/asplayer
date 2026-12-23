@@ -116,9 +116,12 @@ class OnlineClient(private val http: Http) {
         return OnlinePage(works, dto.pagination?.totalCount?.toInt() ?: works.size)
     }
 
-    /** 本人按收听状态标记的作品。 */
+    /**
+     * 本人按收听状态标记的作品：按标记更新时间倒序，新改档的排最前。
+     * pageSize 写死 20 与其他列表一致，本地成员增删的翻页衔接按这个页长算。
+     */
     fun reviews(page: Int, progress: String): OnlinePage =
-        page(call("/review?order=updated_at&sort=desc&page=$page&filter=$progress"))
+        page(call("/review?order=updated_at&sort=desc&page=$page&pageSize=20&filter=$progress"))
 
     fun playlists(): List<OnlinePlaylist> = allPlaylists().filter { !it.hidden }
 
