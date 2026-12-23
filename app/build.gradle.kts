@@ -183,7 +183,7 @@ dependencies {
     implementation(libs.reorderable)
     testImplementation(libs.junit)
     testImplementation(libs.paging.testing)
-    // Room 迁移开库校验（审计 6）：JVM 上用 bundled SQLite 驱动跑迁移
-    testImplementation(libs.sqlite.bundled)
+    // Room 迁移开库校验（审计 6）：JVM 宿主用 sqlite-jdbc 跑迁移（bundled 是 Android 原生库，宿主加载不了）
+    testImplementation(libs.sqlite.jdbc)
     baselineProfile(project(":baselineprofile"))
 }
