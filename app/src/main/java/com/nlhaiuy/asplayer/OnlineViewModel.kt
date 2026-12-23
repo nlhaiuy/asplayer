@@ -269,8 +269,7 @@ internal fun playlistsAfterChanges(
     playlists: List<OnlinePlaylist>?,
     changes: List<ListMembershipChange>,
 ): List<OnlinePlaylist>? {
-    if (playlists == null) return null
-    var result = playlists
+    var result = playlists ?: return null
     changes.forEach { change ->
         if (!change.key.startsWith("pl|")) return@forEach
         val id = change.key.removePrefix("pl|")
