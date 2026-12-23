@@ -120,7 +120,7 @@ private fun InputStream.readCapped(cap: Int): ByteArray {
     return out.toByteArray()
 }
 
-private data class IndexAttempt(val variant: ProbeVariant, val index: OnlineSubProbeRules.Index?)
+private data class IndexAttempt(val variant: ProbeVariant, val index: OnlineSubProbeRules.Index)
 
 /** 依次跑两个索引变体，任一成功再用同组请求头验一部 zip 的状态与魔数。 */
 private suspend fun runOnlineSubProbe(onLine: (String) -> Unit) {
