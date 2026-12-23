@@ -581,6 +581,10 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
             enabled = state.importing == null,
             onClick = onPick,
         ) { Chevron() }
+        // 临时探针：只在测试版显示，正式接入在线字幕源时与 OnlineSubProbe.kt 一起删除
+        if (com.nlhaiuy.asplayer.BuildConfig.IS_BETA) {
+            OnlineSubProbeRow()
+        }
         if (state.message != null) {
             SettingRow(state.message!!)
         }
