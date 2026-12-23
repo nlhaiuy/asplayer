@@ -2,7 +2,9 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.ui.GridFooter
 import com.nlhaiuy.asplayer.ui.ListLoad
+import com.nlhaiuy.asplayer.ui.anchorIndexOf
 import com.nlhaiuy.asplayer.ui.gridFooterOf
+import com.nlhaiuy.asplayer.ui.memberListRefreshing
 import com.nlhaiuy.asplayer.ui.gridItemOf
 import com.nlhaiuy.asplayer.ui.gridKeyOf
 import org.junit.Assert.assertEquals
@@ -37,6 +39,28 @@ class WorksGridTest {
         assertEquals("stale:0", gridKeyOf(0, key))
         // 备用 key 按下标区分，不会重复
         assertEquals("stale:1", gridKeyOf(1, key))
+    }
+
+    @Test fun anchorFollowsWorkWhenInsertedAbove() {
+        // 表头插入一部：锚点下标 +1，界面按新下标对齐，画面不动
+        assertEquals(3, anchorIndexOf(listOf(9L, 1L, 2L, 3L), 3L))
+    }
+
+    @Test fun anchorFollowsWorkWhenRemovedAbove() {
+        assertEquals(1, anchorIndexOf(listOf(2L, 3L), 3L))
+    }
+
+    @Test fun anchorGoneOrMissingDoesNotMove() {
+        // 锚点本身被移除 / 上一份为空：不锚定，下一张自然顶上
+        assertEquals(-1, anchorIndexOf(listOf(1L, 2L), 3L))
+        assertEquals(-1, anchorIndexOf(listOf(1L, 2L), null))
+    }
+
+    @Test fun memberListNotLoadedYetCountsAsRefreshing() {
+        // 第一份还没读到：按刷新中显示走首次加载，不挂空网格钳滚动索引到顶部
+        assertTrue(memberListRefreshing(worksLoaded = false, syncRefreshing = false))
+        assertTrue(memberListRefreshing(worksLoaded = true, syncRefreshing = true))
+        assertFalse(memberListRefreshing(worksLoaded = true, syncRefreshing = false))
     }
 
     @Test fun itemIsNullWhenOutOfRange() {

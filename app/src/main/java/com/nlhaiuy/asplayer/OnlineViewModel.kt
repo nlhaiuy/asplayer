@@ -49,11 +49,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -352,6 +354,13 @@ class OnlineViewModel(
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
     /** 成员列表同步的在途任务（账号空间缓存键 → 任务），同一列表刷新/追加不并发。 */
     private val memberJobs = HashMap<String, Job>()
+
+    /**
+     * 成员列表作品流按账号空间+列表稳定持有（StateFlow）：界面离开组合（进详情）
+     * 再回来读到的还是上一份列表，不以空列表重新起步。空列表先挂载会把网格
+     * 恢复的滚动索引钳到顶部，正是成员列表跳顶的根源；null 表示还没读到第一份。
+     */
+    private val memberWorkFlows = HashMap<String, StateFlow<List<OnlineWork>?>>()
     /** 同一作品的标记变更串行：乐观更新、云端请求、确认/回滚不与下一次变更交错。 */
     private val workLocks = HashMap<Long, Mutex>()
     private fun workLock(workId: Long): Mutex = workLocks.getOrPut(workId) { Mutex() }
@@ -727,9 +736,16 @@ class OnlineViewModel(
 
     // ---- 成员列表（进度/收藏/播放列表）：本地库真源，网络只同步进库 ----
 
-    /** 某个成员列表的作品流：只读本地关系查询（当前账号空间），不分页。 */
-    fun memberWorks(key: String): Flow<List<OnlineWork>> =
-        onlineRepo.members.worksFlow(currentScope, key)
+    /**
+     * 某个成员列表的作品流：只读本地关系查询（当前账号空间），不分页。
+     * 流本身按列表稳定持有并保留最后一份（见 [memberWorkFlows]），
+     * 界面重进不闪空、不丢滚动位置；null 是尚未读到第一份，与空列表分开。
+     */
+    fun memberWorks(key: String): StateFlow<List<OnlineWork>?> =
+        memberWorkFlows.getOrPut(scopedKey(key)) {
+            onlineRepo.members.worksFlow(currentScope, key)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }
 
     /** 某个成员列表此刻的同步状态（当前账号空间）。 */
     fun memberSync(key: String): MemberListSync =

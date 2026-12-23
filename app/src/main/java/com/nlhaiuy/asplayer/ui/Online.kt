@@ -714,9 +714,18 @@ private fun PagingWorkGrid(
 }
 
 /**
+ * 成员列表是否按刷新中显示：第一份本地列表还没读到（worksLoaded 为假）时也算，
+ * 界面走首次加载分支不挂空网格，滚动索引不会被钳到顶部。
+ */
+internal fun memberListRefreshing(worksLoaded: Boolean, syncRefreshing: Boolean): Boolean =
+    !worksLoaded || syncRefreshing
+
+/**
  * ASMRONE 成员列表（进度各档、收藏、播放列表）的作品网格：只读本地库关系查询，
- * 网络只把站内成员同步进库。改标记只增删本地那一条，网格条目以作品 id 为稳定
- * key，官方 LazyGrid 按 key 保持首个可见作品位置，视口上方增删不跳位。
+ * 网络只把站内成员同步进库。作品流由 ViewModel 按列表稳定持有并保留最后一份，
+ * 重进不以空列表起步（空网格先挂载会把滚动索引钳到顶部）；改标记只增删本地
+ * 那一条，画面按首个可见作品身份锚定（见 [WorkGridContent] 的 anchorByIdentity），
+ * 视口上方增删不跳位。LazyGridState 本身只记索引，不按 key 锚定。
  */
 @Composable
 private fun MemberWorkGrid(
@@ -732,23 +741,26 @@ private fun MemberWorkGrid(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
+    // null = 还没读到第一份（与空列表分开）：此时按首次加载显示，不挂空网格钳滚动索引
     val works by remember(key, state.pagerEpoch) { online.memberWorks(key) }
-        .collectAsStateWithLifecycle(emptyList())
+        .collectAsStateWithLifecycle()
     val sync = online.memberSync(key)
     // 进列表确保同步过站内成员；账号空间切换（pagerEpoch）后按新空间重新确保
     LaunchedEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
     // 滚近已同步末尾时追加下一页站内成员进库
-    LaunchedEffect(key, works.size, sync.end) {
+    LaunchedEffect(key, works?.size, sync.end) {
         snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
-            if (works.isNotEmpty() && first + 12 >= works.size) {
+            val size = works?.size ?: 0
+            if (size > 0 && first + 12 >= size) {
                 online.appendMemberList(key, source, playlistId)
             }
         }
     }
     WorkGridContent(
-        online, navigator, grid, key, works, collapse, emptyText, active, onList,
+        online, navigator, grid, key, works.orEmpty(), collapse, emptyText, active, onList,
+        anchorByIdentity = true,
         load = WorksGridLoad(
-            refreshing = sync.refreshing,
+            refreshing = memberListRefreshing(works != null, sync.refreshing),
             appending = sync.appending,
             refreshError = sync.refreshError,
             appendError = sync.appendError,
@@ -774,6 +786,7 @@ private fun HistoryWorkGrid(
     WorkGridContent(
         online, navigator, grid, null, state.onlineWorks, collapse,
         "还没有看过的作品，打开过的作品会记在这里", active = true, onList = onList,
+        anchorByIdentity = true,
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
@@ -795,11 +808,27 @@ private fun WorkGridContent(
     emptyText: String,
     active: Boolean,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
+    // 成员/历史列表：条目增删后按首个可见作品身份对齐画面（LazyGridState 只记索引，
+    // 视口上方插入/移除会让同一索引换成别的作品）；发现分页刷新语义不同，不锚定
+    anchorByIdentity: Boolean = false,
     load: WorksGridLoad,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
+    // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
+    var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
+    LaunchedEffect(display, anchorByIdentity) {
+        if (!anchorByIdentity) return@LaunchedEffect
+        val anchorId = prevIds.getOrNull(grid.firstVisibleItemIndex)
+        val ids = display.map { it?.id }
+        val newIndex = anchorIndexOf(ids, anchorId)
+        if (newIndex >= 0 && newIndex != grid.firstVisibleItemIndex) {
+            grid.scrollToItem(newIndex, grid.firstVisibleItemScrollOffset)
+        }
+        prevIds = ids
+    }
     WorksGrid(
         state = grid,
         count = display.size,

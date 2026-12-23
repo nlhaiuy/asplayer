@@ -66,6 +66,13 @@ internal fun gridFooterOf(appendError: Boolean, kind: ListLoad, endReached: Bool
 internal fun gridKeyOf(index: Int, itemKey: (Int) -> Any): Any =
     try { itemKey(index) } catch (_: IndexOutOfBoundsException) { "stale:$index" }
 
+/**
+ * 锚点作品在新条目表里的下标：增删在视口上方时锚点下标随之增减，界面按它对齐画面。
+ * 锚点不存在（本身被移除、或上一份为空）返回 -1，界面不动、下一张自然顶上。
+ */
+internal fun anchorIndexOf(ids: List<Long?>, anchorId: Long?): Int =
+    if (anchorId == null) -1 else ids.indexOf(anchorId)
+
 /** 取第 [index] 项；下标越界同上，当作未加载的占位（null）。 */
 internal fun <T : Any> gridItemOf(index: Int, itemAt: (Int) -> T?): T? =
     try { itemAt(index) } catch (_: IndexOutOfBoundsException) { null }
