@@ -31,7 +31,8 @@ class TrackGroupsTest {
     @Test fun siteStripOnlyWhereItHasContent() {
         assertTrue(siteStripShown("history", isTerm = false))
         assertTrue(siteStripShown("marked", isTerm = false))
-        assertFalse(siteStripShown("favorites", isTerm = false))
+        // 收藏页折叠后留小标题点回顶部，芯片带要显示
+        assertTrue(siteStripShown("favorites", isTerm = false))
         assertTrue(siteStripShown("home", isTerm = true))
         assertFalse(siteStripShown("home", isTerm = false))
     }
