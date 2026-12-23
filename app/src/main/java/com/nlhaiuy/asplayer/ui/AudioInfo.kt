@@ -35,17 +35,6 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 
-/** 播放页上的一行格式摘要，如 “FLAC · 24 bit · 96 kHz”。 */
-internal fun formatBadge(playback: PlaybackViewModel, track: Track): String {
-    val header = playback.uiState.value.header
-    return listOfNotNull(
-        header?.container ?: Files.ext(track.fileName).uppercase(),
-        header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit" },
-        header?.sampleRate?.takeIf { it > 0 }?.let(TextRules::kHz),
-        bitrate(track),
-    ).joinToString(" · ")
-}
-
 private fun bitrate(track: Track): String? =
     if (track.durationMs > 0 && track.size > 0) "${track.size * 8 / track.durationMs} kbps" else null
 

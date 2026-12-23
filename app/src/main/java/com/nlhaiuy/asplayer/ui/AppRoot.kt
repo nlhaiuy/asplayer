@@ -112,9 +112,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
-import androidx.compose.runtime.snapshotFlow
 import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.LibraryViewModel
@@ -227,10 +225,10 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
-    // 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 同级，
+    // 六分区模型：本地音声库、ASMRONE、JPASMR、ASMR18、JASMR、EMOE 同级，
     // 各自独立返回栈；同级切换只换显示的栈、无转场，各栈与页面保存状态保留。
     // 分区内小分区是页内状态；搜索/详情/播放列表是下钻目的地。
-    // 四分区根部与小分区不注册返回拦截，系统返回直接退出。
+    // 六分区根部与小分区不注册返回拦截，系统返回直接退出。
     val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey as NavKey)
     val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey as NavKey)
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
@@ -251,7 +249,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "emoe" -> emoeStack
         else -> localStack
     }
-    // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
+    // 同级六分区切换/弹回分区根无转场：切换完成后清除标记，
     // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
     val instantTransition = navigator.instantTransition
     LaunchedEffect(navigator.topLevel, navigator.top) {
@@ -343,36 +341,16 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalCardOrigins provides cardOrigins,
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
-                        LocalSwipeHudEnabled provides librarySlice.settings.swipeHud,
                         LocalMenuScrim provides menuScrim,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
-                    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
-                    // 与表单路径对照系统给的进度；只记录、不改行为。
                     val pageBackState = rememberNavigationEventState(NavigationEventInfo.None)
-                    val pageBackLogger = remember { PredictiveBackLogger() }
-                    LaunchedEffect(pageBackState) {
-                        snapshotFlow { pageBackState.transitionState }.collect { state ->
-                            if (state is NavigationEventTransitionState.InProgress) {
-                                val event = state.latestEvent
-                                pageBackLogger.onProgress(
-                                    "页面 ${describeKey(navigator.top)}",
-                                    event.progress, event.touchX, event.touchY, event.swipeEdge,
-                                )
-                            }
-                        }
-                    }
                     NavigationBackHandler(
                         state = pageBackState,
                         isBackEnabled = !navigator.atRoot,
-                        onBackCancelled = {
-                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = false)
-                        },
-                        onBackCompleted = {
-                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = true)
-                            navigator.popTop()
-                        },
+                        onBackCancelled = {},
+                        onBackCompleted = { navigator.popTop() },
                     )
                     // 返回栈、页面状态与 ViewModel 仍由 Navigation 3 管理
                     val entries = rememberDecoratedNavEntries(

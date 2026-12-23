@@ -555,9 +555,9 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             source.currentMediaItem?.let { markPlayed(it.mediaId) }
-            // 停顿较久后继续时回退几秒，接得上内容
-            val rewind = container.settings.current.rewindSeconds * 1000L
-            if (rewind > 0 && pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 30_000) {
+            // 停顿较久后继续时回退 3 秒，接得上内容（固定值，无设置项）
+            val rewind = 3_000L
+            if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 30_000) {
                 source.seekTo((source.currentPosition - rewind).coerceAtLeast(0))
             }
             pausedAt = 0

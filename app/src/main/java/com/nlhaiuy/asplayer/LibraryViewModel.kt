@@ -174,7 +174,7 @@ class LibraryViewModel(
     private var mediaChange: Job? = null
     private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            if (!state.settings.autoScan || !foreground) return
+            if (!foreground) return
             mediaChange?.cancel()
             mediaChange = viewModelScope.launch {
                 delay(3_000)
@@ -201,7 +201,7 @@ class LibraryViewModel(
                 previous = new
                 update { it.copy(settings = new) }
                 if (old == null) return@collect
-                if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
+                if (new.infoLocale != old.infoLocale) {
                     fetchJob?.cancel()
                     update { it.copy(fetching = false) }
                     launch {
@@ -209,7 +209,6 @@ class LibraryViewModel(
                         fetchInfo()
                     }
                 }
-                if (new.autoScan && !old.autoScan && state.roots.isNotEmpty()) rescan()
             }
         }
         runCatching {
@@ -267,7 +266,7 @@ class LibraryViewModel(
         library.setLoading(false)
         playbackRepo.restoreQueue()
         if (cached.tracks.isNotEmpty()) delay(2_000)
-        if (state.roots.isNotEmpty() && (state.settings.autoScan || cached.tracks.isEmpty())) {
+        if (state.roots.isNotEmpty()) {
             rescan()
         } else {
             fetchInfo()
@@ -280,10 +279,9 @@ class LibraryViewModel(
         val source = library.snapshot.value
         val default = state.settings.infoLocale
         val chosen = state.locales
-        val online = state.settings.onlineInfo
         val job = viewModelScope.launch {
             val catalog = withContext(Dispatchers.IO) {
-                library.buildCatalog(source, { chosen[it] ?: default }, online)
+                library.buildCatalog(source, { chosen[it] ?: default })
             }
             update { it.copy(catalog = catalog) }
         }
@@ -339,7 +337,7 @@ class LibraryViewModel(
     }
 
     private fun fetchInfo() {
-        if (!state.settings.onlineInfo || fetchJob?.isActive == true) return
+        if (fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
             val codes = state.works.mapNotNull { it.code }.distinct()
             // 批量判定（审计 19）：一次 IN 查询 + 一次目录列举，不逐 code 查库/stat
@@ -395,17 +393,6 @@ class LibraryViewModel(
                     WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
                 }
             )
-        }
-    }
-
-    /** 切换某个作品的资料语言；该语言没有缓存时联网获取。 */
-    fun setLocale(item: WorkItem, locale: String) {
-        val code = item.code ?: return
-        if (localeOf(code) == locale) return
-        library.saveLocale(code, locale)
-        viewModelScope.launch {
-            rebuild().join()
-            fetchInfo()
         }
     }
 
@@ -488,7 +475,7 @@ class LibraryViewModel(
     fun onForeground() {
         foreground = true
         // 首次扫描由启动流程负责
-        if (state.settings.autoScan && lastScan > 0 &&
+        if (lastScan > 0 &&
             SystemClock.elapsedRealtime() - lastScan > 30_000
         ) {
             rescan()

@@ -99,7 +99,7 @@ internal fun Pill(
                         if (onClose != null) {
                             Icon(
                                 painterResource(R.drawable.ic_close_rounded_fill0),
-                                "删除",
+                                UiStrings.DELETE,
                                 Modifier.size(16.dp).clickable { onClose() },
                             )
                         }

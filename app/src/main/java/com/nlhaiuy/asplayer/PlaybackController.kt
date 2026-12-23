@@ -95,7 +95,6 @@ class PlaybackController(
     /** 曲目 → MediaItem（标题/声优/封面来自本地库与站点缓存，由 ViewModel 组装）。 */
     val mediaItem: (Track) -> MediaItem,
     /** 是否记住播放位置（设置项）。 */
-    private val resumeEnabled: () -> Boolean,
     /** 换曲时刷新已听/最近播放等本地库状态。 */
     private val onTrackChangedExtra: () -> Unit,
     /** MediaController 就绪后恢复上次队列（本地/在线恢复逻辑在 ViewModel）。 */
@@ -260,13 +259,21 @@ class PlaybackController(
                 // 后台拉取，就绪后切换，失败保持当前来源（回退下一优先级）。
                 val manualOrSite = withContext(Dispatchers.IO) {
                     track?.let { t ->
-                        manualSubtitleOf(t)
-                            ?: t.subtitleUri?.let {
-                                AppliedSubtitleSource(
-                                    it, t.subtitleName ?: "subtitle.vtt",
-                                    SubtitleSelection.siteKey(it),
-                                )
-                            }
+                        val manual = manualSubtitleOf(t)
+                        val site = t.subtitleUri?.let {
+                            AppliedSubtitleSource(
+                                it, t.subtitleName ?: "subtitle.vtt",
+                                SubtitleSelection.siteKey(it),
+                            )
+                        }
+                        when (com.nlhaiuy.asplayer.core.SubtitlePriority.decide(
+                            manual = manual != null, site = site != null,
+                            onlineManual = false, local = false, onlineAi = false,
+                        )) {
+                            com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.MANUAL -> manual
+                            com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.SITE -> site
+                            else -> null
+                        }
                     }
                 }
                 val interim = manualOrSite ?: withContext(Dispatchers.IO) {
@@ -349,7 +356,7 @@ class PlaybackController(
         }
     }
 
-    fun startPosition(uri: String) = if (resumeEnabled()) store.position(uri) else 0L
+    fun startPosition(uri: String) = store.position(uri)
 
     /** 存当前曲目进度：近结尾算听完（清进度+标记已听），与服务层 savePosition 同一判断。 */
     private fun saveCurrentPosition(c: MediaController) {

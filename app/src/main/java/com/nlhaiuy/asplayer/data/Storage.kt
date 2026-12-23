@@ -55,7 +55,11 @@ object Storage {
                 Volume(if (index == 0) "内部存储" else dir.name, dir)
             }
         }
-        return found.ifEmpty { listOf(Volume("内部存储", Environment.getExternalStorageDirectory())) }
+        // 兜底只在卷枚举全空时（审计 63：getExternalStorageDirectory 已 deprecated，
+        // 现行系统走上面 StorageManager 分支，这里仅作最后手段）
+        @Suppress("DEPRECATION")
+        val fallback = listOf(Volume("内部存储", Environment.getExternalStorageDirectory()))
+        return found.ifEmpty { fallback }
     }
 
     /** 根目录或文件地址对应的绝对路径；第三方文件提供方的地址没有对应路径。 */
@@ -69,7 +73,12 @@ object Storage {
             .getOrNull() ?: return null
         val volume = id.substringBefore(':')
         val relative = id.substringAfter(':', "").trim('/')
-        val base = if (volume == "primary") Environment.getExternalStorageDirectory().path else "/storage/$volume"
+        // primary 卷根路径（审计 63）：本函数无 Context 拿不到 StorageManager，
+        // getExternalStorageDirectory 虽 deprecated 仍返回当前用户 primary 卷根
+        // （多用户下随用户变，写死 emulated/0 会错），保留并标注。
+        @Suppress("DEPRECATION")
+        val primaryRoot = Environment.getExternalStorageDirectory().path
+        val base = if (volume == "primary") primaryRoot else "/storage/$volume"
         return if (relative.isEmpty()) base else "$base/$relative"
     }
 

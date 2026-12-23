@@ -374,6 +374,34 @@ data class AppliedSubtitleSource(
 )
 
 /**
+ * 字幕来源优先级（纯逻辑，审计 13）：手动选 > 站内自带 > 在线人工 >
+ * 本地字幕包 > 在线AI。播放层判手动/站内，仓库判已落盘三档，
+ * 两边共用这一份顺序，不再各写一条链。
+ */
+object SubtitlePriority {
+    enum class Tier { MANUAL, SITE, ONLINE_MANUAL, LOCAL, ONLINE_AI }
+
+    /** 五档齐备性 → 最高优先级一档；全无返回 null。 */
+    fun decide(
+        manual: Boolean,
+        site: Boolean,
+        onlineManual: Boolean,
+        local: Boolean,
+        onlineAi: Boolean,
+    ): Tier? = when {
+        manual -> Tier.MANUAL
+        site -> Tier.SITE
+        onlineManual -> Tier.ONLINE_MANUAL
+        local -> Tier.LOCAL
+        onlineAi -> Tier.ONLINE_AI
+        else -> null
+    }
+
+    /** 已落盘三档的尝试顺序（在线人工 > 本地包 > 在线AI）。 */
+    val cachedOrder: List<Tier> = listOf(Tier.ONLINE_MANUAL, Tier.LOCAL, Tier.ONLINE_AI)
+}
+
+/**
  * 字幕菜单选中态的身份键规则（纯逻辑，单测覆盖）。
  * 已落盘来源（本地包/在线缓存）以包 id 区分：同一内容文件被本地包与
  * 在线源共享时地址相同，靠包 id 才能标对行。手动文件/站内字幕以地址区分。

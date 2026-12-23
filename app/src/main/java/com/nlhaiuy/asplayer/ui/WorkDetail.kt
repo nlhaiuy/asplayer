@@ -79,7 +79,7 @@ internal class DetailMeta(
 internal fun downloadsLabel(value: Long): String =
     if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
 
-/** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用默认色。 */
+/** 年龄分级的颜色类别：全年龄/R15/R18/其他，颜色取主题角色（审计 50，深色与封面取色下自适应）。 */
 internal enum class AgeTone { All, R15, R18, Other }
 
 internal fun ageToneOf(label: String): AgeTone {
@@ -100,15 +100,17 @@ private fun DetailMetaRow(meta: DetailMeta) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
-        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
-        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads))
+        // 元信息颜色全取主题角色（审计 50）：评分 tertiary、时长 primary、
+        // 下载量 secondary，层级与原硬编码色一一对应，深色/取色主题自动适配
+        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, MaterialTheme.colorScheme.tertiary, "%.1f".format(meta.rating), "(${meta.ratingCount})")
+        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, MaterialTheme.colorScheme.primary, TextRules.time(meta.durationSec * 1000))
+        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, MaterialTheme.colorScheme.secondary, downloadsLabel(meta.downloads))
         meta.age?.takeIf { it.isNotEmpty() }?.let { label ->
             val color = when (ageToneOf(label)) {
-                AgeTone.All -> Color(0xFF2E9E5B)
-                AgeTone.R15 -> Color(0xFFF08C00)
-                AgeTone.R18 -> Color(0xFFE53935)
-                AgeTone.Other -> MaterialTheme.colorScheme.tertiary
+                AgeTone.All -> MaterialTheme.colorScheme.primary
+                AgeTone.R15 -> MaterialTheme.colorScheme.tertiary
+                AgeTone.R18 -> MaterialTheme.colorScheme.error
+                AgeTone.Other -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Text(
                 label,

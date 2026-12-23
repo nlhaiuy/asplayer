@@ -17,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,32 +31,31 @@ import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 设置诊断二级页的行：崩溃日志列表/详情、复制、分享、清空。 */
 @Composable
 internal fun CrashLogSection(
     debugEnabled: Boolean,
     onDebugEnabledChange: (Boolean) -> Unit,
-    hudEnabled: Boolean,
-    onHudEnabledChange: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    val logs = remember(tick) { CrashLog.logs(context) }
+    // 组合期不读文件（审计 53）：IO 线程 produceState 灌入，未到先按暂无显示
+    val logs by produceState(emptyList<File>(), tick) {
+        value = withContext(Dispatchers.IO) { CrashLog.logs(context) }
+    }
     var showList by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<File?>(null) }
 
     SettingRow(
         "崩溃日志",
-        detail = if (logs.isEmpty()) "暂无" else "${logs.size} 次",
+        // 位置明示（审计 64）：应用内一份完整版，下载目录一份脱敏副本
+        detail = if (logs.isEmpty()) "暂无" else "${logs.size} 次 · 脱敏副本在下载/asplayer",
         onClick = { showList = true },
     )
     DebugLogRows(debugEnabled, onDebugEnabledChange)
-    SwitchRow(
-        "上滑测试工具",
-        hudEnabled,
-        detail = "显示滑动位移读数",
-    ) { v -> onHudEnabledChange(v) }
 
     if (showList) {
         AlertDialog(
@@ -86,13 +87,17 @@ internal fun CrashLogSection(
                 }
             },
             dismissButton = {
-                TextButton({ showList = false }, ButtonDefaults.shapes()) { Text("关闭") }
+                TextButton({ showList = false }, ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) }
             },
         )
     }
 
     detail?.let { file ->
-        val text = remember(file) { runCatching { file.readText() }.getOrDefault("日志读取失败") }
+        val text by produceState("加载中…", file) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { file.readText() }.getOrDefault("日志读取失败")
+            }
+        }
         AlertDialog(
             onDismissRequest = { detail = null },
             title = { Text(CrashLog.label(file)) },
@@ -120,7 +125,11 @@ internal fun CrashLogSection(
 @Composable
 internal fun CrashLogPrompt(onView: () -> Unit) {
     val context = LocalContext.current
-    var show by remember { mutableStateOf(CrashLog.hasUnseen(context)) }
+    // 未看标记的读取也走 IO（审计 53），查到才弹，不在组合期碰文件
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (withContext(Dispatchers.IO) { CrashLog.hasUnseen(context) }) show = true
+    }
     if (!show) return
     AlertDialog(
         onDismissRequest = {
@@ -150,7 +159,7 @@ private const val SHARE_LIMIT = 100_000
 private const val SHARE_HEAD = 4_000
 
 /** 过长时保留开头的摘要和最新的事件。 */
-private fun clipForShare(text: String): String =
+internal fun clipForShare(text: String): String =
     if (text.length <= SHARE_LIMIT) text
     else text.take(SHARE_HEAD) + "\n……（中间省略，完整内容见下载目录）\n" + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
 
@@ -160,7 +169,8 @@ private fun shareLog(context: Context, text: String, kind: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, "asplayer $kind")
-        putExtra(Intent.EXTRA_TEXT, text)
+        // 所有日志分享统一裁剪（审计 3）：原文可超 Binder 事务上限
+        putExtra(Intent.EXTRA_TEXT, clipForShare(text))
     }
     context.startActivity(Intent.createChooser(intent, "分享$kind"))
 }
@@ -184,14 +194,16 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     }
     SettingRow(
         "查看调试日志",
-        detail = remember(tick, show) {
-            val size = DebugLog.sizeBytes()
-            if (size == 0L) "暂无" else "约 ${size / 1024} KB"
-        },
+        detail = produceState("暂无", tick, show) {
+            val size = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
+            value = if (size == 0L) "暂无" else "约 ${size / 1024} KB"
+        }.value,
         onClick = { show = true },
     )
     if (show) {
-        val text = remember(tick) { DebugLog.read().ifBlank { "暂无记录" } }
+        val text by produceState("加载中…", tick) {
+            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { "暂无记录" } }
+        }
         AlertDialog(
             onDismissRequest = { show = false },
             title = { Text("调试日志") },
@@ -215,7 +227,7 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
                     tick++
                     show = false
                 }, ButtonDefaults.shapes()) { Text("清空") }
-                TextButton({ show = false }, ButtonDefaults.shapes()) { Text("关闭") }
+                TextButton({ show = false }, ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) }
             },
         )
     }

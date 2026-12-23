@@ -24,9 +24,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 同级，
+ * 六分区模型：本地音声库、ASMRONE、JPASMR、ASMR18、JASMR、EMOE 同级，
  * 各自独立栈；小分区页内切换不进栈；搜索/详情/播放列表下钻压栈；
- * 四分区根部返回不弹根、不回本地（界面不注册拦截，系统直接退出）。
+ * 六分区根部返回不弹根、不回本地（界面不注册拦截，系统直接退出）。
  */
 class NavigationTest {
     private fun navigator(initial: String = "local"): Navigator {
@@ -47,7 +47,7 @@ class NavigationTest {
         assertEquals("asmr", nav.topLevel)
         assertEquals(OnlineWorkKey(42), nav.top)
         nav.showTop("jp")
-        // 同级四分区切换无转场
+        // 同级六分区切换无转场
         assertTrue(nav.instantTransition)
         nav.clearInstantTransition()
         nav.showTop("asmr")

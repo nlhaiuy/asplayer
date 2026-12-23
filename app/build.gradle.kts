@@ -54,7 +54,7 @@ android {
         versionName = "2.0.$buildNumber"
     }
     // 正式版与测试版共存：beta 用不同 applicationId 与应用名，可与正式版同时安装、数据互不影响。
-    // 播放器/歌词界面按 flavor 源集拆分（src/stable 正式版、src/beta Sona 界面）。
+    // 两 flavor 共用 main 全部界面代码，差异只有包名/应用名/IS_BETA 标记。
     flavorDimensions += "channel"
     productFlavors {
         create("stable") {
@@ -129,6 +129,9 @@ baselineProfile {
 
 kotlin {
     compilerOptions {
+        // 实验 API 集中点（审计 63）：M3 Expressive 全局 opt-in + 共享元素过渡。
+        // 升级 Compose BOM 时复查：已转正的从这里删，仍实验的保留并更新此注。
+        // Media3 UnstableApi 在 playback/ 与 ui/Video.kt 各处 @OptIn，升级 Media3 时一并复查。
         optIn.addAll(
             "androidx.compose.animation.ExperimentalSharedTransitionApi",
             "androidx.compose.material3.ExperimentalMaterial3Api",
@@ -176,10 +179,11 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.profileinstaller)
-    implementation(libs.metrics.performance)
     implementation(libs.navigationevent.compose)
     implementation(libs.reorderable)
     testImplementation(libs.junit)
     testImplementation(libs.paging.testing)
+    // Room 迁移开库校验（审计 6）：JVM 上用 bundled SQLite 驱动跑迁移
+    testImplementation(libs.sqlite.bundled)
     baselineProfile(project(":baselineprofile"))
 }

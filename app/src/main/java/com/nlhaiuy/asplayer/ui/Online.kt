@@ -196,11 +196,6 @@ internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String 
     (if (isBlocked(kind, name, id)) "取消屏蔽" else "屏蔽") to { toggleBlockWord(kind, name, id) },
 )
 
-private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =
-    tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/").ifEmpty { "音频" }
-
-private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
-
 /**
  * 搜索框下面的联想：没输入（或刚输完一个词）时是收藏，输入时按正在输的最后一个词联想标签、声优、社团。
  * 点中后把那个词换成 `$类型:名称$` 并留一个空格，可以接着输入下一个词条。
@@ -450,7 +445,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     }
                     }
                     "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                        item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                        item(key = "clear-history", contentType = "tab") { SonaTab(UiStrings.CLEAR_HISTORY, false) { online.clearOnlineHistory() } }
                     }
                     "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                     else -> Unit
@@ -886,7 +881,7 @@ private fun WorkGridContent(
                     icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 AppMenuItem(
-                    "全站搜索",
+                    UiStrings.ALL_SITES_SEARCH,
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
                     icon = R.drawable.ic_search_rounded_fill0,
                 )
@@ -896,7 +891,7 @@ private fun WorkGridContent(
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 DLsite 打开",
+                    UiStrings.OPEN_DLSITE,
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
@@ -992,12 +987,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        "在 DLsite 打开",
+                        UiStrings.OPEN_DLSITE,
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        "全站搜索",
+                        UiStrings.ALL_SITES_SEARCH,
                         { menu = false; navigator.pushAllSitesSearch(work.code) },
                         icon = R.drawable.ic_search_rounded_fill0,
                     )
@@ -1288,7 +1283,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 }, ButtonDefaults.shapes()) { Text("退出并更换") }
             },
             dismissButton = {
-                TextButton({ pendingHost = null }, ButtonDefaults.shapes()) { Text("取消") }
+                TextButton({ pendingHost = null }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) }
             },
         )
     }
@@ -1580,7 +1575,7 @@ private fun PlaylistList(
             }
             AppDropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
                 AppMenuItem("编辑", { menuFor = null; edit = list }, icon = R.drawable.ic_edit_rounded_fill1)
-                AppMenuItem("删除", { menuFor = null; delete = list }, icon = R.drawable.ic_delete_rounded_fill1)
+                AppMenuItem(UiStrings.DELETE, { menuFor = null; delete = list }, icon = R.drawable.ic_delete_rounded_fill1)
             }
             }
         }
@@ -1590,8 +1585,8 @@ private fun PlaylistList(
             onDismissRequest = { delete = null },
             title = { Text("删除“${list.name}”？") },
             text = { Text("列表里的作品不会被删除。") },
-            confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text("删除") } },
-            dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text("取消") } },
+            confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text(UiStrings.DELETE) } },
+            dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
         )
     }
     edit?.let { list -> EditPlaylistSheet(online, list) { edit = null } }

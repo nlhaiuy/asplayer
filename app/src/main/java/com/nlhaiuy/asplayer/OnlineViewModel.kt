@@ -1178,7 +1178,7 @@ class OnlineViewModel(
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
-        if (!settingsRepo.current.onlineInfo || work.id in onlineInfoCache || !infoInFlight.add(work.id)) return
+        if (work.id in onlineInfoCache || !infoInFlight.add(work.id)) return
         viewModelScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
@@ -1540,12 +1540,6 @@ class OnlineViewModel(
                 }
             }
         }
-    }
-
-    /** 切换系统列表：收藏为 __SYS_PLAYLIST_MARKED，喜欢为 __SYS_PLAYLIST_LIKED。 */
-    fun toggleSystemList(work: OnlineWork, name: String) {
-        val list = state.marksByWork[work.id]?.lists?.firstOrNull { it.first.name == name }?.first ?: return
-        toggleList(work, list)
     }
 
     /** 新建播放列表并把当前作品放进去。 */

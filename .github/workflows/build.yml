@@ -342,7 +342,7 @@ jobs:
   # tag/release 已存在（重跑）时 upload --clobber 覆盖同名资产，不再失败。
   publish:
     needs: build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true' && false # 审计 6 临时：只生成 Room schema artifact，不发布；批次提交还原
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

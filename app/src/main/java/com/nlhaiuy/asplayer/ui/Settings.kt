@@ -153,10 +153,13 @@ fun SettingsScreen(
                 ) { onOpenSection(SettingsSection.Subpacks) }
                 SectionEntryRow(
                     SettingsSection.Diagnostics.title,
-                    detail = remember {
-                        val count = com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
-                        if (count == 0) "崩溃日志暂无" else "崩溃日志 $count 次"
-                    },
+                    detail = androidx.compose.runtime.produceState("崩溃日志暂无") {
+                        // 组合期不读文件（审计 53）
+                        val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
+                        }
+                        value = if (count == 0) "崩溃日志暂无" else "崩溃日志 $count 次"
+                    }.value,
                 ) { onOpenSection(SettingsSection.Diagnostics) }
             }
         }
@@ -166,6 +169,39 @@ fun SettingsScreen(
             }
         }
         item(key = "settings-update", contentType = "settings-section") { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
+        item(key = "settings-about", contentType = "settings-section") {
+            Section("关于") { ThirdPartyLicensesRow() }
+        }
+    }
+}
+
+/** 第三方许可入口（审计 61）：与仓库 THIRD_PARTY_NOTICES.md 同内容要点。 */
+@Composable
+private fun ThirdPartyLicensesRow() {
+    var show by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    SettingRow(
+        "第三方许可",
+        detail = "Reorderable · libarchive · xz · bzip2",
+        onClick = { show = true },
+    ) { Chevron() }
+    if (show) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text("第三方许可") },
+            text = {
+                Text(
+                    "Reorderable（队列拖拽排序）\nApache License 2.0\n\n" +
+                        "libarchive 3.8.11（字幕包解压）\nBSD 2-Clause，Copyright Tim Kientzle 及贡献者\n\n" +
+                        "XZ Utils / liblzma 5.8.5（7z 解压）\nliblzma 为 public domain\n\n" +
+                        "bzip2 1.0.8（解压过滤器）\nbzip2 许可证（BSD 风格），Copyright Julian R. Seward\n\n" +
+                        "完整声明见仓库 THIRD_PARTY_NOTICES.md。",
+                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton({ show = false }, ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) }
+            },
+        )
     }
 }
 
@@ -317,8 +353,6 @@ fun SettingsSectionScreen(
                         CrashLogSection(
                             settings.debugLog,
                             { v -> library.updateSettings { it.copy(debugLog = v) } },
-                            settings.swipeHud,
-                            { v -> library.updateSettings { it.copy(swipeHud = v) } },
                         )
                     }
                 }
@@ -501,7 +535,7 @@ private fun RuleTermsEditor(
                 onDismiss()
             }, ButtonDefaults.shapes()) { Text("保存") }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onDismiss, ButtonDefaults.shapes()) { Text("取消") } },
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
     )
 }
 
@@ -541,7 +575,7 @@ private fun SyncStatusRow(online: OnlineViewModel) {
             },
             dismissButton = {
                 androidx.compose.material3.TextButton({ confirmRepair = false }, ButtonDefaults.shapes()) {
-                    Text("取消")
+                    Text(UiStrings.CANCEL)
                 }
             },
         )

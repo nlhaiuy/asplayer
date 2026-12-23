@@ -139,10 +139,17 @@ import androidx.compose.ui.unit.dp
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null) {
-    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null) {
+    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字。
+    // 无障碍（审计 51）：description 非空时整标合并为一个语义节点读它
+    // （如「本地字幕」，光读「本地」不知道是什么），图标本身恒装饰性 null。
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
+            .then(
+                if (description != null) Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = description
+                } else Modifier,
+            )
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -299,6 +306,9 @@ internal fun RemoteImage(
     placeholderKey: String? = cacheKey,
     /** 解码尺寸上限（像素，方形）；缩略图传小值，避免原图整张解码进内存。 */
     decodePx: Int? = null,
+    /** 无障碍描述（审计 51）：卡片封面旁有标题文字、属装饰性，默认 null；
+     * 详情封面/看图等图片本身是内容时由调用方给描述。 */
+    description: String? = null,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
@@ -310,7 +320,7 @@ internal fun RemoteImage(
             .memoryCacheKey(cacheKey)
             .placeholderMemoryCacheKey(placeholderKey)
             .build(),
-        contentDescription = null,
+        contentDescription = description,
         modifier = modifier,
         contentScale = contentScale,
         onSuccess = { onLoaded() },
@@ -371,6 +381,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = under,
+                    description = "作品封面",
                 )
             }
             if (current != null) {
@@ -381,6 +392,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = current,
+                    description = "作品封面",
                     placeholderKey = shown ?: placeholder,
                     onLoaded = {
                         CoverResolutions.cache.recordSuccess(candidates, current)
@@ -530,7 +542,7 @@ private fun WorkCardContent(
         }
 }
 
-/** 音声库的来源：本地和三个在线站点。 */
+/** 音声库的来源：本地和五个在线站点（六分区）。 */
 internal val SOURCES = listOf(
     "local" to com.nlhaiuy.asplayer.core.PartitionNames.LOCAL,
     "asmr" to com.nlhaiuy.asplayer.core.PartitionNames.ASMR,
@@ -585,7 +597,7 @@ internal fun MenuScrimOverlay(state: MenuScrimState, modifier: Modifier = Modifi
     Box(modifier.fillMaxSize().drawBehind { if (alpha.value > 0f) drawRect(color.copy(alpha = alpha.value)) })
 }
 
-/** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
+/** 六分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
 internal fun sourceLabel(key: String): String = com.nlhaiuy.asplayer.core.PartitionNames.label(key)
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
@@ -1002,73 +1014,7 @@ internal fun RubberBandPullToRefreshBox(
                 }
             }
         }
-        if (LocalSwipeHudEnabled.current) OverscrollDebugHud(
-            overscroll,
-            Modifier.align(Alignment.BottomStart)
-                .padding(start = 12.dp, bottom = LocalBottomInset.current + 12.dp),
-        )
     }
-}
-
-/**
- * 测试工具（临时，定位底端封顶为何看不出区别）：左下角实时显示橡皮筋位移与手指行程，
- * 并按同一行程算出旧版（30% 上限）位移对照；峰值保留到点按清零，松手后也能读数、截图。
- */
-/** 上滑测试工具开关，设置「诊断」里控制，默认关。 */
-internal val LocalSwipeHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
-
-@Composable
-private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val collapse = LocalCollapsingHeader.current
-    var peakStretchPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var peakPullPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var peakTotalPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    // 总位移 = 橡皮筋位移 - 已收起的快捷卡片高度（上滑为负），慢滑收卡片那段也算进去
-    val totalPx = overscroll.stretch - (collapse?.offsetPx ?: 0f)
-    androidx.compose.runtime.LaunchedEffect(overscroll, collapse) {
-        androidx.compose.runtime.snapshotFlow {
-            Triple(overscroll.stretch, overscroll.debugPullPx, overscroll.stretch - (collapse?.offsetPx ?: 0f))
-        }.collect { (stretch, pull, total) ->
-            if (stretch < peakStretchPx) peakStretchPx = stretch
-            if (pull < peakPullPx) peakPullPx = pull
-            if (total < peakTotalPx) peakTotalPx = total
-        }
-    }
-    fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
-    // 每次上滑结束（等回弹走完）把峰值写进调试日志，设置→诊断里可查看/分享，不用截图描述
-    val isCurrentPage = LocalSharedCoverEnabled.current
-    androidx.compose.runtime.LaunchedEffect(overscroll, isCurrentPage) {
-        androidx.compose.runtime.snapshotFlow { overscroll.isDragged }.collect { dragged ->
-            if (!dragged && peakTotalPx < 0f) {
-                kotlinx.coroutines.delay(700)
-                if (!overscroll.isDragged && peakTotalPx < 0f) {
-                    // 相邻预组合页的工具不写日志，避免同一笔上滑记两遍
-                    if (isCurrentPage) com.nlhaiuy.asplayer.diagnostics.DebugLog.log("swipe") {
-                        "峰值 总位移=${dp(peakTotalPx)}dp 收卡片=${dp(peakTotalPx - peakStretchPx)}dp " +
-                            "橡皮筋=${dp(peakStretchPx)}dp 行程=${dp(peakPullPx)}dp"
-                    }
-                    peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f
-                }
-            }
-        }
-    }
-    Text(
-        "测试工具 点我清零\n" +
-            "总位移 ${dp(totalPx)}dp 峰值 ${dp(peakTotalPx)}dp\n" +
-            "橡皮筋 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
-            "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
-            "上限 ${dp(overscroll.debugBottomCapPx)}dp\n" +
-            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp",
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
-            .clickable { peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-        ),
-        color = MaterialTheme.colorScheme.inverseOnSurface,
-    )
 }
 
 @Composable
@@ -1395,16 +1341,10 @@ internal fun Sheet(
         androidx.navigationevent.NavigationEventInfo.None,
     )
     val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
-    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
-    // 与页面路径对照系统给的进度；只记录、不改行为。
-    val backLogger = remember { PredictiveBackLogger() }
     LaunchedEffect(backState) {
         androidx.compose.runtime.snapshotFlow { backState.transitionState }.collect { state ->
             if (state is androidx.navigationevent.NavigationEventTransitionState.InProgress) {
                 val event = state.latestEvent
-                backLogger.onProgress(
-                    "表单 $title", event.progress, event.touchX, event.touchY, event.swipeEdge,
-                )
                 backProgress.snapTo(sheetBackEasing.transform(event.progress))
             }
         }
@@ -1442,11 +1382,9 @@ internal fun Sheet(
             state = backState,
             isBackEnabled = true,
             onBackCancelled = {
-                backLogger.onFinished("表单 $title", completed = false)
                 scope.launch { backProgress.animateTo(0f) }
             },
             onBackCompleted = {
-                backLogger.onFinished("表单 $title", completed = true)
                 scope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) onDismiss()
                 }
@@ -1980,12 +1918,12 @@ internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) "取消�
 /** 重试按钮单一来源（实心与弹窗文字版）。 */
 @Composable
 internal fun RetryButton(onRetry: () -> Unit) {
-    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text("重试") }
+    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(UiStrings.RETRY) }
 }
 
 @Composable
 internal fun RetryTextButton(onRetry: () -> Unit) {
-    androidx.compose.material3.TextButton(onRetry) { Text("重试") }
+    androidx.compose.material3.TextButton(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(UiStrings.RETRY) }
 }
 
 /** 加载失败 + 重试（覆盖层与网格页脚共用一套）。 */

@@ -80,7 +80,7 @@ data class SiteShelfRow(
     val circle: String?,
     val cover: String?,
     val adult: Boolean,
-    /** 进度架的收听标记档位（PROGRESS 的 key）；收藏/历史行为 null。v4 起存，之前重启会丢档位。 */
+    /** 进度架的收听标记档位（PROGRESS 的 key）；收藏/历史行为 null（旧 Room 库 v4 时期加入，现行库直接存）。 */
     val progress: String? = null,
 ) {
     fun toPost() = SitePost(postKey, url, title, date, code, cv, circle, cover, adult, progress = progress)
@@ -337,6 +337,17 @@ interface MemberDao {
             "WHERE confirmedAt IS NULL AND createdAt < :createdBefore"
     )
     suspend fun reconcilePending(at: Long, createdBefore: Long)
+
+    // 无引用作品行回收（审计 39）：没有任何列表关系、也没有未确认/
+    // 已确认操作行引用时才删；操作涉及的行一律保留，回滚/合并还要读它
+    @Query(
+        "DELETE FROM member_work WHERE NOT EXISTS (" +
+            "SELECT 1 FROM member_relation AS r WHERE r.scope = member_work.scope AND r.workId = member_work.workId" +
+            ") AND NOT EXISTS (" +
+            "SELECT 1 FROM member_pending AS p WHERE p.scope = member_work.scope AND p.workId = member_work.workId" +
+            ")"
+    )
+    suspend fun pruneOrphanWorks()
 }
 
 /** 本地库曲目一行：扫描结果落 Room，[json] 为完整 Track，常用字段单独成列供查询/增量比对。 */
@@ -527,8 +538,11 @@ abstract class OnlineDb : RoomDatabase() {
                 // 旧库文件打开时破坏性重建（缓存/架子数据重新拉取）。
                 .setDriver(AndroidSQLiteDriver())
                 .addMigrations(MIGRATION_1_2)
-                // 无迁移路径的旧库（Room 2.x 时期）仍破坏性重建；1→2 走迁移保留全部数据
-                .fallbackToDestructiveMigration(true)
+                // 降级策略（审计 5）：只有降级（装回旧版，库版本高于代码）
+                // 才破坏性重建——旧代码读不了新 schema，缓存/成员行重新同步；
+                // 升级缺迁移不再静默整库重建，直接报错暴露，逼迁移补齐，
+                // 不让未确认操作与本地标记无声消失。1→2 走迁移保留全部数据。
+                .fallbackToDestructiveMigrationOnDowngrade(true)
                 .build()
     }
 }

@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.res.painterResource
 import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.layout.Arrangement
@@ -163,14 +164,14 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             TextButton(onClick = {
                                 if (offline && retryKeys.isEmpty()) start(forceAll = true)
                                 else start(onlyKeys = retryKeys)
-                            }) { Text(if (offline) "重试" else "全部重试") }
+                            }, shapes = ButtonDefaults.shapes()) { Text(if (offline) UiStrings.RETRY else "全部重试") }
                         } else if (offline) {
-                            TextButton(onClick = { start(forceAll = true) }) { Text("重试") }
+                            TextButton(onClick = { start(forceAll = true) }, shapes = ButtonDefaults.shapes()) { Text(UiStrings.RETRY) }
                         }
                         if (foundSites == 0) {
                             TextButton(onClick = {
                                 runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) }
-                            }) { Text("在 DLsite 打开") }
+                            }, shapes = ButtonDefaults.shapes()) { Text(UiStrings.OPEN_DLSITE) }
                         }
                     }
                 }
@@ -243,8 +244,9 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             )
                             TextButton(
                                 onClick = { start(onlyKeys = setOf(siteKey)) },
+                                shapes = ButtonDefaults.shapes(),
                                 enabled = siteKey !in searching,
-                            ) { Text("重试") }
+                            ) { Text(UiStrings.RETRY) }
                         }
                         result.hits.isEmpty() -> Row(
                             Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
@@ -370,7 +372,7 @@ private fun AllSiteHitCard(
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 DLsite 打开",
+                    UiStrings.OPEN_DLSITE,
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
@@ -396,7 +398,7 @@ private fun AllSiteHitCard(
                 }
                 (post.code ?: code).let { postCode ->
                     AppMenuItem(
-                        "在 DLsite 打开",
+                        UiStrings.OPEN_DLSITE,
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(postCode)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )

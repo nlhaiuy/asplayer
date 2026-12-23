@@ -56,9 +56,9 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
             model.localSubtitle, model.onlineSubtitle,
         )
         if (badge != null) {
-            CoverTag(badge, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
+            CoverTag(badge, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = "${badge}字幕")
         } else if (model.hasSubtitle) {
-            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
+            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = "有字幕")
         }
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         model.sourceTag?.let { CoverTag(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }

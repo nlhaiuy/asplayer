@@ -17,10 +17,9 @@ object OnlineSubRules {
      * 浏览器 UA + asmr.one 的 Referer/Origin 正常），请求统一带这组头。
      */
     val HEADERS: Map<String, String> = mapOf(
-        "User-Agent" to "Mozilla/5.0 (Linux; Android 16; MEIZU 20 Pro) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
-        "Referer" to "https://asmr.one/",
-        "Origin" to "https://asmr.one",
+        "User-Agent" to HttpIdentity.ONLINE_SUBS_UA,
+        "Referer" to HttpIdentity.ONLINE_SUBS_REFERER,
+        "Origin" to HttpIdentity.ONLINE_SUBS_ORIGIN,
     )
 
     enum class Kind(val key: String, val label: String) {

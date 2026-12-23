@@ -82,7 +82,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     var binding by remember { mutableStateOf(false) }
     var pickingCover by remember { mutableStateOf(false) }
     var document by remember { mutableStateOf<Extra?>(null) }
-    val onlineInfo = entry.code != null && libraryState.settings.onlineInfo
+    val onlineInfo = entry.code != null
     // 同文件夹多格式同名混排按格式拆组（路径带格式后缀区分，队列只排本组）
     val folders = remember(entry.work) {
         entry.work.tracks.groupBy { it.folderPath }.flatMap { (path, tracks) ->
@@ -131,7 +131,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         coverKey = localCoverKey(entry.key),
         title = entry.title,
         onPlay = { playback.resumeWork(entry) },
-        link = entry.code?.let { DetailLink("在 DLsite 打开", WorkCode.pageUrl(it)) },
+        link = entry.code?.let { DetailLink(UiStrings.OPEN_DLSITE, WorkCode.pageUrl(it)) },
         meta = DetailMeta(
             durationSec = entry.durationMs / 1000,
             age = info?.ageRating,
@@ -156,12 +156,12 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            "在 DLsite 打开",
+                            UiStrings.OPEN_DLSITE,
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            "全站搜索",
+                            UiStrings.ALL_SITES_SEARCH,
                             { menu = false; navigator.pushAllSitesSearch(code) },
                             icon = R.drawable.ic_search_rounded_fill0,
                         )
@@ -277,7 +277,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 )
             },
             confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text("确定") } },
-            dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text("取消") } },
+            dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
         )
     }
     // 封面应用内选择（与文件夹/字幕统一）：全屏覆盖，无权限时系统选择器兜底
@@ -448,18 +448,18 @@ internal fun SeriesSection(
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesDialog()
                         navigator.pushAllSitesSearch(dialog.code)
-                    }) { Text("全站搜索") }
+                    }, ButtonDefaults.shapes()) { Text(UiStrings.ALL_SITES_SEARCH) }
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesDialog()
                         runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(dialog.code)) }
-                    }) { Text("在 DLsite 打开") }
+                    }, ButtonDefaults.shapes()) { Text(UiStrings.OPEN_DLSITE) }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesDialog() }) { Text("取消") } },
+            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesDialog() }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按收藏或在 DLsite 打开系列页面
+        // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按在 DLsite 打开系列页面
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
             info.series?.let { name ->
@@ -558,7 +558,7 @@ internal fun SeriesSection(
                         }
                     }
                     AppDropdownMenu(menu, { menu = false }) {
-                        AppMenuItem("全站搜索", { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill0)
+                        AppMenuItem(UiStrings.ALL_SITES_SEARCH, { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill0)
                     }
                     }
                 }

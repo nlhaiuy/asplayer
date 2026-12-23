@@ -67,10 +67,6 @@ object SearchSyntax {
         return if (typedTokens(text).any { it == token }) text else (text.trim() + " " + token).trim()
     }
 
-    /** 词条文本里有没有这个类型的这个名称（不分大小写；排除标记不影响）。 */
-    fun hasTerm(text: String, kind: String, name: String): Boolean =
-        parse(text).any { it.kind == kind && it.value.equals(name, true) }
-
     /** 黑白名单词条判定：同类型且 id 相同；芯片没带 id 时按名称认已有词条（取消屏蔽用）。 */
     fun hasRuleTerm(text: String, kind: String, name: String, id: String = ""): Boolean =
         parse(text).any {
@@ -122,9 +118,6 @@ object SearchSyntax {
         val kept = tokens(current).filter { it !in removed }
         return (kept + added.filter { it !in kept }).joinToString(" ")
     }
-
-    /** 合并两段词条文本，去重、保持先后顺序。 */
-    fun union(a: String, b: String): String = (tokens(a) + tokens(b)).distinct().joinToString(" ")
 
     /**
      * 黑白名单过滤（只在 ASMRONE 用）：先看白名单，命中保留；否则命中黑名单屏蔽。

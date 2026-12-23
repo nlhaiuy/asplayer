@@ -56,12 +56,8 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val fontScale: FontScale = FontScale.STANDARD,
     val hiRes: Boolean = true,
-    val resume: Boolean = true,
-    val rewindSeconds: Int = 3,
     val keepScreenOn: Boolean = false,
     val lyricSize: Int = 22,
-    val autoScan: Boolean = true,
-    val onlineInfo: Boolean = true,
     val infoLocale: String = "zh_CN",
     /** 没有连接耳机（外放）时不播放，并提示。 */
     val pauseOnSpeaker: Boolean = true,
@@ -73,9 +69,6 @@ data class Settings(
     val preloadNext: Boolean = true,
     /** 调试日志开关（诊断用，默认关）：开启后关键路径写文件。 */
     val debugLog: Boolean = false,
-    /** 上滑测试工具开关（诊断用，默认关）：开启后列表左下角显示位移读数。 */
-    val swipeHud: Boolean = false,
-    /** 页签诊断工具开关（诊断用，默认关）：开启后页签行下方显示帧/轨迹读数。 */
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
     /** 封面取色：全应用配色跟随当前播放封面（默认开，参照 Sona 默认动态色）。 */
@@ -333,19 +326,14 @@ class Store(context: Context) {
                 theme = ThemeMode.entries.getOrElse(prefs.getInt("theme", 0).coerceAtMost(ThemeMode.entries.lastIndex)) { d.theme },
                 fontScale = FontScale.entries.getOrElse(prefs.getInt("fontScale", 1).coerceAtMost(FontScale.entries.lastIndex)) { d.fontScale },
                 hiRes = prefs.getBoolean("hiRes", d.hiRes),
-                resume = d.resume,
-                rewindSeconds = d.rewindSeconds,
                 keepScreenOn = prefs.getBoolean("screenOn", d.keepScreenOn),
                 lyricSize = prefs.getInt("lyricSize", d.lyricSize),
-                autoScan = d.autoScan,
-                onlineInfo = d.onlineInfo,
                 infoLocale = prefs.getString("infoLocale", d.infoLocale) ?: d.infoLocale,
                 pauseOnSpeaker = prefs.getBoolean("pauseOnSpeaker", d.pauseOnSpeaker),
                 blockWords = block,
                 allowWords = allow,
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
-                swipeHud = prefs.getBoolean("swipeHud", d.swipeHud),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
                 coverColor = prefs.getBoolean("coverColor", d.coverColor),
                 onlineSubtitles = prefs.getBoolean("onlineSubtitles", d.onlineSubtitles),
@@ -355,22 +343,23 @@ class Store(context: Context) {
             it[intPreferencesKey("theme")] = v.theme.ordinal
             it[intPreferencesKey("fontScale")] = v.fontScale.ordinal
             it[booleanPreferencesKey("hiRes")] = v.hiRes
-            it[booleanPreferencesKey("resume")] = v.resume
-            it[intPreferencesKey("rewind")] = v.rewindSeconds
             it[booleanPreferencesKey("screenOn")] = v.keepScreenOn
             it[intPreferencesKey("lyricSize")] = v.lyricSize
-            it[booleanPreferencesKey("autoScan")] = v.autoScan
-            it[booleanPreferencesKey("onlineCovers")] = v.onlineInfo
             it[stringPreferencesKey("infoLocale")] = v.infoLocale
             it[booleanPreferencesKey("pauseOnSpeaker")] = v.pauseOnSpeaker
             it[stringPreferencesKey("blockWords")] = v.blockWords
             it[stringPreferencesKey("allowWords")] = v.allowWords
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
             it[booleanPreferencesKey("debugLog")] = v.debugLog
-            it[booleanPreferencesKey("swipeHud")] = v.swipeHud
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
             it[booleanPreferencesKey("coverColor")] = v.coverColor
             it[booleanPreferencesKey("onlineSubtitles")] = v.onlineSubtitles
+            // 已删设置字段的旧存档键（审计 32/33）：写设置时一并清掉，不留残留
+            it.remove(booleanPreferencesKey("resume"))
+            it.remove(intPreferencesKey("rewind"))
+            it.remove(booleanPreferencesKey("autoScan"))
+            it.remove(booleanPreferencesKey("onlineCovers"))
+            it.remove(booleanPreferencesKey("swipeHud"))
         }
 
     /**
@@ -602,13 +591,19 @@ class Store(context: Context) {
      * 认领后删旧键，换账号历史随之切换、互不串。
      */
     fun onlineHistory(scope: String): String {
-        prefs.getString(AccountScope.historyKey(scope), null)?.let { return it }
-        val legacy = prefs.getString("onlineHistory", null) ?: return "[]"
-        edit {
-            it[stringPreferencesKey(AccountScope.historyKey(scope))] = legacy
-            it.remove(stringPreferencesKey("onlineHistory"))
+        val scoped = prefs.getString(AccountScope.historyKey(scope), null)
+        val legacy = prefs.getString("onlineHistory", null)
+        return when (AccountScope.legacyClaim(scoped != null, legacy != null)) {
+            AccountScope.LegacyClaim.USE_SCOPED -> scoped!!
+            AccountScope.LegacyClaim.CLAIM_LEGACY -> {
+                edit {
+                    it[stringPreferencesKey(AccountScope.historyKey(scope))] = legacy!!
+                    it.remove(stringPreferencesKey("onlineHistory"))
+                }
+                legacy
+            }
+            AccountScope.LegacyClaim.USE_DEFAULT -> "[]"
         }
-        return legacy
     }
 
     fun setOnlineHistory(scope: String, value: String) = edit {
@@ -618,13 +613,19 @@ class Store(context: Context) {
 
     /** 上次在线播放的作品与所在目录（按账号空间，审计 12 同类全局键）。 */
     fun onlineResume(scope: String): String? {
-        prefs.getString(AccountScope.resumeKey(scope), null)?.let { return it }
-        val legacy = prefs.getString("onlineResume", null) ?: return null
-        edit {
-            it[stringPreferencesKey(AccountScope.resumeKey(scope))] = legacy
-            it.remove(stringPreferencesKey("onlineResume"))
+        val scoped = prefs.getString(AccountScope.resumeKey(scope), null)
+        val legacy = prefs.getString("onlineResume", null)
+        return when (AccountScope.legacyClaim(scoped != null, legacy != null)) {
+            AccountScope.LegacyClaim.USE_SCOPED -> scoped
+            AccountScope.LegacyClaim.CLAIM_LEGACY -> {
+                edit {
+                    it[stringPreferencesKey(AccountScope.resumeKey(scope))] = legacy!!
+                    it.remove(stringPreferencesKey("onlineResume"))
+                }
+                legacy
+            }
+            AccountScope.LegacyClaim.USE_DEFAULT -> null
         }
-        return legacy
     }
 
     /** 清空全部空间的在线续播存档（停播清队列时用，不分账号）。 */
@@ -647,7 +648,6 @@ class Store(context: Context) {
 
     /** 网页站点（jp、a18）的收藏与历史作品（JSON 数组）；[shelf] 为 favorites 或 history。 */
     fun siteShelf(site: String, shelf: String): String = prefs.getString("site:$site:$shelf", "[]") ?: "[]"
-    fun saveSiteShelf(site: String, shelf: String, json: String) = edit { it[stringPreferencesKey("site:$site:$shelf")] = json; }
 
     /** 站点收藏/历史旧 JSON 是否已迁移（按站点记标记，迁移只跑一次）。 */
     fun siteShelfMigrated(site: String): Boolean = prefs.getBoolean("siteShelfMigrated:$site", false)

@@ -313,7 +313,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     }
     // 队列行按 Sona SonaListRow 规格收紧：行高 56、行距 4（横向 inset 已去掉，
     // 底色边与标题同在壳边距 16）、
-    // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 secondaryContainer 底 + primary 标题。
+    // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 primaryContainer 底 + onPrimaryContainer 标题（审计 49 选中底色统一）。
     // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
         title = "播放队列 · ${queue.size}首",
@@ -364,7 +364,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             .clip(RoundedCornerShape(16.dp))
                             .then(
                                 if (current) {
-                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer)
+                                    Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                                 } else Modifier,
                             )
                             .clickable { if (queueIndex >= 0) playback.playQueueItem(queueIndex) }
@@ -381,7 +381,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                             if (current) {
                                 Icon(
                                     painterResource(R.drawable.ic_graphic_eq_rounded_fill1), "正在播放",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             } else {
                                 Text(
@@ -398,7 +398,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                                 track?.title?.let { if (stripNumbers) stripLeadingTrackNumber(it) else it }
                                     ?: "未知曲目",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
-                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

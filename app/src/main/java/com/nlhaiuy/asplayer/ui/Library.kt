@@ -229,7 +229,7 @@ fun LibraryScreen(
             when (shelf) {
                 "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                 "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab("清除历史", false) { library.clearHistory() } }
+                    item(key = "clear-history", contentType = "tab") { SonaTab(UiStrings.CLEAR_HISTORY, false) { library.clearHistory() } }
                 }
                 else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
@@ -633,7 +633,7 @@ private fun WorkGrid(
                 )
                 item.code?.let { code ->
                     AppMenuItem(
-                        "全站搜索",
+                        UiStrings.ALL_SITES_SEARCH,
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
                         icon = R.drawable.ic_search_rounded_fill0,
                     )
@@ -643,7 +643,7 @@ private fun WorkGrid(
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        "在 DLsite 打开",
+                        UiStrings.OPEN_DLSITE,
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )

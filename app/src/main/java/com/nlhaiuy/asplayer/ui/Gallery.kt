@@ -58,7 +58,7 @@ internal fun ImageStrip(urls: List<String>, thumbSize: androidx.compose.ui.unit.
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { onOpen(index) },
             ) {
-                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360)
+                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = "插图 ${index + 1}")
             }
         }
     }
@@ -110,6 +110,7 @@ private fun ZoomableImage(url: String) {
         // （ASMRONE 封面查看器此前无缓存键、要重取，取不到就空白）
         cacheKey = url,
         crossfade = false,
+        description = "插图",
     )
 }
 
@@ -171,7 +172,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             .clickable { viewer = group.urls to index },
                     ) {
-                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360)
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = "插图 ${index + 1}")
                     }
                 }
             }

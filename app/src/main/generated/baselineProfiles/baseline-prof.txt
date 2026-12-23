@@ -22236,7 +22236,6 @@ Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda19;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda19;-><init>(Ljava/util/Map;ZZLcom/nlhaiuy/asplayer/ui/MenuScrimState;Landroidx/compose/runtime/State;Lcom/nlhaiuy/asplayer/ui/Navigator;Landroidx/navigation3/runtime/NavBackStack;Lcom/nlhaiuy/asplayer/OnlineViewModel;Lcom/nlhaiuy/asplayer/LibraryViewModel;Lcom/nlhaiuy/asplayer/PlaybackViewModel;Landroidx/activity/compose/ManagedActivityResultLauncher;Landroidx/compose/runtime/State;)V
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda19;->invoke(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda27;
-HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda27;-><init>(Lcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;Lcom/nlhaiuy/asplayer/ui/Navigator;)V
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda28;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda28;-><init>(Lcom/nlhaiuy/asplayer/OnlineViewModel;Lcom/nlhaiuy/asplayer/ui/Navigator;)V
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda29;
@@ -22258,7 +22257,6 @@ HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda37;-><init>(Lcom/n
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda38;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda38;-><init>()V
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda39;
-HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda39;-><init>(Lcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;Lcom/nlhaiuy/asplayer/ui/Navigator;)V
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda40;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda40;-><init>(Lcom/nlhaiuy/asplayer/LibraryViewModel;Lcom/nlhaiuy/asplayer/OnlineViewModel;Lcom/nlhaiuy/asplayer/PlaybackViewModel;Lcom/nlhaiuy/asplayer/ui/Navigator;)V
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$$ExternalSyntheticLambda41;
@@ -22332,7 +22330,6 @@ HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$6$1;-><init>(Lcom/nlhaiuy/asplayer
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$6$1;->create(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$6$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1;
-HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1;-><init>(Landroidx/navigationevent/compose/NavigationEventState;Lcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;Lcom/nlhaiuy/asplayer/ui/Navigator;Lkotlin/coroutines/Continuation;)V
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1;->create(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Lkotlin/coroutines/Continuation;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1;->invokeSuspend$lambda$0(Landroidx/navigationevent/compose/NavigationEventState;)Landroidx/navigationevent/NavigationEventTransitionState;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
@@ -22340,7 +22337,6 @@ Lcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$$ExternalSyntheticLambd
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$$ExternalSyntheticLambda0;-><init>(Landroidx/navigationevent/compose/NavigationEventState;)V
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$$ExternalSyntheticLambda0;->invoke()Ljava/lang/Object;
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$2;
-HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$2;-><init>(Lcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;Lcom/nlhaiuy/asplayer/ui/Navigator;)V
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$2;->emit(Landroidx/navigationevent/NavigationEventTransitionState;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 HSPLcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$7$1$2$1$1$1$1$2;->emit(Ljava/lang/Object;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 Lcom/nlhaiuy/asplayer/ui/AppRootKt$AppRoot$lambda$29$0$1$0$0$$inlined$entryProvider$default$1;
@@ -23288,9 +23284,6 @@ HSPLcom/nlhaiuy/asplayer/ui/PickerKey;->serializer()Lkotlinx/serialization/KSeri
 Lcom/nlhaiuy/asplayer/ui/PickerKey$$ExternalSyntheticLambda0;
 HSPLcom/nlhaiuy/asplayer/ui/PickerKey$$ExternalSyntheticLambda0;-><init>()V
 HSPLcom/nlhaiuy/asplayer/ui/PickerKey$$ExternalSyntheticLambda0;->invoke()Ljava/lang/Object;
-Lcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;
-HSPLcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;-><clinit>()V
-HSPLcom/nlhaiuy/asplayer/ui/PredictiveBackLogger;-><init>()V
 Lcom/nlhaiuy/asplayer/ui/PullListPageKt;
 HSPLcom/nlhaiuy/asplayer/ui/PullListPageKt;->$r8$lambda$PvSljyfC_VarIyqKQeJtIhlfmHM(Lkotlin/jvm/functions/Function3;Landroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function1;Landroidx/compose/foundation/lazy/LazyListScope;)Lkotlin/Unit;
 HSPLcom/nlhaiuy/asplayer/ui/PullListPageKt;->PullListPage$lambda$0$0$0(Lkotlin/jvm/functions/Function3;Landroidx/compose/foundation/lazy/LazyListState;Lkotlin/jvm/functions/Function1;Landroidx/compose/foundation/lazy/LazyListScope;)Lkotlin/Unit;

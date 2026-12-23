@@ -71,7 +71,6 @@ class PlaybackRepository(
     private val controller = PlaybackController(
         app, scope, store, library, scanner, online.client,
         mediaItem = ::mediaItem,
-        resumeEnabled = { settings.current.resume },
         onTrackChangedExtra = { library.refreshProgress() },
         onControllerReady = { restoreQueue() },
         persistRead = ::persistRead,

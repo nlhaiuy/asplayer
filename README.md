@@ -14,7 +14,7 @@
 - 继续收听、已听标记、记忆进度、暂停后回退、A-B 循环、倍速
 
 ### 音频
-- Media3 1.11.1；24 / 32 bit 音源以 32 bit 浮点输出（可关闭）
+- Media3（版本见 gradle/libs.versions.toml）；24 / 32 bit 音源以 32 bit 浮点输出（可关闭）
 - 音频信息面板：源文件规格、标签、解码器、实际输出格式、播放设备
 - 标签识别：标题、艺术家、专辑、专辑艺术家、曲目号、碟号、年份、流派、作曲、内嵌封面；修复 Shift_JIS / GBK 乱码；支持 WAV INFO 标签
 
@@ -33,28 +33,47 @@
 
 ## 构建
 
-需要 JDK 17 和 Android SDK 37.1（应用字节码目标为 17）。
+需要 JDK 17 和 Android SDK（compileSdk 37，应用字节码目标为 17）。
+版本号由 CI 构建号生成：`versionName = 2.0.<run_number>`，
+`versionCode = 100 + run_number`，本地构建不带 BUILD_NUMBER 时为 2.0.0。
 
 ```bash
-./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleRelease
+# 两 flavor 单测 + full lint（无签名也能跑）
+./gradlew testStableDebugUnitTest testBetaDebugUnitTest lintStableRelease lintBetaRelease
+# debug 包
+./gradlew assembleStableDebug assembleBetaDebug
 ```
 
-推送到 `main` 后 GitHub Actions 自动构建并发布 Release。
+release 构建必须有签名环境变量（见下），缺了会明确中止、
+不会产出未签名包，所以本地不要直接跑 `assembleRelease`。
 
 ### 发布签名
 
-签名密钥保存在 `signing/`，推送到 `main` 后自动构建并发布 Release，应用据此更新。
-
-注意：仓库是公开的，该密钥等同于公开，任何人都能用它签名。请只安装本仓库 Releases 中的安装包。
+签名密钥只存在于 GitHub Secret `SIGNING_KEY`（第一行 PKCS12 密钥库
+base64、第二行密码、第三行可选别名），仓库内不保存任何密钥文件。
+CI 只在 push 到 `main` / `beta/**` 时注入该 Secret，解析后经环境变量
+`SIGNING_STORE_FILE` / `SIGNING_STORE_PASSWORD` / `SIGNING_KEY_ALIAS`
+传给 Gradle，并断言证书 SHA-256 指纹与已知指纹一致才发布。
+PR、其他分支与手动 dispatch 一律 debug 构建，不产同签名包。
+请只安装本仓库 Releases 中的安装包。
 
 支持 Android 8.0 及以上。
 
 ## 正式版与测试版
 
-两个 flavor 共存：`stable` 为正式版 ASPlayer，`beta` 为 ASPlayer 测试版（包名加 `.test` 后缀，数据独立），各渠道的应用内更新只认自己的安装包。
+两个 flavor 共存：`stable` 为正式版 ASPlayer，`beta` 为 ASPlayer 测试版
+（包名加 `.test` 后缀，数据独立），各渠道的应用内更新只认自己的安装包。
 
-发布约定：平时改动默认进正式版，无标记的提交为正式发布，CI 只构建 stable，普通 Release 只含正式包；测试版只在明确需要时按需发，提交信息带测试版标记，CI 只构建 beta 并发布为 pre-release（只含测试包，内容为当时最新正式版代码加该次改动），正式版更新检查跳过 pre-release，不受打扰。
+发布渠道由分支决定，与提交信息无关：
+
+- push `main`：只构建 stable，普通 Release 只含 `asplayer-<code>.apk`
+- push `beta/**`（固定用 `beta/dev`）：只构建 beta，pre-release 只含
+  `asplayer-test-<code>.apk`，不改动 main
+- 其他分支 / PR / workflow_dispatch：只构建验证（debug），不发布
+
+正式版更新检查跳过 pre-release；测试版更新检查跳过没有测试包的正式
+Release。平时改动默认进正式版，测试版只在明确需要时发。
 
 ## 第三方组件
 
-歌词渲染为自有实现；队列拖拽排序使用 Reorderable（Apache License 2.0），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+歌词渲染为自有实现；队列拖拽排序使用 Reorderable（Apache License 2.0），字幕包解压静态链接 libarchive / liblzma / bzip2，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，应用内设置「关于 → 第三方许可」同内容。

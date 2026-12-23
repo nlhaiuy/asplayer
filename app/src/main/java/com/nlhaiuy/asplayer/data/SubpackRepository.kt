@@ -131,6 +131,13 @@ class SubpackRepository(
             db.execSQL("CREATE INDEX subs_path ON subs(path)")
         }
 
+        private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+            db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                    .any { it == column }
+            }
+
         override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
             if (old < 2) {
                 // v1 单源：主键 (code,name) 改 (code,name,packId) 支持多源并存，
@@ -149,7 +156,9 @@ class SubpackRepository(
                 db.execSQL("CREATE INDEX subs_code ON subs(code)")
                 db.execSQL("CREATE INDEX subs_src ON subs(src)")
             }
-            if (old < 4) {
+            // 加列前查列是否存在：降级保留数据（见 onDowngrade）后
+            // 再升级会重跑本段，无守卫会 duplicate column 崩溃
+            if (old < 4 && !hasColumn(db, "packs", "kind")) {
                 // v4 来源类别：本地包与在线人工/在线AI 共用 packs/subs 两表，
                 // kind 区分（旧行全是本地包），占用/删除/徽标按 kind 分开算。
                 db.execSQL("ALTER TABLE packs ADD COLUMN kind TEXT DEFAULT 'local'")
@@ -158,10 +167,21 @@ class SubpackRepository(
                 // v3 占用落库：每行字幕文件大小与每包占用导入时写入，
                 // 冷启动只读数字，不再遍历落盘文件算大小。旧行 -1 未知，
                 // 升级后后台补算一次（见 refresh），不要求重新导入。
-                db.execSQL("ALTER TABLE packs ADD COLUMN bytes INTEGER DEFAULT -1")
-                db.execSQL("ALTER TABLE subs ADD COLUMN size INTEGER DEFAULT -1")
+                if (!hasColumn(db, "packs", "bytes")) {
+                    db.execSQL("ALTER TABLE packs ADD COLUMN bytes INTEGER DEFAULT -1")
+                }
+                if (!hasColumn(db, "subs", "size")) {
+                    db.execSQL("ALTER TABLE subs ADD COLUMN size INTEGER DEFAULT -1")
+                }
             }
         }
+        /**
+         * 降级（审计 5）：装回旧版不崩溃循环。策略是保留全部数据、
+         * 不动表结构——新版多出的列（kind/bytes/size）旧版查询不读、
+         * 无害；旧版写回的行新列取默认值。再升级时 onUpgrade 的
+         * 加列守卫保证不重复加列。字幕文件本身与版本无关。
+         */
+        override fun onDowngrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
     }
 
     private val _state = MutableStateFlow(SubpackState())
@@ -527,9 +547,16 @@ class SubpackRepository(
      * 手动选与站内自带优先级更高，由播放层先判。
      */
     fun bestCached(track: Track): AppliedSubtitleSource? =
-        cachedOnlineLookup(track, OnlineSubRules.Kind.MANUAL)
-            ?: lookup(track)
-            ?: cachedOnlineLookup(track, OnlineSubRules.Kind.AI)
+        com.nlhaiuy.asplayer.core.SubtitlePriority.cachedOrder.firstNotNullOfOrNull { tier ->
+            when (tier) {
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.ONLINE_MANUAL ->
+                    cachedOnlineLookup(track, OnlineSubRules.Kind.MANUAL)
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.LOCAL -> lookup(track)
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.ONLINE_AI ->
+                    cachedOnlineLookup(track, OnlineSubRules.Kind.AI)
+                else -> null
+            }
+        }
 
     /** 某作品已缓存的在线 kind 集合（行存在且文件在）。 */
     private fun cachedKinds(code: String): Set<OnlineSubRules.Kind> =

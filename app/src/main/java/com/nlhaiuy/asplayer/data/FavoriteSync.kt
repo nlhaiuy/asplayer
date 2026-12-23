@@ -26,6 +26,33 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
+/**
+ * 同步本地条目准备判定（纯逻辑，审计 13）：账号隔离的核心分支。
+ * 已有桶且界面属于该账号（或未登录改动源自该账号）才与快照对账；
+ * 界面是别的账号的只用桶本身，绝不串。无桶时旧单桶/未登录桶
+ * 归属明确才迁移；换账号的新账号从空桶开始。
+ */
+internal enum class SyncPrepare {
+    RECONCILE_EXISTING, USE_EXISTING, RECONCILE_LEGACY,
+    RECONCILE_LOCAL, RECONCILE_EMPTY, EMPTY_NEW,
+}
+
+internal fun syncPrepareDecision(
+    existing: Boolean,
+    localBelongs: Boolean,
+    ownerIsKey: Boolean,
+    ownerNull: Boolean,
+    legacyBelongs: Boolean,
+    localBaseNull: Boolean,
+): SyncPrepare = when {
+    existing && (ownerIsKey || (ownerNull && localBelongs)) -> SyncPrepare.RECONCILE_EXISTING
+    existing -> SyncPrepare.USE_EXISTING
+    legacyBelongs -> SyncPrepare.RECONCILE_LEGACY
+    localBelongs -> SyncPrepare.RECONCILE_LOCAL
+    ownerNull && localBaseNull -> SyncPrepare.RECONCILE_EMPTY
+    else -> SyncPrepare.EMPTY_NEW
+}
+
 /** 同步状态（设置页显示）：上次成功时间、失败原因、是否需要用户确认修复云端分片。 */
 data class SyncStatus(
     val syncing: Boolean = false,
@@ -193,19 +220,27 @@ class FavoriteSync(
         val existing = loadBucket(key)
         val local = loadBucket(bucketKey(null))
         val localBelongs = local != null && (localBase == key || (localBase == null && owner == null))
-        if (existing != null) {
-            var base = existing
-            if (localBelongs && owner == null) base = SyncEntry.merge(base, local!!)
-            return if (owner == key || (owner == null && localBelongs)) reconcile(key, base)
-            else base.also { setBucket(key, it) }
-        }
-        val legacy = legacyEntries()
+        val legacy = if (existing == null) legacyEntries() else emptyList()
         val legacyBelongs = legacy.isNotEmpty() && (owner == key || owner == null)
-        return when {
-            legacyBelongs -> reconcile(key, SyncEntry.merge(legacy, if (localBelongs) local!! else emptyList()))
-            localBelongs -> reconcile(key, local!!)
-            owner == null && localBase == null -> reconcile(key, emptyList())
-            else -> emptyList<SyncEntry>().also { setBucket(key, it) }
+        return when (syncPrepareDecision(
+            existing = existing != null,
+            localBelongs = localBelongs,
+            ownerIsKey = owner == key,
+            ownerNull = owner == null,
+            legacyBelongs = legacyBelongs,
+            localBaseNull = localBase == null,
+        )) {
+            SyncPrepare.RECONCILE_EXISTING, SyncPrepare.USE_EXISTING -> {
+                var base = existing!!
+                if (localBelongs && owner == null) base = SyncEntry.merge(base, local!!)
+                if (owner == key || (owner == null && localBelongs)) reconcile(key, base)
+                else base.also { setBucket(key, it) }
+            }
+            SyncPrepare.RECONCILE_LEGACY ->
+                reconcile(key, SyncEntry.merge(legacy, if (localBelongs) local!! else emptyList()))
+            SyncPrepare.RECONCILE_LOCAL -> reconcile(key, local!!)
+            SyncPrepare.RECONCILE_EMPTY -> reconcile(key, emptyList())
+            SyncPrepare.EMPTY_NEW -> emptyList<SyncEntry>().also { setBucket(key, it) }
         }
     }
 

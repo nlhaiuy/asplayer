@@ -40,7 +40,7 @@ internal fun FullscreenDialog(
     title: String? = null,
     titleStyle: TextStyle? = null,
     closeIcon: Int = R.drawable.ic_close_rounded_fill0,
-    closeDescription: String = "关闭",
+    closeDescription: String = UiStrings.CLOSE,
     darkCloseButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {

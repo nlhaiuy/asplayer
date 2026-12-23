@@ -96,9 +96,14 @@ internal fun TrackRow(
         subtitle = subtitle,
         titleStyle = MaterialTheme.typography.bodyLarge,
         // 已听标题变灰
-        titleColor = if (state == TrackState.Finished) colors.onSurfaceVariant else colors.onSurface,
+        titleColor = when (state) {
+            TrackState.Playing -> colors.onPrimaryContainer
+            TrackState.Finished -> colors.onSurfaceVariant
+            TrackState.Normal -> colors.onSurface
+        },
         modifier = modifier,
-        containerColor = if (state == TrackState.Playing) colors.secondaryContainer else Color.Transparent,
+        // 当前曲目选中底色与菜单/页签统一 primaryContainer（审计 49）
+        containerColor = if (state == TrackState.Playing) colors.primaryContainer else Color.Transparent,
         contentPadding = contentPadding,
         titlePadding = titlePadding,
         titleMaxLines = titleMaxLines,
@@ -120,7 +125,11 @@ internal fun TrackRow(
                             else -> R.drawable.ic_music_note_rounded_fill1
                         }),
                         if (state == TrackState.Finished) "已听" else null,
-                        tint = if (state == TrackState.Normal) colors.onSurfaceVariant else colors.primary,
+                        tint = when (state) {
+                            TrackState.Playing -> colors.onPrimaryContainer
+                            TrackState.Finished -> colors.primary
+                            TrackState.Normal -> colors.onSurfaceVariant
+                        },
                     )
                 }
             }

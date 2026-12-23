@@ -42,6 +42,19 @@ object AccountScope {
     /** 旧桶键：账号名本身，未登录为 __local__。 */
     fun legacySyncBucketKey(account: String?): String = account ?: "__local__"
 
+    /**
+     * 旧全局键认领判定（纯逻辑，审计 13）：作用域键已存在用它；
+     * 只有旧全局键时由第一个读取的空间认领（搬过去并删旧键）；
+     * 都没有用默认值。历史/续播/快捷封面共用，不串号。
+     */
+    enum class LegacyClaim { USE_SCOPED, CLAIM_LEGACY, USE_DEFAULT }
+
+    fun legacyClaim(scopedExists: Boolean, legacyExists: Boolean): LegacyClaim = when {
+        scopedExists -> LegacyClaim.USE_SCOPED
+        legacyExists -> LegacyClaim.CLAIM_LEGACY
+        else -> LegacyClaim.USE_DEFAULT
+    }
+
     /** owner/localBase 旧值只有账号名：按当前站点地址补成空间；已是空间原样。 */
     fun syncOwnerScope(stored: String?, host: String): String? = stored?.let {
         if (it.startsWith("h:")) it else of(host, it)

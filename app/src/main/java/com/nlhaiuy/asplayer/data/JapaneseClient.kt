@@ -95,10 +95,17 @@ class JapaneseClient(context: Context, private val http: Http) {
     private suspend fun browser(url: String): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
             val web = WebView(context)
+            // JS 只为 Cloudflare 验证脚本开（审计 57）：文件/content 访问关死，
+            // 主框架导航只许本站与 Cloudflare 验证域名
             web.settings.javaScriptEnabled = true
+            web.settings.allowFileAccess = false
+            web.settings.allowContentAccess = false
             web.settings.userAgentString = userAgent()
             var notFound = false
             web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    request.isForMainFrame &&
+                        !com.nlhaiuy.asplayer.core.HttpIdentity.webViewHostAllowed(request.url.host)
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                     if (request.isForMainFrame && response.statusCode == 404) notFound = true
                 }

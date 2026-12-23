@@ -298,10 +298,12 @@ internal object TabTokens {
     val rowHeight = 52.dp
     val shape = CircleShape
 
+    // 选中底色全应用统一 primaryContainer（审计 49，与菜单/字幕选中一致）；
+    // 胶囊形态与按压缩放是选定规格，只换颜色 token
     val selectedContainer: Color
-        @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+        @Composable get() = MaterialTheme.colorScheme.primaryContainer
     val selectedContent: Color
-        @Composable get() = MaterialTheme.colorScheme.onSecondaryContainer
+        @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
     val unselectedContainer: Color get() = Color.Transparent
     val unselectedContent: Color
         @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant

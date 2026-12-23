@@ -272,15 +272,15 @@ class LibraryRepository(
     // ---- 目录合成与联网资料 ----
 
     /** 把本地文件、手动设置和联网资料合成界面目录；须在后台线程调用。 */
-    fun buildCatalog(source: Snapshot, locale: (String) -> String, onlineInfo: Boolean): LibraryCatalog {
+    fun buildCatalog(source: Snapshot, locale: (String) -> String): LibraryCatalog {
         val built = LibraryBuilder.works(source.tracks, source.extras)
         // 手动绑定/封面一次读出（审计 19）：逐作品查 prefs 是 O(作品×键数) 线性扫描
         val boundCodes = store.boundCodes()
         val customCovers = store.customCovers()
         val codes = built.associate { it.key to (boundCodes[it.key] ?: it.code) }
         val known = codes.values.filterNotNull().distinct()
-        val infos = if (onlineInfo) workInfo.cachedAll(context, known, locale) else emptyMap()
-        val onlineCovers = if (onlineInfo) workInfo.covers(context, known) else emptyMap()
+        val infos = workInfo.cachedAll(context, known, locale)
+        val onlineCovers = workInfo.covers(context, known)
         val images = source.extras.filter { it.kind == ExtraKind.IMAGE }.groupBy { it.folderPath }
         val byTrack = HashMap<String, WorkItem>()
         val covers = HashMap<String, String>()

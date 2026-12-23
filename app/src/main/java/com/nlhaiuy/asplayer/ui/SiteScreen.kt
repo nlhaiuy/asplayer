@@ -347,7 +347,7 @@ private fun SiteList(
                 })
             } else if (browse.shelf == "history") {
                 ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
+                    item(key = "clear-history", contentType = "tab") { SonaTab(UiStrings.CLEAR_HISTORY, false) { browse.clearHistory() } }
                 }
             } else if (browse.shelf == "favorites" && !searching) {
                 ScrollTopArrowStrip(collapse, scrollTop)
@@ -579,12 +579,12 @@ private fun SiteGrid(
             }
             post.code?.let { code ->
                 AppMenuItem(
-                    "全站搜索",
+                    UiStrings.ALL_SITES_SEARCH,
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
                     icon = R.drawable.ic_search_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 DLsite 打开",
+                    UiStrings.OPEN_DLSITE,
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
@@ -621,8 +621,16 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
                 WebView(context).apply {
                     @Suppress("SetJavaScriptEnabled")
                     settings.javaScriptEnabled = true
+                    // 同后台 WebView（审计 57）：关文件/content 访问，主框架导航白名单
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
                     settings.userAgentString = userAgent
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: android.webkit.WebResourceRequest,
+                        ): Boolean = request.isForMainFrame &&
+                            !com.nlhaiuy.asplayer.core.HttpIdentity.webViewHostAllowed(request.url.host)
                         override fun onPageFinished(view: WebView, finished: String) {
                             val title = view.title.orEmpty()
                             if (!done && title.isNotEmpty() && !title.contains("Just a moment")) {
@@ -776,12 +784,12 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                     AppMenuItem("在 ${PartitionNames.label(browse.site.key)} 打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill0)
                     code?.let { c ->
                         AppMenuItem(
-                            "在 DLsite 打开",
+                            UiStrings.OPEN_DLSITE,
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            "全站搜索",
+                            UiStrings.ALL_SITES_SEARCH,
                             { menu = false; navigator.pushAllSitesSearch(c) },
                             icon = R.drawable.ic_search_rounded_fill0,
                         )
@@ -978,7 +986,7 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { fullName = false }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { fullName = false }, shapes = ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) } },
         )
     }
 }

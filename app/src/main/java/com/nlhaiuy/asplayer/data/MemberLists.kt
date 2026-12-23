@@ -98,13 +98,26 @@ internal fun memberCountDelta(existingOp: MemberOp?, newOp: MemberOp?): Int =
     (newOp?.netDelta ?: 0) - (existingOp?.netDelta ?: 0)
 
 /**
- * 重启恢复判定（纯逻辑，审计 9）：只有进程启动前创建的未确认操作
- * 才是上个进程残留，启动时按启动时刻确认，之后刷新与站内对账；
- * 启动后创建（或本进程触碰刷新过 createdAt）的操作云端结果未定，
- * 返回 null 保持未确认，等 confirm/rollback。
+ * 回滚计划（纯逻辑，审计 13）：云端失败时按操作方向撤销本地行。
+ * 加入操作 → 删关系行；移除操作 → 按原 pos 放回（无 pos 排最前）；
+ * 关系已在（并发刷新放回）不重复放。计数按 op.netDelta 反向退回。
  */
-internal fun recoveredConfirmedAt(op: MemberOp, processStartedAt: Long): Long? =
-    op.confirmedAt ?: processStartedAt.takeIf { op.createdAt < processStartedAt }
+internal data class RollbackPlan(
+    val deleteRelation: Boolean,
+    val restorePos: Double?,
+    val totalDelta: Int,
+)
+
+internal fun rollbackPlan(op: MemberOp, relationExists: Boolean, minPos: Double?): RollbackPlan =
+    if (op.member) {
+        RollbackPlan(deleteRelation = true, restorePos = null, totalDelta = -op.netDelta)
+    } else {
+        RollbackPlan(
+            deleteRelation = false,
+            restorePos = if (relationExists) null else op.pos ?: ((minPos ?: 0.0) - 1.0),
+            totalDelta = -op.netDelta,
+        )
+    }
 
 /** 一页站内成员合并进本地后的结果（纯逻辑）。 */
 internal data class MemberMergeResult(
@@ -211,10 +224,6 @@ class MemberListRepository(
 
     suspend fun state(scope: String, listKey: String): MemberStateRow? = dao.state(scope, listKey)
 
-    /** 这个列表还没同步过站内成员（只有本地行或计数）时需要先刷新同步。 */
-    suspend fun needsSync(scope: String, listKey: String): Boolean =
-        dao.state(scope, listKey)?.synced != true
-
     /**
      * 启动对账：上个进程留下的未确认操作按进程启动时刻确认。本地成员
      * 原样保留，之后第一次取数开始晚于确认时刻，合并时以站内为准，
@@ -230,6 +239,8 @@ class MemberListRepository(
     suspend fun reconcilePendingOnStart() {
         mutex.withLock {
             dao.reconcilePending(at = processStartedAt, createdBefore = processStartedAt)
+            // 顺带回收无关系/无操作引用的作品行（审计 39），防多账号长期累积
+            dao.pruneOrphanWorks()
         }
     }
 
@@ -321,20 +332,21 @@ class MemberListRepository(
                 if (work != null) dao.putWork(MemberWorkRow(scope, workId, encode(work)))
                 changes.forEach { change ->
                     val op = dao.op(scope, change.listKey, workId)?.toOp() ?: return@forEach
-                    if (op.member) {
-                        dao.deleteRelation(scope, change.listKey, workId)
-                    } else {
-                        val relations = dao.relations(scope, change.listKey)
-                        if (relations.none { it.workId == workId }) {
-                            val pos = op.pos ?: ((relations.minOfOrNull { it.pos } ?: 0.0) - 1.0)
-                            dao.putRelation(MemberRelationRow(scope, change.listKey, workId, pos))
-                        }
+                    val relations = dao.relations(scope, change.listKey)
+                    val plan = rollbackPlan(
+                        op,
+                        relationExists = relations.any { it.workId == workId },
+                        minPos = relations.minOfOrNull { it.pos },
+                    )
+                    if (plan.deleteRelation) dao.deleteRelation(scope, change.listKey, workId)
+                    plan.restorePos?.let { pos ->
+                        dao.putRelation(MemberRelationRow(scope, change.listKey, workId, pos))
                     }
                     dao.deleteOp(scope, change.listKey, workId)
                     val state = dao.state(scope, change.listKey)
                     if (state != null) {
                         dao.putState(state.copy(
-                            total = state.total?.minus(op.netDelta)?.coerceAtLeast(0),
+                            total = state.total?.plus(plan.totalDelta)?.coerceAtLeast(0),
                             updatedAt = now,
                         ))
                     }

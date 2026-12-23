@@ -15,77 +15,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
-import java.util.Locale
-import kotlin.math.abs
-
-/**
- * 预测返回进度诊断（测试版排查用）：把 NavigationEvent 手势的
- * progress/touchX/touchY/swipeEdge 采样写进调试日志，完成/取消时汇总
- * 事件数与最大进度。页面级返回（AppRoot）与模态底部表单（Sheet）各一份，
- * 对照两条路径系统给的进度。只记录、不改行为；调试日志关闭时零开销
- * （[DebugLog.log] 先判开关）。采样：首个事件必记，其后 progress 变化
- * ≥0.02 或 touchX 变化 ≥24px 才记，避免逐帧刷屏；进度恒 0 时只记首个
- * 事件与汇总，汇总里 maxProgress=0 即系统未给进度。
- */
-internal class PredictiveBackLogger {
-    private var active = false
-    private var events = 0
-    private var maxProgress = 0f
-    private var lastLoggedProgress = -1f
-    private var lastLoggedTouchX = Float.NaN
-
-    /** 收到一个手势进度事件；返回是否实际采样记录（供单测）。 */
-    fun onProgress(label: String, progress: Float, touchX: Float, touchY: Float, swipeEdge: Int): Boolean {
-        if (!active) {
-            active = true
-            events = 0
-            maxProgress = 0f
-            lastLoggedProgress = -1f
-            lastLoggedTouchX = Float.NaN
-        }
-        events++
-        if (progress > maxProgress) maxProgress = progress
-        val sampled = lastLoggedProgress < 0f ||
-            abs(progress - lastLoggedProgress) >= 0.02f ||
-            lastLoggedTouchX.isNaN() || abs(touchX - lastLoggedTouchX) >= 24f
-        if (sampled) {
-            lastLoggedProgress = progress
-            lastLoggedTouchX = touchX
-            DebugLog.log("back") {
-                String.format(
-                    Locale.US,
-                    "%s 手势 progress=%.3f touchX=%.0f touchY=%.0f edge=%d",
-                    label, progress, touchX, touchY, swipeEdge,
-                )
-            }
-        }
-        return sampled
-    }
-
-    /** 手势完成/取消（或按钮返回）汇总；无手势事件时也记一行区分。 */
-    fun onFinished(label: String, completed: Boolean) {
-        val result = if (completed) "完成" else "取消"
-        if (active) {
-            DebugLog.log("back") {
-                String.format(
-                    Locale.US,
-                    "%s %s events=%d maxProgress=%.3f",
-                    label, result, events, maxProgress,
-                )
-            }
-        } else {
-            DebugLog.log("back") { "$label $result（无手势进度事件）" }
-        }
-        active = false
-        events = 0
-        maxProgress = 0f
-    }
-}
 
 /**
  * 页内回退（目录上级/歌词关闭等真覆盖层）用的返回拦截，仅确需拦截时才注册，
  * enabled=false 时不组合、不注册。页面级返回在 AppRoot 统一弹栈。
- * 四分区根部与小分区不拦截：系统返回直接退出。
+ * 六分区根部与小分区不拦截：系统返回直接退出。
  */
 @Composable
 internal fun Nav3Back(
@@ -103,10 +37,10 @@ internal fun Nav3Back(
 }
 
 /**
- * 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 是同级四分区，
+ * 六分区模型：本地音声库、ASMRONE、JPASMR、ASMR18、JASMR、EMOE 是同级六分区，
  * 各自独立返回栈。分区内快捷小分区是页内状态，不进导航栈；
  * 搜索、详情、播放列表是分区内下钻目的地，压栈、逐层返回所属分区。
- * 四分区根部和小分区返回直接退出，不拦截、不回本地、不回默认小分区。
+ * 六分区根部和小分区返回直接退出，不拦截、不回本地、不回默认小分区。
  */
 
 /** 本地音声库分区根。 */
@@ -191,7 +125,7 @@ data object NowPlayingKey : NavKey
  * 顶层导航的唯一入口（Navigation 3 教科书做法）：返回栈由界面层持有，
  * 各页面拿到 [Navigator] 后在导航事件发生处直接操作它；
  * ViewModel 只准备/加载数据，不持有导航状态或回调。
- * 四分区各自独立底栈（多返回栈），同级切换只换显示的栈、无转场，
+ * 六分区各自独立底栈（多返回栈），同级切换只换显示的栈、无转场，
  * 各栈与页面保存状态保留，切回不重载。
  */
 class Navigator(
@@ -203,7 +137,7 @@ class Navigator(
         private set
 
     /**
-     * 下一次场景切换无转场：同级四分区切换、从下钻页点快捷卡片回分区根时置位，
+     * 下一次场景切换无转场：同级六分区切换、从下钻页点快捷卡片回分区根时置位，
      * AppRoot 的 transitionSpec 据此返回无动画，切换完成后清除。
      * 详情/搜索等下钻进出不置位，保留缩放转场。
      */
@@ -270,7 +204,7 @@ class Navigator(
     }
 
     /**
-     * 同级切换四分区：只换显示的底栈，其他栈原样保留，无转场，不产生返回历史。
+     * 同级切换六分区：只换显示的底栈，其他栈原样保留，无转场，不产生返回历史。
      * 跨分区下钻（系列跳转等）不走这里：目的地压入当前历史栈，返回逐层弹回原详情。
      */
     fun showTop(top: String, instant: Boolean = true) {
@@ -390,17 +324,6 @@ class Navigator(
         backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
         backStack.pushUnique(SiteWorkKey(site, postKey))
         logNav("openSiteWork $site")
-    }
-
-    /** 把本地作品栈设为 [keys]（只动本地栈）。 */
-    fun setWorks(keys: List<String>) {
-        val local = stackOf("local")
-        val current = local.filterIsInstance<WorkKey>().map { it.key }
-        if (current != keys) {
-            local.removeAll { it is WorkKey || it == SettingsKey || it is SettingsSectionKey || it == PickerKey }
-            local.addAll(keys.map(::WorkKey))
-        }
-        showTop("local", instant = false)
     }
 
     /** 打开设置一级页；[section] 非空时直达对应二级页（如崩溃日志提示深链诊断页）。 */

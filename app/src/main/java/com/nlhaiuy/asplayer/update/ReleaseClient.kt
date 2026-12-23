@@ -113,7 +113,7 @@ class ReleaseClient(private val http: Http) {
     private val RELEASES = "https://api.github.com/repos/nlhaiuy/asplayer/releases?per_page=30"
 
     private fun open(url: String, followRedirects: Boolean = true, configure: Request.Builder.() -> Unit = {}): Response {
-        val request = Request.Builder().url(url).header("User-Agent", "ASPlayer").apply(configure).build()
+        val request = Request.Builder().url(url).header("User-Agent", com.nlhaiuy.asplayer.core.HttpIdentity.RELEASE_UA).apply(configure).build()
         val client = http.client(15, 30).newBuilder().followRedirects(followRedirects).build()
         return client.newCall(request).execute()
     }
@@ -203,7 +203,7 @@ class ReleaseClient(private val http: Http) {
                 apk.delete()
                 continue
             }
-            val info = context.packageManager.getPackageArchiveInfo(apk.path, 0)
+            val info = archiveInfo(context.packageManager, apk.path, 0)
             if (info != null && isValid(context, apk, Release(code, "", ""))) {
                 return "v${info.versionName}" to apk
             }
@@ -295,13 +295,25 @@ class ReleaseClient(private val http: Http) {
     }
 
     /**
+     * 读安装包信息（审计 63）：API 33+ 用 PackageInfoFlags 重载，
+     * 旧重载已 deprecated；低版本无新 API，走旧重载。
+     */
+    @Suppress("DEPRECATION")
+    private fun archiveInfo(pm: PackageManager, path: String, flags: Int) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            pm.getPackageArchiveInfo(path, flags)
+        }
+
+    /**
      * 安装包校验（审计 54）：包名、版本、签名指纹、asset digest 全过才算有效，
      * 任一不过不安装。系统同签名强制是底线，这里提前拦下并给出明确失败，
      * 静默安装（Shizuku）路径也不例外。
      */
     @Suppress("DEPRECATION")
     private fun isValid(context: Context, apk: File, release: Release): Boolean {
-        val info = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: return false
+        val info = archiveInfo(context.packageManager, apk.path, 0) ?: return false
         if (info.packageName != context.packageName) return false
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             info.longVersionCode.toInt()
@@ -321,11 +333,11 @@ class ReleaseClient(private val http: Http) {
         return isValid(context, apk, Release(code, "", ""))
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION") // GET_SIGNATURES 只在 API < 28 分支用
     private fun signerSha256(context: Context, apk: File): List<String> {
         val pm = context.packageManager
         val certs: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            val info = archiveInfo(pm, apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
                 ?: return emptyList()
             val signing = info.signingInfo ?: return emptyList()
             val signers = if (signing.hasMultipleSigners()) {
@@ -335,7 +347,7 @@ class ReleaseClient(private val http: Http) {
             }
             signers?.map { it.toByteArray() }.orEmpty()
         } else {
-            val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES)
+            val info = archiveInfo(pm, apk.path, PackageManager.GET_SIGNATURES)
                 ?: return emptyList()
             info.signatures?.map { it.toByteArray() }.orEmpty()
         }

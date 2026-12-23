@@ -60,7 +60,7 @@ class OnlineClient(private val http: Http) {
         for (base in bases()) {
             try {
                 val request = Request.Builder().url(base + path)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+                    .header("User-Agent", com.nlhaiuy.asplayer.core.HttpIdentity.APP_UA)
                     .header("Accept", "application/json")
                     .apply { token?.let { header("Authorization", "Bearer $it") } }
                     .method(method, body?.toRequestBody("application/json".toMediaType()))

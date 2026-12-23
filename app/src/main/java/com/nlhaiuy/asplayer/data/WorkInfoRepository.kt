@@ -279,7 +279,7 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         repeat(2) { attempt ->
             try {
                 val request = Request.Builder().url(url)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android) ASPlayer")
+                    .header("User-Agent", com.nlhaiuy.asplayer.core.HttpIdentity.APP_UA)
                     .header("Cookie", "adultchecked=1")
                     .build()
                 return http.client(10, 15).newCall(request).execute().use { response ->
