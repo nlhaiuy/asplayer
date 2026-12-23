@@ -158,7 +158,7 @@ jobs:
           nm="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           for apk in dist/*.apk; do
             unzip -p "$apk" lib/arm64-v8a/libasarchive.so > /tmp/libasarchive.so
-            for sym in lzma_raw_decoder lzma_auto_decoder BZ2_bzDecompress; do
+            for sym in lzma_raw_decoder lzma_code BZ2_bzDecompress; do
               if ! "$nm" -D /tmp/libasarchive.so | grep -q " T $sym\$"; then
                 echo "::error::$apk 的 libasarchive.so 缺少符号 $sym，解压能力不完整"
                 exit 1
