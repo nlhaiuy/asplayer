@@ -3,6 +3,9 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.core.Favorite
 import com.nlhaiuy.asplayer.core.FavoriteCodec
 import com.nlhaiuy.asplayer.core.HybridClock
+import com.nlhaiuy.asplayer.core.CatalogItem
+import com.nlhaiuy.asplayer.core.RuleTerm
+import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.core.Rules
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.SyncEntry
@@ -74,6 +77,70 @@ class RulesTest {
         assertEquals("\$-va:某 人\$ 关键  词 ", SearchSyntax.remove(q, "\$tag:百合\$"))
         assertEquals("abc", SearchSyntax.compose(emptyList(), "abc"))
         assertEquals("\$tag:甲\$", SearchSyntax.compose(listOf("\$tag:甲\$"), ""))
+    }
+
+    @Test
+    fun ruleTermsParseStoredKeepsOnlyIdTermsAndDedupes() {
+        val text = "\$tag:甲\u001F42\$ 关键词 \$kw:乙\u001F9\$ \$va:丙\$ \$tag:甲改名\u001F42\$ \$circle:丁\u001F71522\$"
+        assertEquals(
+            listOf(RuleTerm("tag", "甲", "42"), RuleTerm("circle", "丁", "71522")),
+            RuleTerms.parseStored(text),
+        )
+        assertEquals(
+            "\$tag:甲\u001F42\$ \$circle:丁\u001F71522\$",
+            RuleTerms.encode(RuleTerms.parseStored(text)),
+        )
+    }
+
+    @Test
+    fun ruleTermsAddDedupesByIdentityAndRemove() {
+        val a = RuleTerm("tag", "甲", "42")
+        val sameIdRenamed = RuleTerm("tag", "甲改名", "42")
+        val b = RuleTerm("va", "乙", vaUuid)
+        var terms = RuleTerms.add(emptyList(), a)
+        terms = RuleTerms.add(terms, sameIdRenamed)
+        assertEquals(listOf(a), terms)
+        terms = RuleTerms.add(terms, b)
+        assertEquals(listOf(a, b), terms)
+        assertEquals(listOf(b), RuleTerms.remove(terms, sameIdRenamed))
+    }
+
+    @Test
+    fun ruleTermsMergeAppliesDraftDeltaToCloudChange() {
+        val a = RuleTerm("tag", "甲", "1")
+        val b = RuleTerm("tag", "乙", "2")
+        val c = RuleTerm("tag", "丙", "3")
+        val d = RuleTerm("tag", "丁", "4")
+        // 打开时 [甲,乙]，草稿删甲加丁；期间云端删乙加丙 -> [丙,丁]
+        assertEquals(
+            listOf(c, d),
+            RuleTerms.merge(base = listOf(a, b), draft = listOf(b, d), current = listOf(a, c)),
+        )
+        // 草稿没动时云端改动原样保留
+        assertEquals(
+            listOf(a, c),
+            RuleTerms.merge(base = listOf(a, b), draft = listOf(a, b), current = listOf(a, c)),
+        )
+    }
+
+    @Test
+    fun ruleTermsResolveTypedExactName() {
+        val catalog = listOf(
+            CatalogItem("tag", "姐妹", 91, "42"),
+            CatalogItem("circle", "姐妹", 3, "71522"),
+            CatalogItem("va", "某声优", 10, vaUuid),
+            CatalogItem("tag", "无编号", 1, ""),
+        )
+        assertEquals(listOf(RuleTerm("va", "某声优", vaUuid)), RuleTerms.resolveTyped(catalog, "某声优"))
+        // 跨类型同名全部返回，界面提示点联想选
+        assertEquals(2, RuleTerms.resolveTyped(catalog, "姐妹").size)
+        // 旧写法限定类型
+        assertEquals(listOf(RuleTerm("tag", "姐妹", "42")), RuleTerms.resolveTyped(catalog, "\$tag:姐妹\$"))
+        // 部分名称、未找到、无编号都不加入
+        assertTrue(RuleTerms.resolveTyped(catalog, "姐").isEmpty())
+        assertTrue(RuleTerms.resolveTyped(catalog, "不存在").isEmpty())
+        assertTrue(RuleTerms.resolveTyped(catalog, "无编号").isEmpty())
+        assertTrue(RuleTerms.resolveTyped(catalog, "  ").isEmpty())
     }
 
     @Test

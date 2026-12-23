@@ -265,7 +265,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     }
 
     // 上次崩溃留了没看过的日志，启动时提示一次
-    CrashLogPrompt(onView = { navigator.openSettings() })
+    CrashLogPrompt(onView = { navigator.openSettings(SettingsSection.Diagnostics.id) })
 
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) {
@@ -436,7 +436,29 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 }
                             }
                             entry<SettingsKey> { key ->
-                                Page(key) { SettingsScreen(library, online, playback, { navigator.closeSettings() }) { navigator.openPicker() } }
+                                Page(key) {
+                                    SettingsScreen(
+                                        library, online, playback,
+                                        onBack = { navigator.closeSettings() },
+                                        onOpenSection = { navigator.openSettingsSection(it.id) },
+                                        onAddFolder = { navigator.openPicker() },
+                                    )
+                                }
+                            }
+                            entry<SettingsSectionKey> { key ->
+                                Page(key) {
+                                    val section = SettingsSection.fromId(key.section)
+                                    if (section == null) {
+                                        // 未知二级页（旧保存状态）：回设置一级页，不停在空白页
+                                        LaunchedEffect(key) { navigator.popTop() }
+                                    } else {
+                                        SettingsSectionScreen(
+                                            section, library, playback,
+                                            onBack = { navigator.popTop() },
+                                            onAddFolder = { navigator.openPicker() },
+                                        )
+                                    }
+                                }
                             }
                             entry<PickerKey> { key ->
                                 Page(key) { FolderPicker(library, playback, { navigator.closePicker() }) { systemPicker.launch(null) } }

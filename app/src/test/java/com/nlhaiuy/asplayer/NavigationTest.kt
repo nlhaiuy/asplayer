@@ -9,6 +9,9 @@ import com.nlhaiuy.asplayer.ui.OnlinePlaylistKey
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
 import com.nlhaiuy.asplayer.ui.OnlineSearchKey
 import com.nlhaiuy.asplayer.ui.OnlineWorkKey
+import com.nlhaiuy.asplayer.ui.SettingsKey
+import com.nlhaiuy.asplayer.ui.SettingsSection
+import com.nlhaiuy.asplayer.ui.SettingsSectionKey
 import com.nlhaiuy.asplayer.ui.SiteKey
 import com.nlhaiuy.asplayer.ui.SiteSearchKey
 import com.nlhaiuy.asplayer.ui.SiteWorkKey
@@ -221,5 +224,54 @@ class NavigationTest {
         assertEquals(OnlineWorkKey(42), nav.popTop())
         assertEquals(WorkKey("localA"), nav.top)
         assertEquals("local", nav.topLevel)
+    }
+
+    @Test
+    fun settingsSectionPushesAndPopsBackToSettingsRoot() {
+        val nav = navigator()
+        nav.openSettings()
+        nav.openSettingsSection(SettingsSection.Lyrics.id)
+        assertEquals(SettingsSectionKey("lyrics"), nav.top)
+        // 二级页返回弹回设置一级页，不是退出设置
+        assertEquals(SettingsSectionKey("lyrics"), nav.popTop())
+        assertEquals(SettingsKey, nav.top)
+        // 再返回才离开设置
+        assertEquals(SettingsKey, nav.popTop())
+        assertEquals(LibraryKey, nav.top)
+    }
+
+    @Test
+    fun crashPromptDeepLinksToDiagnosticsSection() {
+        val nav = navigator()
+        nav.openSettings(SettingsSection.Diagnostics.id)
+        // 深链栈形：一级页在下、诊断二级页在上，返回先回一级页
+        assertEquals(
+            listOf(LibraryKey, SettingsKey, SettingsSectionKey("diagnostics")),
+            nav.stack,
+        )
+        assertEquals(SettingsSectionKey("diagnostics"), nav.popTop())
+        assertEquals(SettingsKey, nav.top)
+    }
+
+    @Test
+    fun leavingSettingsPopsSectionTogether() {
+        val nav = navigator()
+        nav.openSettings(SettingsSection.Library.id)
+        // 从设置二级页打开作品：设置两层一并弹掉，不留孤层
+        nav.openWork("work1")
+        assertEquals(listOf(LibraryKey, WorkKey("work1")), nav.stack)
+
+        val closed = navigator()
+        closed.openSettings(SettingsSection.Diagnostics.id)
+        closed.closeSettings()
+        assertEquals(listOf(LibraryKey), closed.stack)
+    }
+
+    @Test
+    fun settingsSectionFromIdRejectsUnknown() {
+        assertEquals(SettingsSection.Lyrics, SettingsSection.fromId("lyrics"))
+        assertEquals(SettingsSection.Library, SettingsSection.fromId("library"))
+        assertEquals(SettingsSection.Diagnostics, SettingsSection.fromId("diagnostics"))
+        assertNull(SettingsSection.fromId("unknown"))
     }
 }

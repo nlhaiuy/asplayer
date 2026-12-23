@@ -30,7 +30,7 @@ import com.nlhaiuy.asplayer.diagnostics.CrashLog
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.io.File
 
-/** 设置页「诊断」一节：崩溃日志列表/详情、复制、分享、清空。 */
+/** 设置诊断二级页的行：崩溃日志列表/详情、复制、分享、清空。 */
 @Composable
 internal fun CrashLogSection(
     debugEnabled: Boolean,
@@ -44,19 +44,17 @@ internal fun CrashLogSection(
     var showList by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<File?>(null) }
 
-    Section("诊断") {
-        SettingRow(
-            "崩溃日志",
-            detail = if (logs.isEmpty()) "暂无" else "最近 ${logs.size} 次",
-            onClick = { showList = true },
-        )
-        DebugLogRows(debugEnabled, onDebugEnabledChange)
-        SwitchRow(
-            "上滑测试工具",
-            hudEnabled,
-            detail = "显示滑动位移读数",
-        ) { v -> onHudEnabledChange(v) }
-    }
+    SettingRow(
+        "崩溃日志",
+        detail = if (logs.isEmpty()) "暂无" else "${logs.size} 次",
+        onClick = { showList = true },
+    )
+    DebugLogRows(debugEnabled, onDebugEnabledChange)
+    SwitchRow(
+        "上滑测试工具",
+        hudEnabled,
+        detail = "显示滑动位移读数",
+    ) { v -> onHudEnabledChange(v) }
 
     if (showList) {
         AlertDialog(
@@ -130,7 +128,7 @@ internal fun CrashLogPrompt(onView: () -> Unit) {
             show = false
         },
         title = { Text("上次崩溃了") },
-        text = { Text("崩溃原因已记录到日志，可以在设置里查看、复制或分享。") },
+        text = { Text("已记录崩溃日志，可查看、复制或分享。") },
         confirmButton = {
             TextButton({
                 CrashLog.markSeen(context)
@@ -168,7 +166,7 @@ private fun shareLog(context: Context, text: String, kind: String) {
 }
 
 /**
- * 设置页「诊断」一节的调试日志部分：开关（默认关，DataStore 持久化）+
+ * 诊断二级页的调试日志行：开关（默认关，DataStore 持久化）+
  * 查看/复制/分享/清空。与崩溃日志分开存，互不混。
  */
 @Composable

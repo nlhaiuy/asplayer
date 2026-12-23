@@ -176,6 +176,10 @@ data class WorkKey(val key: String) : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
+/** 设置二级页目的地（歌词与悬浮歌词 / 资料库 / 诊断），叠在设置一级页上，返回弹回一级页。 */
+@Serializable
+data class SettingsSectionKey(val section: String) : NavKey
+
 @Serializable
 data object PickerKey : NavKey
 
@@ -225,6 +229,11 @@ class Navigator(
         DebugLog.log("nav") { "$action 分区=$topLevel 栈=${backStack.map { describeKey(it) }}" }
 
     private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
+
+    /** 设置一级页与二级页同属设置目的地，离开设置时一并弹掉，不留孤层。 */
+    private fun NavBackStack<NavKey>.popSettings() {
+        removeAll { it == SettingsKey || it is SettingsSectionKey }
+    }
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
 
     /**
@@ -269,7 +278,7 @@ class Navigator(
 
     fun openWork(key: String) {
         // 下钻压入当前历史栈：本地已拥有作品、正在播放页打开作品都回到来处，不切分区。
-        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
         backStack.removeAll { it is WorkKey && it.key == key }
         backStack.add(WorkKey(key))
         logNav("openWork")
@@ -325,7 +334,7 @@ class Navigator(
     fun openOnlineWork(id: Long) {
         // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
         // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 ASMRONE 栈）。
-        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
         backStack.add(OnlineWorkKey(id))
         logNav("openOnlineWork")
     }
@@ -340,7 +349,7 @@ class Navigator(
     }
 
     fun openSiteWork(site: String, postKey: String) {
-        backStack.popKey(SettingsKey); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
+        backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
         backStack.add(SiteWorkKey(site, postKey))
         logNav("openSiteWork $site")
     }
@@ -350,14 +359,26 @@ class Navigator(
         val local = stackOf("local")
         val current = local.filterIsInstance<WorkKey>().map { it.key }
         if (current != keys) {
-            local.removeAll { it is WorkKey || it == SettingsKey || it == PickerKey }
+            local.removeAll { it is WorkKey || it == SettingsKey || it is SettingsSectionKey || it == PickerKey }
             local.addAll(keys.map(::WorkKey))
         }
         showTop("local", instant = false)
     }
 
-    fun openSettings() { backStack.pushKey(SettingsKey); logNav("openSettings") }
-    fun closeSettings() { stacks.values.forEach { it.popKey(SettingsKey) }; logNav("closeSettings") }
+    /** 打开设置一级页；[section] 非空时直达对应二级页（如崩溃日志提示深链诊断页）。 */
+    fun openSettings(section: String? = null) {
+        backStack.pushKey(SettingsKey)
+        if (section != null) backStack.pushKey(SettingsSectionKey(section))
+        logNav("openSettings")
+    }
+
+    /** 设置一级页进二级页：压栈，系统返回弹回一级页。 */
+    fun openSettingsSection(section: String) {
+        backStack.pushKey(SettingsSectionKey(section))
+        logNav("openSettingsSection $section")
+    }
+
+    fun closeSettings() { stacks.values.forEach { it.popSettings() }; logNav("closeSettings") }
     fun openPicker() { backStack.pushKey(PickerKey); logNav("openPicker") }
     fun closePicker() { stacks.values.forEach { it.popKey(PickerKey) }; logNav("closePicker") }
 }
@@ -397,6 +418,7 @@ val NavSavedStateConfiguration = SavedStateConfiguration {
             subclass(AllSitesSearchKey::class, AllSitesSearchKey.serializer())
             subclass(WorkKey::class, WorkKey.serializer())
             subclass(SettingsKey::class, SettingsKey.serializer())
+            subclass(SettingsSectionKey::class, SettingsSectionKey.serializer())
             subclass(PickerKey::class, PickerKey.serializer())
             subclass(NowPlayingKey::class, NowPlayingKey.serializer())
         }

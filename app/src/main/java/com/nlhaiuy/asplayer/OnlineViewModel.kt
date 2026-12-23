@@ -20,6 +20,8 @@ import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.OnlineTracks
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.PROGRESS
+import com.nlhaiuy.asplayer.core.RuleTerm
+import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
@@ -487,41 +489,17 @@ class OnlineViewModel(
     }
 
     /**
-     * 在设置里改了黑白名单：保存、同步到账号，并让列表按新规则刷新。
-     * 解析不到 id 的词条直接剔除并提示，不留本地兜底。
-     * [baseBlock]/[baseAllow] 是编辑弹窗打开时的文本：期间云端改过同一名单时，
-     * 只套草稿的增删，不整段覆盖复活云端已删词条。
+     * 在设置里改了黑/白名单：草稿是条目集合（id 跟条目走，不再按名称解析），
+     * 保存时与打开弹窗时的基线做增删合并，再写回已存词条文本并同步到账号。
+     * 编辑期间云端改过同一名单，只套草稿增删，不整段覆盖复活云端已删条目。
      */
-    fun updateFilterWords(block: String, allow: String, baseBlock: String = block, baseAllow: String = allow) {
-        var dropped = 0
-        // 草稿是显示文本（无 id 后缀）：合并在显示空间做，再按旧文本/已加载目录把 id 补回；
-        // 普通关键词等非标签/声优/社团词条直接剥掉，解析不到 id 的剔除并计数提示。
-        fun enrich(display: String, previous: String): String {
-            val known = SearchSyntax.parse(previous)
-                .filter { !it.id.isNullOrBlank() }
-                .associateBy({ it.kind to it.value.lowercase() }, { it.id!! })
-            val catalog = state.onlineCatalog.orEmpty()
-            return SearchSyntax.parse(SearchSyntax.onlyRuleTerms(display)).mapNotNull { term ->
-                val id = known[term.kind to term.value.lowercase()]
-                    ?: catalog.firstOrNull { it.kind == term.kind && it.name.equals(term.value, true) }?.id
-                if (id.isNullOrBlank()) { dropped++; null }
-                else SearchSyntax.token(term.kind!!, term.value, id)
-            }.joinToString(" ")
-        }
-        settingsRepo.update {
-            it.copy(
-                blockWords = enrich(
-                    SearchSyntax.mergeEdit(baseBlock, block.trim(), SearchSyntax.displayRuleTerms(it.blockWords)),
-                    it.blockWords,
-                ),
-                allowWords = enrich(
-                    SearchSyntax.mergeEdit(baseAllow, allow.trim(), SearchSyntax.displayRuleTerms(it.allowWords)),
-                    it.allowWords,
-                ),
-            )
+    fun saveFilterWords(isBlock: Boolean, draft: List<RuleTerm>, base: List<RuleTerm>) {
+        settingsRepo.update { current ->
+            val stored = if (isBlock) current.blockWords else current.allowWords
+            val merged = RuleTerms.encode(RuleTerms.merge(base, draft, RuleTerms.parseStored(stored)))
+            if (isBlock) current.copy(blockWords = merged) else current.copy(allowWords = merged)
         }
         favoritesRepo.rulesChanged()
-        if (dropped > 0) onlineRepo.toast("已剔除 $dropped 条未找到的标签/声优/社团")
     }
 
     /** 同步状态与设置页手动同步/修复入口。 */
