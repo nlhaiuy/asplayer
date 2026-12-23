@@ -4,10 +4,12 @@ import android.app.Application
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.nlhaiuy.asplayer.core.AppliedSubtitleSource
 import com.nlhaiuy.asplayer.core.Json
 import com.nlhaiuy.asplayer.core.OnlineSubRules
 import com.nlhaiuy.asplayer.core.SubpackChoice
 import com.nlhaiuy.asplayer.core.SubpackRules
+import com.nlhaiuy.asplayer.core.SubtitleSelection
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.core.long
 import com.nlhaiuy.asplayer.core.obj
@@ -342,8 +344,11 @@ class SubpackRepository(
 
     private fun packKind(kind: OnlineSubRules.Kind): String = "online-${kind.key}"
 
-    /** 在已落盘来源里为曲目选字幕：来源内按音轨匹配，来源间最近导入优先。 */
-    private fun lookupIn(track: Track, kinds: Set<String>): Pair<String, String>? {
+    /**
+     * 在已落盘来源里为曲目选字幕：来源内按音轨匹配，来源间最近导入优先。
+     * 返回带来源身份键（包 id）的套用来源，菜单选中态靠它区分共享文件。
+     */
+    private fun lookupIn(track: Track, kinds: Set<String>): AppliedSubtitleSource? {
         val code = OnlineSubRules.normalizeCode(track.code) ?: return null
         val rows = rowsFor(code, kinds)
         if (rows.isEmpty()) return null
@@ -351,24 +356,25 @@ class SubpackRepository(
         val (source, name) = SubpackRules.pickSource(track.fileName, sources) ?: return null
         val row = rows.first { it.first.packId == source.packId && it.second == name }
         if (!File(row.third).isFile) return null
-        return File(row.third).toURI().toString() to row.second
+        val uri = File(row.third).toURI().toString()
+        return AppliedSubtitleSource(uri, row.second, SubtitleSelection.packKey(source.packId, uri))
     }
 
     /**
      * 本地字幕包补缺：多来源默认用最近导入的来源。
      * 只在调用方确认是 ASMRONE 分区时使用，站内字幕优先由调用方保证。
      */
-    fun lookup(track: Track): Pair<String, String>? = lookupIn(track, setOf("local"))
+    fun lookup(track: Track): AppliedSubtitleSource? = lookupIn(track, setOf("local"))
 
     /** 已缓存的在线字幕（某 kind）：没下载/文件不在返回 null。 */
-    fun cachedOnlineLookup(track: Track, kind: OnlineSubRules.Kind): Pair<String, String>? =
+    fun cachedOnlineLookup(track: Track, kind: OnlineSubRules.Kind): AppliedSubtitleSource? =
         if (onlineEnabled) lookupIn(track, setOf(packKind(kind))) else null
 
     /**
      * 已落盘来源的默认选择（不触发下载）：在线人工 > 本地包 > 在线AI。
      * 手动选与站内自带优先级更高，由播放层先判。
      */
-    fun bestCached(track: Track): Pair<String, String>? =
+    fun bestCached(track: Track): AppliedSubtitleSource? =
         cachedOnlineLookup(track, OnlineSubRules.Kind.MANUAL)
             ?: lookup(track)
             ?: cachedOnlineLookup(track, OnlineSubRules.Kind.AI)
@@ -426,7 +432,11 @@ class SubpackRepository(
             val row = rows.firstOrNull { it.first.packId == source.packId && it.second == name }
                 ?: return null
             if (!File(row.third).isFile) return null
-            return SubpackChoice(source.packName, name, File(row.third).toURI().toString(), matched)
+            val uri = File(row.third).toURI().toString()
+            return SubpackChoice(
+                source.packName, name, uri, matched,
+                selectionKey = SubtitleSelection.packKey(source.packId, uri),
+            )
         }
         val matched = sources.mapNotNull { source ->
             SubpackRules.match(track.fileName, source.names)?.let { choice(source, it, true) }
@@ -456,19 +466,23 @@ class SubpackRepository(
                     val matchedName = SubpackRules.match(track.fileName, names)
                     if (matchedName != null) {
                         val row = rows.first { it.second == matchedName }
+                        val uri = File(row.third).toURI().toString()
                         listOf(
                             SubpackChoice(
                                 kind.label, matchedName,
-                                File(row.third).toURI().toString(), matched = true,
+                                uri, matched = true,
                                 onlineKind = kind,
+                                selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
                             ),
                         )
                     } else {
                         rows.map { row ->
+                            val uri = File(row.third).toURI().toString()
                             SubpackChoice(
                                 kind.label, row.second,
-                                File(row.third).toURI().toString(), matched = false,
+                                uri, matched = false,
                                 onlineKind = kind,
+                                selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
                             )
                         }
                     }
@@ -483,6 +497,7 @@ class SubpackRepository(
                         downloaded = false,
                         downloading = downloadKey(code, kind) in _onlineState.value.downloading,
                         error = downloadFailures[downloadKey(code, kind)]?.second,
+                        selectionKey = SubtitleSelection.onlinePlaceholderKey(kind),
                     ),
                 )
                 else -> emptyList()

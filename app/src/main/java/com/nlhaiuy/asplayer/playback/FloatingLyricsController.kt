@@ -90,7 +90,7 @@ class FloatingLyricsController(
 
     private fun load(id: String) {
         val track = library.find(id)
-        val source = store.manualSubtitle(track?.uri ?: id)
+        val source = store.manualSubtitle(track?.uri ?: id)?.let { it.uri to it.name }
             ?: track?.subtitleUri?.let { it to (track.subtitleName ?: "subtitle.vtt") }
         val key = "$id|${source?.first}"
         if (key == loadedKey) return

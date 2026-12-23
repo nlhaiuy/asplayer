@@ -1,7 +1,9 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.core.OnlineSubRules
 import com.nlhaiuy.asplayer.core.SubpackRules
 import com.nlhaiuy.asplayer.core.Subtitles
+import com.nlhaiuy.asplayer.core.SubtitleSelection
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,5 +211,34 @@ assertTrue(SubpackRules.isImportableName("a.zip"))
 assertTrue(SubpackRules.isImportableName("a.zip.001"))
 assertTrue(SubpackRules.isImportableName("a.part2.rar"))
 assertFalse(SubpackRules.isImportableName("a.lrc"))
+}
+
+@Test
+fun subtitleSelectionIdentity() {
+// 本地包与在线AI共享同一落盘文件（地址相同）：靠包 id 标对行
+val sharedUri = "file:///data/subs/abc.lrc"
+val localKey = SubtitleSelection.packKey(7L, sharedUri)
+val onlineKey = SubtitleSelection.packKey(9L, sharedUri)
+val allUris = listOf(sharedUri, sharedUri)
+assertTrue(SubtitleSelection.isSelected(localKey, sharedUri, localKey, sharedUri, allUris))
+assertFalse(SubtitleSelection.isSelected(localKey, sharedUri, onlineKey, sharedUri, allUris))
+assertTrue(SubtitleSelection.isSelected(onlineKey, sharedUri, onlineKey, sharedUri, allUris))
+// 在线未下载占位恒不选中（下载中实际套用的还是别的来源）
+val placeholder = SubtitleSelection.onlinePlaceholderKey(OnlineSubRules.Kind.MANUAL)
+assertFalse(SubtitleSelection.isSelected(localKey, sharedUri, placeholder, "", allUris))
+// 站内字幕按地址身份
+val siteUrl = "https://api.asmr.one/sub/01.vtt"
+assertTrue(
+SubtitleSelection.isSelected(
+SubtitleSelection.siteKey(siteUrl), siteUrl,
+SubtitleSelection.siteKey(siteUrl), siteUrl, listOf(siteUrl),
+),
+)
+// 旧手动记录无身份键：地址在菜单里唯一时标那行，共享地址不乱标
+val legacyKey = SubtitleSelection.manualKey(sharedUri)
+assertTrue(SubtitleSelection.isSelected(legacyKey, sharedUri, localKey, sharedUri, listOf(sharedUri)))
+assertFalse(SubtitleSelection.isSelected(legacyKey, sharedUri, localKey, sharedUri, allUris))
+// 无字幕不标任何行
+assertFalse(SubtitleSelection.isSelected(null, null, localKey, sharedUri, allUris))
 }
 }

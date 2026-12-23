@@ -321,4 +321,56 @@ data class SubpackChoice(
     val downloaded: Boolean = true,
     val downloading: Boolean = false,
     val error: String? = null,
+    /** 来源身份键（见 [SubtitleSelection]）：菜单选中态按它比对，不按文件地址。 */
+    val selectionKey: String = "",
 )
+
+/**
+ * 当前实际套用的字幕来源：地址、文件名（决定解析格式）与来源身份键。
+ * 身份必须随套用一起贯通到界面——只存地址分不清本地包与在线源
+ * 共享同一落盘文件时到底套用的是哪一份，菜单就标不出选中行。
+ */
+data class AppliedSubtitleSource(
+    val uri: String,
+    val fileName: String,
+    val selectionKey: String,
+)
+
+/**
+ * 字幕菜单选中态的身份键规则（纯逻辑，单测覆盖）。
+ * 已落盘来源（本地包/在线缓存）以包 id 区分：同一内容文件被本地包与
+ * 在线源共享时地址相同，靠包 id 才能标对行。手动文件/站内字幕以地址区分。
+ */
+object SubtitleSelection {
+    /** 本机手动文件行。 */
+    fun manualKey(uri: String): String = "manual:$uri"
+
+    /** 站内字幕文件行。 */
+    fun siteKey(url: String): String = "site:$url"
+
+    /** 已落盘来源（本地包/在线人工/在线AI 的缓存包）的一份文件。 */
+    fun packKey(packId: Long, uri: String): String = "pack:$packId:$uri"
+
+    /** 在线未下载占位行：下载完成前不是实际套用来源，恒不选中。 */
+    fun onlinePlaceholderKey(kind: OnlineSubRules.Kind): String = "online-pending:${kind.key}"
+
+    /**
+     * 一行是否当前套用：身份键相等即选中。旧版手动记录没有身份键
+     * （[appliedKey] 为 manual: 前缀的兜底键）时，若该地址在菜单里
+     * 只出现一次则标那行；出现多次（共享文件）无法分辨，不乱标，
+     * 用户重新点选一次后身份键落盘即准确。
+     */
+    fun isSelected(
+        appliedKey: String?,
+        appliedUri: String?,
+        rowKey: String,
+        rowUri: String,
+        allRowUris: List<String>,
+    ): Boolean {
+        if (appliedKey == null) return false
+        if (rowKey.isNotEmpty() && rowKey == appliedKey) return true
+        if (appliedUri.isNullOrEmpty() || rowUri != appliedUri) return false
+        if (!appliedKey.startsWith("manual:")) return false
+        return allRowUris.count { it == appliedUri } == 1
+    }
+}

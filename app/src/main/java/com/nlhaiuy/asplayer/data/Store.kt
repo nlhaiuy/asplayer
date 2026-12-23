@@ -323,14 +323,28 @@ class Store(context: Context) {
     fun lyricOffset(uri: String): Long = prefs.getLong("offset:$uri", 0L)
     fun saveLyricOffset(uri: String, ms: Long) = edit { it[longPreferencesKey("offset:$uri")] = ms; }
 
-    /** 手动选择的字幕：地址与文件名（文件名决定解析格式）。 */
-    fun manualSubtitle(uri: String): Pair<String, String>? {
+    /**
+     * 手动选择的字幕：地址、文件名（决定解析格式）与来源身份键
+     * （字幕菜单选中态用，见 core.SubtitleSelection；旧记录无此键为 null）。
+     */
+    data class ManualSubtitle(val uri: String, val name: String, val sourceKey: String?)
+
+    fun manualSubtitle(uri: String): ManualSubtitle? {
         val subtitle = prefs.getString("sub:$uri", null) ?: return null
-        return subtitle to (prefs.getString("subName:$uri", null) ?: "subtitle.vtt")
+        return ManualSubtitle(
+            subtitle,
+            prefs.getString("subName:$uri", null) ?: "subtitle.vtt",
+            prefs.getString("subSrc:$uri", null),
+        )
     }
 
-    fun saveManualSubtitle(uri: String, subtitle: String, name: String) =
-        edit { it[stringPreferencesKey("sub:$uri")] = subtitle; it[stringPreferencesKey("subName:$uri")] = name; }
+    fun saveManualSubtitle(uri: String, subtitle: String, name: String, sourceKey: String? = null) =
+        edit {
+            it[stringPreferencesKey("sub:$uri")] = subtitle
+            it[stringPreferencesKey("subName:$uri")] = name
+            if (sourceKey == null) it.remove(stringPreferencesKey("subSrc:$uri"))
+            else it[stringPreferencesKey("subSrc:$uri")] = sourceKey
+        }
 
     /** 同一批文件换了地址时，把进度、已听、字幕设置和队列带过去。 */
     fun migrate(moved: Map<String, String>) {
@@ -339,7 +353,7 @@ class Store(context: Context) {
             position(old).takeIf { it > 0 }?.let { savePosition(new, it) }
             if (isFinished(old)) markFinished(new)
             lyricOffset(old).takeIf { it != 0L }?.let { saveLyricOffset(new, it) }
-            manualSubtitle(old)?.let { saveManualSubtitle(new, it.first, it.second) }
+            manualSubtitle(old)?.let { saveManualSubtitle(new, it.uri, it.name, it.sourceKey) }
         }
         queue = queue.map { moved[it] ?: it }
         lastTrack = lastTrack?.let { moved[it] ?: it }
