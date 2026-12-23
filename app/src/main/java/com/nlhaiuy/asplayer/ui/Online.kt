@@ -105,8 +105,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import com.nlhaiuy.asplayer.OnlineSearchState
-import com.nlhaiuy.asplayer.anchorIndexOf
-import com.nlhaiuy.asplayer.applyOverlay
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -312,17 +310,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     var filterSheet by remember { mutableStateOf(false) }
     var createListSheet by remember { mutableStateOf(false) }
     var favSheet by remember { mutableStateOf(false) }
-    // 列表内容走 Paging：Room 里的缓存是数据源，缓存没有或过期才向站内请求；历史是本地数据，不分页
+    // 成员列表（收藏/播放列表）的本地键；发现走分页、进度每档一份、历史是本地数据
     val listKey = when (source) {
-        "history", "lists", "discover", "marks" -> null
         "favorites" -> "fav"
         "playlist" -> "pl|${mode.playlistId ?: openPlaylistId}"
         else -> null
     }
-    // 发现页每种排序的 pager 已在 HorizontalPager 里收集，这里不再重复收集同一份：
-    // 两处收集会各触发一份追加/刷新请求，并发写缓存正是滑着滑着作品消失的来源之一。
-    val paging = listKey?.let { k -> remember(k, state.pagerEpoch) { online.onlinePager(k, source, mode.playlistId ?: openPlaylistId) }.collectAsLazyPagingItems() }
-    val count = paging?.itemCount ?: state.onlineWorks.size
 
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
@@ -475,25 +468,24 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 }
                     .collectAsLazyPagingItems()
-                WorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
+                PagingWorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
             }
         } else if (source == "marks") {
             TabPager(marksPagerState) { page ->
                 val progress = PROGRESS[page].first
-                val pageKey = "marks|$progress"
-                val pagePaging = remember(pageKey, state.pagerEpoch) { online.onlinePagerForProgress(progress) }
-                    .collectAsLazyPagingItems()
-                WorkGrid(online, navigator, pageKey, pagePaging, collapse, "这个状态下还没有作品", active = page == marksPagerState.currentPage) { listRef = it }
+                MemberWorkGrid(
+                    online, navigator, "marks|$progress", "marks", null, collapse,
+                    "这个状态下还没有作品", active = page == marksPagerState.currentPage,
+                ) { listRef = it }
             }
         } else when {
             source == "lists" -> PlaylistList(online, navigator, collapse, onOpen = { openPlaylistId = it.first; openPlaylistLabel = it.second }) { listRef = it }
-            else -> WorkGrid(
-                online, navigator, listKey, paging, collapse,
+            source == "history" -> HistoryWorkGrid(online, navigator, collapse) { listRef = it }
+            else -> MemberWorkGrid(
+                online, navigator, listKey ?: "fav", source, mode.playlistId ?: openPlaylistId, collapse,
                 when (source) {
                     "favorites" -> "还没有标记的作品"
-                    "marks" -> "这个状态下还没有作品"
                     "playlist" -> "这个列表还是空的"
-                    "history" -> "还没有看过的作品，打开过的作品会记在这里"
                     else -> "没有找到作品"
                 },
             ) { listRef = it }
@@ -677,86 +669,149 @@ private fun <T> FilterGroup(title: String, options: List<Pair<T?, String>>, sele
 }
 
 /**
- * ASMRONE 的作品网格：数据来自分页（[paging]）或本地历史列表（[paging] 为空），
- * 网格本身交给共用的 [WorksGrid]，这里只翻译数据、加载状态和卡片。
+ * ASMRONE 发现/搜索的作品网格：数据来自分页，网格本身交给共用的 [WorksGrid]，
+ * 这里只翻译数据、加载状态和卡片。成员列表（进度/收藏/播放列表）不走分页，
+ * 见 [MemberWorkGrid]；历史见 [HistoryWorkGrid]。
  */
 @Composable
-private fun WorkGrid(
+private fun PagingWorkGrid(
     online: OnlineViewModel,
     navigator: Navigator,
-    key: String?,
-    paging: LazyPagingItems<OnlineWork>?,
+    key: String,
+    paging: LazyPagingItems<OnlineWork>,
     collapse: CollapsingHeaderState,
     emptyText: String,
     active: Boolean = true,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
 ) {
-    val state by online.uiState.collectAsStateWithLifecycle()
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：rememberSaveable + LazyGridState.Saver，
     // 叠上作品页/搜索页再弹栈回来，SaveableStateHolder 恢复原位置；key 区分排序/搜索列表。
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
-    val total by remember(key) { online.onlineTotalFlow(key ?: "") }.collectAsState(null)
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    // 历史是本地数据，直接用列表；其余走分页，滚到哪、加载到哪
-    val local: List<OnlineWork>? = if (paging == null) state.onlineWorks else null
-    val loadState = paging?.loadState
-    // 成员事件叠加层套在分页快照上：加入/移除只增删那一张卡，
-    // 分页缓存不写、PagingSource 不失效、不整表重读，位置不跳。
-    val overlay = online.membershipOverlay(key)
-    val snapshot = paging?.itemSnapshotList?.items.orEmpty()
-    val display: List<OnlineWork?> = remember(snapshot, overlay) { applyOverlay(snapshot, overlay) }
-    // 滚动锚定到作品身份：成员增删让锚点（首个可见作品）下标变了就按新下标对齐，
-    // 插入在视口上方、移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上。
-    var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
-    LaunchedEffect(display) {
-        val anchorId = prevIds.getOrNull(grid.firstVisibleItemIndex)
-        val ids = display.map { it?.id }
-        val newIndex = anchorIndexOf(ids, anchorId)
-        if (newIndex >= 0 && newIndex != grid.firstVisibleItemIndex) {
-            grid.scrollToItem(newIndex, grid.firstVisibleItemScrollOffset)
-        }
-        prevIds = ids
-    }
+    val total by remember(key) { online.onlineTotalFlow(key) }.collectAsState(null)
+    val loadState = paging.loadState
+    val display: List<OnlineWork?> = paging.itemSnapshotList.items
     // 快照模式下滚近已加载末尾时触碰分页末项，触发下一页追加（衔接不重不漏靠分页本身）
     LaunchedEffect(paging, display.size) {
-        if (paging == null) return@LaunchedEffect
         snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
             if (display.isNotEmpty() && first + 12 >= display.size && paging.itemCount > 0) {
                 paging[paging.itemCount - 1]
             }
         }
     }
-    val load = WorksGridLoad(
-        refreshing = loadState?.refresh is LoadState.Loading,
-        appending = loadState?.append is LoadState.Loading,
-        refreshError = (loadState?.refresh as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
-        appendError = (loadState?.append as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
-        endReached = paging == null || loadState?.append?.endOfPaginationReached == true,
-        total = if (paging == null) local?.size else total?.plus(overlay?.delta ?: 0),
+    WorkGridContent(
+        online, navigator, grid, key, display, collapse, emptyText, active, onList,
+        load = WorksGridLoad(
+            refreshing = loadState.refresh is LoadState.Loading,
+            appending = loadState.append is LoadState.Loading,
+            refreshError = (loadState.refresh as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
+            appendError = (loadState.append as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
+            endReached = loadState.append.endOfPaginationReached,
+            total = total,
+        ),
+        onRefresh = { paging.refresh() },
+        onRetry = { paging.retry() },
     )
-    val keyOf: (Int) -> Any = { i ->
-        if (local != null) local[i].id else display.getOrNull(i)?.id ?: "ph:$i"
+}
+
+/**
+ * ASMRONE 成员列表（进度各档、收藏、播放列表）的作品网格：只读本地库关系查询，
+ * 网络只把站内成员同步进库。改标记只增删本地那一条，网格条目以作品 id 为稳定
+ * key，官方 LazyGrid 按 key 保持首个可见作品位置，视口上方增删不跳位。
+ */
+@Composable
+private fun MemberWorkGrid(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    key: String,
+    source: String,
+    playlistId: String?,
+    collapse: CollapsingHeaderState,
+    emptyText: String,
+    active: Boolean = true,
+    onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
+) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
+    val works by remember(key, state.pagerEpoch) { online.memberWorks(key) }
+        .collectAsStateWithLifecycle(emptyList())
+    val sync = online.memberSync(key)
+    // 进列表确保同步过站内成员；账号空间切换（pagerEpoch）后按新空间重新确保
+    LaunchedEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
+    // 滚近已同步末尾时追加下一页站内成员进库
+    LaunchedEffect(key, works.size, sync.end) {
+        snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
+            if (works.isNotEmpty() && first + 12 >= works.size) {
+                online.appendMemberList(key, source, playlistId)
+            }
+        }
     }
+    WorkGridContent(
+        online, navigator, grid, key, works, collapse, emptyText, active, onList,
+        load = WorksGridLoad(
+            refreshing = sync.refreshing,
+            appending = sync.appending,
+            refreshError = sync.refreshError,
+            appendError = sync.appendError,
+            endReached = sync.end,
+            total = state.memberTotals[key],
+        ),
+        onRefresh = { online.refreshMemberList(key, source, playlistId) },
+        onRetry = { online.retryMemberList(key, source, playlistId) },
+    )
+}
+
+/** ASMRONE 历史的作品网格：本地数据直接用列表，下拉重新读一遍。 */
+@Composable
+private fun HistoryWorkGrid(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    collapse: CollapsingHeaderState,
+    onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
+) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    val grid = rememberSaveable(saver = LazyGridState.Saver) { online.gridState(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    WorkGridContent(
+        online, navigator, grid, null, state.onlineWorks, collapse,
+        "还没有看过的作品，打开过的作品会记在这里", active = true, onList = onList,
+        load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
+        onRefresh = {
+            val count = online.refreshHistory()
+            android.widget.Toast.makeText(context, "历史已刷新，共 $count 部", android.widget.Toast.LENGTH_SHORT).show()
+        },
+        onRetry = {},
+    )
+}
+
+/** 三种 ASMRONE 作品网格共用的内容：条目 key 是作品 id，未加载占位（null）画空卡。 */
+@Composable
+private fun WorkGridContent(
+    online: OnlineViewModel,
+    navigator: Navigator,
+    grid: LazyGridState,
+    key: String?,
+    display: List<OnlineWork?>,
+    collapse: CollapsingHeaderState,
+    emptyText: String,
+    active: Boolean,
+    onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
+    load: WorksGridLoad,
+    onRefresh: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val state by online.uiState.collectAsStateWithLifecycle()
     WorksGrid(
         state = grid,
-        count = local?.size ?: display.size,
-        itemKey = keyOf,
-        itemAt = { index -> if (local != null) local[index] else display.getOrNull(index) },
+        count = display.size,
+        itemKey = { i -> display.getOrNull(i)?.id ?: "ph:$i" },
+        itemAt = { index -> display.getOrNull(index) },
         collapse = collapse,
-        onRefresh = {
-            if (paging != null) {
-                paging.refresh()
-            } else {
-                val count = online.refreshHistory()
-                android.widget.Toast.makeText(context, "历史已刷新，共 $count 部", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        },
+        onRefresh = onRefresh,
         load = load,
         scrollKey = key,
         active = active,
         onList = onList,
-        onRetry = { paging?.retry() },
+        onRetry = onRetry,
         endLabel = { "共 $it 部" },
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },

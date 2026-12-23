@@ -317,6 +317,9 @@ class OnlineRepository(
 
     fun browse(key: String): SiteBrowse? = browses[key]
 
+    /** ASMRONE 成员列表（进度/收藏/播放列表）的本地真源，见 MemberLists.kt。 */
+    val members = MemberListRepository(db)
+
     /** 黑白名单只在 ASMRONE 生效，其他分区一律不屏蔽。 */
     private fun isHidden(partition: String, post: SitePost): Boolean =
         SearchSyntax.ruleAppliesTo(partition) && SearchSyntax.blockedById(

@@ -18,9 +18,12 @@ import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.room3.immediateTransaction
+import androidx.room3.migration.Migration
 import androidx.room3.useWriterConnection
 import androidx.room3.DaoReturnTypeConverters
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.async.executeSQL
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.SiteQuery
@@ -200,6 +203,127 @@ interface OnlineDao {
 
 }
 
+/**
+ * ASMRONE 成员列表的本地真源四表（进度各档、收藏、播放列表，见 MemberLists.kt）：
+ * 作品数据按账号空间存一份，成员关系决定每个列表里有哪些作品及顺序，
+ * 列表状态存计数与同步进度，未确认的本地操作单独记行供并发合并与重启恢复。
+ * [scope] 是账号数据空间（AccountScope），[listKey] 是 marks|<档位>、fav 或 pl|<列表编号>。
+ */
+@Entity(tableName = "member_work", primaryKeys = ["scope", "workId"])
+data class MemberWorkRow(val scope: String, val workId: Long, val json: String)
+
+@Entity(
+    tableName = "member_relation",
+    primaryKeys = ["scope", "listKey", "workId"],
+    indices = [Index("scope", "listKey", "pos")],
+)
+data class MemberRelationRow(val scope: String, val listKey: String, val workId: Long, val pos: Double)
+
+@Entity(tableName = "member_state", primaryKeys = ["scope", "listKey"])
+data class MemberStateRow(
+    val scope: String,
+    val listKey: String,
+    /** 列表总数（本地真源计数）；null 表示还没从站内或本地变更得知。 */
+    val total: Int? = null,
+    val nextPage: Int = 1,
+    /** 已同步的站内成员条数（分页进度）。 */
+    val fetched: Int = 0,
+    val end: Boolean = false,
+    /** 是否同步过站内成员页；只有本地行/计数时为假，进列表先刷新同步。 */
+    val synced: Boolean = false,
+    val updatedAt: Long = 0,
+)
+
+@Entity(tableName = "member_pending", primaryKeys = ["scope", "listKey", "workId"])
+data class MemberPendingRow(
+    val scope: String,
+    val listKey: String,
+    val workId: Long,
+    val member: Boolean,
+    val baseMember: Boolean,
+    val pos: Double?,
+    val createdAt: Long,
+    val confirmedAt: Long?,
+) {
+    fun toOp() = MemberOp(listKey, workId, member, baseMember, createdAt, confirmedAt, pos)
+
+    companion object {
+        fun of(scope: String, op: MemberOp) = MemberPendingRow(
+            scope, op.listKey, op.workId, op.member, op.baseMember, op.pos, op.createdAt, op.confirmedAt,
+        )
+    }
+}
+
+/** 成员列表查询的一行：关系顺序与作品数据联表读出。 */
+data class MemberJoinedRow(val workId: Long, val json: String, val pos: Double)
+
+/** 成员计数查询的一行。 */
+data class MemberTotalRow(val listKey: String, val total: Int?)
+
+@Dao
+interface MemberDao {
+    @Query(
+        "SELECT r.workId AS workId, w.json AS json, r.pos AS pos FROM member_relation AS r " +
+            "JOIN member_work AS w ON w.scope = r.scope AND w.workId = r.workId " +
+            "WHERE r.scope = :scope AND r.listKey = :listKey ORDER BY r.pos, r.workId"
+    )
+    fun worksFlow(scope: String, listKey: String): Flow<List<MemberJoinedRow>>
+
+    @Query("SELECT listKey, total FROM member_state WHERE scope = :scope AND total IS NOT NULL")
+    fun totalsFlow(scope: String): Flow<List<MemberTotalRow>>
+
+    @Query("SELECT * FROM member_state WHERE scope = :scope AND listKey = :listKey")
+    suspend fun state(scope: String, listKey: String): MemberStateRow?
+
+    @Query("SELECT * FROM member_relation WHERE scope = :scope AND listKey = :listKey ORDER BY pos, workId")
+    suspend fun relations(scope: String, listKey: String): List<MemberRelationRow>
+
+    @Query("SELECT * FROM member_pending WHERE scope = :scope AND listKey = :listKey")
+    suspend fun ops(scope: String, listKey: String): List<MemberPendingRow>
+
+    @Query("SELECT * FROM member_pending WHERE scope = :scope AND listKey = :listKey AND workId = :workId")
+    suspend fun op(scope: String, listKey: String, workId: Long): MemberPendingRow?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putWork(row: MemberWorkRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRelation(row: MemberRelationRow)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putRelations(rows: List<MemberRelationRow>)
+
+    @Query("DELETE FROM member_relation WHERE scope = :scope AND listKey = :listKey AND workId = :workId")
+    suspend fun deleteRelation(scope: String, listKey: String, workId: Long)
+
+    @Query("DELETE FROM member_relation WHERE scope = :scope AND listKey = :listKey")
+    suspend fun clearRelations(scope: String, listKey: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putState(row: MemberStateRow)
+
+    @Query("DELETE FROM member_state WHERE scope = :scope AND listKey = :listKey")
+    suspend fun deleteState(scope: String, listKey: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putOp(row: MemberPendingRow)
+
+    @Query("DELETE FROM member_pending WHERE scope = :scope AND listKey = :listKey AND workId = :workId")
+    suspend fun deleteOp(scope: String, listKey: String, workId: Long)
+
+    @Query("DELETE FROM member_pending WHERE scope = :scope AND listKey = :listKey")
+    suspend fun deleteOps(scope: String, listKey: String)
+
+    @Query(
+        "UPDATE member_pending SET confirmedAt = :at " +
+            "WHERE scope = :scope AND listKey = :listKey AND workId = :workId"
+    )
+    suspend fun confirmOp(scope: String, listKey: String, workId: Long, at: Long)
+
+    @Query("UPDATE member_pending SET confirmedAt = :at WHERE confirmedAt IS NULL")
+    suspend fun reconcilePending(at: Long)
+}
+
 /** 本地库曲目一行：扫描结果落 Room，[json] 为完整 Track，常用字段单独成列供查询/增量比对。 */
 @Entity(tableName = "local_track", indices = [Index("workKey"), Index("folderPath")])
 data class LocalTrackRow(
@@ -366,8 +490,9 @@ class RoomSiteListCache(private val db: OnlineDb) : SiteListCache {
 @Database(
     entities = [WorkRow::class, PageKeyRow::class, SiteShelfRow::class, WorkInfoRow::class, SeriesRow::class,
         LocalTrackRow::class, LocalExtraRow::class, SiteListKeyRow::class, SiteListRow::class,
-        SeriesLookupRow::class],
-    version = 1,
+        SeriesLookupRow::class, MemberWorkRow::class, MemberRelationRow::class,
+        MemberStateRow::class, MemberPendingRow::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class OnlineDb : RoomDatabase() {
@@ -377,6 +502,7 @@ abstract class OnlineDb : RoomDatabase() {
     abstract fun localDao(): LocalDao
     abstract fun siteListDao(): SiteListDao
     abstract fun seriesLookupDao(): SeriesLookupDao
+    abstract fun memberDao(): MemberDao
 
     companion object {
         fun build(context: Context): OnlineDb =
@@ -385,8 +511,41 @@ abstract class OnlineDb : RoomDatabase() {
                 // 林原确认无旧数据要保留：schema 从 version 1 重新起步，不带 Room 2.x 迁移链，
                 // 旧库文件打开时破坏性重建（缓存/架子数据重新拉取）。
                 .setDriver(AndroidSQLiteDriver())
+                .addMigrations(MIGRATION_1_2)
+                // 无迁移路径的旧库（Room 2.x 时期）仍破坏性重建；1→2 走迁移保留全部数据
                 .fallbackToDestructiveMigration(true)
                 .build()
+    }
+}
+
+/** 1→2：新增成员列表真源四表（见 MemberLists.kt），已有表与数据原样保留。 */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.executeSQL(
+            "CREATE TABLE IF NOT EXISTS `member_work` (`scope` TEXT NOT NULL, " +
+                "`workId` INTEGER NOT NULL, `json` TEXT NOT NULL, PRIMARY KEY(`scope`, `workId`))"
+        )
+        connection.executeSQL(
+            "CREATE TABLE IF NOT EXISTS `member_relation` (`scope` TEXT NOT NULL, " +
+                "`listKey` TEXT NOT NULL, `workId` INTEGER NOT NULL, `pos` REAL NOT NULL, " +
+                "PRIMARY KEY(`scope`, `listKey`, `workId`))"
+        )
+        connection.executeSQL(
+            "CREATE INDEX IF NOT EXISTS `index_member_relation_scope_listKey_pos` " +
+                "ON `member_relation` (`scope`, `listKey`, `pos`)"
+        )
+        connection.executeSQL(
+            "CREATE TABLE IF NOT EXISTS `member_state` (`scope` TEXT NOT NULL, " +
+                "`listKey` TEXT NOT NULL, `total` INTEGER, `nextPage` INTEGER NOT NULL, " +
+                "`fetched` INTEGER NOT NULL, `end` INTEGER NOT NULL, `synced` INTEGER NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`scope`, `listKey`))"
+        )
+        connection.executeSQL(
+            "CREATE TABLE IF NOT EXISTS `member_pending` (`scope` TEXT NOT NULL, " +
+                "`listKey` TEXT NOT NULL, `workId` INTEGER NOT NULL, `member` INTEGER NOT NULL, " +
+                "`baseMember` INTEGER NOT NULL, `pos` REAL, `createdAt` INTEGER NOT NULL, " +
+                "`confirmedAt` INTEGER, PRIMARY KEY(`scope`, `listKey`, `workId`))"
+        )
     }
 }
 

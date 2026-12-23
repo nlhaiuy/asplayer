@@ -31,6 +31,7 @@ import com.nlhaiuy.asplayer.data.EmoeAccountRepository
 import com.nlhaiuy.asplayer.data.AppContainer
 import com.nlhaiuy.asplayer.data.FavoritesRepository
 import com.nlhaiuy.asplayer.data.LibraryRepository
+import com.nlhaiuy.asplayer.data.MemberChange
 import com.nlhaiuy.asplayer.data.OnlineException
 import com.nlhaiuy.asplayer.data.OnlineRepository
 import com.nlhaiuy.asplayer.data.PlaybackRepository
@@ -55,6 +56,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** 系列查找进行中：[code] 是在查的 RJ 号，[fromCode] 是发起查找的详情作品（指示只显示在来源详情）。 */
@@ -72,6 +75,16 @@ sealed interface SeriesDialog {
     data class NotFound(override val code: String, override val fromCode: String) : SeriesDialog
     data class Offline(override val code: String, override val fromCode: String) : SeriesDialog
 }
+
+/** 一个成员列表此刻的同步状态：刷新与追加互斥，失败分开记（重试动作不同）。 */
+data class MemberListSync(
+    // 默认刷新中：进列表先确保同步，本地有数据直接显示，不先闪空状态
+    val refreshing: Boolean = true,
+    val appending: Boolean = false,
+    val refreshError: String? = null,
+    val appendError: String? = null,
+    val end: Boolean = false,
+)
 
 /**
  * 在线浏览的不可变界面状态（官方 UDF：单一 UiState + StateFlow）。
@@ -119,13 +132,14 @@ data class OnlineUiState(
     /**
      * 标记（进度/收藏/加入列表）的单一数据源：作品 id → 标记状态。
      * 详情页、列表卡片、通知控件都读这一份；改标记更新这里并乐观同步云端，
-     * 同时把进度/收藏/播放列表的成员变更记成单条事件叠加层（见 applyMembership），
-     * 不写分页缓存行、不让 PagingSource 失效重读，滚动位置原地不动。
+     * 同时把成员增删落到本地库（见 MemberLists.kt），成员列表只读本地查询，
+     * 只动那一条，杀进程重启也在。
      */
     val marksByWork: Map<Long, OnlineMarks> = emptyMap(),
-    /** 成员事件叠加层：账号空间缓存键 → 本地加入/移除。分页缓存与成员变更解耦，
-     * 界面把叠加层套在分页快照上只增删那一张卡；下拉刷新取回站内成员后清掉。 */
-    val membershipOverlays: Map<String, MembershipOverlay> = emptyMap(),
+    /** 当前账号空间各成员列表的计数（列表键 → 总数），由本地库查询派生。 */
+    val memberTotals: Map<String, Int> = emptyMap(),
+    /** 各成员列表的同步状态（账号空间缓存键 → 状态）：刷新/追加中与失败提示。 */
+    val memberSync: Map<String, MemberListSync> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
     /** 站点详情按 RJ 号取的 DLsite 资料（系列栏用）：code → 资料，null 表示查过没有。 */
@@ -209,7 +223,7 @@ internal fun <T : Any> Flow<PagingData<T>>.filterWithRules(
 /**
  * 一次标记变化对某个快捷卡片列表的成员影响：[key] 是列表缓存键
  * （marks|<档位> 进度、fav 收藏、pl|<列表编号> 播放列表），[member] 为加入还是移除。
- * 计数与本地成员行都由这一份变更派生，不各算各的。纯逻辑，可测。
+ * 本地成员行与计数都由这一份变更落盘派生，不各算各的。纯逻辑，可测。
  */
 internal data class ListMembershipChange(val key: String, val member: Boolean)
 
@@ -242,88 +256,6 @@ internal fun membershipChanges(old: OnlineMarks, new: OnlineMarks): List<ListMem
     }
     return changes
 }
-
-/**
- * 进度计数随成员变更原地调整：加入加一、移除减一（计数未知时不编造，等下次拉取）。
- * 纯逻辑，可测。
- */
-internal fun progressCountsAfterChanges(
-    counts: Map<String, Int>,
-    changes: List<ListMembershipChange>,
-): Map<String, Int> {
-    var result = counts
-    changes.forEach { change ->
-        if (!change.key.startsWith("marks|")) return@forEach
-        val tier = change.key.removePrefix("marks|")
-        result[tier]?.let {
-            result = result + (tier to if (change.member) it + 1 else (it - 1).coerceAtLeast(0))
-        }
-    }
-    return result
-}
-
-/**
- * 播放列表一览的作品数随成员变更原地调整（fav 与标记列表是同一份，只按 pl| 计一次）。
- * 一览还没拉到（null）时不编造，等拉取时以站内数为准。纯逻辑，可测。
- */
-internal fun playlistsAfterChanges(
-    playlists: List<OnlinePlaylist>?,
-    changes: List<ListMembershipChange>,
-): List<OnlinePlaylist>? {
-    var result = playlists ?: return null
-    changes.forEach { change ->
-        if (!change.key.startsWith("pl|")) return@forEach
-        val id = change.key.removePrefix("pl|")
-        result = result.map { pl ->
-            if (pl.id != id) pl
-            else pl.copy(count = (pl.count + if (change.member) 1 else -1).coerceAtLeast(0))
-        }
-    }
-    return result
-}
-
-/**
- * 成员事件叠加层（纯逻辑，可测）：一次标记变化只记一条加入/移除事件，
- * 界面套在分页快照上增删那一张卡。分页缓存行不写、PagingSource 不失效，
- * 所以不会整表重读跳位。加入的放表头（最近加入在前，刷新后以站内序为准），
- * 移除的从快照滤掉；[delta] 是相对缓存总数的净变化，页脚总数用。
- */
-data class MembershipOverlay(
-    val added: List<OnlineWork> = emptyList(),
-    val removed: Set<Long> = emptySet(),
-    val delta: Int = 0,
-)
-
-internal fun overlayAfter(
-    overlay: MembershipOverlay,
-    work: OnlineWork?,
-    workId: Long,
-    member: Boolean,
-): MembershipOverlay =
-    if (member) overlay.copy(
-        added = listOfNotNull(work) + overlay.added.filter { it.id != workId },
-        removed = overlay.removed - workId,
-        delta = overlay.delta + 1,
-    ) else overlay.copy(
-        added = overlay.added.filter { it.id != workId },
-        removed = overlay.removed + workId,
-        delta = overlay.delta - 1,
-    )
-
-/** 把叠加层套到分页快照：加入的去重放表头，移除的滤掉，未加载占位（null）保留。 */
-internal fun applyOverlay(
-    snapshot: List<OnlineWork?>,
-    overlay: MembershipOverlay?,
-): List<OnlineWork?> {
-    if (overlay == null || (overlay.added.isEmpty() && overlay.removed.isEmpty())) return snapshot
-    val snapshotIds = snapshot.mapNotNull { it?.id }.toSet()
-    val head = overlay.added.filter { it.id !in snapshotIds && it.id !in overlay.removed }
-    return head + snapshot.filter { it == null || it.id !in overlay.removed }
-}
-
-/** 锚定作品在新列表里的下标；不在（锚点本身被移除）返回 -1，界面不补偿、下一张自然顶上。 */
-internal fun anchorIndexOf(ids: List<Long?>, anchorId: Long?): Int =
-    if (anchorId == null) -1 else ids.indexOf(anchorId)
 
 class OnlineSearchStates {
     private val states = mutableMapOf<Long, OnlineSearchState>()
@@ -418,6 +350,12 @@ class OnlineViewModel(
     private var playlistsJob: Job? = null
     private var playlistsAt = 0L
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
+    /** 成员列表同步的在途任务（账号空间缓存键 → 任务），同一列表刷新/追加不并发。 */
+    private val memberJobs = HashMap<String, Job>()
+    /** 同一作品的标记变更串行：乐观更新、云端请求、确认/回滚不与下一次变更交错。 */
+    private val workLocks = HashMap<Long, Mutex>()
+    private fun workLock(workId: Long): Mutex = workLocks.getOrPut(workId) { Mutex() }
+    private var memberCountsJob: Job? = null
 
     /**
      * 账号数据空间：列表缓存键、标记、播放列表、进度计数按「站点地址 + 账号」分空间。
@@ -427,7 +365,6 @@ class OnlineViewModel(
         val marksByWork: Map<Long, OnlineMarks> = emptyMap(),
         val playlists: List<OnlinePlaylist>? = null,
         val playlistCovers: Map<String, Long> = emptyMap(),
-        val progressCounts: Map<String, Int> = emptyMap(),
         val favoriteId: String? = null,
         val playlistsAt: Long = 0L,
         val progressCountsAt: Map<String, Long> = emptyMap(),
@@ -444,7 +381,6 @@ class OnlineViewModel(
             marksByWork = state.marksByWork,
             playlists = state.playlists,
             playlistCovers = state.playlistCovers,
-            progressCounts = state.progressCounts,
             favoriteId = favoriteId,
             playlistsAt = playlistsAt,
             progressCountsAt = progressCountsAt.toMap(),
@@ -460,11 +396,44 @@ class OnlineViewModel(
                 marksByWork = restored.marksByWork,
                 playlists = restored.playlists,
                 playlistCovers = restored.playlistCovers,
-                progressCounts = restored.progressCounts,
+                // 计数由本地库按空间派生：先清空旧空间的，新空间的随查询流到达
+                progressCounts = emptyMap(),
+                memberTotals = emptyMap(),
                 playlistsError = null,
                 playlistsRefreshing = false,
                 pagerEpoch = it.pagerEpoch + 1,
             )
+        }
+        collectMemberCounts()
+    }
+
+    /**
+     * 收集当前账号空间的成员计数（本地库查询派生）：进度页签、播放列表一览与
+     * 加入列表弹窗的作品数都读这一份，改标记落盘后自动跟上，不在内存里加减。
+     */
+    private fun collectMemberCounts() {
+        memberCountsJob?.cancel()
+        val scope = currentScope
+        memberCountsJob = viewModelScope.launch {
+            onlineRepo.members.totalsFlow(scope).collect { totals ->
+                if (scope != currentScope) return@collect
+                update { s ->
+                    s.copy(
+                        memberTotals = totals,
+                        progressCounts = PROGRESS.mapNotNull { (tier, _) ->
+                            totals["marks|$tier"]?.let { tier to it }
+                        }.toMap(),
+                        playlists = s.playlists?.map { pl ->
+                            totals["pl|${pl.id}"]?.let { pl.copy(count = it) } ?: pl
+                        },
+                        marksByWork = s.marksByWork.mapValues { (_, marks) ->
+                            marks.copy(lists = marks.lists.map { (pl, exist) ->
+                                (totals["pl|${pl.id}"]?.let { pl.copy(count = it) } ?: pl) to exist
+                            })
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -478,37 +447,42 @@ class OnlineViewModel(
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
         viewModelScope.launch { onlineRepo.seriesLookup.collect { l -> update { it.copy(seriesLookup = l) } } }
         viewModelScope.launch { library.finished.collect { v -> update { it.copy(finishedTracks = v) } } }
-        // 通知控件点收藏写共享记录：同步进标记单一数据源，详情与卡片跟着变，
-        // 收藏/标记列表的本地成员也立刻增删
+        // 成员计数读本地库；上个进程留下的未确认操作先对账（本地成员原样显示，
+        // 之后第一次刷新以站内为准），再开始收集
+        collectMemberCounts()
+        viewModelScope.launch { runCatching { onlineRepo.members.reconcilePendingOnStart() } }
+        // 通知控件点收藏已先改完云端再写共享记录：同步进标记单一数据源，
+        // 详情与卡片跟着变，收藏/标记列表的本地成员按已确认落盘增删
         viewModelScope.launch {
             PlaybackBus.asmrFavorite.collect { favorites ->
                 favorites.forEach { (workId, favorite) ->
                     val old = state.marksByWork[workId] ?: return@forEach
-                    if (old.favorite != favorite) {
-                        val new = old.copy(
-                            lists = old.lists.map {
-                                if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
-                            }
-                        )
-                        putMarks(workId, new)
-                        val scopeAtChange = currentScope
-                        val changes = membershipChanges(old, new)
-                        val work = onlineWorkCache[workId] ?: state.onlineDetails[workId]?.work
-                        if (work != null) {
-                            applyMembership(work.copy(progress = new.progress), changes, scope = scopeAtChange)
-                        } else if (changes.any { it.member }) {
-                            // 加入需要作品数据造本地行，手头没有就现取一次再增删
-                            viewModelScope.launch {
-                                val fetched = withContext(Dispatchers.IO) {
-                                    runCatching { onlineRepo.client.work(workId) }.getOrNull()
+                    if (old.favorite == favorite) return@forEach
+                    viewModelScope.launch {
+                        workLock(workId).withLock {
+                            val current = state.marksByWork[workId] ?: return@withLock
+                            if (current.favorite == favorite) return@withLock
+                            val new = current.copy(
+                                lists = current.lists.map {
+                                    if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
                                 }
-                                applyMembership(
-                                    fetched?.copy(progress = new.progress), changes, workId,
-                                    scope = scopeAtChange,
+                            )
+                            putMarks(workId, new)
+                            val changes = membershipChanges(current, new)
+                                .map { MemberChange(it.key, it.member) }
+                            val work = onlineWorkCache[workId] ?: state.onlineDetails[workId]?.work
+                                ?: if (changes.any { it.member }) {
+                                    // 加入需要作品数据造本地行，手头没有就现取一次再增删
+                                    withContext(Dispatchers.IO) {
+                                        runCatching { onlineRepo.client.work(workId) }.getOrNull()
+                                    }
+                                } else null
+                            runCatching {
+                                onlineRepo.members.applyLocal(
+                                    currentScope, work?.copy(progress = new.progress), workId,
+                                    changes, confirmed = true,
                                 )
-                            }
-                        } else {
-                            applyMembership(null, changes, workId, scope = scopeAtChange)
+                            }.onFailure { setMessage(it.message ?: "操作失败") }
                         }
                     }
                 }
@@ -687,16 +661,6 @@ class OnlineViewModel(
     }
 
     /**
-     * 某个键对应的分页数据：Paging 从 Room 读，缓存过期时向站内取。
-     * [source] 是目的地自己的来源（根部小分区或播放列表下钻），不读共享状态，
-     * 下层根页面与上层下钻页同时组合时各取各的。
-     */
-    fun onlinePager(key: String, source: String, playlistId: String? = null): Flow<PagingData<OnlineWork>> {
-        val scoped = scopedKey(key)
-        return pagers.getOrPut(scoped) { buildPager(scoped, sourceOverride = source, playlistIdOverride = playlistId) }
-    }
-
-    /**
      * 发现/搜索某个排序的缓存键：搜索词、字幕、筛选都是目的地自己的
      * （搜索下钻传自己那份，不读发现根部共享状态），排序换成 [order]。
      */
@@ -707,7 +671,7 @@ class OnlineViewModel(
         filters: OnlineFilters = state.onlineFilters,
     ): String = "d|$query|$order|$subtitleOnly|${filters.tokens()}"
 
-    /** 发现/搜索某个排序的分页数据：HorizontalPager 每页一份，互不影响；黑白名单规则与单列表时一致。 */
+    /** 发现/搜索某个排序的分页数据：HorizontalPager 每页一份，互不影响。成员列表不走分页，见下方。 */
     fun onlinePagerForOrder(
         order: String,
         query: String,
@@ -715,50 +679,23 @@ class OnlineViewModel(
         filters: OnlineFilters = state.onlineFilters,
     ): Flow<PagingData<OnlineWork>> {
         val key = scopedKey(onlineKeyForOrder(order, query, subtitleOnly, filters))
-        return pagers.getOrPut(key) {
-            buildPager(key, order, queryOverride = query, subtitleOverride = subtitleOnly, filtersOverride = filters)
-        }
-    }
-
-    /** 进度页某个分类的分页数据：HorizontalPager 每页一份，分类用该页的。 */
-    fun onlinePagerForProgress(progress: String): Flow<PagingData<OnlineWork>> {
-        val key = scopedKey("marks|$progress")
-        return pagers.getOrPut(key) { buildPager(key, progressOverride = progress) }
+        return pagers.getOrPut(key) { buildPager(key, order, query, subtitleOnly, filters) }
     }
 
     fun onlineTotalFlow(key: String): Flow<Int?> = onlineRepo.totalFlow(scopedKey(key))
 
     private fun buildPager(
         key: String,
-        orderOverride: String? = null,
-        progressOverride: String? = null,
-        sourceOverride: String? = null,
-        queryOverride: String? = null,
-        playlistIdOverride: String? = null,
-        subtitleOverride: Boolean? = null,
-        filtersOverride: OnlineFilters? = null,
+        order: String,
+        query: String,
+        subtitle: Boolean,
+        filters: OnlineFilters,
     ): Flow<PagingData<OnlineWork>> {
-        val current = state
-        // 指定排序时是发现/搜索 Pager 的某一页：来源按发现页算，排序与搜索词用该目的地的，
-        // 不随当前选中页或共享状态变
-        val source = when {
-            orderOverride != null -> "discover"
-            progressOverride != null -> "marks"
-            else -> sourceOverride ?: current.onlineSource
-        }
-        val (query, order, subtitle) = Triple(
-            queryOverride ?: current.onlineQuery,
-            orderOverride ?: current.onlineOrder,
-            subtitleOverride ?: current.onlineSubtitleOnly,
-        )
-        val filters = filtersOverride ?: current.onlineFilters
-        val progress = progressOverride ?: current.onlineProgress
-        val playlistId = playlistIdOverride ?: current.onlinePlaylist?.id
         // 黑白名单是本地查询条件：作品全量进缓存，规则流变化时原地重新过滤，
         // 只动被挡/放行的条目，不重取网络。只过滤 ASMRONE 发现/搜索，
         // 按标签/社团 id、声优 uuid 精确匹配；自己标记、收藏的作品不隐藏。
         fun visible(work: OnlineWork, block: String, allow: String): Boolean =
-            source != "discover" || !SearchSyntax.blockedById(
+            !SearchSyntax.blockedById(
                 SearchSyntax.parse(block),
                 SearchSyntax.parse(allow),
                 work.tagIds.values, work.circleId, work.voiceIds.values,
@@ -768,32 +705,17 @@ class OnlineViewModel(
             visible = { work ->
                 visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords)
             },
-            // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
+            // 发现页第一页第一部作品当作快捷卡片封面；只取没带搜索条件的默认列表
             onFirstPage = { kept ->
-                // 刷新取回站内成员后缓存即真源，本地成员事件叠加层清掉，不再套旧事件
-                if (key in state.membershipOverlays) {
-                    update { it.copy(membershipOverlays = it.membershipOverlays - key) }
-                }
-                if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
-                    kept.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id) }
+                if (query.isBlank() && filters.tokens().isBlank()) {
+                    kept.firstOrNull()?.let { onlineRepo.noteTileCover("discover", it.id) }
                 }
             },
             fetch = { page ->
-                when (source) {
-                    "favorites" -> onlineRepo.client.playlistWorks(favoriteList(), page)
-                    "marks" -> onlineRepo.client.reviews(page, progress).also { result ->
-                        // 当前分类总数直接用分页结果，计数不再为它重复发 review
-                        if (page == 1) {
-                            progressCountsAt[progress] = System.currentTimeMillis()
-                            update { it.copy(progressCounts = it.progressCounts + (progress to result.total)) }
-                        }
-                    }
-                    "playlist" -> onlineRepo.client.playlistWorks(playlistId ?: return@pager OnlinePage(emptyList(), 0), page)
-                    else -> onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
-                }.also { accountRepo.rememberHost() }
+                onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
+                    .also { accountRepo.rememberHost() }
             },
         )
-        if (source != "discover") return pager.cachedIn(viewModelScope)
         return pager.filterWithRules(
             settingsRepo.settings
                 .map { it.blockWords to it.allowWords }
@@ -802,6 +724,114 @@ class OnlineViewModel(
             ::visible,
         )
     }
+
+    // ---- 成员列表（进度/收藏/播放列表）：本地库真源，网络只同步进库 ----
+
+    /** 某个成员列表的作品流：只读本地关系查询（当前账号空间），不分页。 */
+    fun memberWorks(key: String): Flow<List<OnlineWork>> =
+        onlineRepo.members.worksFlow(currentScope, key)
+
+    /** 某个成员列表此刻的同步状态（当前账号空间）。 */
+    fun memberSync(key: String): MemberListSync =
+        state.memberSync[scopedKey(key)] ?: MemberListSync()
+
+    /**
+     * 进成员列表时确保同步过：本地已有同步结果就直接显示（不自动刷新，
+     * 与旧分页缓存语义一致），从没同步过才拉第一页进库。
+     */
+    fun ensureMemberList(key: String, source: String, playlistId: String? = null) {
+        val scoped = scopedKey(key)
+        if (memberJobs[scoped]?.isActive == true) return
+        val scope = currentScope
+        viewModelScope.launch {
+            val row = runCatching { onlineRepo.members.state(scope, key) }.getOrNull()
+            if (row?.synced == true) {
+                updateMemberSync(scoped) { it.copy(refreshing = false, end = row.end) }
+            } else {
+                syncMemberList(key, source, playlistId, refresh = true)
+            }
+        }
+    }
+
+    /** 下拉刷新成员列表：拉第一页与本地合并，本地未确认变更优先，不被覆盖。 */
+    fun refreshMemberList(key: String, source: String, playlistId: String? = null) =
+        syncMemberList(key, source, playlistId, refresh = true)
+
+    /** 滚近末尾追加下一页站内成员进库；已到底或同步中直接返回。 */
+    fun appendMemberList(key: String, source: String, playlistId: String? = null) {
+        val sync = memberSync(key)
+        if (sync.end || sync.appending || sync.refreshing) return
+        syncMemberList(key, source, playlistId, refresh = false)
+    }
+
+    /** 成员列表失败重试：追加失败重试追加，其余重试刷新。 */
+    fun retryMemberList(key: String, source: String, playlistId: String? = null) {
+        if (memberSync(key).appendError != null) appendMemberList(key, source, playlistId)
+        else refreshMemberList(key, source, playlistId)
+    }
+
+    private fun updateMemberSync(scoped: String, transform: (MemberListSync) -> MemberListSync) =
+        update { s ->
+            s.copy(memberSync = s.memberSync + (scoped to transform(s.memberSync[scoped] ?: MemberListSync())))
+        }
+
+    private fun syncMemberList(key: String, source: String, playlistId: String?, refresh: Boolean) {
+        val scoped = scopedKey(key)
+        if (memberJobs[scoped]?.isActive == true) return
+        val scope = currentScope
+        memberJobs[scoped] = viewModelScope.launch {
+            updateMemberSync(scoped) {
+                if (refresh) it.copy(refreshing = true, refreshError = null)
+                else it.copy(appending = true, appendError = null)
+            }
+            try {
+                val row = onlineRepo.members.state(scope, key)
+                if (!refresh && row?.synced == true && row.end) {
+                    updateMemberSync(scoped) { it.copy(appending = false, end = true) }
+                    return@launch
+                }
+                // 还没同步过就追加：按刷新拉第一页，不跳页
+                val effectiveRefresh = refresh || row?.synced != true
+                val page = if (effectiveRefresh) 1 else row.nextPage
+                val fetchStartedAt = System.currentTimeMillis()
+                val result = withContext(Dispatchers.IO) {
+                    fetchMemberPage(source, key, playlistId, page)
+                }
+                accountRepo.rememberHost()
+                val merged = onlineRepo.members.syncPage(scope, key, effectiveRefresh, fetchStartedAt, result)
+                if (effectiveRefresh && source != "playlist") {
+                    result.works.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id) }
+                }
+                if (source == "marks") {
+                    progressCountsAt[key.removePrefix("marks|")] = System.currentTimeMillis()
+                }
+                updateMemberSync(scoped) {
+                    it.copy(refreshing = false, appending = false, end = merged.end)
+                }
+            } catch (e: CancellationException) {
+                updateMemberSync(scoped) { it.copy(refreshing = false, appending = false) }
+                throw e
+            } catch (e: Exception) {
+                updateMemberSync(scoped) {
+                    if (refresh) it.copy(refreshing = false, refreshError = e.message ?: "加载失败")
+                    else it.copy(appending = false, appendError = e.message ?: "加载失败")
+                }
+            } finally {
+                memberJobs.remove(scoped)
+            }
+        }
+    }
+
+    /** 按来源取一页站内成员；须在后台线程调用（收藏夹编号可能现查）。 */
+    private fun fetchMemberPage(source: String, key: String, playlistId: String?, page: Int): OnlinePage =
+        when (source) {
+            "favorites" -> onlineRepo.client.playlistWorks(favoriteList(), page)
+            "marks" -> onlineRepo.client.reviews(page, key.removePrefix("marks|"))
+            "playlist" -> onlineRepo.client.playlistWorks(
+                playlistId ?: key.removePrefix("pl|"), page,
+            )
+            else -> OnlinePage(emptyList(), 0)
+        }
 
     /**
      * 切换分区根的小分区（发现/进度/列表/历史）：页内状态，不换导航目的地、
@@ -838,8 +868,7 @@ class OnlineViewModel(
         if (state.account == null) return
         val now = System.currentTimeMillis()
         PROGRESS.forEach { (key, _) ->
-            // 当前分类总数由列表分页回填（见 buildPager），进页时不重复请求；
-            // 改标记后的 force 刷新不在列表页，仍需全部分类
+            // 当前分类总数由成员列表同步回填本地计数，进页时不重复请求
             if (!force && key == state.onlineProgress) return@forEach
             if (key in progressCountsInFlight) return@forEach
             if (!force && key in state.progressCounts &&
@@ -849,13 +878,16 @@ class OnlineViewModel(
             val scopeAtStart = currentScope
             viewModelScope.launch {
                 try {
-                    runCatching { withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total } }
-                        .onSuccess { total ->
-                            // 期间切了账号空间：结果不写进新空间，切回来再拉
-                            if (currentScope != scopeAtStart) return@onSuccess
-                            progressCountsAt[key] = System.currentTimeMillis()
-                            update { it.copy(progressCounts = it.progressCounts + (key to total)) }
-                        }
+                    val fetchStartedAt = System.currentTimeMillis()
+                    val total = runCatching {
+                        withContext(Dispatchers.IO) { onlineRepo.client.reviews(1, key).total }
+                    }.getOrNull() ?: return@launch
+                    // 站内总数并进本地计数（本地未确认变更优先，不覆盖）；
+                    // 期间切了账号也写回操作时那个空间，计数按空间隔离
+                    onlineRepo.members.seedCount(scopeAtStart, "marks|$key", total, fetchStartedAt)
+                    if (currentScope == scopeAtStart) {
+                        progressCountsAt[key] = System.currentTimeMillis()
+                    }
                 } finally {
                     progressCountsInFlight -= key
                 }
@@ -872,10 +904,24 @@ class OnlineViewModel(
         val scopeAtStart = currentScope
         playlistsJob = viewModelScope.launch {
             try {
+                val fetchStartedAt = System.currentTimeMillis()
                 val loaded = withContext(Dispatchers.IO) { onlineRepo.client.playlists() }
                 if (currentScope != scopeAtStart) return@launch
                 playlistsAt = System.currentTimeMillis()
-                update { it.copy(playlists = loaded) }
+                // 计数以本地库为准：先按本地计数修正一览，再把站内总数并进本地
+                // （本地未确认变更优先），之后计数变化由本地查询流派生
+                update { s ->
+                    s.copy(playlists = loaded.map { pl ->
+                        s.memberTotals["pl|${pl.id}"]?.let { pl.copy(count = it) } ?: pl
+                    })
+                }
+                loaded.firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.let { marked ->
+                    favoriteId = marked.id
+                    onlineRepo.members.seedCount(scopeAtStart, "fav", marked.count, fetchStartedAt)
+                }
+                loaded.forEach { pl ->
+                    onlineRepo.members.seedCount(scopeAtStart, "pl|${pl.id}", pl.count, fetchStartedAt)
+                }
                 val shown = loaded.filter { !it.system && it.count > 0 }
                 shown.forEach { list ->
                     if (list.coverWork > 0) {
@@ -1202,75 +1248,13 @@ class OnlineViewModel(
     // ---- 账号操作（标记、进度、播放列表） ----
 
     /**
-     * 写标记单一数据源。只写标记本身：计数与列表成员由成员变更派生
-     * （见 [applyMembership]），首次拉到标记（loadMarks）不算成员变化、
+     * 写标记单一数据源。只写标记本身：计数与列表成员由本地库成员变更派生，
+     * 首次拉到标记（loadMarks）不算成员变化、
      * 不动计数，免得与站内已含这部作品的计数重复计算。
      */
     private fun putMarks(workId: Long, marks: OnlineMarks) {
         update { s -> s.copy(marksByWork = s.marksByWork + (workId to marks)) }
     }
-
-    /**
-     * 把一次标记变化的成员变更立刻落到各列表：进度计数与播放列表作品数
-     * 原地调整，成员变更记成单条事件叠加层（只动那一张卡）。
-     * 缓存键按操作时的账号空间算，期间切了账号也记回原空间。
-     * 新建列表的作品数已随列表插入，那条路径传 [adjustCounts]=false 只记事件。
-     */
-    private fun applyMembership(
-        work: OnlineWork?,
-        changes: List<ListMembershipChange>,
-        workId: Long? = null,
-        adjustCounts: Boolean = true,
-        scope: String = currentScope,
-    ) {
-        val id = workId ?: work?.id ?: return
-        if (changes.isEmpty()) return
-        if (adjustCounts) {
-            // 加入列表弹窗里每行右边的作品数读标记里的列表对象，一并同步
-            fun marksAfter(marksByWork: Map<Long, OnlineMarks>): Map<Long, OnlineMarks> =
-                marksByWork[id]?.let { marks ->
-                    marksByWork + (id to marks.copy(
-                        lists = marks.lists.map { (pl, exist) ->
-                            (playlistsAfterChanges(listOf(pl), changes)?.firstOrNull() ?: pl) to exist
-                        }
-                    ))
-                } ?: marksByWork
-            if (scope == currentScope) {
-                update { s ->
-                    s.copy(
-                        progressCounts = progressCountsAfterChanges(s.progressCounts, changes),
-                        playlists = playlistsAfterChanges(s.playlists, changes),
-                        marksByWork = marksAfter(s.marksByWork),
-                    )
-                }
-            } else {
-                // 操作途中切了账号：计数写回操作时那个空间的存档，不动当前空间
-                accountSpaces[scope]?.let { saved ->
-                    accountSpaces[scope] = saved.copy(
-                        progressCounts = progressCountsAfterChanges(saved.progressCounts, changes),
-                        playlists = playlistsAfterChanges(saved.playlists, changes),
-                        marksByWork = marksAfter(saved.marksByWork),
-                    )
-                }
-            }
-        }
-        // 成员事件只记叠加层（同步生效）：不写 Room 成员行，PagingSource 不失效、
-        // 不整表重读，界面只增删那一张卡。键带账号空间，期间切了账号也记回原空间。
-        update { s ->
-            var overlays = s.membershipOverlays
-            changes.forEach { change ->
-                val key = AccountScope.cacheKey(scope, change.key)
-                overlays = overlays + (key to overlayAfter(
-                    overlays[key] ?: MembershipOverlay(), work, id, change.member,
-                ))
-            }
-            s.copy(membershipOverlays = overlays)
-        }
-    }
-
-    /** 某个列表当前账号空间的成员叠加层；没有返回 null。 */
-    fun membershipOverlay(key: String?): MembershipOverlay? =
-        key?.let { state.membershipOverlays[scopedKey(it)] }
 
     private fun loadMarks(work: OnlineWork) {
         if (work.id in state.marksByWork || !marksInFlight.add(work.id)) return
@@ -1292,19 +1276,21 @@ class OnlineViewModel(
     }
 
     /**
-     * 乐观更新标记：先写单一数据源（详情/卡片/通知立刻变）并把各列表成员
-     * 立刻增删，再同步云端；失败把标记与成员一起回滚并提示。
+     * 乐观更新标记（调用方已持同一作品的锁）：先写单一数据源（详情/卡片/通知
+     * 立刻变）并把成员增删落到本地行（列表只动那一条、计数随查询派生），
+     * 再同步云端；成功确认本地操作，失败把标记与本地行一起回滚并提示。
      * [changes] 由调用方按改前状态算好：标记还没拉到时（卡片长按想听）
      * 改前进度以作品行上的为准，成员照样立刻增删，不等标记拉回。
-     * 不让任何分页缓存过期重建，只动被增删的那一条。
+     * 本地落盘完成才发云端请求，确认不会跑到落盘前面。
      */
-    private fun mutateMarks(
+    private suspend fun mutateMarks(
         work: OnlineWork,
         change: (OnlineMarks) -> OnlineMarks,
         changes: List<ListMembershipChange>,
         request: suspend () -> Unit,
     ) {
         val scopeAtStart = currentScope
+        val memberChanges = changes.map { MemberChange(it.key, it.member) }
         val before = state.marksByWork[work.id]
         val after = before?.let(change)
         if (before != null && after != null) {
@@ -1313,49 +1299,76 @@ class OnlineViewModel(
         }
         // 本地行里的进度字段写改后值：标记还没拉到时卡片先读行上的进度
         val afterProgress = change(before ?: OnlineMarks(work.progress, emptyList())).progress
-        applyMembership(work.copy(progress = afterProgress), changes, scope = scopeAtStart)
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) { request() }
-                if (before == null) loadMarks(work)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (before != null && currentScope == scopeAtStart) {
-                    putMarks(work.id, before)
-                    PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
-                }
-                // 成员回滚按操作时的账号空间落盘，期间切了账号也写回原空间
-                applyMembership(
-                    work.copy(progress = before?.progress ?: work.progress),
-                    changes.map { it.copy(member = !it.member) },
-                    scope = scopeAtStart,
-                )
-                setMessage(e.message ?: "操作失败")
+        try {
+            onlineRepo.members.applyLocal(
+                scopeAtStart, work.copy(progress = afterProgress), work.id,
+                memberChanges, confirmed = false,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 本地落盘失败就不发云端请求，标记恢复原样并提示，不让两边不一致
+            if (before != null && currentScope == scopeAtStart) {
+                putMarks(work.id, before)
+                PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
             }
+            setMessage(e.message ?: "操作失败")
+            return
+        }
+        try {
+            withContext(Dispatchers.IO) { request() }
+            onlineRepo.members.confirm(scopeAtStart, work.id, memberChanges)
+            if (before == null) loadMarks(work)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (before != null && currentScope == scopeAtStart) {
+                putMarks(work.id, before)
+                PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
+            }
+            // 成员回滚按操作时的账号空间落盘，期间切了账号也写回原空间
+            onlineRepo.members.rollback(
+                scopeAtStart,
+                work.copy(progress = before?.progress ?: work.progress),
+                work.id, memberChanges,
+            )
+            setMessage(e.message ?: "操作失败")
         }
     }
 
     fun setProgress(work: OnlineWork, progress: String?) {
-        val old = state.marksByWork[work.id]?.progress ?: work.progress
-        mutateMarks(
-            work,
-            { it.copy(progress = progress) },
-            progressMembershipChanges(old, progress),
-        ) {
-            onlineRepo.client.setProgress(work.id, progress)
+        viewModelScope.launch {
+            workLock(work.id).withLock {
+                val old = state.marksByWork[work.id]?.progress ?: work.progress
+                mutateMarks(
+                    work,
+                    { it.copy(progress = progress) },
+                    progressMembershipChanges(old, progress),
+                ) {
+                    onlineRepo.client.setProgress(work.id, progress)
+                }
+            }
         }
     }
 
     fun toggleList(work: OnlineWork, list: OnlinePlaylist) {
-        val has = state.marksByWork[work.id]?.lists?.firstOrNull { it.first.id == list.id }?.second == true
-        mutateMarks(
-            work,
-            { marks -> marks.copy(lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }) },
-            listMembershipChanges(list, member = !has),
-        ) {
-            if (has) onlineRepo.client.removeFromPlaylist(list.id, work.id)
-            else onlineRepo.client.addToPlaylist(list.id, work.code)
+        viewModelScope.launch {
+            workLock(work.id).withLock {
+                val has = state.marksByWork[work.id]?.lists
+                    ?.firstOrNull { it.first.id == list.id }?.second == true
+                mutateMarks(
+                    work,
+                    { marks ->
+                        marks.copy(lists = marks.lists.map {
+                            if (it.first.id == list.id) it.first to !has else it
+                        })
+                    },
+                    listMembershipChanges(list, member = !has),
+                ) {
+                    if (has) onlineRepo.client.removeFromPlaylist(list.id, work.id)
+                    else onlineRepo.client.addToPlaylist(list.id, work.code)
+                }
+            }
         }
     }
 
@@ -1374,16 +1387,25 @@ class OnlineViewModel(
                     onlineRepo.client.createPlaylist(name.trim())
                         .also { if (work != null) onlineRepo.client.addToPlaylist(it.id, work.code) }
                 }
+                // 云端已建好并加入：本地成员与计数按已确认落盘
                 if (work != null) {
-                    state.marksByWork[work.id]?.let { putMarks(work.id, it.copy(lists = it.lists + (created to true))) }
-                    // 新列表的本地成员立刻落行；作品数随下面列表插入一起给，不重复计
-                    applyMembership(
-                        work.copy(progress = state.marksByWork[work.id]?.progress ?: work.progress),
-                        listMembershipChanges(created, member = true),
-                        adjustCounts = false,
-                        scope = scopeAtStart,
-                    )
+                    workLock(work.id).withLock {
+                        state.marksByWork[work.id]?.let {
+                            putMarks(work.id, it.copy(lists = it.lists + (created.copy(count = 1) to true)))
+                        }
+                        onlineRepo.members.applyLocal(
+                            scopeAtStart,
+                            work.copy(progress = state.marksByWork[work.id]?.progress ?: work.progress),
+                            work.id,
+                            listMembershipChanges(created, member = true)
+                                .map { MemberChange(it.key, it.member) },
+                            confirmed = true,
+                        )
+                    }
                 }
+                onlineRepo.members.seedNewList(
+                    scopeAtStart, "pl|${created.id}", if (work != null) 1 else created.count,
+                )
                 // 新列表原地插入一览，不整表重拉
                 update { s -> s.copy(playlists = s.playlists?.let { list ->
                     if (list.any { it.id == created.id }) list else list + created.copy(count = if (work != null) 1 else created.count)
@@ -1414,9 +1436,12 @@ class OnlineViewModel(
     }
 
     fun deletePlaylist(list: OnlinePlaylist) {
+        val scopeAtStart = currentScope
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { onlineRepo.client.deletePlaylist(list.id) }
+                // 本地成员关系、计数与操作一并删，不留残留
+                onlineRepo.members.deleteList(scopeAtStart, "pl|${list.id}")
                 update { it.copy(playlists = it.playlists?.filter { p -> p.id != list.id }) }
             } catch (e: CancellationException) {
                 throw e
