@@ -408,7 +408,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             ) { openPlaylistId = null; localSearch = false; online.onlineShow(source) }
         },
         tabs = {
-            if (source == "lists") SonaTabStrip {
+            if (source == "lists") CollapsedTitleStrip(collapse, "列表", scrollTop) {
                 item(key = "new-playlist", contentType = "tab") { SonaTab("＋ 新建列表", false) { createListSheet = true } }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
@@ -436,25 +436,24 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                         marksPagerState,
                         onReselect = scrollTop,
                     )
-                    else -> SonaTabStrip {
-                        when (source) {
-                            "playlist" -> {
-                                item(key = "all-playlists", contentType = "tab") {
-                                    SonaTab("‹ 全部列表", false) {
-                                        if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
-                                    }
-                                }
-                                item(key = "playlist-name", contentType = "tab") {
-                                    SonaTab(
-                                        mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label.orEmpty() },
-                                        true,
-                                    ) { scrollTop() }
-                                }
-                            }
-                            "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
-                            else -> Unit
+                    "playlist" -> SonaTabStrip {
+                    item(key = "all-playlists", contentType = "tab") {
+                        SonaTab("‹ 全部列表", false) {
+                            if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
                         }
                     }
+                    item(key = "playlist-name", contentType = "tab") {
+                        SonaTab(
+                            mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label.orEmpty() },
+                            true,
+                        ) { scrollTop() }
+                    }
+                    }
+                    "history" -> CollapsedTitleStrip(collapse, "历史", scrollTop) {
+                        item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                    }
+                    "favorites" -> CollapsedTitleStrip(collapse, "收藏", scrollTop)
+                    else -> Unit
                     }
         },
     ) {

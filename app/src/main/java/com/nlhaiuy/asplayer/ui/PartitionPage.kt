@@ -143,6 +143,31 @@ internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
     )
 }
 
+/** 折叠过半才留小标题：展开时快捷卡片本身就标着当前小分区，不重复显示。 */
+internal fun collapsedTitleShown(fraction: Float): Boolean = fraction >= 0.5f
+
+/**
+ * 无页签页（列表/历史/收藏）的芯片带：快捷卡片折叠过半后，左侧留一枚小标题芯片
+ * （小分区名，选中样式），点它平滑滚回顶部并展开，与页签点当前项同一语义；
+ * 展开状态不显示，动作芯片（新建列表/清空历史等）位置随标题出现平移动画让位。
+ */
+@Composable
+internal fun CollapsedTitleStrip(
+    collapse: CollapsingHeaderState,
+    title: String,
+    onTitleClick: () -> Unit,
+    content: LazyListScope.() -> Unit = {},
+) {
+    SonaTabStrip {
+        if (collapsedTitleShown(collapse.fraction)) {
+            item(key = "collapsed-title", contentType = "tab") {
+                SonaTab(title, true, Modifier.animateItem()) { onTitleClick() }
+            }
+        }
+        content()
+    }
+}
+
 /**
  * 页签对应的横向分页：相邻页预组合（beyondViewportPageCount = 1），只有当前页的封面参与共享元素转场。
  * 每页独立的数据和滚动状态由 [content] 自己管；纵向的下拉刷新和折叠头与横向滑动不冲突。
