@@ -7,7 +7,7 @@ import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
-import androidx.paging.filter
+import androidx.paging.flatMap
 import androidx.paging.map
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
@@ -452,12 +452,11 @@ class OnlineRepository(
             PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = true, initialLoadSize = 40),
             remoteMediator = mediator,
             pagingSourceFactory = { db.dao().pagingSource(key) },
-        // 单次解码（审计 42）：先 map 解码、再滤掉解不出的行，不再 filter+map 双解。
-        // PagingData 没有 mapNotNull 扩展，map→filter→map 是等价的单次解码写法。
+        // 单次解码（审计 42）：flatMap 每行只解一次，解不出就展开为空。
+        // PagingData 没有 mapNotNull 扩展，且 map 的结果类型须非空，
+        // flatMap 展开单元素/空列表是等价的单次解码写法。
         ).flow.map { data ->
-            data.map { row -> row.decode() }
-                .filter { it != null }
-                .map { it!! }
+            data.flatMap { row -> row.decode()?.let { listOf(it) } ?: emptyList() }
         }
     }
 

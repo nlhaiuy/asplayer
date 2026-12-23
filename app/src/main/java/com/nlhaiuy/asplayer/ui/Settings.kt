@@ -162,7 +162,7 @@ fun SettingsScreen(
         }
         item(key = "settings-在线", contentType = "settings-section") {
             Section("在线") {
-                FilterWordsRows(online)
+                FilterWordsRows(online, settings)
             }
         }
         item(key = "settings-update", contentType = "settings-section") { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
@@ -329,11 +329,14 @@ fun SettingsSectionScreen(
 
 /** ASMRONE 黑白名单：只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。 */
 @Composable
-private fun FilterWordsRows(online: OnlineViewModel) {
-    val state by online.uiState.collectAsStateWithLifecycle()
+private fun FilterWordsRows(
+    online: OnlineViewModel,
+    // 设置只留 LibraryUiState 一份镜像（审计 18），这里读传入的同一份
+    settings: com.nlhaiuy.asplayer.data.Settings,
+) {
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
-    val blockTerms = RuleTerms.parseStored(state.settings.blockWords)
-    val allowTerms = RuleTerms.parseStored(state.settings.allowWords)
+    val blockTerms = RuleTerms.parseStored(settings.blockWords)
+    val allowTerms = RuleTerms.parseStored(settings.allowWords)
     SettingRow(
         "ASMRONE 黑名单",
         detail = if (blockTerms.isEmpty()) "未设置" else "${blockTerms.size} 条",
