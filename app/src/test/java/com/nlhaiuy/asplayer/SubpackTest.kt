@@ -144,6 +144,30 @@ assertNull(SubpackRules.subtitleKind("普通文本说明".toByteArray()))
 }
 
 @Test
+fun storageNameFixedLengthForLongNames() {
+// 来春屋实测：超长日文音轨名单名超 255 字节，原始名落盘 ENAMETOOLONG
+val longName = "3）ステージなんかより、アンタのおうち……そしてお膝の上は、" +
+"あたしの特等席なんだから♪（ケツ揉み手マン、ケツシバき、クリ抓り、" +
+"素股、オナニー指導、乳首责め、手マン、連続絶頂）.lrc"
+assertTrue(longName.toByteArray(Charsets.UTF_8).size > 255)
+val stored = SubpackRules.storageName("RJ01301467", longName)
+// 定长：64 位哈希 + 扩展名，远低于 255 字节上限
+assertEquals(64 + 4, stored.length)
+assertTrue(stored.endsWith(".lrc"))
+assertTrue(stored.toByteArray(Charsets.UTF_8).size <= 255)
+// 确定性：同一编号+原始名恒同名，重复导入覆盖同一文件
+assertEquals(stored, SubpackRules.storageName("RJ01301467", longName))
+// 不同原始名/编号不撞名，特殊字符不进存储名
+assertTrue(stored != SubpackRules.storageName("RJ01301467", "3）别的.lrc"))
+assertTrue(stored != SubpackRules.storageName("RJ01301468", longName))
+val special = SubpackRules.storageName("RJ1", "a/b\\c:d*e?f\"g<h>i|j.srt")
+assertTrue(special.none { it in "/\\:*?\"<>|" })
+assertTrue(special.endsWith(".srt"))
+// 非字幕扩展名兜底 lrc
+assertTrue(SubpackRules.storageName("RJ1", "无扩展名").endsWith(".lrc"))
+}
+
+@Test
 fun encryptedArchiveVerdict() {
 // libarchive 原始值：负值=读条目前不知道/不支持判定，绝不能当加密
 // （v2.0.807 把非零当真，每个包都被整包跳过导入 0 部）

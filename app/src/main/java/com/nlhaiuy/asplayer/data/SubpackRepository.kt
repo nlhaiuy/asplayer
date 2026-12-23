@@ -275,7 +275,8 @@ class SubpackRepository(
         }
         val text = SubpackRules.decodeText(bytes)
         val dir = File(root, code).apply { mkdirs() }
-        val target = File(dir, sanitize(name))
+        // 存储名定长哈希，原始名存索引供匹配：长音轨名不落盘（ENAMETOOLONG）
+        val target = File(dir, SubpackRules.storageName(code, name))
         target.writeText(text, Charsets.UTF_8)
         val db = dbHelper.writableDatabase
         // 同一编号首次写入本包时清掉旧包条目（重复导入覆盖），本包内同名后到覆盖先到
@@ -341,9 +342,6 @@ class SubpackRepository(
             // 跳过不需要的条目内容
         }
     }
-
-    private fun sanitize(name: String): String =
-        name.replace(Regex("""[/\\:*?"<>|]"""), "_").ifBlank { "subtitle.lrc" }
 
     private companion object {
         const val MAX_DEPTH = 8

@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 
 /**
  * 本地字幕包的纯规则：作品编号提取、音轨匹配、分卷分组、文本编码探测。
@@ -15,6 +16,22 @@ object SubpackRules {
 
     fun isSubtitleName(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in subtitleExts
+
+    /**
+     * 落盘存储名：原始音轨名可超文件系统单名 255 字节上限（来春屋长日文名
+     * 实测 ENAMETOOLONG 整包导入失败），且可含路径分隔符等特殊字符。
+     * 存储名与原始名解耦：编号+原始名的 SHA-256 定长哈希，只保留字幕扩展名
+     * 供解析分流；原始名完整存索引（subs.name），音轨匹配不丢信息。
+     * 同一编号+原始名恒得同一存储名，重复导入覆盖同一文件。
+     */
+    fun storageName(code: String, name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+            .takeIf { it in subtitleExts } ?: "lrc"
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest("$code\n$name".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return "$hash.$ext"
+    }
 
     /**
      * libarchive 整包加密原始值的解释：只有 1 表示确有加密条目；
