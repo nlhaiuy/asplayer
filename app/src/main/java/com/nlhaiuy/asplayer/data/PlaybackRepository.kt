@@ -49,8 +49,9 @@ class PlaybackRepository(
 ) {
     /** 本地字幕包状态与操作（设置页用）。 */
     val subpackState get() = subpacks.state
-    fun importSubpack(file: java.io.File) = subpacks.import(file)
+    fun importSubpacks(files: List<java.io.File>) = subpacks.import(files)
     fun deleteSubpack(id: Long) = subpacks.deletePack(id)
+    fun subpackFiles(code: String) = subpacks.filesFor(code)
 
     fun setMessage(value: String?) = controller.setMessage(value)
 
@@ -67,6 +68,13 @@ class PlaybackRepository(
                 subpacks.lookup(track)
             } else {
                 null
+            }
+        },
+        subpackChoices = { track ->
+            if (library.sitePost(track.uri) == null && track.uri.startsWith("http")) {
+                subpacks.choices(track)
+            } else {
+                emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null
             }
         },
     )
@@ -338,5 +346,7 @@ class PlaybackRepository(
     fun loadOnlineSubtitles() = controller.loadOnlineSubtitles()
     fun useOnlineSubtitle(name: String, url: String) = controller.useOnlineSubtitle(name, url)
     fun loadManualSubtitle(uri: Uri) = controller.loadManualSubtitle(uri)
+    fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) =
+        controller.useSubpackSubtitle(choice)
     fun adjustLyricOffset(deltaMs: Long) = controller.adjustLyricOffset(deltaMs)
 }

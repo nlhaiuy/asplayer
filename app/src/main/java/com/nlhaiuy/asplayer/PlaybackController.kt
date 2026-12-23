@@ -62,6 +62,10 @@ data class PlaybackUiState(
     val header: AudioHeader? = null,
     /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
     val onlineSubtitles: List<Pair<String, String>>? = null,
+    /** 本地字幕包选项：各来源匹配文件，或没匹配上时的候选（诊断手动选）。 */
+    val subpackChoices: List<com.nlhaiuy.asplayer.core.SubpackChoice> = emptyList(),
+    /** 字幕包匹配诊断文案（包里有这部但音轨没匹配上时），否则 null。 */
+    val subpackDiagnosis: String? = null,
     val message: String? = null,
 )
 /** 当前曲目字幕的加载状态，区分「还在读」与「确认没有」，预览行与歌词页据此显示。 */
@@ -85,6 +89,9 @@ class PlaybackController(
     private val persistRead: (Uri) -> Unit,
     /** 本地字幕包补缺：站内无字幕时才查，返回 (路径, 文件名)。 */
     private val subpackLookup: (Track) -> Pair<String, String>? = { null },
+    /** 本地字幕包多源选项与诊断（字幕菜单用）。 */
+    private val subpackChoices: (Track) -> Pair<List<com.nlhaiuy.asplayer.core.SubpackChoice>, String?> =
+        { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null },
 ) {
     var controller: MediaController? = null
         private set
@@ -383,7 +390,11 @@ class PlaybackController(
 
     fun loadOnlineSubtitles() {
         val track = state.track ?: return
-        _uiState.update { it.copy(onlineSubtitles = null) }
+        val (choices, diagnosis) = runCatching { subpackChoices(track) }
+            .getOrElse { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null }
+        _uiState.update {
+            it.copy(onlineSubtitles = null, subpackChoices = choices, subpackDiagnosis = diagnosis)
+        }
         scope.launch {
             val found = try {
                 withContext(Dispatchers.IO) {
@@ -419,6 +430,14 @@ class PlaybackController(
     fun useOnlineSubtitle(name: String, url: String) {
         val track = state.track ?: return
         store.saveManualSubtitle(track.uri, url, name.substringAfterLast('/'))
+        subtitleKey = null
+        loadSubtitle(track)
+    }
+
+    /** 选一份本地字幕包字幕（切换来源/诊断手动选）：按手动字幕记住，优先级最高。 */
+    fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) {
+        val track = state.track ?: return
+        store.saveManualSubtitle(track.uri, choice.uri, choice.fileName)
         subtitleKey = null
         loadSubtitle(track)
     }

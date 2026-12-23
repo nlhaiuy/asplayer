@@ -815,6 +815,7 @@ private fun WorkGridContent(
     onRetry: () -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    val subpackCodes by online.subpackCodes.collectAsStateWithLifecycle()
     // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
     // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
     var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
@@ -860,6 +861,7 @@ private fun WorkGridContent(
                     trailingSubtitle = work.voices.joinToString("、").takeIf { it.isNotEmpty() },
                     ageTag = work.ageLabel,
                     hasSubtitle = work.hasSubtitle,
+                    localSubtitle = work.code.uppercase() in subpackCodes,
                     code = work.code,
                     onLongClick = { cardMenu = true },
                     onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
@@ -1013,6 +1015,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             imageGroups = detail?.imageGroups.orEmpty(),
         ),
     ) {
+        // 本地字幕包：有这部时列各来源文件，点开预览全文
+        item(key = "subpack-files", contentType = "subpack") {
+            SubpackPreviewSection(playback, work.code)
+        }
         // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方；按子作品节分组
         textsGroup(detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
         when {
@@ -1602,5 +1608,65 @@ private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) 
                 }
             },
         )
+    }
+}
+
+/** 详情页本地字幕预览：各来源文件列表，点开在底部弹窗看全文。无本地字幕不显示。 */
+@Composable
+private fun SubpackPreviewSection(playback: PlaybackViewModel, code: String) {
+    val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+    val files = remember(code, subpackState.codes, subpackState.packs) {
+        if (code.uppercase() in subpackState.codes) playback.subpackFiles(code.uppercase()) else emptyList()
+    }
+    if (files.isEmpty()) return
+    var preview by remember(code) { mutableStateOf<com.nlhaiuy.asplayer.data.SubpackFile?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            "本地字幕",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        files.forEach { file ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .clickable { preview = file }
+                    .heightIn(min = 52.dp).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_subtitles_rounded_fill1), null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(
+                        file.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        file.packName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+    preview?.let { file ->
+        val text by androidx.compose.runtime.produceState<String?>(null, file.path) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { java.io.File(file.path).readText(Charsets.UTF_8) }.getOrNull()
+            }
+        }
+        Sheet(file.name, { preview = null }) {
+            Text(
+                text ?: "读取中…",
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }

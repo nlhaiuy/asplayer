@@ -222,6 +222,16 @@ internal fun <T : Any> Flow<PagingData<T>>.filterWithRules(
         data.filter { work -> visible(work, block, allow) }
     }
 
+/** 同上，规则为任意一份状态（黑白名单 + 本地字幕包编号集等合并条件）。 */
+internal fun <T : Any, R> Flow<PagingData<T>>.filterWithRules(
+    rules: Flow<R>,
+    scope: CoroutineScope,
+    visible: (T, R) -> Boolean,
+): Flow<PagingData<T>> =
+    cachedIn(scope).combine(rules) { data, rule ->
+        data.filter { work -> visible(work, rule) }
+    }
+
 /**
  * 一次标记变化对某个快捷卡片列表的成员影响：[key] 是列表缓存键
  * （marks|<档位> 进度、fav 收藏、pl|<列表编号> 播放列表），[member] 为加入还是移除。
@@ -623,6 +633,12 @@ class OnlineViewModel(
     fun manualSync() = favoritesRepo.manualSync()
     fun repairSync() = favoritesRepo.repairSync()
 
+    /** 本地字幕包已导入编号集（卡片徽标、字幕筛选参与用）。 */
+    val subpackCodes: StateFlow<Set<String>> =
+        playbackRepo.subpackState.map { it.codes }.stateIn(
+            viewModelScope, SharingStarted.Eagerly, emptySet(),
+        )
+
     // ---- 列表 ----
 
     fun onlineFilter(
@@ -709,10 +725,15 @@ class OnlineViewModel(
                 SearchSyntax.parse(allow),
                 work.tagIds.values, work.circleId, work.voiceIds.values,
             )
+        // 只看有字幕含本地字幕包：服务端字幕参数只认站内字幕，
+        // 开启时改拉全量、本地按「站内有字幕或编号在字幕包」过滤
+        fun subtitleVisible(work: OnlineWork, codes: Set<String>): Boolean =
+            !subtitle || work.hasSubtitle || work.code.uppercase() in codes
         val pager = onlineRepo.pager(
             key = key,
             visible = { work ->
-                visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords)
+                visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords) &&
+                    subtitleVisible(work, playbackRepo.subpackState.value.codes)
             },
             // 发现页第一页第一部作品当作快捷卡片封面；只取没带搜索条件的默认列表
             onFirstPage = { kept ->
@@ -721,17 +742,19 @@ class OnlineViewModel(
                 }
             },
             fetch = { page ->
-                onlineRepo.client.works(page, order, subtitle, "$query ${filters.tokens()}".trim())
+                onlineRepo.client.works(page, order, false, "$query ${filters.tokens()}".trim())
                     .also { accountRepo.rememberHost() }
             },
         )
         return pager.filterWithRules(
-            settingsRepo.settings
-                .map { it.blockWords to it.allowWords }
-                .distinctUntilChanged(),
+            combine(
+                settingsRepo.settings.map { it.blockWords to it.allowWords }.distinctUntilChanged(),
+                playbackRepo.subpackState.map { it.codes }.distinctUntilChanged(),
+            ) { rules, codes -> rules to codes },
             viewModelScope,
-            ::visible,
-        )
+        ) { work, (rules, codes) ->
+            visible(work, rules.first, rules.second) && subtitleVisible(work, codes)
+        }
     }
 
     // ---- 成员列表（进度/收藏/播放列表）：本地库真源，网络只同步进库 ----

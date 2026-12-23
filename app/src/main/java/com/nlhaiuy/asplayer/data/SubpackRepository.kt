@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.nlhaiuy.asplayer.core.SubpackChoice
 import com.nlhaiuy.asplayer.core.SubpackRules
 import com.nlhaiuy.asplayer.core.Track
 import java.io.File
@@ -17,39 +18,72 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 已导入的一个字幕包。 */
-data class SubpackInfo(val id: Long, val name: String, val works: Int, val importedAt: Long)
+/** 已导入的一个字幕包。[bytes] 为该包字幕文件占用（与他包共享的文件在各包都计）。 */
+data class SubpackInfo(
+    val id: Long,
+    val name: String,
+    val works: Int,
+    val importedAt: Long,
+    val bytes: Long = 0L,
+)
 
-/** 字幕包状态：包列表、总部数、导入进度与最近一次结果。 */
+/** 字幕包状态：包列表、总部数、总占用、已导入编号集、导入进度与最近一次结果。 */
 data class SubpackState(
     val packs: List<SubpackInfo> = emptyList(),
     val totalWorks: Int = 0,
+    val totalBytes: Long = 0L,
+    val codes: Set<String> = emptySet(),
     val importing: String? = null,
     val message: String? = null,
 )
 
+/** 详情预览用的一份本地字幕：来源包名、原始文件名、落盘路径。 */
+data class SubpackFile(val packName: String, val name: String, val path: String)
+
 /**
  * 本地字幕包：导入 zip/rar/7z（含分卷、包中包递归），按作品编号建索引，
  * 播放 ASMRONE 且站内无字幕时补缺。字幕文本落 filesDir/subpacks/<编号>/，
- * 索引在 SQLite（包与条目两表），重复导入同一编号覆盖旧条目。
+ * 索引在 SQLite（包与条目两表）。同一作品多来源并存（按包区分，
+ * 默认用最近导入的来源，字幕菜单可切换）；增量导入按内容哈希跳过
+ * 未变的内层包与字幕文件，只处理变化部分。
  */
 class SubpackRepository(
     private val app: Application,
     private val scope: CoroutineScope,
 ) {
     private val root = File(app.filesDir, "subpacks")
-    private val dbHelper = object : SQLiteOpenHelper(app, "subpacks.db", null, 1) {
+    private val dbHelper = object : SQLiteOpenHelper(app, "subpacks.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE packs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, works INTEGER, importedAt INTEGER)",
             )
             db.execSQL(
-                "CREATE TABLE subs(code TEXT, name TEXT, path TEXT, packId INTEGER, PRIMARY KEY(code, name))",
+                "CREATE TABLE subs(code TEXT, name TEXT, path TEXT, packId INTEGER, hash TEXT, src TEXT, " +
+                    "PRIMARY KEY(code, name, packId))",
             )
             db.execSQL("CREATE INDEX subs_code ON subs(code)")
+            db.execSQL("CREATE INDEX subs_src ON subs(src)")
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+            if (old < 2) {
+                // v1 单源：主键 (code,name) 改 (code,name,packId) 支持多源并存，
+                // 加内容哈希与内层包哈希列（增量导入）；旧行哈希为空，照常可用，
+                // 再次导入时按新行补齐。已落盘文件不动。
+                db.execSQL(
+                    "CREATE TABLE subs2(code TEXT, name TEXT, path TEXT, packId INTEGER, hash TEXT, src TEXT, " +
+                        "PRIMARY KEY(code, name, packId))",
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO subs2(code, name, path, packId, hash, src) " +
+                        "SELECT code, name, path, packId, '', '' FROM subs",
+                )
+                db.execSQL("DROP TABLE subs")
+                db.execSQL("ALTER TABLE subs2 RENAME TO subs")
+                db.execSQL("CREATE INDEX subs_code ON subs(code)")
+                db.execSQL("CREATE INDEX subs_src ON subs(src)")
+            }
+        }
     }
 
     private val _state = MutableStateFlow(SubpackState())
@@ -61,37 +95,107 @@ class SubpackRepository(
 
     private fun refresh() {
         val db = dbHelper.readableDatabase
-        val packs = mutableListOf<SubpackInfo>()
+        val packRows = mutableListOf<SubpackInfo>()
         db.query("packs", arrayOf("id", "name", "works", "importedAt"), null, null, null, null, "importedAt DESC")
             .use { c ->
                 while (c.moveToNext()) {
-                    packs += SubpackInfo(c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3))
+                    packRows += SubpackInfo(c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3))
                 }
             }
-        val total = db.rawQuery("SELECT COUNT(DISTINCT code) FROM subs", null).use { c ->
-            if (c.moveToFirst()) c.getInt(0) else 0
+        val codes = mutableSetOf<String>()
+        db.rawQuery("SELECT DISTINCT code FROM subs", null).use { c ->
+            while (c.moveToNext()) codes += c.getString(0)
         }
-        _state.update { it.copy(packs = packs, totalWorks = total) }
+        // 占用按落盘文件实算：总占用去重路径，各包占用含与他包共享的文件
+        val sizeByPath = mutableMapOf<String, Long>()
+        fun sizeOf(path: String): Long = sizeByPath.getOrPut(path) { File(path).length() }
+        val bytesByPack = mutableMapOf<Long, Long>()
+        db.rawQuery("SELECT DISTINCT packId, path FROM subs", null).use { c ->
+            while (c.moveToNext()) {
+                val packId = c.getLong(0)
+                bytesByPack[packId] = (bytesByPack[packId] ?: 0L) + sizeOf(c.getString(1))
+            }
+        }
+        val totalBytes = sizeByPath.values.sum()
+        _state.update {
+            it.copy(
+                packs = packRows.map { pack -> pack.copy(bytes = bytesByPack[pack.id] ?: 0L) },
+                totalWorks = codes.size,
+                totalBytes = totalBytes,
+                codes = codes,
+            )
+        }
+    }
+
+    /** 某作品在各来源包中的字幕行：(来源, 文件名, 路径)，来源按导入时间新→旧。 */
+    private fun rowsFor(code: String): List<Triple<SubpackRules.SourceFiles, String, String>> {
+        val byPack = linkedMapOf<Long, Pair<SubpackRules.SourceFiles, MutableList<Pair<String, String>>>>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT s.packId, p.name, p.importedAt, s.name, s.path FROM subs s " +
+                "JOIN packs p ON p.id = s.packId WHERE s.code = ? " +
+                "ORDER BY p.importedAt DESC, s.packId DESC, s.name",
+            arrayOf(code),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val packId = c.getLong(0)
+                val entry = byPack.getOrPut(packId) {
+                    SubpackRules.SourceFiles(packId, c.getString(1), c.getLong(2), emptyList()) to
+                        mutableListOf()
+                }
+                entry.second += c.getString(3) to c.getString(4)
+            }
+        }
+        return byPack.values.flatMap { (source, files) ->
+            val full = source.copy(names = files.map { it.first })
+            files.map { (name, path) -> Triple(full, name, path) }
+        }
     }
 
     /**
-     * 为 ASMRONE 曲目找字幕包字幕：返回 (file:// 地址, 文件名)。
-     * 只在调用方确认是 ASMRONE 分区时使用；站内字幕优先由调用方保证。
+     * 为 ASMRONE 曲目找字幕包字幕：多来源默认用最近导入的来源。
+     * 返回 (file:// 地址, 文件名)；只在调用方确认是 ASMRONE 分区时使用，
+     * 站内字幕优先由调用方保证。
      */
     fun lookup(track: Track): Pair<String, String>? {
         val code = track.code ?: return null
-        val rows = mutableListOf<Pair<String, String>>()
-        dbHelper.readableDatabase.query(
-            "subs", arrayOf("name", "path"), "code = ?", arrayOf(code), null, null, "name",
-        ).use { c ->
-            while (c.moveToNext()) rows += c.getString(0) to c.getString(1)
-        }
+        val rows = rowsFor(code)
         if (rows.isEmpty()) return null
-        val picked = SubpackRules.match(track.fileName, rows.map { it.first }) ?: return null
-        val row = rows.first { it.first == picked }
-        if (!File(row.second).isFile) return null
-        return File(row.second).toURI().toString() to row.first
+        val sources = rows.map { it.first }.distinctBy { it.packId }
+        val (source, name) = SubpackRules.pickSource(track.fileName, sources) ?: return null
+        val row = rows.first { it.first.packId == source.packId && it.second == name }
+        if (!File(row.third).isFile) return null
+        return File(row.third).toURI().toString() to row.second
     }
+
+    /**
+     * 字幕菜单用：各来源与当前音轨匹配的文件（可切换来源），
+     * 以及包里有这部但没匹配上时的全部候选（诊断 + 手动选记住）。
+     * 返回 (选项, 诊断文案)；包里没有这部时选项为空、诊断为 null。
+     */
+    fun choices(track: Track): Pair<List<SubpackChoice>, String?> {
+        val code = track.code ?: return emptyList<SubpackChoice>() to null
+        val rows = rowsFor(code)
+        if (rows.isEmpty()) return emptyList<SubpackChoice>() to null
+        val sources = rows.map { it.first }.distinctBy { it.packId }
+        fun choice(source: SubpackRules.SourceFiles, name: String, matched: Boolean): SubpackChoice? {
+            val row = rows.firstOrNull { it.first.packId == source.packId && it.second == name }
+                ?: return null
+            if (!File(row.third).isFile) return null
+            return SubpackChoice(source.packName, name, File(row.third).toURI().toString(), matched)
+        }
+        val matched = sources.mapNotNull { source ->
+            SubpackRules.match(track.fileName, source.names)?.let { choice(source, it, true) }
+        }
+        if (matched.isNotEmpty()) return matched to null
+        val diagnosis = SubpackRules.diagnose(track.fileName, sources)
+        val candidates = diagnosis.candidates.mapNotNull { (source, name) -> choice(source, name, false) }
+        return candidates to
+            "字幕包里有这部作品（${sources.size} 个来源），但没有与当前音轨「${track.fileName}」匹配的字幕，可手动选一份，选后会记住"
+    }
+
+    /** 详情预览：某作品在各来源包中的全部本地字幕文件。 */
+    fun filesFor(code: String): List<SubpackFile> =
+        rowsFor(code).map { (source, name, path) -> SubpackFile(source.packName, name, path) }
 
     fun deletePack(id: Long) {
         scope.launch(Dispatchers.IO) {
@@ -101,23 +205,42 @@ class SubpackRepository(
                 .use { c -> while (c.moveToNext()) paths += c.getString(0) }
             db.delete("subs", "packId = ?", arrayOf(id.toString()))
             db.delete("packs", "id = ?", arrayOf(id.toString()))
-            paths.forEach { File(it).delete() }
+            // 与他包共享的落盘文件（增量复用）只在无引用时才删
+            paths.distinct().forEach { path ->
+                val referenced = db.rawQuery(
+                    "SELECT COUNT(*) FROM subs WHERE path = ?", arrayOf(path),
+                ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+                if (!referenced) File(path).delete()
+            }
             refresh()
         }
     }
 
-    /** 导入用户选中的文件（真实路径）；分卷自动找齐同目录其余卷。 */
-    fun import(file: File) {
-        if (_state.value.importing != null) return
+    /** 导入用户选中的文件（真实路径，可多选）；分卷自动找齐同目录其余卷，逐个导入汇总结果。 */
+    fun import(files: List<File>) {
+        if (files.isEmpty() || _state.value.importing != null) return
         scope.launch(Dispatchers.IO) {
-            _state.update { it.copy(importing = file.name, message = null) }
-            val result = runCatching { importBlocking(file) }
-            _state.update {
-                it.copy(
-                    importing = null,
-                    message = result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" },
-                )
+            val messages = mutableListOf<String>()
+            files.forEachIndexed { index, file ->
+                _state.update {
+                    it.copy(
+                        importing = if (files.size > 1) {
+                            "(${index + 1}/${files.size}) ${file.name}"
+                        } else {
+                            file.name
+                        },
+                        message = null,
+                    )
+                }
+                val result = runCatching { importBlocking(file) }
+                messages += if (files.size > 1) {
+                    "${file.name}：${result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }}"
+                } else {
+                    result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }
+                }
+                refresh()
             }
+            _state.update { it.copy(importing = null, message = messages.joinToString("\n")) }
             refresh()
         }
     }
@@ -128,6 +251,8 @@ class SubpackRepository(
         var dropped = 0
         var encrypted = 0
         var failed = 0
+        /** 增量跳过：内容未变的内层包/字幕文件数。 */
+        var unchanged = 0
     }
 
     private fun importBlocking(file: File): String {
@@ -147,9 +272,8 @@ class SubpackRepository(
             },
         )
         val stats = Stats()
-        val overwritten = mutableSetOf<String>()
         try {
-            importArchive(paths, file.name, packId, stats, overwritten, depth = 0)
+            importArchive(paths, file.name, packId, stats, depth = 0, srcHash = "")
         } catch (e: Exception) {
             db.delete("subs", "packId = ?", arrayOf(packId.toString()))
             db.delete("packs", "id = ?", arrayOf(packId.toString()))
@@ -166,6 +290,7 @@ class SubpackRepository(
             if (stats.dropped > 0) append("，无编号丢弃 ${stats.dropped} 个")
             if (stats.encrypted > 0) append("，加密跳过 ${stats.encrypted} 个")
             if (stats.failed > 0) append("，读取失败 ${stats.failed} 个")
+            if (stats.unchanged > 0) append("，未变跳过 ${stats.unchanged} 个")
         }
     }
 
@@ -178,8 +303,8 @@ class SubpackRepository(
         contextName: String,
         packId: Long,
         stats: Stats,
-        overwritten: MutableSet<String>,
         depth: Int,
+        srcHash: String,
     ) {
         val handle = ArchiveNative.nativeOpen(paths.toTypedArray())
         check(handle != 0L) { "解压引擎初始化失败" }
@@ -213,9 +338,14 @@ class SubpackRepository(
                             val ok = copyEntry(handle, buffer, head, temp)
                             if (ok) {
                                 val innerContext = "$contextName/$entryPath"
-                                importArchive(
-                                    listOf(temp.absolutePath), innerContext, packId, stats, overwritten, depth + 1,
-                                )
+                                // 增量：内层包内容哈希已导入过则整包跳过解压，
+                                // 只把已有条目登记到本包来源（文件共享不复制）
+                                val hash = SubpackRules.contentHash(temp.readBytes())
+                                if (!reuseInner(hash, innerContext, packId, stats)) {
+                                    importArchive(
+                                        listOf(temp.absolutePath), innerContext, packId, stats, depth + 1, hash,
+                                    )
+                                }
                             } else {
                                 stats.failed++
                             }
@@ -236,7 +366,7 @@ class SubpackRepository(
                             } else {
                                 "$entryName.${SubpackRules.subtitleKind(head)}"
                             }
-                            saveSubtitle(handle, buffer, head, code, name, packId, stats, overwritten)
+                            saveSubtitle(handle, buffer, head, code, name, packId, stats, srcHash)
                         }
                     }
                     else -> drain(handle, buffer)
@@ -258,6 +388,46 @@ class SubpackRepository(
         }
     }
 
+    /**
+     * 增量复用：内层包哈希命中已有条目时，把条目登记到本包并计数，返回 true。
+     * 外层名编号与已有条目编号不一致时不复用（同内容改名冒充另一部时按新包解）。
+     */
+    private fun reuseInner(hash: String, contextName: String, packId: Long, stats: Stats): Boolean {
+        if (hash.isEmpty()) return false
+        val db = dbHelper.writableDatabase
+        val rows = mutableListOf<Array<String>>()
+        db.rawQuery(
+            "SELECT DISTINCT code, name, path, hash FROM subs WHERE src = ?",
+            arrayOf(hash),
+        ).use { c ->
+            while (c.moveToNext()) rows += arrayOf(c.getString(0), c.getString(1), c.getString(2), c.getString(3))
+        }
+        if (rows.isEmpty()) return false
+        val contextCode = SubpackRules.codeOf(contextName)
+        if (contextCode != null && rows.any { it[0] != contextCode }) return false
+        if (rows.any { !File(it[2]).isFile }) return false
+        var added = 0
+        for ((code, name, path, fileHash) in rows) {
+            val inserted = db.insertWithOnConflict(
+                "subs", null,
+                ContentValues().apply {
+                    put("code", code)
+                    put("name", name)
+                    put("path", path)
+                    put("packId", packId)
+                    put("hash", fileHash)
+                    put("src", hash)
+                },
+                SQLiteDatabase.CONFLICT_IGNORE,
+            )
+            if (inserted != -1L) added++
+            stats.works += code
+        }
+        stats.files += added
+        if (added > 0) stats.unchanged += added
+        return true
+    }
+
     private fun saveSubtitle(
         handle: Long,
         buffer: ByteArray,
@@ -266,7 +436,7 @@ class SubpackRepository(
         name: String,
         packId: Long,
         stats: Stats,
-        overwritten: MutableSet<String>,
+        srcHash: String,
     ) {
         val bytes = readEntry(handle, buffer, head)
         if (bytes == null) {
@@ -274,20 +444,24 @@ class SubpackRepository(
             return
         }
         val text = SubpackRules.decodeText(bytes)
-        val dir = File(root, code).apply { mkdirs() }
-        // 存储名定长哈希，原始名存索引供匹配：长音轨名不落盘（ENAMETOOLONG）
-        val target = File(dir, SubpackRules.storageName(code, name))
-        target.writeText(text, Charsets.UTF_8)
         val db = dbHelper.writableDatabase
-        // 同一编号首次写入本包时清掉旧包条目（重复导入覆盖），本包内同名后到覆盖先到
-        if (overwritten.add(code)) {
-            val oldPaths = mutableListOf<String>()
-            db.query(
-                "subs", arrayOf("path"), "code = ? AND packId != ?",
-                arrayOf(code, packId.toString()), null, null, null,
-            ).use { c -> while (c.moveToNext()) oldPaths += c.getString(0) }
-            db.delete("subs", "code = ? AND packId != ?", arrayOf(code, packId.toString()))
-            oldPaths.filter { it != target.absolutePath }.forEach { File(it).delete() }
+        val hash = SubpackRules.contentHash(text.toByteArray(Charsets.UTF_8))
+        // 增量：同编号同名同内容已落盘则复用文件，只登记本包来源行
+        val existingPath = db.rawQuery(
+            "SELECT path FROM subs WHERE code = ? AND name = ? AND hash = ? LIMIT 1",
+            arrayOf(code, name, hash),
+        ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?.takeIf { File(it).isFile }
+        val target = if (existingPath != null) {
+            stats.unchanged++
+            File(existingPath)
+        } else {
+            val dir = File(root, code).apply { mkdirs() }
+            // 存储名定长哈希带来源区分，原始名存索引供匹配：长音轨名不落盘（ENAMETOOLONG），
+            // 同一作品多来源同名文件互不覆盖
+            File(dir, SubpackRules.storageName(code, name, packId)).also {
+                it.writeText(text, Charsets.UTF_8)
+            }
         }
         db.insertWithOnConflict(
             "subs", null,
@@ -296,6 +470,8 @@ class SubpackRepository(
                 put("name", name)
                 put("path", target.absolutePath)
                 put("packId", packId)
+                put("hash", hash)
+                put("src", srcHash)
             },
             SQLiteDatabase.CONFLICT_REPLACE,
         )

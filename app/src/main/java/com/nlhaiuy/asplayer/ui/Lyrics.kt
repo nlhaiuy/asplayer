@@ -468,7 +468,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
 }
 
-/** 选择字幕：本机文件，或当前作品在 ASMRONE 上的字幕。 */
+/** 选择字幕：本机文件、本地字幕包各来源（可切换/诊断手动选），或 ASMRONE 上的字幕。 */
 @Composable
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
@@ -481,6 +481,43 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
         ) {
             Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, tint = MaterialTheme.colorScheme.primary)
             Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        val choices = playbackState.subpackChoices
+        if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {
+            Text(
+                "本地字幕包",
+                Modifier.padding(top = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            playbackState.subpackDiagnosis?.let { diagnosis ->
+                Text(
+                    diagnosis,
+                    Modifier.padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            choices.forEach { choice ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .clickable { playback.useSubpackSubtitle(choice); onDismiss() }
+                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(choice.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            choice.packName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
         Text(
             "${PartitionNames.ASMR} 上的字幕",

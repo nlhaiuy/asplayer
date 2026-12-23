@@ -24,6 +24,8 @@ internal class WorkCardModel(
     val trailingSubtitle: String? = null,
     val ageTag: String? = null,
     val hasSubtitle: Boolean = false,
+    /** 本地字幕包有这部：右上显示「本地字幕」徽标（优先于站内字幕图标）。 */
+    val localSubtitle: Boolean = false,
     val code: String? = null,
     /** 来源标（EMOE 本地/ASMRONE/ASMR18/质量筛出），右下角。 */
     val sourceTag: String? = null,
@@ -48,7 +50,11 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
     ) {
         model.ageTag?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
         // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
-        if (model.hasSubtitle) CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
+        if (model.localSubtitle) {
+            CoverTag("本地字幕", Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
+        } else if (model.hasSubtitle) {
+            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1)
+        }
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         model.sourceTag?.let { CoverTag(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
     }

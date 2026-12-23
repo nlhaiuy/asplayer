@@ -176,4 +176,38 @@ assertFalse(SubpackRules.isEncryptedArchive(-1))
 assertFalse(SubpackRules.isEncryptedArchive(0))
 assertTrue(SubpackRules.isEncryptedArchive(1))
 }
+
+@Test
+fun multiSourcePickNewestAndDiagnose() {
+val old = SubpackRules.SourceFiles(1L, "1934整合包.zip", 100L, listOf("01 本篇.lrc", "02 后篇.lrc"))
+val new = SubpackRules.SourceFiles(2L, "来春屋整合包.zip", 200L, listOf("01 本篇.lrc", "02 后篇.lrc"))
+// 同一作品多来源并存：默认最近导入的来源，旧来源保留
+val picked = SubpackRules.pickSource("01 本篇.mp3", listOf(old, new))
+assertEquals(2L, picked!!.first.packId)
+assertEquals("01 本篇.lrc", picked.second)
+// 新来源没匹配上时回落旧来源
+val onlyOld = SubpackRules.SourceFiles(3L, "新包.zip", 300L, listOf("99 特典.lrc"))
+assertEquals(1L, SubpackRules.pickSource("02 后篇.mp3", listOf(old, onlyOld))!!.first.packId)
+// 诊断：有这部但音轨对不上，给出全部候选手动选
+val diagnosis = SubpackRules.diagnose("77 不存在.mp3", listOf(old, new))
+assertTrue(diagnosis.hasWork)
+assertNull(diagnosis.matchedPack)
+assertEquals(4, diagnosis.candidates.size)
+// 包里没有这部
+assertFalse(SubpackRules.diagnose("01.mp3", emptyList()).hasWork)
+// 多源存储名互不覆盖，旧单源命名不变
+assertTrue(
+SubpackRules.storageName("RJ1", "01.lrc", 1L) !=
+SubpackRules.storageName("RJ1", "01.lrc", 2L),
+)
+assertEquals(
+SubpackRules.storageName("RJ1", "01.lrc"),
+SubpackRules.storageName("RJ1", "01.lrc", 0L),
+)
+// 导入选择器列压缩包含分卷，不列字幕
+assertTrue(SubpackRules.isImportableName("a.zip"))
+assertTrue(SubpackRules.isImportableName("a.zip.001"))
+assertTrue(SubpackRules.isImportableName("a.part2.rar"))
+assertFalse(SubpackRules.isImportableName("a.lrc"))
+}
 }

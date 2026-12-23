@@ -55,8 +55,9 @@ class PlaybackViewModel(
 
     /** 本地字幕包（设置页）：状态、导入、删除。 */
     val subpackState get() = playbackRepo.subpackState
-    fun importSubpack(file: java.io.File) = playbackRepo.importSubpack(file)
+    fun importSubpacks(files: List<java.io.File>) = playbackRepo.importSubpacks(files)
     fun deleteSubpack(id: Long) = playbackRepo.deleteSubpack(id)
+    fun subpackFiles(code: String) = playbackRepo.subpackFiles(code)
 
     fun clearMessage() = playbackRepo.setMessage(null)
 
@@ -111,6 +112,9 @@ class PlaybackViewModel(
     fun useOnlineSubtitle(name: String, url: String) = playbackRepo.useOnlineSubtitle(name, url)
 
     fun loadManualSubtitle(uri: Uri) = playbackRepo.loadManualSubtitle(uri)
+
+    fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) =
+        playbackRepo.useSubpackSubtitle(choice)
 
     fun adjustLyricOffset(deltaMs: Long) = playbackRepo.adjustLyricOffset(deltaMs)
 

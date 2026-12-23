@@ -174,6 +174,45 @@ fun SettingsSectionScreen(
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
+    var pickingSubpacks by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (pickingSubpacks) {
+        val context = LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        SubpackFilePicker(
+            library, playback,
+            onClose = { pickingSubpacks = false },
+            onPickFiles = { files ->
+                pickingSubpacks = false
+                playback.importSubpacks(files)
+            },
+            onPickUris = { uris ->
+                pickingSubpacks = false
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val files = uris.mapNotNull { uri ->
+                        val path = Storage.pathOf(uri.toString())
+                        if (path != null && java.io.File(path).isFile) {
+                            java.io.File(path)
+                        } else {
+                            // 第三方文件提供方没有真实路径：复制到缓存再导入（分卷需同目录真实文件，不走此路）
+                            val name = runCatching {
+                                context.contentResolver.query(
+                                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null,
+                                )?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            }.getOrNull() ?: "subtitle-pack.zip"
+                            val copy = java.io.File(context.cacheDir, name)
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    copy.outputStream().use { input.copyTo(it) }
+                                }
+                            }.getOrNull()?.let { copy }
+                        }
+                    }
+                    playback.importSubpacks(files)
+                }
+            },
+        )
+        return
+    }
     Page(section.title, onBack) {
         when (section) {
             SettingsSection.Playback -> {
@@ -261,7 +300,7 @@ fun SettingsSectionScreen(
             }
             SettingsSection.Subpacks -> {
                 item(key = "settings-字幕包", contentType = "settings-section") {
-                    SubpackSection(playback)
+                    SubpackSection(playback) { pickingSubpacks = true }
                 }
             }
             SettingsSection.Diagnostics -> {
@@ -520,58 +559,39 @@ private fun CacheSection(library: LibraryViewModel) {
 }
 
 /**
- * 本地字幕包：导入 zip/rar/7z（含分卷与包中包），只在 ASMRONE 生效，
- * 站内有字幕时用站内的，包只补缺。导入在后台进行，进度与结果显示在本节。
+ * 本地字幕包：导入 zip/rar/7z（含分卷与包中包，可多选，内置文件选择优先、
+ * 系统选择器兜底），只在 ASMRONE 生效，站内有字幕时用站内的，包只补缺。
+ * 同一作品多来源并存，默认用最近导入的。导入在后台进行，进度与结果显示在本节。
  */
 @Composable
-private fun SubpackSection(playback: PlaybackViewModel) {
+private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
     val state by playback.subpackState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val path = Storage.pathOf(uri.toString())
-            val file = if (path != null && java.io.File(path).isFile) {
-                java.io.File(path)
-            } else {
-                // 第三方文件提供方没有真实路径：复制到缓存再导入（分卷需同目录真实文件，不走此路）
-                val name = runCatching {
-                    context.contentResolver.query(
-                        uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null,
-                    )?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }.getOrNull() ?: "subtitle-pack.zip"
-                val copy = java.io.File(context.cacheDir, name)
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    copy.outputStream().use { input.copyTo(it) }
-                }
-                copy
-            }
-            playback.importSubpack(file)
-        }
-    }
+    fun size(bytes: Long): String =
+        android.text.format.Formatter.formatShortFileSize(context, bytes)
     Section("字幕包") {
         SettingRow(
             "导入字幕包",
             detail = state.importing?.let { "正在导入 $it…" }
-                ?: "zip / rar / 7z，含分卷与包中包；只在 ASMRONE 生效，站内字幕优先",
+                ?: "zip / rar / 7z，含分卷与包中包，可多选；只在 ASMRONE 生效，站内字幕优先",
             enabled = state.importing == null,
-            onClick = { picker.launch(arrayOf("*/*")) },
+            onClick = onPick,
         ) { Chevron() }
         if (state.message != null) {
             SettingRow(state.message!!)
         }
         state.packs.forEach { pack ->
-            SettingRow(pack.name, detail = "${pack.works} 部") {
+            SettingRow(pack.name, detail = "${pack.works} 部 · ${size(pack.bytes)}") {
                 IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除字幕包")
                 }
             }
         }
         if (state.packs.isNotEmpty()) {
-            SettingRow("共 ${state.totalWorks} 部", detail = "重复导入同一作品会覆盖旧字幕")
+            SettingRow(
+                "共 ${state.totalWorks} 部 · 占用 ${size(state.totalBytes)}",
+                detail = "同一作品多来源并存，默认用最近导入的，可在字幕菜单切换",
+            )
         }
     }
 }

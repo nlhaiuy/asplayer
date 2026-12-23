@@ -24,13 +24,70 @@ object SubpackRules {
      * 供解析分流；原始名完整存索引（subs.name），音轨匹配不丢信息。
      * 同一编号+原始名恒得同一存储名，重复导入覆盖同一文件。
      */
-    fun storageName(code: String, name: String): String {
+    fun storageName(code: String, name: String, source: Long = 0L): String {
         val ext = name.substringAfterLast('.', "").lowercase()
             .takeIf { it in subtitleExts } ?: "lrc"
+        // 多源并存：同一作品同一音轨名来自不同包时存储名带来源区分，
+        // 不互相覆盖；source=0 是旧单源数据的命名，保持不变兼容已落盘文件。
+        val key = if (source == 0L) "$code\n$name" else "$code\n$source\n$name"
         val hash = MessageDigest.getInstance("SHA-256")
-            .digest("$code\n$name".toByteArray(Charsets.UTF_8))
+            .digest(key.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         return "$hash.$ext"
+    }
+
+    /** 内容哈希（增量导入判定未变条目/内层包用）。 */
+    fun contentHash(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    /** 导入选择器里列出的压缩包文件（含分卷各卷命名）。 */
+    fun isImportableName(name: String): Boolean {
+        val lower = name.lowercase()
+        return isArchiveName(lower) ||
+            Regex(""".*\.(zip|rar|7z)\.\d+$""").matches(lower) ||
+            Regex(""".*\.r\d{2}$""").matches(lower) ||
+            Regex(""".*\.z\d{2}$""").matches(lower)
+    }
+
+    /** 同一作品的一个字幕来源（一个导入包）及其全部字幕文件名。 */
+    data class SourceFiles(
+        val packId: Long,
+        val packName: String,
+        val importedAt: Long,
+        val names: List<String>,
+    )
+
+    /**
+     * 多源默认选择：每个来源内先按 [match] 选音轨对应文件，
+     * 来源之间取最近导入的（新包优先，旧来源保留可手动切换）。
+     * 返回 (来源, 文件名)，全无匹配返回 null。
+     */
+    fun pickSource(audioName: String, sources: List<SourceFiles>): Pair<SourceFiles, String>? =
+        sources.sortedWith(
+            compareByDescending<SourceFiles> { it.importedAt }.thenByDescending { it.packId },
+        ).firstNotNullOfOrNull { source ->
+            match(audioName, source.names)?.let { source to it }
+        }
+
+    /** 匹配诊断：包里有没有这部、默认匹配到哪个来源、没匹配上时有哪些候选。 */
+    data class Diagnosis(
+        val hasWork: Boolean,
+        val matchedPack: String?,
+        val candidates: List<Pair<SourceFiles, String>>,
+    )
+
+    fun diagnose(audioName: String, sources: List<SourceFiles>): Diagnosis {
+        val picked = pickSource(audioName, sources)
+        return Diagnosis(
+            hasWork = sources.isNotEmpty(),
+            matchedPack = picked?.first?.packName,
+            candidates = if (picked != null) {
+                emptyList()
+            } else {
+                sources.flatMap { source -> source.names.map { source to it } }
+            },
+        )
     }
 
     /**
@@ -247,3 +304,11 @@ object SubpackRules {
         return s
     }
 }
+
+/** 字幕菜单里的一个本地字幕包选项：来源包名、文件名、地址、是否与当前音轨匹配。 */
+data class SubpackChoice(
+    val packName: String,
+    val fileName: String,
+    val uri: String,
+    val matched: Boolean,
+)
