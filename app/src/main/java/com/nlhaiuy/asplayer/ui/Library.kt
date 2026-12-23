@@ -225,10 +225,10 @@ fun LibraryScreen(
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
         tabs = {
-            // 与其他分区统一：全部显示视图页签，收藏不显示，历史只显示清除历史
+            // 与其他分区统一：全部显示视图页签；收藏/历史无页签，折叠后中间出扁平箭头点回顶部
             when (shelf) {
-                "favorites" -> Unit
-                "history" -> SonaTabStrip {
+                "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
+                "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
                     item(key = "clear-history", contentType = "tab") { SonaTab("清除历史", false) { library.clearHistory() } }
                 }
                 else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {

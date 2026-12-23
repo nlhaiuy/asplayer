@@ -9,6 +9,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.filter
 import androidx.paging.map
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlinePage
@@ -314,6 +316,9 @@ class OnlineRepository(
     }
 
     fun browse(key: String): SiteBrowse? = browses[key]
+
+    /** ASMRONE 成员列表（进度/收藏/播放列表）的本地真源，见 MemberLists.kt。 */
+    val members = MemberListRepository(db)
 
     /** 黑白名单只在 ASMRONE 生效，其他分区一律不屏蔽。 */
     private fun isHidden(partition: String, post: SitePost): Boolean =

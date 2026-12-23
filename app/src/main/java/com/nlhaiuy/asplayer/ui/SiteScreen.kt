@@ -345,21 +345,30 @@ private fun SiteList(
                         }
                     }
                 })
+            } else if (browse.shelf == "history") {
+                ScrollTopArrowStrip(collapse, scrollTop) {
+                    item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
+                }
+            } else if (browse.shelf == "favorites" && !searching) {
+                ScrollTopArrowStrip(collapse, scrollTop)
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf == "marked" && !searching -> {
                         // 进度分档与 ASMRONE 进度页签统一：全部 + 五档带计数
                         item(key = "marked-all", contentType = "tab") {
-                            SonaTab("全部 ${browse.marked.size}", browse.markedFilter == null) { browse.selectMarkedFilter(null) }
+                            SonaTab("全部 ${browse.marked.size}", browse.markedFilter == null) {
+                                if (browse.markedFilter == null) scrollTop() else browse.selectMarkedFilter(null)
+                            }
                         }
                         PROGRESS.forEach { (key, label) ->
                             item(key = "marked-$key", contentType = "tab") {
                                 val count = browse.marked.count { it.progress == key }
-                                SonaTab("$label $count", browse.markedFilter == key) { browse.selectMarkedFilter(key) }
+                                SonaTab("$label $count", browse.markedFilter == key) {
+                                    if (browse.markedFilter == key) scrollTop() else browse.selectMarkedFilter(key)
+                                }
                             }
                         }
                     }
-                    browse.shelf == "history" -> item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { browse.clearHistory() } }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
                         item(key = "term", contentType = "tab") { SonaTab(q.label, true) { scrollTop() } }
@@ -969,7 +978,7 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
 
 /**
  * 站点页签条之外那一行（没有分页的页签条）要不要显示：
- * 历史页有“清空历史”；分类页（词条）有分类名；收藏页没有可放的东西，不显示。
+ * 历史页有“清空历史”；分类页（词条）有分类名；收藏页折叠后留“收藏”小标题点回顶部。
  */
 internal fun siteStripShown(shelf: String, isTerm: Boolean): Boolean =
-    if (shelf != "home") shelf == "history" || shelf == "marked" else isTerm
+    if (shelf != "home") shelf == "history" || shelf == "marked" || shelf == "favorites" else isTerm

@@ -137,6 +137,9 @@ dependencies {
     implementation(libs.room3.runtime)
     implementation(libs.room3.paging)
     implementation(libs.sqlite.framework)
+    // Room 3 suspend 迁移的 SQLiteConnection.executeSQL 在 sqlite-async 里
+    // （androidx.sqlite.async），room3-runtime 不传递暴露，须显式声明
+    implementation(libs.sqlite.async)
     ksp(libs.room3.compiler)
     implementation(libs.color.utilities)
     implementation(libs.guava)
