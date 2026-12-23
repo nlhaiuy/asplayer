@@ -183,3 +183,14 @@ dependencies {
     testImplementation(libs.paging.testing)
     baselineProfile(project(":baselineprofile"))
 }
+
+// 原生构建不走 Gradle build cache：third_party 源码由 CI 现场下载解压
+// （不进仓库），缓存键未必完整捕获其状态；CI 838 实测 buildCMake 瞬时
+// 完成（缓存命中）却产出缺 lzma_raw_decoder 的 libasarchive.so，
+// 与 836 相同原生输入结果翻转。禁用这两类任务的缓存后每次真编译，
+// CMakeLists 里的 config.h 能力硬校验与 CI 符号断言才有意义。
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) {
+        outputs.cacheIf { false }
+    }
+}
