@@ -35,8 +35,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +110,16 @@ data class LibraryUiState(
 }
 
 /**
+ * 资料补全期是否该重建目录（审计 19）：距上次重建满 [intervalMs] 才重建，
+ * 首部（lastRebuildAtMs=0）立即重建。纯逻辑，可测。
+ */
+internal fun shouldRebuildDuringFetch(
+    lastRebuildAtMs: Long,
+    nowMs: Long,
+    intervalMs: Long = 2_000L,
+): Boolean = lastRebuildAtMs <= 0L || nowMs - lastRebuildAtMs >= intervalMs
+
+/**
  * 本地库 ViewModel（官方 UDF）：UiState 经 StateFlow 暴露，界面事件从这里进入。
  * 扫描、目录合成、联网资料在 [LibraryRepository]；设置变化引发的资料重建/自动扫描在这里编排。
  */
@@ -131,6 +145,21 @@ class LibraryViewModel(
         )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    /**
+     * 根部只需要的切片（审计 18）：设置（主题/字号/封面色/滑动诊断）与消息。
+     * 目录/扫描/进度变化不再让 MainActivity/AppRoot 整树重组。
+     * 设置镜像只留这一份（LibraryUiState.settings），OnlineUiState 不再镜像。
+     */
+    data class RootSlice(val settings: Settings, val message: String?)
+
+    val rootSlice: StateFlow<RootSlice> = _uiState
+        .map { RootSlice(it.settings, it.message) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            RootSlice(_uiState.value.settings, _uiState.value.message),
+        )
 
     private fun update(transform: (LibraryUiState) -> LibraryUiState) = _uiState.update(transform)
 
@@ -313,19 +342,28 @@ class LibraryViewModel(
         if (!state.settings.onlineInfo || fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
             val codes = state.works.mapNotNull { it.code }.distinct()
+            // 批量判定（审计 19）：一次 IN 查询 + 一次目录列举，不逐 code 查库/stat
             val pending = withContext(Dispatchers.IO) {
-                codes.filter { library.needsFetch(it, localeOf(it)) }
+                library.needsFetchAll(codes) { localeOf(it) }
             }
             if (pending.isEmpty()) return@launch
             update { it.copy(fetching = true) }
             var failures = 0
             var fetched = 0
+            var lastRebuildAt = 0L
             for (code in pending) {
                 when (withContext(Dispatchers.IO) { library.fetchInfo(code, localeOf(code)) }) {
                     WorkInfoRepository.Result.OK -> {
                         failures = 0
-                        // 分批刷新界面，避免大量作品时反复重建
-                        if (++fetched % 4 == 1) rebuild().join()
+                        fetched++
+                        // 重建节流合并（审计 19）：旧实现每获取 4 部全量 buildCatalog，
+                        // 补全期 O(n²/4)；现在至多每 2 秒重建一次，结束再补一次终局重建。
+                        // 首部获取立即重建（lastRebuildAt=0），新资料最迟 2 秒内上屏。
+                        val now = SystemClock.elapsedRealtime()
+                        if (shouldRebuildDuringFetch(lastRebuildAt, now)) {
+                            lastRebuildAt = now
+                            rebuild().join()
+                        }
                     }
                     WorkInfoRepository.Result.NOT_FOUND -> failures = 0
                     // 连续失败多半是连不上，下次再试

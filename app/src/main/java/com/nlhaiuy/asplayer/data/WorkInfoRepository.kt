@@ -28,18 +28,12 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
 
     private fun cached(context: Context, code: String, locale: String): WorkInfo? = runCatching {
         val row = runBlocking { db.workInfoDao().get(code, locale) }
-        val decode = { text: String ->
-            runCatching { AppJson.decodeFromString<WorkInfo>(text) }.getOrNull()
-                ?.takeIf { it.code.isNotBlank() }
-                ?.let { if (it.title.isBlank()) it.copy(title = it.code) else it }
-                ?.takeUnless { it.series != null && it.seriesId == null }
-        }
         if (row?.json != null) {
-            decode(row.json)
+            decodeWorkInfo(row.json)
         } else {
             // 旧版资料是 filesDir/info 下的 JSON 文件：读到就导入 Room，之后只读 Room
             val file = infoFile(context, code, locale)
-            val legacy = if (file.exists()) decode(file.readText()) else null
+            val legacy = if (file.exists()) decodeWorkInfo(file.readText()) else null
             legacy?.also { saveInfo(code, locale, it); file.delete() }
         }
     }.getOrNull()
@@ -99,20 +93,93 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         }
     }
 
-    fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> =
-        codes.mapNotNull { code -> cached(context, code, localeOf(code))?.let { code to it } }.toMap()
+    /**
+     * 批量读缓存资料（审计 19）：一次 IN 查询（分块防 SQLite 变量上限）+
+     * 一次 info 目录列举，不再逐 code runBlocking 查库 + stat 旧文件。
+     * 结果与逐个 [cached] 完全一致：同 code+locale 行优先，行无 json 时
+     * 旧 JSON 文件导入 Room 后采用，解码/过滤规则同一份 [decodeWorkInfo]。
+     */
+    fun cachedAll(context: Context, codes: Collection<String>, localeOf: (String) -> String): Map<String, WorkInfo> {
+        val distinct = codes.distinct()
+        if (distinct.isEmpty()) return emptyMap()
+        val rows = runCatching {
+            runBlocking {
+                distinct.chunked(400).flatMap { db.workInfoDao().getAll(it) }
+            }
+        }.getOrDefault(emptyList())
+        val picked = pickWorkInfos(rows, distinct, localeOf)
+        // 行里没有可用资料的才看旧文件（目录只列举一次）
+        val missing = distinct.filter { it !in picked }
+        if (missing.isEmpty()) return picked
+        val legacyFiles = infoDir(context).listFiles()?.associateBy { it.name }.orEmpty()
+        val result = LinkedHashMap(picked)
+        for (code in missing) {
+            val locale = localeOf(code)
+            val file = legacyFiles["$code.$locale.json"] ?: continue
+            val legacy = runCatching { decodeWorkInfo(file.readText()) }.getOrNull() ?: continue
+            saveInfo(code, locale, legacy)
+            file.delete()
+            result[code] = legacy
+        }
+        // 与逐个 cached 的遍历顺序一致（codes 顺序），调用方按 code 取值不受影响
+        return distinct.mapNotNull { code -> result[code]?.let { code to it } }.toMap()
+    }
 
-    fun covers(context: Context, codes: Collection<String>): Map<String, String> =
-        codes.mapNotNull { code ->
-            val file = coverFile(context, code)
+    /** 批量封面（审计 19）：covers 目录只列举一次，不逐 code stat。 */
+    fun covers(context: Context, codes: Collection<String>): Map<String, String> {
+        val files = coverDir(context).listFiles()?.associateBy { it.name }.orEmpty()
+        return codes.mapNotNull { code ->
+            val file = files["online-$code.jpg"] ?: return@mapNotNull null
             // 带上修改时间，重新下载后图片缓存才会刷新
-            if (file.exists()) code to "${Uri.fromFile(file)}?v=${file.lastModified()}" else null
+            code to "${Uri.fromFile(file)}?v=${file.lastModified()}"
         }.toMap()
+    }
 
-    fun needsFetch(context: Context, code: String, locale: String): Boolean {
-        val missing = missingAt(context, code)
-        if (missing != null && System.currentTimeMillis() - missing < RETRY_MISSING_MS) return false
-        return cached(context, code, locale) == null || !coverFile(context, code).exists()
+    fun needsFetch(context: Context, code: String, locale: String): Boolean =
+        needsFetchAll(context, listOf(code)) { locale }.isNotEmpty()
+
+    /**
+     * 批量判定哪些 code 还要联网补资料（审计 19）：一次 IN 查询 +
+     * info/covers 各列举一次。语义与逐个旧 needsFetch 一致：
+     * 查不到标记未过期（7 天）的不补；其余资料缺失或封面缺失才补。
+     * 旧 .none/旧 JSON 的导入副作用与旧实现相同（见 [missingAt]/[cached]）。
+     */
+    fun needsFetchAll(
+        context: Context,
+        codes: Collection<String>,
+        localeOf: (String) -> String,
+    ): List<String> {
+        val distinct = codes.distinct()
+        if (distinct.isEmpty()) return emptyList()
+        val rows = runCatching {
+            runBlocking {
+                distinct.chunked(400).flatMap { db.workInfoDao().getAll(it) }
+            }
+        }.getOrDefault(emptyList())
+        val infoFiles = infoDir(context).listFiles()?.associateBy { it.name }.orEmpty()
+        val coverNames = coverDir(context).listFiles()?.mapTo(HashSet()) { it.name }.orEmpty()
+        val picked = pickWorkInfos(rows, distinct, localeOf)
+        val now = System.currentTimeMillis()
+        return distinct.filter { code ->
+            val locale = localeOf(code)
+            val missing = missingAtFrom(rows, infoFiles, code) { at ->
+                // 旧 .none 标记导入 Room 并删文件，与 missingAt 同副作用
+                runCatching { runBlocking { db.workInfoDao().put(WorkInfoRow(code, "", null, at)) } }
+                infoFiles["$code.none"]?.delete()
+            }
+            if (missing != null && now - missing < RETRY_MISSING_MS) return@filter false
+            val legacyFile = infoFiles["$code.$locale.json"]
+            val legacy = legacyFile?.let {
+                runCatching { decodeWorkInfo(it.readText()) }.getOrNull()
+            }
+            // 旧 JSON 命中即导入 Room 并删文件，与 cached 的副作用一致
+            if (legacy != null && legacyFile != null) {
+                saveInfo(code, locale, legacy)
+                legacyFile.delete()
+            }
+            val hasInfo = code in picked || legacy != null
+            !hasInfo || "online-$code.jpg" !in coverNames
+        }
     }
 
     fun forget(context: Context, code: String) {
@@ -230,4 +297,47 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
         throw failure ?: java.io.IOException("请求失败")
     }
 
+}
+
+/** 资料 JSON 解码与可用性过滤（单查/批量共用一份，审计 19 等价性靠它）。 */
+internal fun decodeWorkInfo(text: String): WorkInfo? =
+    runCatching { AppJson.decodeFromString<WorkInfo>(text) }.getOrNull()
+        ?.takeIf { it.code.isNotBlank() }
+        ?.let { if (it.title.isBlank()) it.copy(title = it.code) else it }
+        ?.takeUnless { it.series != null && it.seriesId == null }
+
+/**
+ * 从批量查询行里挑每个 code 在其 locale 下的资料（纯逻辑，审计 19）：
+ * 只认 code+locale 精确行且 json 可解码，与逐个 cached 的行路径等价；
+ * 旧文件兜底不在这里（调用方对未挑中的再查一次列举结果）。
+ */
+internal fun pickWorkInfos(
+    rows: List<WorkInfoRow>,
+    codes: Collection<String>,
+    localeOf: (String) -> String,
+): Map<String, WorkInfo> {
+    val byKey = rows.associateBy { it.code to it.locale }
+    return codes.mapNotNull { code ->
+        val json = byKey[code to localeOf(code)]?.json ?: return@mapNotNull null
+        decodeWorkInfo(json)?.let { code to it }
+    }.toMap()
+}
+
+/**
+ * 查不到标记时刻（纯逻辑部分，审计 19）：Room 标记行优先，
+ * 其次旧 .none 文件的修改时间（[onLegacy] 做导入/删文件副作用）。
+ * 与 missingAt 的判定顺序一致。
+ */
+internal fun missingAtFrom(
+    rows: List<WorkInfoRow>,
+    infoFiles: Map<String, File>,
+    code: String,
+    onLegacy: (Long) -> Unit = {},
+): Long? {
+    val row = rows.firstOrNull { it.code == code && it.locale.isEmpty() }
+    if (row != null && row.json == null) return row.updatedAt
+    val file = infoFiles["$code.none"] ?: return null
+    val at = file.lastModified()
+    onLegacy(at)
+    return at
 }

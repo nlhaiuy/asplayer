@@ -173,14 +173,19 @@ internal fun lyricSteps(lines: List<LyricLine>): List<LyricStep> = buildList {
  * 暂停/缓冲停在锚点。歌词、进度条、迷你栏共用，不轮询采样。
  */
 @androidx.compose.runtime.Composable
-internal fun rememberPlaybackPosition(state: com.nlhaiuy.asplayer.PlayerState): androidx.compose.runtime.State<Long> {
+internal fun rememberPlaybackPosition(
+    state: com.nlhaiuy.asplayer.PlayerState,
+    active: Boolean = true,
+): androidx.compose.runtime.State<Long> {
     val position = remember { mutableLongStateOf(state.positionMs) }
-    LaunchedEffect(state.positionMs, state.anchorElapsedMs, state.anchorPlaying, state.speed, state.durationMs) {
+    // active=false（迷你栏被播放器盖住 alpha 0，审计 44）：停帧时钟不逐帧推算；
+    // 恢复 active 时 effect 重跑，先按锚点算到当前时刻再续帧，位置不跳、不落后。
+    LaunchedEffect(active, state.positionMs, state.anchorElapsedMs, state.anchorPlaying, state.speed, state.durationMs) {
         position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
             state.positionMs, state.anchorElapsedMs, SystemClock.elapsedRealtime(),
             state.speed, state.anchorPlaying, state.durationMs,
         )
-        if (!state.anchorPlaying) return@LaunchedEffect
+        if (!active || !state.anchorPlaying) return@LaunchedEffect
         while (true) {
             withFrameMillis {
                 position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
@@ -193,8 +198,21 @@ internal fun rememberPlaybackPosition(state: com.nlhaiuy.asplayer.PlayerState): 
     return position
 }
 
-internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int =
-    steps.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
+/**
+ * 当前步下标（二分查找，审计 44）：最后一条已开始的步，未开始时 0。
+ * steps 的 startMs 恒非递减（字幕解析已按 startMs 排序，停顿步插在
+ * 上一句结束与本句开始之间），二分取上界与 indexOfLast 语义完全一致，
+ * 含同 startMs 多步取最后一条、空表返回 0。每帧 O(log n) 代替 O(n)。
+ */
+internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int {
+    var lo = 0
+    var hi = steps.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (steps[mid].startMs <= positionMs) lo = mid + 1 else hi = mid
+    }
+    return (lo - 1).coerceAtLeast(0)
+}
 
 /**
  * 一行歌词文本（手写，替代 v2.0.385 歌词库行文本整行计时）：

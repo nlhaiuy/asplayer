@@ -27,14 +27,10 @@ import com.nlhaiuy.asplayer.core.DspSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.SearchSyntax
 
@@ -152,7 +148,8 @@ private val Context.syncDataStore: DataStore<Preferences> by preferencesDataStor
 /**
  * Preferences DataStore 的状态持有者：数据以 [StateFlow] 暴露（官方推荐的读法），
  * 写走 DataStore.edit 异步落盘。旧版 SharedPreferences 数据由 SharedPreferencesMigration 自动搬过来。
- * 同步 getter 读 StateFlow 当前值，供启动期与非协程调用方使用。
+ * 同步 getter 读内存镜像当前值，供非协程调用方使用；镜像在 [Store.ready] 之前
+ * 只是默认值，启动期消费者必须等 ready（见 Store 注释，审计 16）。
  */
 /**
  * 一个 Preferences DataStore 的串行写队列与内存镜像（审计 7）。
@@ -168,16 +165,27 @@ private val Context.syncDataStore: DataStore<Preferences> by preferencesDataStor
  * 落盘确认追上后以 DataStore 返回值为准对齐。transform 因此会被
  * 执行两次（内存一次、落盘一次），必须是纯函数（只改传入的
  * MutablePreferences），本文件内所有 transform 均满足。
+ *
+ * 冷启动（审计 16）：构造不再主线程 runBlocking 等磁盘，镜像先空（默认值）、
+ * IO 线程异步灌入首份磁盘值，[loaded] 标记灌入完成。灌入前的写不作用到
+ * 空镜像（那会把其余键的默认值当真值），先排队，灌入后按序套到真值上；
+ * editNow 等灌入完成再走关键写。灌入只取首份磁盘值：之后所有写都经本类，
+ * 镜像即真源，磁盘流的后续发射只会是自己写的回声，不再回灌以免旧值闪回。
  */
 private class Prefs(private val store: DataStore<Preferences>) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private var pendingWrites = 0
-    private val _state = MutableStateFlow(
-        // 存档损坏/迁移异常时以空设置启动，不在启动期闪退（清除数据才能进正是这个症状）
-        runCatching { runBlocking { store.data.first() } }.getOrDefault(emptyPreferences()),
-    )
+    private val _state = MutableStateFlow(emptyPreferences())
     val state: StateFlow<Preferences> = _state
+
+    private val _loaded = MutableStateFlow(false)
+
+    /** 首份磁盘值是否已灌入镜像（读失败也算完成：以空值启动，不闪退）。 */
+    val loaded: StateFlow<Boolean> = _loaded
+
+    /** 灌入前排队的写，灌入后按提交顺序套到真值上。 */
+    private val queuedEdits = ArrayDeque<(MutablePreferences) -> Unit>()
 
     private class Write(
         val transform: (MutablePreferences) -> Unit,
@@ -187,14 +195,16 @@ private class Prefs(private val store: DataStore<Preferences>) {
     private val writes = Channel<Write>(Channel.UNLIMITED)
 
     init {
-        // 磁盘流只在没有在途乐观写时对齐镜像：在途期间磁盘值必然落后于镜像，
-        // 直接覆盖会让刚写的值闪退回旧值
+        // 异步灌入首份磁盘值（IO 线程，不阻塞主线程）；存档损坏/迁移异常时
+        // 以空设置启动，不在启动期闪退（清除数据才能进正是这个症状）
         scope.launch {
-            runCatching {
-                store.data.collect { disk ->
-                    synchronized(lock) { if (pendingWrites == 0) _state.value = disk }
-                }
+            val disk = runCatching { store.data.first() }.getOrDefault(emptyPreferences())
+            val queued = synchronized(lock) {
+                _state.value = disk
+                _loaded.value = true
+                queuedEdits.toList().also { queuedEdits.clear() }
             }
+            queued.forEach { edit(it) }
         }
         scope.launch {
             for (write in writes) {
@@ -231,9 +241,13 @@ private class Prefs(private val store: DataStore<Preferences>) {
     fun getStringSet(key: String, default: Set<String>?): Set<String>? =
         (raw(key) as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: default
 
-    /** 排队落盘（保序）；内存镜像同步乐观更新，写后读即新值。 */
+    /** 排队落盘（保序）；内存镜像同步乐观更新，写后读即新值。灌入前先排队等真值。 */
     fun edit(transform: (MutablePreferences) -> Unit) {
         synchronized(lock) {
+            if (!_loaded.value) {
+                queuedEdits.addLast(transform)
+                return
+            }
             val next = _state.value.toMutablePreferences()
             transform(next)
             _state.value = next.toPreferences()
@@ -242,8 +256,9 @@ private class Prefs(private val store: DataStore<Preferences>) {
         writes.trySend(Write(transform, null))
     }
 
-    /** 关键写：排队保序且等真正落盘才返回（令牌/同步墓碑/手动字幕）。 */
+    /** 关键写：排队保序且等真正落盘才返回（令牌/同步墓碑/手动字幕）。灌入前先等灌入。 */
     suspend fun editNow(transform: (MutablePreferences) -> Unit) {
+        if (!_loaded.value) _loaded.first { it }
         val done = CompletableDeferred<Unit>()
         synchronized(lock) {
             val next = _state.value.toMutablePreferences()
@@ -275,9 +290,34 @@ class Store(context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** 设置的 StateFlow：界面层 collectAsStateWithLifecycle 订阅。 */
-    val settingsFlow: StateFlow<Settings> =
-        prefs.state.map { settings }.stateIn(scope, SharingStarted.Eagerly, settings)
+    private val _ready = MutableStateFlow(false)
+
+    /**
+     * 全部 DataStore 是否已异步灌入并完成启动迁移（审计 16）。
+     * ready 之前同步 getter 读到的是默认值：把状态缓存进自己字段的仓库
+     * （账号/收藏/本地库/同步/站点架）绝不能在 ready 前构造，否则空镜像
+     * 会被缓存成真值、甚至回写覆盖磁盘。界面靠启动屏等 ready 后才组合
+     * （首帧主题/字号/封面色即真值，不闪默认值），服务侧仓库触碰同样延后。
+     * 设置的单一数据源是 SettingsRepository，这里不再另算一份 settingsFlow。
+     */
+    val ready: StateFlow<Boolean> = _ready
+
+    suspend fun awaitReady() {
+        if (!_ready.value) _ready.first { it }
+    }
+
+    init {
+        scope.launch {
+            listOf(prefs, positions, finished, played, secrets, syncPrefs)
+                .forEach { it.loaded.first { loaded -> loaded } }
+            // 启动迁移/残留清理依赖真值，灌入后才跑（旧实现构造时同步读后跑）
+            if (prefs.contains("seriesFavorites")) edit { it.remove(stringPreferencesKey("seriesFavorites")) }
+            if (prefs.contains("localProgress")) edit { it.remove(stringPreferencesKey("localProgress")) }
+            seedSyncStoreIfNeeded()
+            migrateLegacySecrets()
+            _ready.value = true
+        }
+    }
 
     var settings: Settings
         get() {
@@ -534,10 +574,20 @@ class Store(context: Context) {
         edit { if (value == null) it.remove(stringPreferencesKey("$prefix$key")) else it[stringPreferencesKey("$prefix$key")] = value }
 
     fun customCover(workKey: String): String? = prefs.getString("cover:$workKey", null)
+
+    /** 全部手动封面一次读出（目录合成用，审计 19：逐作品查是 O(作品×键数) 线性扫描）。 */
+    fun customCovers(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith("cover:") && value is String) key.removePrefix("cover:") to value else null
+    }.toMap()
     fun saveCustomCover(workKey: String, uri: String?) = putOrRemove("cover:", workKey, uri)
 
     /** 手动绑定的作品编号。 */
     fun boundCode(workKey: String): String? = prefs.getString("code:$workKey", null)
+
+    /** 全部手动绑定编号一次读出（目录合成用，审计 19）。 */
+    fun boundCodes(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith("code:") && value is String) key.removePrefix("code:") to value else null
+    }.toMap()
     fun saveBoundCode(workKey: String, code: String?) = putOrRemove("code:", workKey, code)
 
     var queue: List<String>
@@ -590,11 +640,6 @@ class Store(context: Context) {
         it.remove(stringPreferencesKey("onlineResume"))
     }
 
-    init {
-        // 系列收藏功能已删除：启动一次性清掉旧存储键，不留残留数据
-        if (prefs.contains("seriesFavorites")) edit { it.remove(stringPreferencesKey("seriesFavorites")) }
-    }
-
     /** 收藏的标签、声优、社团（JSON 数组）。 */
     var favorites: String
         get() = prefs.getString("favorites", "[]") ?: "[]"
@@ -619,11 +664,6 @@ class Store(context: Context) {
         get() = prefs.getString("localFavorites", "[]") ?: "[]"
         set(value) = edit { it[stringPreferencesKey("localFavorites")] = value; }
 
-    init {
-        // 本地分区不用进度（v2.0.754 删快捷卡后残留清理）：旧收听标记键删掉，幂等
-        if (prefs.contains("localProgress")) edit { it.remove(stringPreferencesKey("localProgress")) }
-    }
-
     /** 在线页当前的站点：asmr、jp（JPASMR）或 a18（ASMR18）。 */
     var onlineSite: String
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
@@ -639,8 +679,8 @@ class Store(context: Context) {
     private fun syncSource(): Prefs =
         if (syncPrefs.getBoolean("syncStoreV1", false)) syncPrefs else prefs
 
-    init {
-        // 旧版同步状态只在主库：首次启动播种到独立 sync 文件（主库镜像保留）
+    /** 旧版同步状态只在主库：灌入后首次启动播种到独立 sync 文件（主库镜像保留）。 */
+    private fun seedSyncStoreIfNeeded() {
         if (!syncPrefs.getBoolean("syncStoreV1", false) &&
             prefs.all.keys.any { it.startsWith("syncEntries") || it == "syncHlc" }
         ) {
@@ -812,7 +852,8 @@ class Store(context: Context) {
     // 应用沙箱，那种情形 Keystore 密钥同样可被本应用进程调用解密，收益有限，
     // 而密钥失效会让登录态无声丢失，故不引入。
 
-    init {
+    /** 旧主库令牌搬入 secrets 并删旧键：灌入后跑（ready 前跑会读到空镜像漏迁）。 */
+    private fun migrateLegacySecrets() {
         val legacyKeys = listOf("onlineToken", "onlineUser", "emoeToken", "emoeUser")
         val legacy = legacyKeys.mapNotNull { key ->
             prefs.getString(key, null)?.let { key to it }

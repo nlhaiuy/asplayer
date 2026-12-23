@@ -26,6 +26,8 @@ class FloatingLyricsController(
     private val scanner: Scanner,
     private val currentPlayer: () -> Player,
     private val scope: CoroutineScope,
+    /** 悬浮配置更新走 SettingsRepository 单源（审计 16），不在这里直写 Store。 */
+    private val updateFloating: ((com.nlhaiuy.asplayer.data.FloatingConfig) -> com.nlhaiuy.asplayer.data.FloatingConfig) -> Unit,
 ) {
     private val window = FloatingLyricsWindow(context, object : FloatingLyricsWindow.Actions {
         override fun previous() = currentPlayer().seekToPrevious()
@@ -34,19 +36,19 @@ class FloatingLyricsController(
             currentPlayer().seekToNextMediaItem()
         }
 
-        override fun resize(delta: Int) = PlaybackBus.updateFloating(store) {
+        override fun resize(delta: Int) = updateFloating {
             it.copy(textSize = (it.textSize + delta).coerceIn(12, 32))
         }
 
-        override fun color(index: Int) = PlaybackBus.updateFloating(store) { it.copy(color = index) }
-        override fun moved(y: Int) = PlaybackBus.updateFloating(store) { it.copy(y = y) }
+        override fun color(index: Int) = updateFloating { it.copy(color = index) }
+        override fun moved(y: Int) = updateFloating { it.copy(y = y) }
 
         override fun lock() {
-            PlaybackBus.updateFloating(store) { it.copy(locked = true) }
+            updateFloating { it.copy(locked = true) }
             Toast.makeText(context, "歌词已锁定，可在应用的设置页解锁", Toast.LENGTH_LONG).show()
         }
 
-        override fun close() = PlaybackBus.updateFloating(store) { it.copy(enabled = false) }
+        override fun close() = updateFloating { it.copy(enabled = false) }
     })
 
     private var loadedKey: String? = null

@@ -8,7 +8,6 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.ui.res.painterResource
 import com.nlhaiuy.asplayer.R
 import android.content.res.Configuration
-import android.os.SystemClock
 import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -82,14 +81,12 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -813,7 +810,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val syncMs = positionMs + state.clipStartMs + playbackState.lyricOffset
     // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
     val syncProvider = { positionMs + state.clipStartMs + playbackState.lyricOffset }
-    val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
+    val stepIndex = currentStepIndex(steps, syncMs)
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
     // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，
     // scrolled 永远停在首步，后面的行 alpha 全算成 0 —— 必须经 rememberUpdatedState 转手
@@ -1231,13 +1228,8 @@ private fun BottomBar(
         Modifier.fillMaxWidth().padding(horizontal = Keyline, vertical = BarEdgeGap).height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 帧时钟驱动剩余时间刷新（不靠播放进度轮询）
-        var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-        LaunchedEffect(sleep) {
-            if (sleep is SleepMode.After) while (true) {
-                withFrameMillis { nowMs = SystemClock.elapsedRealtime() }
-            }
-        }
+        // 秒级倒计时：睡到整秒边界再刷新（审计 44，两处共用 rememberCountdownNowMs）
+        val nowMs by rememberCountdownNowMs((sleep as? SleepMode.After)?.deadlineElapsedMs)
         val current = sleep
         if (current is SleepMode.After) {
             val source = remember { MutableInteractionSource() }

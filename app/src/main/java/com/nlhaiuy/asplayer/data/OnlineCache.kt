@@ -158,6 +158,10 @@ interface WorkInfoDao {
     @Query("SELECT * FROM work_info WHERE code = :code AND locale = :locale")
     suspend fun get(code: String, locale: String): WorkInfoRow?
 
+    /** 批量读资料行（审计 19）：目录合成一次 IN 查询代替逐 code 查询。 */
+    @Query("SELECT * FROM work_info WHERE code IN (:codes)")
+    suspend fun getAll(codes: List<String>): List<WorkInfoRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: WorkInfoRow)
 

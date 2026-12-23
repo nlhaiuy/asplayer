@@ -476,6 +476,12 @@ private fun SiteGrid(
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // 预取解码尺寸与卡片一致（审计 43）：按网格规格算卡片封面像素，
+    // 不按原图下载解码进内存缓存；详情页仍按自己约束取图（磁盘缓存命中）。
+    val coverPx = cardCoverPx(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        androidx.compose.ui.platform.LocalDensity.current.density,
+    )
     LaunchedEffect(visibleRange, page.items.size) {
         delay(300)
         val from = visibleRange.first.coerceAtLeast(0)
@@ -493,6 +499,7 @@ private fun SiteGrid(
                 loader.enqueue(
                     coil3.request.ImageRequest.Builder(context)
                         .data(url)
+                        .size(coverPx.first, coverPx.second)
                         .memoryCacheKey(url)
                         .listener(
                             onSuccess = { _, _ -> CoverResolutions.cache.recordSuccess(candidates, url) },

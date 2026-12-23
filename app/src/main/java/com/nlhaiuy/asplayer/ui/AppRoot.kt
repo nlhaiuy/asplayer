@@ -218,9 +218,11 @@ internal fun Page(key: NavKey, content: @Composable () -> Unit) {
 
 @Composable
 fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: LibraryViewModel) {
-    val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val onlineState by online.uiState.collectAsStateWithLifecycle()
-    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    // 根部只收集切片（审计 18）：整份 UiState 任一字段变化不再让根部整树重组，
+    // 页面内部各自订整份状态。切片内容与旧读法逐项对应（曲目/恢复/消息/分区/设置）。
+    val playbackSlice by playback.rootSlice.collectAsStateWithLifecycle()
+    val onlineSlice by online.rootSlice.collectAsStateWithLifecycle()
+    val librarySlice by library.rootSlice.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { online.flushFavorites() }
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
@@ -238,7 +240,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack, emoeStack) {
         Navigator(
             mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack, "emoe" to emoeStack),
-            initialTop = if (onlineState.online) onlineState.site else "local",
+            initialTop = if (onlineSlice.online) onlineSlice.site else "local",
         )
     }
     val backStack = when (navigator.topLevel) {
@@ -273,7 +275,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             navigator.closePicker()
         }
     }
-    val hasTrack = playbackState.playerState.track != null
+    val hasTrack = playbackSlice.track != null
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // 迷你停靠高度：导航栏 + 底距 4 + 栏高 70（Sona collapsedBound）。
     val clearance = navigation + 74.dp
@@ -284,14 +286,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     var sheetPlaced by remember { mutableStateOf(false) }
     // 退场滑出期间曲目已清空，保留最后一首的栏内容滑完。
     var lastTrack by remember { mutableStateOf<Track?>(null) }
-    LaunchedEffect(playbackState.playerState.track?.uri) {
-        playbackState.playerState.track?.let { lastTrack = it }
+    LaunchedEffect(playbackSlice.track?.uri) {
+        playbackSlice.track?.let { lastTrack = it }
     }
     // 曲目到来滑入（柔和规格）、消失滑出（快一档）；首次解析直接落位不播
     // （启动恢复已有曲目时迷你栏直接在位，Sona initialAnchor + snap）。
     // 滑出途中新曲到来时 animateTo 反向滑回，不卡住。
-    LaunchedEffect(playbackState.resolved, hasTrack, clearance) {
-        if (!playbackState.resolved) return@LaunchedEffect
+    LaunchedEffect(playbackSlice.resolved, hasTrack, clearance) {
+        if (!playbackSlice.resolved) return@LaunchedEffect
         when {
             !sheetPlaced -> {
                 sheet.snapTo(if (hasTrack) clearance else 0.dp)
@@ -341,7 +343,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalCardOrigins provides cardOrigins,
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
-                        LocalSwipeHudEnabled provides libraryState.settings.swipeHud,
+                        LocalSwipeHudEnabled provides librarySlice.settings.swipeHud,
                         LocalMenuScrim provides menuScrim,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
@@ -390,7 +392,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                             ck.startsWith("siteWork:") -> {
                                                 val rest = ck.removePrefix("siteWork:")
                                                 val site = rest.substringBefore(":")
-                                                online.browse(site)?.close(rest.substringAfter(":"))
+                                                online.browseIfCreated(site)?.close(rest.substringAfter(":"))
                                             }
                                             ck.startsWith("work:") -> library.closeWork(ck.removePrefix("work:"))
                                             ck.startsWith("onlineSearch:") ->
@@ -398,7 +400,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                             ck.startsWith("siteSearch:") -> {
                                                 val rest = ck.removePrefix("siteSearch:")
                                                 rest.substringAfter(":").toLongOrNull()?.let {
-                                                    online.browse(rest.substringBefore(":"))?.closeSearch(it)
+                                                    online.browseIfCreated(rest.substringBefore(":"))?.closeSearch(it)
                                                 }
                                             }
                                         }
@@ -470,7 +472,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                         onClose = { navigator.closeNowPlaying() },
                                         onOpenWork = { library.openWork(it); navigator.openWork(it) },
                                         onOpenOnline = {
-                                            playbackState.playerState.track?.let { track ->
+                                            playbackSlice.track?.let { track ->
                                                 online.openOnlineFromTrack(track.uri)?.let { target ->
                                                     target.workId?.let { navigator.openOnlineWork(it) }
                                                     target.postKey?.let { navigator.openSiteWork(target.site, it) }
@@ -532,6 +534,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         MiniPlayer(
                             playback, library, lastTrack!!,
                             interactive = navigator.top != NowPlayingKey,
+                            // 播放器打开期间迷你栏 alpha 0：停帧时钟（审计 44），返回时按锚点恢复位置不跳
+                            active = navigator.top != NowPlayingKey,
                             onOpen = { navigator.openNowPlaying() },
                             onSheetDrag = { deltaPx ->
                                 miniScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -565,7 +569,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     UpdateDialog(playback)
     Box(Modifier.fillMaxSize()) { UpdateBanner(playback, Modifier.align(Alignment.TopCenter)) }
 
-    (playbackState.message ?: onlineState.message ?: libraryState.message)?.let { message ->
+    (playbackSlice.message ?: onlineSlice.message ?: librarySlice.message)?.let { message ->
         AlertDialog(
             onDismissRequest = { playback.clearMessage(); online.clearMessage(); library.clearMessage() },
             confirmButton = {
@@ -600,13 +604,14 @@ private fun MiniPlayer(
     library: LibraryViewModel,
     track: Track,
     interactive: Boolean,
+    active: Boolean,
     onOpen: () -> Unit,
     onSheetDrag: (Float) -> Unit,
     onSheetFling: (Float) -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
-    val livePositionMs by rememberPlaybackPosition(state)
+    val livePositionMs by rememberPlaybackPosition(state, active)
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     var playerWidth by remember { mutableIntStateOf(0) }

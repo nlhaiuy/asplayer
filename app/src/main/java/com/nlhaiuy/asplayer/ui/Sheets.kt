@@ -7,7 +7,6 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.IconButtonDefaults
 import android.content.Context
 import android.media.AudioManager
-import android.os.SystemClock
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -192,13 +189,8 @@ internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
     Sheet("定时关闭", onDismiss) {
-        // 帧时钟驱动剩余时间刷新（不靠播放进度轮询）
-        var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-        LaunchedEffect(sleep) {
-            if (sleep is SleepMode.After) while (true) {
-                withFrameMillis { nowMs = SystemClock.elapsedRealtime() }
-            }
-        }
+        // 秒级倒计时：睡到整秒边界再刷新（审计 44，两处共用 rememberCountdownNowMs）
+        val nowMs by rememberCountdownNowMs((sleep as? SleepMode.After)?.deadlineElapsedMs)
         val current = sleep
         Text(
             when (current) {

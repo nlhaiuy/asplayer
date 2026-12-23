@@ -24,7 +24,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1726,6 +1730,52 @@ internal fun HeaderActions(
     }
 }
 
+/**
+ * 秒级倒计时的当前时刻（审计 44）：定时关闭剩余时间两处共用一份实现。
+ * 显示只在整秒边界变化，睡到边界再醒（[com.nlhaiuy.asplayer.core.PlaybackSchedule.countdownDelayMs]），
+ * 不逐帧重组；[deadlineElapsedMs] 为 null（未设定时）时不跑循环。
+ */
+@Composable
+internal fun rememberCountdownNowMs(deadlineElapsedMs: Long?): State<Long> {
+    val nowMs = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(deadlineElapsedMs) {
+        if (deadlineElapsedMs == null) return@LaunchedEffect
+        while (true) {
+            nowMs.longValue = SystemClock.elapsedRealtime()
+            delay(
+                com.nlhaiuy.asplayer.core.PlaybackSchedule
+                    .countdownDelayMs(deadlineElapsedMs - nowMs.longValue)
+            )
+        }
+    }
+    return nowMs
+}
+
+/** 作品网格列最小宽（dp）：GridCells.Adaptive 的参数，卡片封面预取尺寸也按它算。 */
+internal const val WORK_GRID_MIN_CELL_DP = 156
+
+/** 作品网格左右边距（dp，单侧）。 */
+internal const val WORK_GRID_PADDING_DP = 16
+
+/** 作品网格列间距（dp）。 */
+internal const val WORK_GRID_SPACING_DP = 12
+
+/**
+ * 卡片封面实际请求像素（审计 43）：网格 Adaptive(156dp)、边距 16dp×2、
+ * 列间距 12dp、封面 4:3，与 WorkGrid/WorkCardContent 的规格同一组常量算出。
+ * 预取按这个尺寸解码进内存缓存，与卡片 AsyncImage 按约束解析的尺寸一致，
+ * 不再按原图下载解码。纯逻辑，可测。
+ */
+internal fun cardCoverPx(screenWidthDp: Int, density: Float): Pair<Int, Int> {
+    val available = screenWidthDp - WORK_GRID_PADDING_DP * 2
+    val columns = ((available + WORK_GRID_SPACING_DP) /
+        (WORK_GRID_MIN_CELL_DP + WORK_GRID_SPACING_DP)).coerceAtLeast(1)
+    val cellDp = (available - (columns - 1) * WORK_GRID_SPACING_DP).toFloat() / columns
+    val widthPx = (cellDp * density).toInt().coerceAtLeast(1)
+    val heightPx = (cellDp * 3f / 4f * density).toInt().coerceAtLeast(1)
+    return widthPx to heightPx
+}
+
 /** 作品网格统一规格（音声库/在线/站点共用）：列宽、边距、间距单一来源。 */
 @Composable
 internal fun WorkLazyGrid(
@@ -1752,15 +1802,18 @@ private fun WorkGrid(
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp)
+    val basePadding = PaddingValues(
+        start = WORK_GRID_PADDING_DP.dp, end = WORK_GRID_PADDING_DP.dp,
+        top = 16.dp, bottom = LocalBottomInset.current + 16.dp,
+    )
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(WORK_GRID_MIN_CELL_DP.dp),
         state = state,
         overscrollEffect = overscrollEffect,
         modifier = modifier.fillMaxSize(),
         // 下拉刷新的列表内容再少也要能滚一点，否则拿不到下拉量
         contentPadding = if (overscrollEffect != null) rememberPullFillPadding(state, basePadding) else basePadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(WORK_GRID_SPACING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )

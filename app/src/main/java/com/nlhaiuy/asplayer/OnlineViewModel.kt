@@ -12,6 +12,7 @@ import androidx.paging.filter
 import com.nlhaiuy.asplayer.core.AccountScope
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
+import com.nlhaiuy.asplayer.core.LruMap
 import com.nlhaiuy.asplayer.core.OnlineFilters
 import com.nlhaiuy.asplayer.core.OnlineGroup
 import com.nlhaiuy.asplayer.core.OnlineMarks
@@ -26,6 +27,7 @@ import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.WorkInfo
+import com.nlhaiuy.asplayer.core.putBounded
 import com.nlhaiuy.asplayer.data.AccountRepository
 import com.nlhaiuy.asplayer.data.EmoeAccountRepository
 import com.nlhaiuy.asplayer.data.AppContainer
@@ -37,7 +39,6 @@ import com.nlhaiuy.asplayer.data.OnlineRepository
 import com.nlhaiuy.asplayer.data.PlaybackRepository
 import com.nlhaiuy.asplayer.data.SeriesHit
 import com.nlhaiuy.asplayer.data.SeriesLookupResult
-import com.nlhaiuy.asplayer.data.Settings
 import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.SiteBrowse
 import com.nlhaiuy.asplayer.playback.PlaybackBus
@@ -94,7 +95,6 @@ data class MemberListSync(
  * 这里镜像进 UiState；其余是在线页自己的浏览状态。
  */
 data class OnlineUiState(
-    val settings: Settings = Settings(),
     /** 是否停留在在线（ASMRONE/网页站点）模式。 */
     val online: Boolean = false,
     /** 在线页的站点：asmr（ASMRONE）或 jp、a18。 */
@@ -115,7 +115,6 @@ data class OnlineUiState(
     val onlinePlaylist: OnlinePlaylist? = null,
     /** 不分页的列表（历史）内容。 */
     val onlineWorks: List<OnlineWork> = emptyList(),
-    val onlineTotal: Int = 0,
     val onlineLoading: Boolean = false,
     val onlineError: String? = null,
     /** 详情页数据按作品 id 持有：每个目的地读自己那份，系列跳转/退场动画中
@@ -129,8 +128,6 @@ data class OnlineUiState(
     val playlistsRefreshing: Boolean = false,
     /** 列表封面：列表编号 → 封面作品的站内编号。 */
     val playlistCovers: Map<String, Long> = emptyMap(),
-    /** 各收听状态下的作品数，显示在“进度”页签的标题后面。 */
-    val progressCounts: Map<String, Int> = emptyMap(),
     /**
      * 标记（进度/收藏/加入列表）的单一数据源：作品 id → 标记状态。
      * 详情页、列表卡片、通知控件都读这一份；改标记更新这里并乐观同步云端，
@@ -161,6 +158,18 @@ data class OnlineUiState(
 ) {
     /** 当前所在的库：local（本地）、asmr、jp 或 a18。 */
     val currentSource: String get() = if (!online) "local" else site
+
+    /** 不分页列表的总数：就是 [onlineWorks] 的条数，派生不存（审计 18）。 */
+    val onlineTotal: Int get() = onlineWorks.size
+
+    /**
+     * 各收听状态下的作品数（进度页签标题用）：由 [memberTotals] 派生不存
+     * （审计 18，旧实现每次计数变化都另算一份存进状态）。
+     */
+    val progressCounts: Map<String, Int>
+        get() = PROGRESS.mapNotNull { (tier, _) ->
+            memberTotals["marks|$tier"]?.let { tier to it }
+        }.toMap()
 
     /**
      * 分区根当前小分区列表的缓存键：来源加上决定内容的条件（搜索词、排序、筛选、进度、屏蔽词）。
@@ -303,7 +312,6 @@ class OnlineViewModel(
 
     private val _uiState = MutableStateFlow(
         OnlineUiState(
-            settings = settingsRepo.current,
             online = onlineRepo.onlineMode,
             site = onlineRepo.onlineSite,
             account = accountRepo.current,
@@ -315,6 +323,20 @@ class OnlineViewModel(
         )
     )
     val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
+
+    /**
+     * 根部只需要的切片（审计 18）：启动分区与消息。约 40 字段的整份状态
+     * 任一变化（标记、成员同步、详情）不再让 AppRoot 整树重组。
+     */
+    data class RootSlice(val online: Boolean, val site: String, val message: String?)
+
+    val rootSlice: StateFlow<RootSlice> = _uiState
+        .map { RootSlice(it.online, it.site, it.message) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            RootSlice(_uiState.value.online, _uiState.value.site, _uiState.value.message),
+        )
 
     private fun update(transform: (OnlineUiState) -> OnlineUiState) = _uiState.update(transform)
 
@@ -329,19 +351,22 @@ class OnlineViewModel(
      * 作品网格的滚动状态按列表分别放在这里：进作品页再回来、切换页面时状态对象一直在，
      * 列表内容又来自缓存、条目 key 稳定，位置就自然停在原处。
      */
-    private val grids = HashMap<String, LazyGridState>()
+    // 缓存上限（审计 17，参照 SiteBrowse 详情缓存 60 先例）：网格/详情/成员流 60，
+    // 分页流每份保留已加载页更重，取 24（约 6 个搜索词 × 4 种排序）。
+    // 淘汰只摘引用，正在显示的页面自己持有对象不受影响，回来未命中才重建。
+    private val grids = LruMap<String, LazyGridState>(60)
 
     fun gridState(key: String?): LazyGridState =
         grids.getOrPut(AccountScope.cacheKey(currentScope, key ?: "history")) { LazyGridState() }
 
     /** 已打开过的在线作品缓存：详情目的地按 id 进入时先用缓存撑页面，返回上一部也不重新请求。 */
-    private val onlineWorkCache = HashMap<Long, OnlineWork>()
+    private val onlineWorkCache = LruMap<Long, OnlineWork>(60)
 
     /** 详情页状态按作品保留：从系列作品返回上一部时，资料/文件树/插图直接命中，不重载。 */
-    private val onlineInfoCache = HashMap<Long, WorkInfo?>()
-    private val onlineGroupsCache = HashMap<Long, List<OnlineGroup>>()
-    private val onlineImagesCache = HashMap<Long, List<com.nlhaiuy.asplayer.core.FileTree.ImageGroup>>()
-    private val onlineTextsCache = HashMap<Long, List<com.nlhaiuy.asplayer.core.Extra>>()
+    private val onlineInfoCache = LruMap<Long, WorkInfo?>(60)
+    private val onlineGroupsCache = LruMap<Long, List<OnlineGroup>>(60)
+    private val onlineImagesCache = LruMap<Long, List<com.nlhaiuy.asplayer.core.FileTree.ImageGroup>>(60)
+    private val onlineTextsCache = LruMap<Long, List<com.nlhaiuy.asplayer.core.Extra>>(60)
     private var favoriteId: String? = null
     private var workJob: Job? = null
 
@@ -363,7 +388,22 @@ class OnlineViewModel(
     private val progressCountsAt = HashMap<String, Long>()
     private var playlistsJob: Job? = null
     private var playlistsAt = 0L
-    private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
+    private val pagers = LruMap<String, Flow<PagingData<OnlineWork>>>(24)
+
+    /**
+     * 当前黑白名单的预解析缓存（审计 42）：分页取数在 IO 线程逐作品判定，
+     * 规则文本没变就复用同一份 RuleFilter，变了才重新解析一次。
+     */
+    @Volatile
+    private var ruleFilterCache: Pair<Pair<String, String>, SearchSyntax.RuleFilter>? = null
+
+    private fun currentRuleFilter(): SearchSyntax.RuleFilter {
+        val key = settingsRepo.current.blockWords to settingsRepo.current.allowWords
+        ruleFilterCache?.takeIf { it.first == key }?.let { return it.second }
+        val created = SearchSyntax.RuleFilter(key.first, key.second)
+        ruleFilterCache = key to created
+        return created
+    }
     /** 成员列表同步的在途任务（账号空间缓存键 → 任务），同一列表刷新/追加不并发。 */
     private val memberJobs = HashMap<String, Job>()
 
@@ -372,7 +412,7 @@ class OnlineViewModel(
      * 再回来读到的还是上一份列表，不以空列表重新起步。空列表先挂载会把网格
      * 恢复的滚动索引钳到顶部，正是成员列表跳顶的根源；null 表示还没读到第一份。
      */
-    private val memberWorkFlows = HashMap<String, StateFlow<List<OnlineWork>?>>()
+    private val memberWorkFlows = LruMap<String, StateFlow<List<OnlineWork>?>>(60)
     /** 同一作品的标记变更串行：乐观更新、云端请求、确认/回滚不与下一次变更交错。 */
     private val workLocks = HashMap<Long, Mutex>()
     private fun workLock(workId: Long): Mutex = workLocks.getOrPut(workId) { Mutex() }
@@ -418,7 +458,6 @@ class OnlineViewModel(
                 playlists = restored.playlists,
                 playlistCovers = restored.playlistCovers,
                 // 计数由本地库按空间派生：先清空旧空间的，新空间的随查询流到达
-                progressCounts = emptyMap(),
                 memberTotals = emptyMap(),
                 playlistsError = null,
                 playlistsRefreshing = false,
@@ -448,9 +487,6 @@ class OnlineViewModel(
                 update { s ->
                     s.copy(
                         memberTotals = totals,
-                        progressCounts = PROGRESS.mapNotNull { (tier, _) ->
-                            totals["marks|$tier"]?.let { tier to it }
-                        }.toMap(),
                         playlists = s.playlists?.map { pl ->
                             totals["pl|${pl.id}"]?.let { pl.copy(count = it) } ?: pl
                         },
@@ -468,7 +504,6 @@ class OnlineViewModel(
     private fun scopedKey(key: String): String = AccountScope.cacheKey(currentScope, key)
 
     init {
-        viewModelScope.launch { settingsRepo.settings.collect { s -> update { it.copy(settings = s) } } }
         viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
         viewModelScope.launch { emoeAccountRepo.account.collect { a -> update { it.copy(emoeAccount = a) } } }
         viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
@@ -563,6 +598,9 @@ class OnlineViewModel(
 
     /** 网页抓取站点的浏览状态；ASMRONE 没有。 */
     fun browse(key: String): SiteBrowse? = onlineRepo.browse(key)
+
+    /** 只看已建的站点浏览状态（关闭清理用，不触发建站，审计 45）。 */
+    fun browseIfCreated(key: String): SiteBrowse? = onlineRepo.browseIfCreated(key)
 
     fun cover(id: Long): String = onlineRepo.cover(id)
 
@@ -677,9 +715,10 @@ class OnlineViewModel(
     fun repairSync() = favoritesRepo.repairSync()
 
     /** 本地字幕包已导入编号集（卡片徽标、字幕筛选参与用）。 */
+    // WhileSubscribed（审计 45）：没人看徽标时不常驻收集，编号集只在仓库里留一份
     val subpackCodes: StateFlow<Set<String>> =
         playbackRepo.subpackState.map { it.codes }.stateIn(
-            viewModelScope, SharingStarted.Eagerly, emptySet(),
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet(),
         )
 
     /** 进入 ASMRONE 时索引过期则后台刷新（仓库内单飞+1 小时节流）。 */
@@ -688,7 +727,7 @@ class OnlineViewModel(
     /** 在线字幕源索引编号集（卡片「在线」徽标、字幕筛选参与用）；开关关时为空。 */
     val onlineSubCodes: StateFlow<Set<String>> =
         playbackRepo.onlineSubState.map { if (it.enabled) it.codes else emptySet() }.stateIn(
-            viewModelScope, SharingStarted.Eagerly, emptySet(),
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet(),
         )
 
     // ---- 列表 ----
@@ -772,12 +811,10 @@ class OnlineViewModel(
         // 黑白名单是本地查询条件：作品全量进缓存，规则流变化时原地重新过滤，
         // 只动被挡/放行的条目，不重取网络。只过滤 ASMRONE 发现/搜索，
         // 按标签/社团 id、声优 uuid 精确匹配；自己标记、收藏的作品不隐藏。
-        fun visible(work: OnlineWork, block: String, allow: String): Boolean =
-            !SearchSyntax.blockedById(
-                SearchSyntax.parse(block),
-                SearchSyntax.parse(allow),
-                work.tagIds.values, work.circleId, work.voiceIds.values,
-            )
+        // 规则预解析一次复用（审计 42）：逐作品只做 id 集合判定，不再重跑正则。
+        // 过滤语义不变（白名单优先、只认带 id 词条，见 SearchSyntax.RuleFilter）。
+        fun visible(work: OnlineWork, rules: SearchSyntax.RuleFilter): Boolean =
+            !rules.blocked(work.tagIds.values, work.circleId, work.voiceIds.values)
         // 只看有字幕含本地字幕包与在线字幕源：服务端字幕参数只认站内字幕，
         // 开启时改拉全量、本地按「站内有字幕或编号在本地包/在线索引」过滤
         fun subtitleVisible(
@@ -790,7 +827,7 @@ class OnlineViewModel(
         val pager = onlineRepo.pager(
             key = key,
             visible = { work ->
-                visible(work, settingsRepo.current.blockWords, settingsRepo.current.allowWords) &&
+                visible(work, currentRuleFilter()) &&
                     subtitleVisible(
                         work,
                         playbackRepo.subpackState.value.codes,
@@ -815,7 +852,11 @@ class OnlineViewModel(
         )
         return pager.filterWithRules(
             combine(
-                settingsRepo.settings.map { it.blockWords to it.allowWords }.distinctUntilChanged(),
+                // 规则变化时才重新解析一次，整页作品共用同一份 RuleFilter
+                settingsRepo.settings
+                    .map { it.blockWords to it.allowWords }
+                    .distinctUntilChanged()
+                    .map { (block, allow) -> SearchSyntax.RuleFilter(block, allow) },
                 playbackRepo.subpackState.map { it.codes }.distinctUntilChanged(),
                 playbackRepo.onlineSubState
                     .map { if (it.enabled) it.codes else emptySet() }
@@ -823,7 +864,7 @@ class OnlineViewModel(
             ) { rules, codes, onlineCodes -> Triple(rules, codes, onlineCodes) },
             viewModelScope,
         ) { work, (rules, codes, onlineCodes) ->
-            visible(work, rules.first, rules.second) &&
+            visible(work, rules) &&
                 subtitleVisible(work, codes, onlineCodes)
         }
     }
@@ -1077,7 +1118,7 @@ class OnlineViewModel(
     private fun showHistory() {
         val list = onlineRepo.historyWorks()
         update {
-            it.copy(onlineLoading = false, onlineError = null, onlineWorks = list, onlineTotal = list.size)
+            it.copy(onlineLoading = false, onlineError = null, onlineWorks = list)
         }
         onlineRepo.noteTileCover("history", list.firstOrNull()?.id)
     }
@@ -1137,11 +1178,11 @@ class OnlineViewModel(
 
     /** 补 DLsite 资料（系列、剧本、插画等），回来时资料还没到就再补一次。 */
     private fun loadOnlineInfo(work: OnlineWork) {
-        if (!state.settings.onlineInfo || work.id in onlineInfoCache || !infoInFlight.add(work.id)) return
+        if (!settingsRepo.current.onlineInfo || work.id in onlineInfoCache || !infoInFlight.add(work.id)) return
         viewModelScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
-                    onlineRepo.workInfo(work.code, library.localeOf(work.code, state.settings.infoLocale))
+                    onlineRepo.workInfo(work.code, library.localeOf(work.code, settingsRepo.current.infoLocale))
                 }
                 // 失败（null）不进缓存，下次进页可重试；成功才缓存复用
                 if (info != null) onlineInfoCache[work.id] = info
@@ -1241,11 +1282,11 @@ class OnlineViewModel(
         viewModelScope.launch {
             val info = runCatching {
                 withContext(Dispatchers.IO) {
-                    onlineRepo.workInfo(code, library.localeOf(code, state.settings.infoLocale))
+                    onlineRepo.workInfo(code, library.localeOf(code, settingsRepo.current.infoLocale))
                 }
             }.getOrNull()
             siteInfoLoading -= code
-            update { it.copy(siteInfos = it.siteInfos + (code to info)) }
+            update { it.copy(siteInfos = it.siteInfos.putBounded(code, info, 60)) }
         }
     }
 
@@ -1257,11 +1298,11 @@ class OnlineViewModel(
         update { it.copy(seriesLoading = it.seriesLoading + titleId) }
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) {
-                onlineRepo.seriesWorks(titleId, library.localeOf(code, state.settings.infoLocale))
+                onlineRepo.seriesWorks(titleId, library.localeOf(code, settingsRepo.current.infoLocale))
             }
             update {
                 it.copy(
-                    seriesWorks = it.seriesWorks + (titleId to list),
+                    seriesWorks = it.seriesWorks.putBounded(titleId, list, 60),
                     seriesLoading = it.seriesLoading - titleId,
                 )
             }

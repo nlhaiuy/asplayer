@@ -304,12 +304,16 @@ class OnlineRepository(
     /** ASMRONE 当前账号空间（站点地址+账号）：历史/封面/续播按它隔离（审计 12）。 */
     private val accountScope: () -> String = { AccountScope.of(client.defaults.first(), null) },
 ) {
-    /** 网页站点的浏览状态；ASMRONE 没有。黑白名单从设置实时读。云端账号同步只 EMOE 有。 */
-    private val browses: Map<String, SiteBrowse> =
-        sites.all.associate {
-            it.key to SiteBrowse(it, scope, store, db, hide = { post -> isHidden(it.key, post) },
-                cloud = emoeAccount.takeIf { _ -> it.key == "emoe" })
-        }
+    /**
+     * 网页站点的浏览状态；ASMRONE 没有。黑白名单从设置实时读。云端账号同步只 EMOE 有。
+     * 懒建（审计 45）：首次进该分区（或系列跳转/通知收藏真正用到）才构造，
+     * 构造即跑的架迁移 + 三架 Room 观察随之延后；冷启动进 ASMRONE/本地
+     * 不再为四个网页站付这份成本。已建集合经 [createdBrowses] 暴露，
+     * 播放服务据此订阅收藏架，不为订阅提前构造。
+     */
+    private val browses = HashMap<String, SiteBrowse>()
+    private val _createdBrowses = MutableStateFlow<Set<String>>(emptySet())
+    val createdBrowses: StateFlow<Set<String>> = _createdBrowses.asStateFlow()
 
     init {
         // 旧版 DLsite 资料文件已迁 Room：后台导入并删除旧文件，只保留一套数据源
@@ -318,7 +322,21 @@ class OnlineRepository(
         scope.launch { runCatching { loadSeriesLookupCache() } }
     }
 
-    fun browse(key: String): SiteBrowse? = browses[key]
+    /** 取站点浏览状态，没有就建（首次进分区才建，审计 45）；ASMRONE/未知站点返回 null。 */
+    fun browse(key: String): SiteBrowse? {
+        browses[key]?.let { return it }
+        val site = sites.find(key) ?: return null
+        val created = SiteBrowse(
+            site, scope, store, db, hide = { post -> isHidden(site.key, post) },
+            cloud = emoeAccount.takeIf { site.key == "emoe" },
+        )
+        browses[key] = created
+        _createdBrowses.value = browses.keys.toSet()
+        return created
+    }
+
+    /** 只看已建的，不构造（关闭清理、通知图标等不该触发建站的路径用）。 */
+    fun browseIfCreated(key: String): SiteBrowse? = browses[key]
 
     /** ASMRONE 成员列表（进度/收藏/播放列表）的本地真源，见 MemberLists.kt。 */
     val members = MemberListRepository(db)
@@ -338,7 +356,7 @@ class OnlineRepository(
 
     var onlineSite: String
         // 旧存档站点值异常时回退 ASMRONE，避免启动恢复到不存在的站点
-        get() = store.onlineSite.takeIf { it == "asmr" || browses.containsKey(it) } ?: "asmr"
+        get() = store.onlineSite.takeIf { it == "asmr" || sites.find(it) != null } ?: "asmr"
         set(value) { store.onlineSite = value }
 
     fun cover(id: Long): String = client.cover(id)
@@ -434,7 +452,13 @@ class OnlineRepository(
             PagingConfig(pageSize = 20, prefetchDistance = 6, enablePlaceholders = true, initialLoadSize = 40),
             remoteMediator = mediator,
             pagingSourceFactory = { db.dao().pagingSource(key) },
-        ).flow.map { data -> data.filter { row -> row.decode() != null }.map { row -> row.decode()!! } }
+        // 单次解码（审计 42）：先 map 解码、再滤掉解不出的行，不再 filter+map 双解。
+        // PagingData 没有 mapNotNull 扩展，map→filter→map 是等价的单次解码写法。
+        ).flow.map { data ->
+            data.map { row -> row.decode() }
+                .filter { it != null }
+                .map { it!! }
+        }
     }
 
     // ---- DLsite 资料（系列、剧本、插画等站内没有的信息） ----

@@ -149,6 +149,20 @@ object SearchSyntax {
         return block.any(::hitRule)
     }
 
+    /**
+     * 预解析的黑白名单（审计 42）：规则文本只解析一次，逐作品判定复用同一份
+     * 词条表，不再每部作品重跑正则解析。判定语义与 [blockedById] 完全一致
+     * （白名单优先、只认带 id 的标签/声优/社团词条）。
+     */
+    class RuleFilter(block: String, allow: String) {
+        private val blockTerms: List<Term> = parse(block)
+        private val allowTerms: List<Term> = parse(allow)
+
+        fun blocked(
+            tagIds: Collection<String>, circleId: String?, voiceIds: Collection<String>,
+        ): Boolean = blockedById(blockTerms, allowTerms, tagIds, circleId, voiceIds)
+    }
+
     /** 黑白名单只过滤 ASMRONE 分区，其他分区一律不屏蔽。 */
     fun ruleAppliesTo(partition: String): Boolean = partition == "asmr"
 

@@ -12,8 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import com.nlhaiuy.asplayer.ui.loadCoverSeed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.ui.AppRoot
 import com.nlhaiuy.asplayer.ui.AppTheme
@@ -31,28 +34,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 官方要求：installSplashScreen 必须在 super.onCreate() 之前调用
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val container = (application as AsplayerApp).container
+        // 冷启动（审计 16）：DataStore 异步灌入，主线程不再 runBlocking 等磁盘；
+        // 启动屏保持到灌入完成，首帧主题/字号/封面色就是真值，不闪默认值。
+        // 灌入在 IO 线程并行跑六份文件，墙钟不长于旧的串行同步读。
+        splash.setKeepOnScreenCondition { !container.store.ready.value }
         setContent {
-            val libraryState by library.uiState.collectAsStateWithLifecycle()
-            val playbackState by playback.uiState.collectAsStateWithLifecycle()
-            val settings = libraryState.settings
+            val ready by container.store.ready.collectAsStateWithLifecycle()
+            // ready 前不组合内容、不构造 ViewModel/仓库：它们会把空镜像缓存成真值
+            if (!ready) return@setContent
+            // 根部只收集切片（审计 18），整份 UiState 变化不让根部整树重组
+            val librarySlice by library.rootSlice.collectAsStateWithLifecycle()
+            val playbackSlice by playback.rootSlice.collectAsStateWithLifecycle()
+            val settings = librarySlice.settings
             // 封面取色：种子色状态。冷启动首帧用持久化的最近一色（Sona 同做法），
             // 播放状态恢复后按当前封面重新取色；无播放/无封面/视频回退壁纸动态色。
-            val store = (application as AsplayerApp).container.store
+            val store = container.store
             var coverSeed by remember {
                 mutableStateOf(store.lastCoverSeed.takeIf { it != 0 })
             }
-            val track = playbackState.playerState.track
+            val track = playbackSlice.track
             // 与播放器/迷你栏同一封面来源（coverOf），取色封面与显示封面一致
             val coverUri = track?.let { library.coverOf(it.uri) }
             val context = LocalContext.current
-            LaunchedEffect(coverUri, settings.coverColor, playbackState.resolved, playbackState.hasVideo, track == null) {
+            LaunchedEffect(coverUri, settings.coverColor, playbackSlice.resolved, playbackSlice.hasVideo, track == null) {
                 if (!settings.coverColor) return@LaunchedEffect
                 // 播放状态未恢复前保留持久化种子作首帧，不闪壁纸色
-                if (!playbackState.resolved) return@LaunchedEffect
-                if (track == null || playbackState.hasVideo || coverUri == null) {
+                if (!playbackSlice.resolved) return@LaunchedEffect
+                if (track == null || playbackSlice.hasVideo || coverUri == null) {
                     coverSeed = null
                     return@LaunchedEffect
                 }
@@ -77,13 +89,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        playback.onForeground()
-        library.onForeground()
+        // ready 前不触碰 ViewModel 委托（构造会缓存空镜像）；灌入完成后补一次前台通知
+        val container = (application as AsplayerApp).container
+        if (container.store.ready.value) {
+            playback.onForeground()
+            library.onForeground()
+        } else {
+            lifecycleScope.launch {
+                container.store.awaitReady()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    playback.onForeground()
+                    library.onForeground()
+                }
+            }
+        }
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations) {
+        if (!isChangingConfigurations &&
+            (application as AsplayerApp).container.store.ready.value
+        ) {
             playback.onBackground()
             library.onBackground()
         }

@@ -80,7 +80,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -687,7 +686,8 @@ private fun PagingWorkGrid(
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：rememberSaveable + LazyGridState.Saver，
     // 叠上作品页/搜索页再弹栈回来，SaveableStateHolder 恢复原位置；key 区分排序/搜索列表。
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
-    val total by remember(key) { online.onlineTotalFlow(key) }.collectAsState(null)
+    val total by remember(key) { online.onlineTotalFlow(key) }
+        .collectAsStateWithLifecycle(null)
     val loadState = paging.loadState
     // 网格索引必须与分页索引同一坐标系：条数用 itemCount（含未加载占位），
     // 取项用 paging[index]（顺带按 prefetchDistance 触发追加/回填）。
