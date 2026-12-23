@@ -51,7 +51,7 @@ class PlaybackRepository(
     val subpackState get() = subpacks.state
     fun importSubpacks(files: List<java.io.File>) = subpacks.import(files)
     fun deleteSubpack(id: Long) = subpacks.deletePack(id)
-    fun subpackFiles(code: String) = subpacks.filesFor(code)
+    fun subpackSources(code: String) = subpacks.sourcesFor(code)
 
     fun setMessage(value: String?) = controller.setMessage(value)
 

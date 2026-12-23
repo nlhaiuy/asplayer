@@ -37,9 +37,6 @@ data class SubpackState(
     val message: String? = null,
 )
 
-/** 详情预览用的一份本地字幕：来源包名、原始文件名、落盘路径。 */
-data class SubpackFile(val packName: String, val name: String, val path: String)
-
 /**
  * 本地字幕包：导入 zip/rar/7z（含分卷、包中包递归），按作品编号建索引，
  * 播放 ASMRONE 且站内无字幕时补缺。字幕文本落 filesDir/subpacks/<编号>/，
@@ -193,9 +190,9 @@ class SubpackRepository(
             "字幕包里有这部作品（${sources.size} 个来源），但没有与当前音轨「${track.fileName}」匹配的字幕，可手动选一份，选后会记住"
     }
 
-    /** 详情预览：某作品在各来源包中的全部本地字幕文件。 */
-    fun filesFor(code: String): List<SubpackFile> =
-        rowsFor(code).map { (source, name, path) -> SubpackFile(source.packName, name, path) }
+    /** 某作品在各来源包中的字幕文件名（详情音轨行字幕标识判定用，匹配规则与播放一致）。 */
+    fun sourcesFor(code: String): List<SubpackRules.SourceFiles> =
+        rowsFor(code).map { it.first }.distinctBy { it.packId }
 
     fun deletePack(id: Long) {
         scope.launch(Dispatchers.IO) {

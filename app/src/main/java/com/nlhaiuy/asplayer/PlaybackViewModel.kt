@@ -57,7 +57,7 @@ class PlaybackViewModel(
     val subpackState get() = playbackRepo.subpackState
     fun importSubpacks(files: List<java.io.File>) = playbackRepo.importSubpacks(files)
     fun deleteSubpack(id: Long) = playbackRepo.deleteSubpack(id)
-    fun subpackFiles(code: String) = playbackRepo.subpackFiles(code)
+    fun subpackSources(code: String) = playbackRepo.subpackSources(code)
 
     fun clearMessage() = playbackRepo.setMessage(null)
 

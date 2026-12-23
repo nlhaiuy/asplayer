@@ -918,6 +918,12 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             .orEmpty()
     }
     val current = playbackState.playerState.track?.uri
+    // 本地字幕包来源（各来源文件名）：音轨行字幕标识按与播放相同的匹配判定
+    val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+    val subpackSources = remember(work.code, subpackState.codes, subpackState.packs) {
+        if (work.code.uppercase() in subpackState.codes) playback.subpackSources(work.code.uppercase())
+        else emptyList()
+    }
 
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：系列跳转压入新详情后，
     // 原详情离开组合，其位置由 saveable 状态持有者保留，返回时还原，不被新详情覆盖。
@@ -1015,10 +1021,6 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             imageGroups = detail?.imageGroups.orEmpty(),
         ),
     ) {
-        // 本地字幕包：有这部时列各来源文件，点开预览全文
-        item(key = "subpack-files", contentType = "subpack") {
-            SubpackPreviewSection(playback, work.code)
-        }
         // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方；按子作品节分组
         textsGroup(detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
         when {
@@ -1058,7 +1060,9 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 subtitle = line.ifEmpty { null },
                                 state = trackStateOf(playing, finished),
                                 video = group.video,
-                                hasSubtitle = track.subtitleUri != null,
+                                // 站内自带或本地字幕包能匹配到该音轨，行尾显示字幕标识（同一图标，不重复）
+                                hasSubtitle = track.subtitleUri != null ||
+                                    com.nlhaiuy.asplayer.core.SubpackRules.pickSource(track.fileName, subpackSources) != null,
                                 number = index + 1,
                                 onLongClick = { menu = true },
                             ) { online.playOnline(work, group, index) }
@@ -1608,65 +1612,5 @@ private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) 
                 }
             },
         )
-    }
-}
-
-/** 详情页本地字幕预览：各来源文件列表，点开在底部弹窗看全文。无本地字幕不显示。 */
-@Composable
-private fun SubpackPreviewSection(playback: PlaybackViewModel, code: String) {
-    val subpackState by playback.subpackState.collectAsStateWithLifecycle()
-    val files = remember(code, subpackState.codes, subpackState.packs) {
-        if (code.uppercase() in subpackState.codes) playback.subpackFiles(code.uppercase()) else emptyList()
-    }
-    if (files.isEmpty()) return
-    var preview by remember(code) { mutableStateOf<com.nlhaiuy.asplayer.data.SubpackFile?>(null) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(
-            "本地字幕",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        files.forEach { file ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .clickable { preview = file }
-                    .heightIn(min = 52.dp).padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_subtitles_rounded_fill1), null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Column(Modifier.padding(start = 16.dp)) {
-                    Text(
-                        file.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        file.packName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-    preview?.let { file ->
-        val text by androidx.compose.runtime.produceState<String?>(null, file.path) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { java.io.File(file.path).readText(Charsets.UTF_8) }.getOrNull()
-            }
-        }
-        Sheet(file.name, { preview = null }) {
-            Text(
-                text ?: "读取中…",
-                Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
     }
 }
