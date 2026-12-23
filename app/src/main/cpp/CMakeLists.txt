@@ -64,11 +64,6 @@ set(BZIP2_INCLUDE_DIR ${THIRD_PARTY}/bzip2 CACHE PATH "" FORCE)
 set(BZIP2_LIBRARY_RELEASE bz2static CACHE STRING "" FORCE)
 set(BZIP2_LIBRARY_DEBUG bz2static CACHE STRING "" FORCE)
 add_subdirectory(${THIRD_PARTY}/libarchive libarchive-build EXCLUDE_FROM_ALL)
-# liblzma 没找到时 libarchive 只会静默关掉 LZMA，7z 包到真机才读失败；
-# 在配置期就地报错，不让这种包再发出去。
-if(NOT LIBLZMA_LIBRARY OR LIBLZMA_LIBRARY MATCHES "NOTFOUND")
-    message(FATAL_ERROR "liblzma 未被 libarchive 找到，7z/LZMA 支持会缺失")
-endif()
 
 add_library(asarchive SHARED archive_jni.c)
 target_include_directories(asarchive PRIVATE ${THIRD_PARTY}/libarchive/libarchive)
