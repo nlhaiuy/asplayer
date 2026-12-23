@@ -18,7 +18,7 @@ object Subtitles {
     }
 
     private fun lines(content: String) =
-        content.removePrefix("﻿").replace("\r\n", "\n").replace('\r', '\n').split('\n')
+        content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n').split('\n')
 
     fun parseTimed(content: String): List<Cue> {
         val lines = lines(content)
