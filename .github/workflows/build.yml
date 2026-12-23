@@ -90,7 +90,7 @@ jobs:
       - name: Test and build
         run: |
           exec > >(tee /tmp/gradle.log) 2>&1
-          trap 'code=$?; if [ $code -ne 0 ]; then tail -n 60 /tmp/gradle.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; fi' EXIT
+          trap 'code=$?; if [ $code -ne 0 ]; then grep -E '^(e:|FAILURE|.*FAILED|.*error:|.*Exception|.*What went wrong)' -A2 /tmp/gradle.log | head -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; fi' EXIT
           if [ -z "${SIGNING_STORE_FILE:-}" ]; then
             # 无签名（PR）：只跑单测与 debug 构建验证，不产出 release 包
             if [ "$BETA_ONLY" = "true" ]; then
