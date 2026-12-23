@@ -105,3 +105,12 @@ target_link_libraries(asarchive archive_static)
 # 16KB 页对齐（Android 15+ 设备要求）：NDK r28+ 默认 16KB 对齐，
 # 显式选项保留作双保险，CI 另断言 LOAD 段对齐（审计 27）
 target_link_options(asarchive PRIVATE -Wl,-z,max-page-size=16384)
+# CI 符号断言的三个解压入口强制保留：静态库里未被直接引用的对象会被
+# 链接器 GC，lzma_raw_decoder 在 CI 838/839 实测被摘掉（836 尚在，
+# 同输入翻转）。-u 把它们拉进 .so 并导出，缺失时链接期直接报错，
+# 不靠链接器心情。能力是否真开仍由上面的 config.h 硬校验把关，
+# 这里只保符号不被 GC，不掩盖能力缺失（未链 liblzma 时 -u 会链接失败）。
+target_link_options(asarchive PRIVATE
+    -Wl,-u,lzma_raw_decoder
+    -Wl,-u,lzma_code
+    -Wl,-u,BZ2_bzDecompress)
