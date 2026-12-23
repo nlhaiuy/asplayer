@@ -192,6 +192,22 @@ class MemberListsTest {
         // 已确认的操作不被启动对账改动
         val confirmed = addOp(9, createdAt = 100, confirmedAt = 500)
         assertEquals(500L, recoveredConfirmedAt(confirmed, processStartedAt = 5_000))
+        // 本进程新产生的乐观操作（启动后创建）绝不被对账误标确认（审计 9），
+        // 等云端 confirm/rollback；恰在启动时刻创建的同样不算残留
+        val fresh = addOp(10, createdAt = 5_100, confirmedAt = null)
+        assertNull(recoveredConfirmedAt(fresh, processStartedAt = 5_000))
+        val atStart = addOp(11, createdAt = 5_000, confirmedAt = null)
+        assertNull(recoveredConfirmedAt(atStart, processStartedAt = 5_000))
+    }
+
+    @Test fun localChangeRefreshesCreatedAt() {
+        // 本进程触碰旧操作刷新 createdAt：对账时间界据此放过它
+        val old = addOp(9, createdAt = 100, confirmedAt = null)
+        val touched = opAfterLocalChange(
+            old, "fav", 9, member = true, now = 5_100, confirmed = false, pos = -1.0,
+        )
+        assertEquals(5_100L, touched?.createdAt)
+        assertNull(recoveredConfirmedAt(touched!!, processStartedAt = 5_000))
     }
 
     // ---- 计数种子：只拿到站内总数时与本地计数合并 ----

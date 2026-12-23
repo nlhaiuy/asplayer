@@ -214,6 +214,26 @@ class Navigator(
 
     private var nextSearchId = 1L
 
+    /**
+     * 分配搜索目的地 id（审计 15）：进程被杀恢复后，栈里已有搜索
+     * 目的地的 id 必须续排——普通自增字段从 1 重来会与恢复出的
+     * id 碰撞，contentKey 与筛选状态串扰。每次分配都扫全部栈的
+     * 现有搜索 id 取最大值再加一（栈很小，开销可忽略），与恢复
+     * 机制天然一致，不需要额外保存计数器。
+     */
+    private fun allocateSearchId(): Long {
+        val existingMax = stacks.values.asSequence().flatten().mapNotNull { key ->
+            when (key) {
+                is OnlineSearchKey -> key.id
+                is SiteSearchKey -> key.id
+                else -> null
+            }
+        }.maxOrNull() ?: 0L
+        val id = maxOf(nextSearchId, existingMax + 1)
+        nextSearchId = id + 1
+        return id
+    }
+
     private val backStack: NavBackStack<NavKey> get() = stacks.getValue(topLevel)
     private fun stackOf(top: String) = stacks.getValue(top)
 
@@ -235,6 +255,19 @@ class Navigator(
         removeAll { it == SettingsKey || it is SettingsSectionKey }
     }
     private fun NavBackStack<NavKey>.pushKey(key: NavKey) { if (lastOrNull() != key) add(key) }
+
+    /**
+     * 同 key 去重压栈（审计 15，对照 openWork 先例）：栈里已有同一
+     * 目的地时先移除旧层再压到栈顶，同一作品详情/列表/搜索结果
+     * 不重复叠层，返回逐层弹回最近来处。已在栈顶时不动栈，
+     * 不重启页面状态。搜索下钻（新 id）与设置一级/二级的层级
+     * 关系不走这里。
+     */
+    private fun NavBackStack<NavKey>.pushUnique(key: NavKey) {
+        if (lastOrNull() == key) return
+        removeAll { it == key }
+        add(key)
+    }
 
     /**
      * 同级切换四分区：只换显示的底栈，其他栈原样保留，无转场，不产生返回历史。
@@ -273,14 +306,13 @@ class Navigator(
         return popped
     }
 
-    fun openNowPlaying() { backStack.pushKey(NowPlayingKey); logNav("openNowPlaying") }
+    fun openNowPlaying() { backStack.pushUnique(NowPlayingKey); logNav("openNowPlaying") }
     fun closeNowPlaying() { stacks.values.forEach { it.popKey(NowPlayingKey) }; logNav("closeNowPlaying") }
 
     fun openWork(key: String) {
         // 下钻压入当前历史栈：本地已拥有作品、正在播放页打开作品都回到来处，不切分区。
         backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
-        backStack.removeAll { it is WorkKey && it.key == key }
-        backStack.add(WorkKey(key))
+        backStack.pushUnique(WorkKey(key))
         logNav("openWork")
     }
 
@@ -293,14 +325,14 @@ class Navigator(
 
     /** 本地搜索下钻：叠在当前层上，返回弹回上一层。 */
     fun openLibrarySearch(query: String) {
-        backStack.pushKey(LibrarySearchKey(query))
+        backStack.pushUnique(LibrarySearchKey(query))
         logNav("openLibrarySearch")
     }
 
     /** ASMRONE 搜索下钻：自带搜索词，嵌套搜索各自独立，返回弹回上一层。 */
     fun pushOnlineSearch(query: String): OnlineSearchKey {
         // 跨分区详情（本地栈里的 ASMRONE 详情）点标签也压当前栈，返回弹回该详情。
-        val key = OnlineSearchKey(nextSearchId++, query)
+        val key = OnlineSearchKey(allocateSearchId(), query)
         backStack.add(key)
         logNav("pushOnlineSearch")
         return key
@@ -321,13 +353,19 @@ class Navigator(
 
     /** 进入某个播放列表：下钻叠在全部列表上，返回弹回全部列表。 */
     fun pushOnlinePlaylist(id: String, label: String) {
-        backStack.pushKey(OnlinePlaylistKey(id, label))
+        // 同一列表已在栈里（label 可能已改名）：以 id 为准去重，新 label 胜出
+        if ((backStack.lastOrNull() as? OnlinePlaylistKey)?.id == id) {
+            logNav("pushOnlinePlaylist")
+            return
+        }
+        backStack.removeAll { it is OnlinePlaylistKey && it.id == id }
+        backStack.add(OnlinePlaylistKey(id, label))
         logNav("pushOnlinePlaylist")
     }
 
     /** 全站搜索下钻：压当前历史栈，不切分区，返回弹回原详情。 */
     fun pushAllSitesSearch(code: String) {
-        backStack.add(AllSitesSearchKey(code))
+        backStack.pushUnique(AllSitesSearchKey(code))
         logNav("pushAllSitesSearch")
     }
 
@@ -335,14 +373,14 @@ class Navigator(
         // 系列跨分区、其他语言版本、正在播放页打开：都压当前历史栈，不切分区，
         // 返回逐层弹回原详情；同分区打开行为不变（当前栈即 ASMRONE 栈）。
         backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
-        backStack.add(OnlineWorkKey(id))
+        backStack.pushUnique(OnlineWorkKey(id))
         logNav("openOnlineWork")
     }
 
     /** 网页站点搜索下钻：手动搜索词或分类页路径，返回弹回上一层（详情或分区根）。 */
     fun pushSiteSearch(site: String, text: String = "", termPath: String? = null, termLabel: String? = null): SiteSearchKey {
         // 跨分区站点详情点标签/系列也压当前栈，返回弹回该详情。
-        val key = SiteSearchKey(site, nextSearchId++, text, termPath, termLabel)
+        val key = SiteSearchKey(site, allocateSearchId(), text, termPath, termLabel)
         backStack.add(key)
         logNav("pushSiteSearch $site")
         return key
@@ -350,7 +388,7 @@ class Navigator(
 
     fun openSiteWork(site: String, postKey: String) {
         backStack.popSettings(); backStack.popKey(PickerKey); backStack.popKey(NowPlayingKey)
-        backStack.add(SiteWorkKey(site, postKey))
+        backStack.pushUnique(SiteWorkKey(site, postKey))
         logNav("openSiteWork $site")
     }
 
@@ -367,7 +405,15 @@ class Navigator(
 
     /** 打开设置一级页；[section] 非空时直达对应二级页（如崩溃日志提示深链诊断页）。 */
     fun openSettings(section: String? = null) {
-        backStack.pushKey(SettingsKey)
+        // 设置已在栈里（如崩溃提示在设置二级页上点开）：弹回一级页再按需进二级，
+        // 不叠第二层设置、不留孤层二级页
+        if (SettingsKey in backStack) {
+            while (backStack.lastOrNull() != SettingsKey) {
+                backStack.removeAt(backStack.lastIndex)
+            }
+        } else {
+            backStack.add(SettingsKey)
+        }
         if (section != null) backStack.pushKey(SettingsSectionKey(section))
         logNav("openSettings")
     }
@@ -379,7 +425,7 @@ class Navigator(
     }
 
     fun closeSettings() { stacks.values.forEach { it.popSettings() }; logNav("closeSettings") }
-    fun openPicker() { backStack.pushKey(PickerKey); logNav("openPicker") }
+    fun openPicker() { backStack.pushUnique(PickerKey); logNav("openPicker") }
     fun closePicker() { stacks.values.forEach { it.popKey(PickerKey) }; logNav("closePicker") }
 }
 

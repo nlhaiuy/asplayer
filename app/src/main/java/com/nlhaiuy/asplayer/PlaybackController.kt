@@ -20,6 +20,7 @@ import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.OnlineNode
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.Subtitles
+import com.nlhaiuy.asplayer.core.SubtitleLoadGate
 import com.nlhaiuy.asplayer.core.SubtitleSelection
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
@@ -35,6 +36,7 @@ import com.nlhaiuy.asplayer.playback.SleepMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -233,47 +235,75 @@ class PlaybackController(
         )
     }
 
-    /** 正在后台下载的在线字幕（曲目|kind）：播放事件反复触发 loadSubtitle 时不重复排队。 */
-    private var pendingDownloadKey: String? = null
+    /**
+     * 字幕加载单飞与代次（审计 14）：播放事件对同一曲目反复触发只真正
+     * 加载一次，换曲/手动改选开启新代次并取消旧 Job，旧代次慢返回
+     * （查库/在线下载）套用前校验代次与当前曲目，不盖新曲目的 cues。
+     * 取消等待下载的协程不取消仓库里的下载本身（单飞在仓库作用域），
+     * 下载照常落缓存，只是回来后不再套用到已切走的曲目。
+     */
+    private val subtitleGate = SubtitleLoadGate()
+    private var subtitleLoadJob: Job? = null
+    private var subtitleApplyJob: Job? = null
+    private val onlineSubsGate = SubtitleLoadGate()
+    private var onlineSubsJob: Job? = null
+    private var subtitleChoicesJob: Job? = null
 
-    fun loadSubtitle(track: Track?) {
+    fun loadSubtitle(track: Track?, force: Boolean = false) {
+        val gen = subtitleGate.begin(track?.uri, force) ?: return
+        subtitleLoadJob?.cancel()
         // 字幕包查找查库走 IO：主线程同步查库会被导入/补算写锁堵住触发 ANR
-        scope.launch {
-            // 优先级：手动选 > 站内自带 > 在线人工 > 本地字幕包 > 在线AI。
-            // 先套已落盘的最佳来源不阻塞播放；更高优先级的在线源未下载时
-            // 后台拉取，就绪后切换，失败保持当前来源（回退下一优先级）。
-            val manualOrSite = withContext(Dispatchers.IO) {
-                track?.let { t ->
-                    manualSubtitleOf(t)
-                        ?: t.subtitleUri?.let {
-                            AppliedSubtitleSource(
-                                it, t.subtitleName ?: "subtitle.vtt",
-                                SubtitleSelection.siteKey(it),
-                            )
-                        }
-                }
-            }
-            val interim = manualOrSite ?: withContext(Dispatchers.IO) {
-                track?.let { subpackLookup(it) }
-            }
-            applySubtitle(track, interim)
-            if (track == null || manualOrSite != null) return@launch
-            val kind = withContext(Dispatchers.IO) { pendingOnlineKind(track) }
-                ?: return@launch
-            val downloadKey = "${track.uri}|${kind.key}"
-            if (pendingDownloadKey == downloadKey) return@launch
-            pendingDownloadKey = downloadKey
+        subtitleLoadJob = scope.launch {
             try {
+                // 优先级：手动选 > 站内自带 > 在线人工 > 本地字幕包 > 在线AI。
+                // 先套已落盘的最佳来源不阻塞播放；更高优先级的在线源未下载时
+                // 后台拉取，就绪后切换，失败保持当前来源（回退下一优先级）。
+                val manualOrSite = withContext(Dispatchers.IO) {
+                    track?.let { t ->
+                        manualSubtitleOf(t)
+                            ?: t.subtitleUri?.let {
+                                AppliedSubtitleSource(
+                                    it, t.subtitleName ?: "subtitle.vtt",
+                                    SubtitleSelection.siteKey(it),
+                                )
+                            }
+                    }
+                }
+                val interim = manualOrSite ?: withContext(Dispatchers.IO) {
+                    track?.let { subpackLookup(it) }
+                }
+                if (!subtitleGate.isCurrent(gen, track?.uri)) return@launch
+                applySubtitle(track, interim, gen)
+                if (track == null || manualOrSite != null) return@launch
+                val kind = withContext(Dispatchers.IO) { pendingOnlineKind(track) }
+                    ?: return@launch
                 val ok = downloadOnline(track, kind, false)
                 if (!ok) return@launch
                 // 下载期间切歌或手动选了别的字幕：不覆盖
-                if (trackKey != track.uri) return@launch
+                if (!subtitleGate.isCurrent(gen, track.uri) || trackKey != track.uri) {
+                    return@launch
+                }
                 val manualNow = withContext(Dispatchers.IO) { manualSubtitleOf(track) }
                 if (manualNow != null) return@launch
                 val resolved = withContext(Dispatchers.IO) { subpackLookup(track) }
-                applySubtitle(track, resolved)
-            } finally {
-                if (pendingDownloadKey == downloadKey) pendingDownloadKey = null
+                if (!subtitleGate.isCurrent(gen, track.uri)) return@launch
+                applySubtitle(track, resolved, gen)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 查库等异常不堵死这首曲目：清去重记录，下次播放事件重试
+                subtitleGate.fail(gen)
+                if (state.track?.uri == track?.uri &&
+                    _uiState.value.subtitleState == SubtitleState.LOADING
+                ) {
+                    _uiState.update {
+                        if (it.subtitleState == SubtitleState.LOADING) {
+                            it.copy(subtitleState = SubtitleState.NONE)
+                        } else {
+                            it
+                        }
+                    }
+                }
             }
         }
     }
@@ -283,7 +313,10 @@ class PlaybackController(
      * 去重键含来源身份：本地包与在线源共享同一文件时切换来源也要
      * 更新套用身份，菜单选中行随之移动。
      */
-    private fun applySubtitle(track: Track?, source: AppliedSubtitleSource?) {
+    private fun applySubtitle(track: Track?, source: AppliedSubtitleSource?, gen: Long) {
+        // 代次与当前曲目双校验：旧曲目的慢返回绝不套用到新曲目
+        if (!subtitleGate.isCurrent(gen, track?.uri)) return
+        if (state.track?.uri != track?.uri) return
         val key = "${track?.uri}|${source?.selectionKey}|${source?.uri}"
         if (key == subtitleKey) return
         subtitleKey = key
@@ -298,12 +331,16 @@ class PlaybackController(
                 lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
             )
         }
-        if (source == null) return
-        scope.launch {
+        if (source == null) {
+            subtitleApplyJob?.cancel()
+            return
+        }
+        subtitleApplyJob?.cancel()
+        subtitleApplyJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 scanner.readText(app, source.uri)?.let { Subtitles.parse(source.fileName, it) }.orEmpty()
             }
-            if (key == subtitleKey) _uiState.update {
+            if (key == subtitleKey && subtitleGate.isCurrent(gen, track?.uri)) _uiState.update {
                 it.copy(
                     cues = loaded,
                     subtitleState = if (loaded.isEmpty()) SubtitleState.NONE else SubtitleState.READY,
@@ -481,7 +518,8 @@ class PlaybackController(
     /** 字幕菜单的本地包/在线源选项（查库走 IO）；在线下载状态变化时界面重调刷新。 */
     fun loadSubtitleChoices() {
         val track = state.track ?: return
-        scope.launch {
+        subtitleChoicesJob?.cancel()
+        subtitleChoicesJob = scope.launch {
             val (choices, diagnosis, onlineChoices) = withContext(Dispatchers.IO) {
                 val local = runCatching { subpackChoices(track) }
                     .getOrElse { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null }
@@ -503,7 +541,10 @@ class PlaybackController(
     fun loadOnlineSubtitles() {
         val track = state.track ?: return
         loadSubtitleChoices()
-        scope.launch {
+        // 单飞+代次（审计 14）：菜单反复打开只跑最新一次，旧曲目慢返回不写状态
+        val gen = onlineSubsGate.begin(track.uri, force = true) ?: return
+        onlineSubsJob?.cancel()
+        onlineSubsJob = scope.launch {
             _uiState.update { it.copy(onlineSubtitles = null) }
             val found = try {
                 withContext(Dispatchers.IO) {
@@ -531,7 +572,9 @@ class PlaybackController(
             } catch (_: Exception) {
                 emptyList()
             }
-            _uiState.update { it.copy(onlineSubtitles = found) }
+            if (onlineSubsGate.isCurrent(gen, track.uri) && state.track?.uri == track.uri) {
+                _uiState.update { it.copy(onlineSubtitles = found) }
+            }
         }
     }
 
@@ -543,7 +586,7 @@ class PlaybackController(
             SubtitleSelection.siteKey(url),
         )
         subtitleKey = null
-        loadSubtitle(track)
+        loadSubtitle(track, force = true)
     }
 
     /** 选一份本地字幕包字幕（切换来源/诊断手动选）：按手动字幕记住，优先级最高。 */
@@ -554,7 +597,7 @@ class PlaybackController(
             choice.selectionKey.ifEmpty { null },
         )
         subtitleKey = null
-        loadSubtitle(track)
+        loadSubtitle(track, force = true)
     }
 
     /**
@@ -564,6 +607,7 @@ class PlaybackController(
     fun useOnlineSubSource(choice: com.nlhaiuy.asplayer.core.SubpackChoice) {
         val track = state.track ?: return
         val kind = choice.onlineKind ?: return
+        val appliedKeyAtClick = subtitleKey
         scope.launch {
             val ok = downloadOnline(track, kind, true)
             val found = if (ok) {
@@ -577,9 +621,11 @@ class PlaybackController(
                 return@launch
             }
             if (state.track?.uri != track.uri) return@launch
+            // 下载期间用户改选了别的字幕：不覆盖他的选择（下载已落缓存，菜单可选）
+            if (subtitleKey != appliedKeyAtClick) return@launch
             store.saveManualSubtitle(track.uri, found.uri, found.fileName, found.selectionKey)
             subtitleKey = null
-            loadSubtitle(track)
+            loadSubtitle(track, force = true)
         }
     }
 
@@ -596,7 +642,7 @@ class PlaybackController(
             SubtitleSelection.manualKey(uri.toString()),
         )
         subtitleKey = null
-        loadSubtitle(track)
+        loadSubtitle(track, force = true)
     }
 
     /** 正值表示字幕提前显示。 */

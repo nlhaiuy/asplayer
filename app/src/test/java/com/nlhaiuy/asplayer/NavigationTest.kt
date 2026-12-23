@@ -2,6 +2,7 @@ package com.nlhaiuy.asplayer
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.nlhaiuy.asplayer.ui.AllSitesSearchKey
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.LibrarySearchKey
 import com.nlhaiuy.asplayer.ui.Navigator
@@ -274,5 +275,89 @@ class NavigationTest {
         assertEquals(SettingsSection.Library, SettingsSection.fromId("library"))
         assertEquals(SettingsSection.Diagnostics, SettingsSection.fromId("diagnostics"))
         assertNull(SettingsSection.fromId("unknown"))
+    }
+
+    @Test
+    fun searchIdContinuesAfterRestoredStack() {
+        // 进程恢复：栈里已有 id=1/7 的搜索，新搜索续排不碰撞（审计 15）
+        val stacks = mapOf<String, NavBackStack<NavKey>>(
+            "local" to NavBackStack(LibraryKey),
+            "asmr" to NavBackStack(OnlineRootKey, OnlineSearchKey(1L, "a")),
+            "jp" to NavBackStack(SiteKey("jp"), SiteSearchKey("jp", 7L, "x")),
+            "a18" to NavBackStack(SiteKey("a18")),
+        )
+        val nav = Navigator(stacks, "asmr")
+        val online = nav.pushOnlineSearch("b")
+        assertEquals(8L, online.id)
+        val site = nav.pushSiteSearch("jp", text = "y")
+        assertEquals(9L, site.id)
+    }
+
+    @Test
+    fun sameWorkDetailDoesNotStackTwice() {
+        // 同作品详情去重（审计 15，对照 openWork）：旧层移除、新层在顶
+        val nav = navigator("asmr")
+        nav.openOnlineWork(42)
+        nav.openOnlineWork(43)
+        nav.openOnlineWork(42)
+        assertEquals(
+            listOf(OnlineRootKey, OnlineWorkKey(43), OnlineWorkKey(42)),
+            nav.stack,
+        )
+        // 已在栈顶时重复打开不动栈（不重启详情页状态）
+        nav.openOnlineWork(42)
+        assertEquals(3, nav.stack.size)
+
+        val site = navigator("jp")
+        site.openSiteWork("jp", "post1")
+        site.openSiteWork("a18", "post2")
+        site.openSiteWork("jp", "post1")
+        assertEquals(
+            listOf(SiteKey("jp"), SiteWorkKey("a18", "post2"), SiteWorkKey("jp", "post1")),
+            site.stack,
+        )
+    }
+
+    @Test
+    fun samePlaylistAndAllSitesSearchDoNotStackTwice() {
+        val nav = navigator("asmr")
+        nav.pushOnlinePlaylist("pl1", "列表一")
+        nav.openOnlineWork(1)
+        nav.pushOnlinePlaylist("pl1", "列表一改名")
+        assertEquals(
+            listOf(
+                OnlineRootKey,
+                OnlineWorkKey(1),
+                OnlinePlaylistKey("pl1", "列表一改名"),
+            ),
+            nav.stack,
+        )
+        nav.pushAllSitesSearch("RJ1")
+        nav.openOnlineWork(2)
+        nav.pushAllSitesSearch("RJ1")
+        assertEquals(
+            listOf(
+                OnlineRootKey,
+                OnlineWorkKey(1),
+                OnlinePlaylistKey("pl1", "列表一改名"),
+                OnlineWorkKey(2),
+                AllSitesSearchKey("RJ1"),
+            ),
+            nav.stack,
+        )
+    }
+
+    @Test
+    fun reopenSettingsFromSectionPopsBackToRoot() {
+        val nav = navigator()
+        nav.openSettings(SettingsSection.Lyrics.id)
+        // 已在设置二级页时再开设置：弹回一级，不叠第二层
+        nav.openSettings()
+        assertEquals(listOf(LibraryKey, SettingsKey), nav.stack)
+        nav.openSettings(SettingsSection.Diagnostics.id)
+        assertEquals(
+            listOf(LibraryKey, SettingsKey, SettingsSectionKey("diagnostics")),
+            nav.stack,
+        )
     }
 }

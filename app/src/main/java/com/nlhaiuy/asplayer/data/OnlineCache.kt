@@ -320,8 +320,13 @@ interface MemberDao {
     )
     suspend fun confirmOp(scope: String, listKey: String, workId: Long, at: Long)
 
-    @Query("UPDATE member_pending SET confirmedAt = :at WHERE confirmedAt IS NULL")
-    suspend fun reconcilePending(at: Long)
+    // 启动对账只认进程启动前创建的行（审计 9）：界后新产生的乐观操作
+    // 云端结果未定，误标确认会破坏失败回滚与本地优先合并语义
+    @Query(
+        "UPDATE member_pending SET confirmedAt = :at " +
+            "WHERE confirmedAt IS NULL AND createdAt < :createdBefore"
+    )
+    suspend fun reconcilePending(at: Long, createdBefore: Long)
 }
 
 /** 本地库曲目一行：扫描结果落 Room，[json] 为完整 Track，常用字段单独成列供查询/增量比对。 */

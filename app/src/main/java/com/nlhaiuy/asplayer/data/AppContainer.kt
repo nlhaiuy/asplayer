@@ -9,6 +9,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
+ * 进程启动时刻（墙钟）：Application.attachBaseContext 第一时间触碰初始化，
+ * 是本进程最早能拿到的时刻。启动对账（审计 9）以它为界：界前创建的
+ * 未确认操作必是上个进程留下的，界后创建的必是本进程的乐观操作。
+ */
+object ProcessStart {
+    val atMillis: Long = System.currentTimeMillis()
+}
+
+/**
  * 手动依赖注入容器（官方推荐的轻量方案）：应用级单例在这里组装，
  * ViewModel/服务从 Application 取，类之间靠构造参数注入，不再用 object 单例。
  *

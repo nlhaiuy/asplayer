@@ -80,15 +80,22 @@ internal fun opAfterLocalChange(
         workId = workId,
         member = member,
         baseMember = base,
-        createdAt = existing?.createdAt ?: now,
+        // 每次本地改动都刷新 createdAt：启动对账以进程启动时刻为界，
+        // 本进程触碰过的操作（含改旧操作）界后时间戳保证不被误标确认
+        createdAt = now,
         confirmedAt = if (confirmed) now else null,
         pos = pos ?: existing?.pos,
     )
 }
 
-/** 重启恢复判定：上个进程留下的未确认操作，启动时按启动时刻确认，之后刷新与站内对账。 */
-internal fun recoveredConfirmedAt(op: MemberOp, processStartedAt: Long): Long =
-    op.confirmedAt ?: processStartedAt
+/**
+ * 重启恢复判定（纯逻辑，审计 9）：只有进程启动前创建的未确认操作
+ * 才是上个进程残留，启动时按启动时刻确认，之后刷新与站内对账；
+ * 启动后创建（或本进程触碰刷新过 createdAt）的操作云端结果未定，
+ * 返回 null 保持未确认，等 confirm/rollback。
+ */
+internal fun recoveredConfirmedAt(op: MemberOp, processStartedAt: Long): Long? =
+    op.confirmedAt ?: processStartedAt.takeIf { op.createdAt < processStartedAt }
 
 /** 一页站内成员合并进本地后的结果（纯逻辑）。 */
 internal data class MemberMergeResult(
@@ -172,7 +179,10 @@ internal fun memberCountAfterSeed(
  * 改标记与刷新并发时无论谁先落盘，合并语义都由 [mergeMemberPage] 保证本地优先。
  * [scope] 是账号数据空间（见 AccountScope），空间之间互不影响、切换不删数据。
  */
-class MemberListRepository(private val db: OnlineDb) {
+class MemberListRepository(
+    private val db: OnlineDb,
+    private val processStartedAt: Long = ProcessStart.atMillis,
+) {
 
     private val mutex = Mutex()
     private val dao get() = db.memberDao()
@@ -197,11 +207,21 @@ class MemberListRepository(private val db: OnlineDb) {
         dao.state(scope, listKey)?.synced != true
 
     /**
-     * 启动对账：上个进程留下的未确认操作按启动时刻确认。本地成员原样保留，
-     * 之后第一次取数开始晚于确认时刻，合并时以站内为准，不永久压过站内。
+     * 启动对账：上个进程留下的未确认操作按进程启动时刻确认。本地成员
+     * 原样保留，之后第一次取数开始晚于确认时刻，合并时以站内为准，
+     * 不永久压过站内。
+     *
+     * 只处理启动时刻之前创建的行（审计 9）：本函数在界面初始化时异步
+     * 执行，执行前本进程新产生的乐观操作（createdAt 在界后，含触碰
+     * 旧操作刷新过时间戳的）不被误标，云端失败回滚语义完整保留。
+     * 全部账号 scope 一并对账是安全的：界前的行无论哪个账号都来自
+     * 已死的进程，不存在还在飞的云端请求；只对当前账号对账反而让
+     * 其他账号的残留操作永远压过站内。
      */
-    suspend fun reconcilePendingOnStart(now: Long = System.currentTimeMillis()) {
-        mutex.withLock { dao.reconcilePending(now) }
+    suspend fun reconcilePendingOnStart() {
+        mutex.withLock {
+            dao.reconcilePending(at = processStartedAt, createdBefore = processStartedAt)
+        }
     }
 
     /**

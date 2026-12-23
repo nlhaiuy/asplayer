@@ -152,21 +152,21 @@ val longName = "3）ステージなんかより、アンタのおうち……そ
 "あたしの特等席なんだから♪（ケツ揉み手マン、ケツシバき、クリ抓り、" +
 "素股、オナニー指導、乳首责め、手マン、連続絶頂）.lrc"
 assertTrue(longName.toByteArray(Charsets.UTF_8).size > 255)
-val stored = SubpackRules.storageName("RJ01301467", longName)
+val stored = SubpackRules.storageName("RJ01301467", longName, "hashA")
 // 定长：64 位哈希 + 扩展名，远低于 255 字节上限
 assertEquals(64 + 4, stored.length)
 assertTrue(stored.endsWith(".lrc"))
 assertTrue(stored.toByteArray(Charsets.UTF_8).size <= 255)
-// 确定性：同一编号+原始名恒同名，重复导入覆盖同一文件
-assertEquals(stored, SubpackRules.storageName("RJ01301467", longName))
+// 确定性：同一编号+原始名+同内容恒同名，多来源共享同一文件
+assertEquals(stored, SubpackRules.storageName("RJ01301467", longName, "hashA"))
 // 不同原始名/编号不撞名，特殊字符不进存储名
-assertTrue(stored != SubpackRules.storageName("RJ01301467", "3）别的.lrc"))
-assertTrue(stored != SubpackRules.storageName("RJ01301468", longName))
-val special = SubpackRules.storageName("RJ1", "a/b\\c:d*e?f\"g<h>i|j.srt")
+assertTrue(stored != SubpackRules.storageName("RJ01301467", "3）别的.lrc", "hashA"))
+assertTrue(stored != SubpackRules.storageName("RJ01301468", longName, "hashA"))
+val special = SubpackRules.storageName("RJ1", "a/b\\c:d*e?f\"g<h>i|j.srt", "hashA")
 assertTrue(special.none { it in "/\\:*?\"<>|" })
 assertTrue(special.endsWith(".srt"))
 // 非字幕扩展名兜底 lrc
-assertTrue(SubpackRules.storageName("RJ1", "无扩展名").endsWith(".lrc"))
+assertTrue(SubpackRules.storageName("RJ1", "无扩展名", "hashA").endsWith(".lrc"))
 }
 
 @Test
@@ -197,14 +197,15 @@ assertNull(diagnosis.matchedPack)
 assertEquals(4, diagnosis.candidates.size)
 // 包里没有这部
 assertFalse(SubpackRules.diagnose("01.mp3", emptyList()).hasWork)
-// 多源存储名互不覆盖，旧单源命名不变
-assertTrue(
-SubpackRules.storageName("RJ1", "01.lrc", 1L) !=
-SubpackRules.storageName("RJ1", "01.lrc", 2L),
-)
+// 内容寻址（审计 2）：同内容同名（多来源共享），内容变化必换名，
+// 在线更新永不原地覆写与本地包共享的文件
 assertEquals(
-SubpackRules.storageName("RJ1", "01.lrc"),
-SubpackRules.storageName("RJ1", "01.lrc", 0L),
+SubpackRules.storageName("RJ1", "01.lrc", "hashA"),
+SubpackRules.storageName("RJ1", "01.lrc", "hashA"),
+)
+assertTrue(
+SubpackRules.storageName("RJ1", "01.lrc", "hashA") !=
+SubpackRules.storageName("RJ1", "01.lrc", "hashB"),
 )
 // 导入选择器列压缩包含分卷，不列字幕
 assertTrue(SubpackRules.isImportableName("a.zip"))
@@ -240,5 +241,36 @@ assertTrue(SubtitleSelection.isSelected(legacyKey, sharedUri, localKey, sharedUr
 assertFalse(SubtitleSelection.isSelected(legacyKey, sharedUri, localKey, sharedUri, allUris))
 // 无字幕不标任何行
 assertFalse(SubtitleSelection.isSelected(null, null, localKey, sharedUri, allUris))
+}
+
+@Test
+fun deletablePathsKeepsReferencedAndReserved() {
+// 共享文件：仍有 DB 引用或被进行中导入预留时绝不删（审计 1/4）
+val candidates = listOf("a.lrc", "b.lrc", "c.lrc", "b.lrc")
+assertEquals(
+listOf("c.lrc"),
+SubpackRules.deletablePaths(
+candidates,
+referenced = setOf("a.lrc"),
+reserved = setOf("b.lrc"),
+),
+)
+assertEquals(
+listOf("a.lrc", "b.lrc", "c.lrc"),
+SubpackRules.deletablePaths(candidates, emptySet(), emptySet()),
+)
+}
+
+@Test
+fun tempPackIdAndHalfImportedPack() {
+// 暂存临时 id 恒负且避开现有最小值（残留暂存行不碰撞）
+assertEquals(-1L, SubpackRules.nextTempPackId(null))
+assertEquals(-1L, SubpackRules.nextTempPackId(5L))
+assertEquals(-4L, SubpackRules.nextTempPackId(-3L))
+// 旧版半成品：本地包 works=0 却已有条目行；合法空包/在线包不判
+assertTrue(SubpackRules.isHalfImportedPack("local", works = 0, rowCount = 10))
+assertFalse(SubpackRules.isHalfImportedPack("local", works = 0, rowCount = 0))
+assertFalse(SubpackRules.isHalfImportedPack("local", works = 3, rowCount = 10))
+assertFalse(SubpackRules.isHalfImportedPack("online-ai", works = 0, rowCount = 10))
 }
 }
