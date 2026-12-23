@@ -543,13 +543,29 @@ private fun AppFilePicker(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
-                    Text(
-                        if (selected.isEmpty()) "勾选要导入的压缩包，可多选" else "已选 ${selected.size} 个",
+                    // 全选只作用于当前目录的可选文件，其他目录已勾选的保留
+                    val currentFiles = listing?.takeIf { it.first == path }?.second?.files
+                        ?.map { File(path, it).absolutePath }.orEmpty()
+                    val allSelected = currentFiles.isNotEmpty() && currentFiles.all { it in selected }
+                    Row(
                         Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (selected.isEmpty()) "勾选要导入的压缩包，可多选" else "已选 ${selected.size} 个",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                selected = if (allSelected) selected - currentFiles.toSet()
+                                else selected + currentFiles
+                            },
+                            enabled = currentFiles.isNotEmpty(),
+                            shapes = ButtonDefaults.shapes(),
+                        ) { Text(if (allSelected) "取消全选" else "全选") }
+                    }
                     Button(
                         onClick = { onPickFiles?.invoke(selected.map(::File)) },
                         enabled = selected.isNotEmpty(),
