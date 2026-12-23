@@ -83,6 +83,8 @@ class PlaybackController(
     /** MediaController 就绪后恢复上次队列（本地/在线恢复逻辑在 ViewModel）。 */
     private val onControllerReady: () -> Unit,
     private val persistRead: (Uri) -> Unit,
+    /** 本地字幕包补缺：站内无字幕时才查，返回 (路径, 文件名)。 */
+    private val subpackLookup: (Track) -> Pair<String, String>? = { null },
 ) {
     var controller: MediaController? = null
         private set
@@ -182,8 +184,11 @@ class PlaybackController(
     }
 
     fun loadSubtitle(track: Track?) {
+        // 优先级：手动选 > 站内自带 > 本地字幕包补缺
         val source = track?.let { t ->
-            store.manualSubtitle(t.uri) ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
+            store.manualSubtitle(t.uri)
+                ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
+                ?: subpackLookup(t)
         }
         val key = "${track?.uri}|${source?.first}"
         if (key == subtitleKey) return

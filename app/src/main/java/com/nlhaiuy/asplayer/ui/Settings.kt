@@ -40,12 +40,14 @@ import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
+import kotlinx.coroutines.launch
 
 /** 设置二级页：低频组下沉，入口行带摘要；二级页是导航目的地，返回回设置一级页。 */
 enum class SettingsSection(val id: String, val title: String) {
     Playback("playback", "播放"),
     Lyrics("lyrics", "歌词与悬浮歌词"),
     Library("library", "资料库"),
+    Subpacks("subpacks", "字幕包"),
     Diagnostics("diagnostics", "诊断");
 
     companion object {
@@ -134,6 +136,13 @@ fun SettingsScreen(
                             android.text.format.Formatter.formatShortFileSize(context, it.first + it.second)
                         } ?: "计算中…"),
                 ) { onOpenSection(SettingsSection.Library) }
+                SectionEntryRow(
+                    SettingsSection.Subpacks.title,
+                    detail = run {
+                        val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+                        if (subpackState.totalWorks == 0) "未导入" else "已导入 ${subpackState.totalWorks} 部"
+                    },
+                ) { onOpenSection(SettingsSection.Subpacks) }
                 SectionEntryRow(
                     SettingsSection.Diagnostics.title,
                     detail = remember {
@@ -248,6 +257,11 @@ fun SettingsSectionScreen(
                 }
                 item(key = "settings-cache", contentType = "settings-section") {
                     CacheSection(library)
+                }
+            }
+            SettingsSection.Subpacks -> {
+                item(key = "settings-字幕包", contentType = "settings-section") {
+                    SubpackSection(playback)
                 }
             }
             SettingsSection.Diagnostics -> {
@@ -501,6 +515,63 @@ private fun CacheSection(library: LibraryViewModel) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
             }, ButtonDefaults.shapes()) { Text("清除") }
+        }
+    }
+}
+
+/**
+ * 本地字幕包：导入 zip/rar/7z（含分卷与包中包），只在 ASMRONE 生效，
+ * 站内有字幕时用站内的，包只补缺。导入在后台进行，进度与结果显示在本节。
+ */
+@Composable
+private fun SubpackSection(playback: PlaybackViewModel) {
+    val state by playback.subpackState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val path = Storage.pathOf(uri.toString())
+            val file = if (path != null && java.io.File(path).isFile) {
+                java.io.File(path)
+            } else {
+                // 第三方文件提供方没有真实路径：复制到缓存再导入（分卷需同目录真实文件，不走此路）
+                val name = runCatching {
+                    context.contentResolver.query(
+                        uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null,
+                    )?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull() ?: "subtitle-pack.zip"
+                val copy = java.io.File(context.cacheDir, name)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    copy.outputStream().use { input.copyTo(it) }
+                }
+                copy
+            }
+            playback.importSubpack(file)
+        }
+    }
+    Section("字幕包") {
+        SettingRow(
+            "导入字幕包",
+            detail = state.importing?.let { "正在导入 $it…" }
+                ?: "zip / rar / 7z，含分卷与包中包；只在 ASMRONE 生效，站内字幕优先",
+            enabled = state.importing == null,
+            onClick = { picker.launch(arrayOf("*/*")) },
+        ) { Chevron() }
+        if (state.message != null) {
+            SettingRow(state.message!!)
+        }
+        state.packs.forEach { pack ->
+            SettingRow(pack.name, detail = "${pack.works} 部") {
+                IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除字幕包")
+                }
+            }
+        }
+        if (state.packs.isNotEmpty()) {
+            SettingRow("共 ${state.totalWorks} 部", detail = "重复导入同一作品会覆盖旧字幕")
         }
     }
 }

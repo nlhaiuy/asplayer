@@ -45,7 +45,13 @@ class PlaybackRepository(
     scanner: Scanner,
     releaseClient: ReleaseClient,
     private val scope: CoroutineScope,
+    private val subpacks: SubpackRepository,
 ) {
+    /** 本地字幕包状态与操作（设置页用）。 */
+    val subpackState get() = subpacks.state
+    fun importSubpack(file: java.io.File) = subpacks.import(file)
+    fun deleteSubpack(id: Long) = subpacks.deletePack(id)
+
     fun setMessage(value: String?) = controller.setMessage(value)
 
     private val controller = PlaybackController(
@@ -55,6 +61,14 @@ class PlaybackRepository(
         onTrackChangedExtra = { library.refreshProgress() },
         onControllerReady = { restoreQueue() },
         persistRead = ::persistRead,
+        // 字幕包只在 ASMRONE 分区生效：站点曲目（sitePost 有记录）不查包
+        subpackLookup = { track ->
+            if (library.sitePost(track.uri) == null && track.uri.startsWith("http")) {
+                subpacks.lookup(track)
+            } else {
+                null
+            }
+        },
     )
 
     val uiState: StateFlow<PlaybackUiState> = controller.uiState

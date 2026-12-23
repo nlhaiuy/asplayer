@@ -53,6 +53,11 @@ class PlaybackViewModel(
 
     val updates: UpdateManager get() = playbackRepo.updates
 
+    /** 本地字幕包（设置页）：状态、导入、删除。 */
+    val subpackState get() = playbackRepo.subpackState
+    fun importSubpack(file: java.io.File) = playbackRepo.importSubpack(file)
+    fun deleteSubpack(id: Long) = playbackRepo.deleteSubpack(id)
+
     fun clearMessage() = playbackRepo.setMessage(null)
 
     // ---- 播放事件 ----

@@ -1,0 +1,158 @@
+/*
+ * libarchive 的最小 JNI 绑定：打开（可多卷）/逐条读/读内容/加密判定/关闭。
+ * 文件名以原始字节返回，编码探测在 Kotlin 侧（core/Subpack.kt）；
+ * libarchive 编译时关闭 iconv，避免它先把 GBK/Shift-JIS 名转坏。
+ */
+#include <jni.h>
+#include <stdlib.h>
+#include <string.h>
+#include <archive.h>
+#include <archive_entry.h>
+
+static struct archive *from_handle(jlong handle) {
+    return (struct archive *) (intptr_t) handle;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeOpen(
+        JNIEnv *env, jobject thiz, jobjectArray paths) {
+    (void) thiz;
+    struct archive *a = archive_read_new();
+    if (!a) return 0;
+    archive_read_support_format_zip(a);
+    archive_read_support_format_rar(a);
+    archive_read_support_format_rar5(a);
+    archive_read_support_format_7zip(a);
+    archive_read_support_filter_all(a);
+
+    jsize count = (*env)->GetArrayLength(env, paths);
+    const char **names = calloc((size_t) count + 1, sizeof(char *));
+    if (!names) {
+        archive_read_free(a);
+        return 0;
+    }
+    for (jsize i = 0; i < count; i++) {
+        jstring s = (jstring) (*env)->GetObjectArrayElement(env, paths, i);
+        names[i] = (*env)->GetStringUTFChars(env, s, NULL);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    names[count] = NULL;
+    int r = archive_read_open_filenames(a, names, 65536);
+    for (jsize i = 0; i < count; i++) {
+        jstring s = (jstring) (*env)->GetObjectArrayElement(env, paths, i);
+        (*env)->ReleaseStringUTFChars(env, s, names[i]);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    free(names);
+    if (r != ARCHIVE_OK) {
+        /* 打开失败也把句柄交回，Kotlin 侧读 nativeError 拿到原因后关闭 */
+        return (jlong) (intptr_t) a;
+    }
+    return (jlong) (intptr_t) a;
+}
+
+/* 宽字符路径（UTF-32）转 UTF-8 字节，pathname 为空时兜底。 */
+static jbyteArray wide_to_utf8(JNIEnv *env, const wchar_t *wide) {
+    size_t cap = 0;
+    for (const wchar_t *p = wide; *p; p++) cap += 4;
+    char *buf = malloc(cap + 1);
+    if (!buf) return NULL;
+    size_t len = 0;
+    for (const wchar_t *p = wide; *p; p++) {
+        unsigned int cp = (unsigned int) *p;
+        if (cp < 0x80) {
+            buf[len++] = (char) cp;
+        } else if (cp < 0x800) {
+            buf[len++] = (char) (0xC0 | (cp >> 6));
+            buf[len++] = (char) (0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            buf[len++] = (char) (0xE0 | (cp >> 12));
+            buf[len++] = (char) (0x80 | ((cp >> 6) & 0x3F));
+            buf[len++] = (char) (0x80 | (cp & 0x3F));
+        } else {
+            buf[len++] = (char) (0xF0 | (cp >> 18));
+            buf[len++] = (char) (0x80 | ((cp >> 12) & 0x3F));
+            buf[len++] = (char) (0x80 | ((cp >> 6) & 0x3F));
+            buf[len++] = (char) (0x80 | (cp & 0x3F));
+        }
+    }
+    jbyteArray out = (*env)->NewByteArray(env, (jsize) len);
+    if (out) (*env)->SetByteArrayRegion(env, out, 0, (jsize) len, (const jbyte *) buf);
+    free(buf);
+    return out;
+}
+
+/*
+ * 读下一条。返回 ArchiveEntry，或 null（结束/出错，靠 nativeError 区分：
+ * 正常结束时 error 为空串）。
+ */
+JNIEXPORT jobject JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeNext(
+        JNIEnv *env, jobject thiz, jlong handle) {
+    (void) thiz;
+    struct archive *a = from_handle(handle);
+    struct archive_entry *entry = NULL;
+    int r = archive_read_next_header(a, &entry);
+    if (r == ARCHIVE_EOF) return NULL;
+    if (r < ARCHIVE_WARN || entry == NULL) return NULL;
+
+    jbyteArray path = NULL;
+    const char *pathname = archive_entry_pathname(entry);
+    if (pathname) {
+        size_t len = strlen(pathname);
+        path = (*env)->NewByteArray(env, (jsize) len);
+        if (path) (*env)->SetByteArrayRegion(env, path, 0, (jsize) len, (const jbyte *) pathname);
+    } else if (archive_entry_pathname_w(entry)) {
+        path = wide_to_utf8(env, archive_entry_pathname_w(entry));
+    }
+    if (!path) path = (*env)->NewByteArray(env, 0);
+
+    jclass cls = (*env)->FindClass(env, "com/nlhaiuy/asplayer/data/ArchiveEntry");
+    if (!cls) return NULL;
+    jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "([BJZZ)V");
+    if (!ctor) return NULL;
+    jlong size = archive_entry_size_is_set(entry) ? (jlong) archive_entry_size(entry) : -1;
+    jboolean encrypted = archive_entry_is_encrypted(entry) ? JNI_TRUE : JNI_FALSE;
+    jboolean dir = archive_entry_filetype(entry) == AE_IFDIR ? JNI_TRUE : JNI_FALSE;
+    return (*env)->NewObject(env, cls, ctor, path, size, encrypted, dir);
+}
+
+/* 读当前条目内容到 buffer，返回字节数；0=条目读完，-1=出错。 */
+JNIEXPORT jint JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeRead(
+        JNIEnv *env, jobject thiz, jlong handle, jbyteArray buffer) {
+    (void) thiz;
+    struct archive *a = from_handle(handle);
+    jsize cap = (*env)->GetArrayLength(env, buffer);
+    void *buf = malloc((size_t) cap);
+    if (!buf) return -1;
+    la_ssize_t n = archive_read_data(a, buf, (size_t) cap);
+    if (n > 0) (*env)->SetByteArrayRegion(env, buffer, 0, (jsize) n, (const jbyte *) buf);
+    free(buf);
+    if (n < 0) return -1;
+    return (jint) n;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeEncrypted(
+        JNIEnv *env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    return archive_read_has_encrypted_entries(from_handle(handle)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeError(
+        JNIEnv *env, jobject thiz, jlong handle) {
+    (void) thiz;
+    const char *msg = archive_error_string(from_handle(handle));
+    return (*env)->NewStringUTF(env, msg ? msg : "");
+}
+
+JNIEXPORT void JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeClose(
+        JNIEnv *env, jobject thiz, jlong handle) {
+    (void) env;
+    (void) thiz;
+    if (handle) archive_read_free(from_handle(handle));
+}

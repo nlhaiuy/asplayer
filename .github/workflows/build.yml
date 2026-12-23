@@ -31,6 +31,27 @@ jobs:
       # 签名密钥只存 GitHub Secret SIGNING_KEY：第一行 base64（PKCS12 密钥库）、
       # 第二行密码、第三行可选别名（无则 asplayer），store/key 同一密码。
       # 解析出的密码立即 add-mask，密钥文件只落 RUNNER_TEMP，不进仓库不进日志。
+      # 字幕包解压核心源码：版本钉死 + sha256 校验，解到 cpp/third_party（不进仓库）。
+      # 升级时改版本号与哈希，跑一遍 CI 验证即可；不做自动维护。
+      - name: Fetch native archive sources
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/cpp/third_party
+          fetch() {
+            url="$1"; sha="$2"; dir="$3"
+            curl -fsSL -o /tmp/src.tar.gz "$url"
+            echo "$sha  /tmp/src.tar.gz" | sha256sum -c -
+            mkdir -p "app/src/main/cpp/third_party/$dir"
+            tar xzf /tmp/src.tar.gz -C "app/src/main/cpp/third_party/$dir" --strip-components=1
+          }
+          fetch https://www.libarchive.org/downloads/libarchive-3.8.11.tar.gz \
+            900fe9fc7237c2b04f090f3c3648de8fe597525771f5035016537ce2d667d12b libarchive
+          fetch https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz \
+            7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789 xz
+          fetch https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz \
+            ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 bzip2
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
       - name: Prepare signing key
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

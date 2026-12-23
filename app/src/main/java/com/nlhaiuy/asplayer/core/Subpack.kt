@@ -1,0 +1,180 @@
+package com.nlhaiuy.asplayer.core
+
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+
+/**
+ * 本地字幕包的纯规则：作品编号提取、音轨匹配、分卷分组、文本编码探测。
+ * 与平台无关，单测直接覆盖；导入与索引在 data/SubpackRepository。
+ */
+object SubpackRules {
+    val subtitleExts = setOf("lrc", "srt", "ass", "vtt")
+    val archiveExts = setOf("zip", "rar", "7z")
+
+    fun isSubtitleName(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in subtitleExts
+
+    /** 内层压缩包（递归解包对象）：zip/rar/7z，含分卷首卷命名。 */
+    fun isArchiveName(name: String): Boolean {
+        val lower = name.lowercase()
+        if (lower.substringAfterLast('.', "") in archiveExts) return true
+        // 分卷：xxx.zip.001 / xxx.7z.001 / xxx.part1.rar
+        return Regex(""".*\.(zip|7z)\.\d{3}$""").matches(lower) ||
+            Regex(""".*\.part\d+\.rar$""").matches(lower)
+    }
+
+    /**
+     * 从外层文件名或内部路径任一段提取作品编号。
+     * 路径里多个编号时取最深一段的（内层包名比外层整合包名更具体），
+     * 同段多个取最后一个（与 WorkCode.find 一致）。
+     */
+    fun codeOf(path: String): String? {
+        val segments = path.replace('\\', '/').split('/')
+        for (segment in segments.asReversed()) {
+            WorkCode.find(segment)?.let { return it }
+        }
+        return null
+    }
+
+    /** 字幕文件名主干：去掉字幕扩展名，再去掉 .wav/.mp3 等音频双扩展名。 */
+    fun stem(name: String): String {
+        var base = name.substringAfterLast('/').substringAfterLast('\\')
+        val ext = base.substringAfterLast('.', "").lowercase()
+        if (ext in subtitleExts) base = base.dropLast(ext.length + 1)
+        val inner = base.substringAfterLast('.', "").lowercase()
+        if (inner in setOf("mp3", "wav", "flac", "m4a", "aac", "ogg", "opus", "wma")) {
+            base = base.dropLast(inner.length + 1)
+        }
+        return base
+    }
+
+    private fun normalized(s: String): String =
+        s.lowercase().filter { it.isLetterOrDigit() }
+
+    /** 开头轨道号：01 / #1. / TR01_ / 第1章 / 1- 等，取第一个整数。 */
+    fun trackNumber(name: String): Int? {
+        val head = stem(name).trim()
+        val match = Regex("""^(?:#|tr|track|第)?\s*0*(\d{1,3})(?=[\s._\-、．:：)）\]】章话]|$)""", RegexOption.IGNORE_CASE)
+            .find(head) ?: return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    /**
+     * 为音轨在同一作品的字幕组里选一份：主干精确 > 规范化相等 > 轨道号相等；
+     * 整组只有一份时整部共用。选不到返回 null。
+     */
+    fun match(audioName: String, subtitleNames: List<String>): String? {
+        if (subtitleNames.isEmpty()) return null
+        val audioStem = stem(audioName)
+        subtitleNames.firstOrNull { stem(it).equals(audioStem, ignoreCase = true) }?.let { return it }
+        val target = normalized(audioStem)
+        if (target.isNotEmpty()) {
+            subtitleNames.firstOrNull { normalized(stem(it)) == target }?.let { return it }
+        }
+        val number = trackNumber(audioName)
+        if (number != null) {
+            val byNumber = subtitleNames.filter { trackNumber(it) == number }
+            if (byNumber.size == 1) return byNumber.single()
+            if (byNumber.isNotEmpty()) {
+                // 同号多份：规范化包含关系再分一次，分不出取第一份（顺序由导入决定）
+                byNumber.firstOrNull {
+                    val n = normalized(stem(it))
+                    n.contains(target) || target.contains(n)
+                }?.let { return it }
+                return byNumber.first()
+            }
+        }
+        if (subtitleNames.size == 1) return subtitleNames.single()
+        return null
+    }
+
+    /** 分卷信息：[base] 为去掉分卷后缀的主名，[index] 为卷号（从 1 起）。 */
+    data class Volume(val base: String, val index: Int)
+
+    /**
+     * 识别分卷命名：xxx.zip.001 / xxx.7z.002 / xxx.part1.rar / xxx.rar + xxx.r00。
+     * 非分卷返回 null。xxx.rar 本身是首卷（index 1），.r00 起是后续卷。
+     */
+    fun volumeOf(fileName: String): Volume? {
+        val name = fileName.substringAfterLast('/').substringAfterLast('\\')
+        Regex("""^(.*\.(?:zip|7z))\.(\d{3})$""", RegexOption.IGNORE_CASE).matchEntire(name)?.let {
+            return Volume(it.groupValues[1], it.groupValues[2].toInt())
+        }
+        Regex("""^(.*)\.part(\d+)\.rar$""", RegexOption.IGNORE_CASE).matchEntire(name)?.let {
+            return Volume(it.groupValues[1] + ".rar", it.groupValues[2].toInt())
+        }
+        Regex("""^(.*)\.r(\d{2})$""", RegexOption.IGNORE_CASE).matchEntire(name)?.let {
+            // .r00 是第二卷，.r01 第三卷……
+            return Volume(it.groupValues[1] + ".rar", it.groupValues[2].toInt() + 2)
+        }
+        Regex("""^(.*)\.z(\d{2})$""", RegexOption.IGNORE_CASE).matchEntire(name)?.let {
+            // zip 分卷旧命名：.z01 第一卷…….zip 最后一卷（卷号未知，记 -1）
+            return Volume(it.groupValues[1] + ".zip", it.groupValues[2].toInt())
+        }
+        return null
+    }
+
+    /**
+     * 在同目录文件名中找齐 [first] 的全部分卷（按卷号排序）。
+     * 返回 (有序卷名, 缺失卷号)；[first] 不是分卷时只含自身。
+     */
+    fun collectVolumes(first: String, siblings: List<String>): Pair<List<String>, List<Int>> {
+        val volume = volumeOf(first) ?: return listOf(first) to emptyList()
+        val group = siblings.mapNotNull { name ->
+            val v = volumeOf(name)
+            if (v != null && v.base.equals(volume.base, ignoreCase = true)) name to v.index else null
+        }.sortedBy { it.second }
+        if (group.isEmpty()) return listOf(first) to emptyList()
+        val present = group.map { it.second }.toSet()
+        val missing = (1..group.maxOf { it.second }).filter { it !in present }
+        return group.map { it.first } to missing
+    }
+
+    /**
+     * 文本字节解码：BOM 优先，其次严格 UTF-8，再在 GBK 与 Shift-JIS 间按
+     * 假名/汉字命中打分。文件名与字幕内容共用。
+     */
+    fun decodeText(bytes: ByteArray): String {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        strictDecode(bytes, Charsets.UTF_8)?.let { return it }
+        val gbk = decodeLenient(bytes, Charset.forName("GBK"))
+        val sjis = decodeLenient(bytes, Charset.forName("Shift_JIS"))
+        return if (score(sjis) > score(gbk)) sjis else gbk
+    }
+
+    private fun strictDecode(bytes: ByteArray, charset: Charset): String? = try {
+        charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        null
+    }
+
+    private fun decodeLenient(bytes: ByteArray, charset: Charset): String =
+        String(bytes, charset)
+
+    /** 假名与常用汉字加分，替换符与控制符扣分。 */
+    private fun score(text: String): Int {
+        var s = 0
+        for (ch in text) {
+            when {
+                ch == '�' -> s -= 4
+                ch in '぀'..'ヿ' -> s += 3 // 平假名/片假名
+                ch in '一'..'鿿' -> s += 2 // 汉字
+                ch.isISOControl() && ch != '\n' && ch != '\r' && ch != '\t' -> s -= 2
+            }
+        }
+        return s
+    }
+}
