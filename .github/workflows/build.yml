@@ -89,20 +89,14 @@ jobs:
             }
       - name: Test and build
         run: |
-          exec > >(tee /tmp/gradle.log) 2>&1
-          trap 'code=$?; if [ $code -ne 0 ]; then msg=$(grep -E "^(e:|FAILURE|.*FAILED|.*error:)" -A3 /tmp/gradle.log | head -n 30 | sed "s/%/%25/g" | awk "{printf \"%s%%0A\", $0}"); echo "::error::$msg"; fi' EXIT
-          if [ -z "${SIGNING_STORE_FILE:-}" ]; then
-            # 无签名（PR）：只跑单测与 debug 构建验证，不产出 release 包
-            if [ "$BETA_ONLY" = "true" ]; then
-              ./gradlew testBetaDebugUnitTest assembleBetaDebug --stacktrace
-            else
-              ./gradlew testStableDebugUnitTest assembleStableDebug --stacktrace
-            fi
-          elif [ "$BETA_ONLY" = "true" ]; then
-            ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace
-          else
-            ./gradlew testStableDebugUnitTest assembleStableRelease --stacktrace
+          set +e
+          ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace > /tmp/g.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            msg=$(grep -E '^(e:|FAILURE|.*FAILED|.*error:|.*What went wrong)' -A3 /tmp/g.log | head -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$msg"
           fi
+          exit $code
       - name: Rename APK
         if: env.SIGNING_STORE_FILE != ''
         run: |
