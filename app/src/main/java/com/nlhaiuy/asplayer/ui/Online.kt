@@ -105,6 +105,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import com.nlhaiuy.asplayer.OnlineSearchState
+import com.nlhaiuy.asplayer.anchorIndexOf
+import com.nlhaiuy.asplayer.applyOverlay
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -699,20 +701,48 @@ private fun WorkGrid(
     // 历史是本地数据，直接用列表；其余走分页，滚到哪、加载到哪
     val local: List<OnlineWork>? = if (paging == null) state.onlineWorks else null
     val loadState = paging?.loadState
+    // 成员事件叠加层套在分页快照上：加入/移除只增删那一张卡，
+    // 分页缓存不写、PagingSource 不失效、不整表重读，位置不跳。
+    val overlay = online.membershipOverlay(key)
+    val snapshot = paging?.itemSnapshotList?.items.orEmpty()
+    val display: List<OnlineWork?> = remember(snapshot, overlay) { applyOverlay(snapshot, overlay) }
+    // 滚动锚定到作品身份：成员增删让锚点（首个可见作品）下标变了就按新下标对齐，
+    // 插入在视口上方、移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上。
+    var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
+    LaunchedEffect(display) {
+        val anchorId = prevIds.getOrNull(grid.firstVisibleItemIndex)
+        val ids = display.map { it?.id }
+        val newIndex = anchorIndexOf(ids, anchorId)
+        if (newIndex >= 0 && newIndex != grid.firstVisibleItemIndex) {
+            grid.scrollToItem(newIndex, grid.firstVisibleItemScrollOffset)
+        }
+        prevIds = ids
+    }
+    // 快照模式下滚近已加载末尾时触碰分页末项，触发下一页追加（衔接不重不漏靠分页本身）
+    LaunchedEffect(paging, display.size) {
+        if (paging == null) return@LaunchedEffect
+        snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
+            if (display.isNotEmpty() && first + 12 >= display.size && paging.itemCount > 0) {
+                paging[paging.itemCount - 1]
+            }
+        }
+    }
     val load = WorksGridLoad(
         refreshing = loadState?.refresh is LoadState.Loading,
         appending = loadState?.append is LoadState.Loading,
         refreshError = (loadState?.refresh as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
         appendError = (loadState?.append as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
         endReached = paging == null || loadState?.append?.endOfPaginationReached == true,
-        total = if (paging == null) local?.size else total,
+        total = if (paging == null) local?.size else total?.plus(overlay?.delta ?: 0),
     )
-    val keyOf: (Int) -> Any = if (local != null) { i -> local[i].id } else paging!!.itemKey { it.id }
+    val keyOf: (Int) -> Any = { i ->
+        if (local != null) local[i].id else display.getOrNull(i)?.id ?: "ph:$i"
+    }
     WorksGrid(
         state = grid,
-        count = local?.size ?: paging!!.itemCount,
+        count = local?.size ?: display.size,
         itemKey = keyOf,
-        itemAt = { index -> if (local != null) local[index] else paging!![index] },
+        itemAt = { index -> if (local != null) local[index] else display.getOrNull(index) },
         collapse = collapse,
         onRefresh = {
             if (paging != null) {

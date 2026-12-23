@@ -2,14 +2,13 @@ package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.OnlineMarks
 import com.nlhaiuy.asplayer.core.OnlinePlaylist
-import com.nlhaiuy.asplayer.data.PageKeyRow
-import com.nlhaiuy.asplayer.data.pageKeyAfterMembership
+import com.nlhaiuy.asplayer.core.OnlineWork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 标记变化立刻增删列表成员的判定逻辑：成员变更、计数同步、翻页衔接。
+ * 标记变化立刻增删列表成员的判定逻辑：成员变更、计数同步、事件叠加层与锚定。
  */
 class MarksUpdateTest {
 
@@ -117,46 +116,48 @@ class MarksUpdateTest {
         assertNull(playlistsAfterChanges(null, listMembershipChanges(custom, member = true)))
     }
 
-    // ---- 翻页衔接：已取回 40 条（两页）、总数 60、下一页第 3 页 ----
+    // ---- 成员事件叠加层：单条增删套快照，不失效分页源 ----
 
-    private fun row(nextPage: Int = 3, fetched: Int = 40, total: Int = 60, end: Boolean = false) =
-        PageKeyRow("key", nextPage, fetched, total, updatedAt = 1L, end = end)
+    private fun work(id: Long) = OnlineWork(
+        id = id, title = "w$id", code = "RJ$id", circle = null, voices = emptyList(),
+        tags = emptyList(), release = null, downloads = 0, rating = 0.0, ratingCount = 0,
+        hasSubtitle = false, durationSec = 0, editions = emptyList(),
+    )
 
-    @Test fun pageKeyAfterAddKeepsAppendBoundary() {
-        // 加入：总数加一，下一页/已取回不动，追加页首条与已缓存末条重复被忽略、不漏条
-        assertEquals(row(total = 61), pageKeyAfterMembership(row(), added = true, wasCached = false))
-        // 已到底加入：仍到底，本地行就是全部成员
-        assertEquals(
-            row(nextPage = 2, fetched = 15, total = 16, end = true),
-            pageKeyAfterMembership(row(nextPage = 2, fetched = 15, total = 15, end = true), true, false),
-        )
-        // 缓存已有残留行时加入只移表头，进度不动
-        assertEquals(row(), pageKeyAfterMembership(row(), added = true, wasCached = true))
+    @Test fun overlayAddPrependsAndRemoveFilters() {
+        val snapshot = listOf(work(1), work(2), work(3))
+        var overlay = overlayAfter(MembershipOverlay(), work(9), 9, member = true)
+        assertEquals(listOf(9L, 1L, 2L, 3L), applyOverlay(snapshot, overlay).map { it?.id })
+        assertEquals(1, overlay.delta)
+        overlay = overlayAfter(overlay, work(2), 2, member = false)
+        assertEquals(listOf(9L, 1L, 3L), applyOverlay(snapshot, overlay).map { it?.id })
+        assertEquals(0, overlay.delta)
+        // 回滚（反向事件）恢复原样
+        overlay = overlayAfter(overlay, work(2), 2, member = true)
+        overlay = overlayAfter(overlay, work(9), 9, member = false)
+        assertEquals(listOf(2L, 1L, 3L), applyOverlay(snapshot, overlay).map { it?.id })
     }
 
-    @Test fun pageKeyAfterRemoveCachedRefetchesBoundaryPage() {
-        // 移除已缓存行：回退一页重取边界，补回移进已取回范围的那一条
-        assertEquals(
-            row(nextPage = 2, fetched = 20, total = 59),
-            pageKeyAfterMembership(row(), added = false, wasCached = true),
-        )
-        // 只取过第一页时回退到第一页，追加按第一页原子替换
-        assertEquals(
-            row(nextPage = 1, fetched = 0, total = 59),
-            pageKeyAfterMembership(row(nextPage = 2, fetched = 20), added = false, wasCached = true),
-        )
-        // 已到底移除：总数与已取回各减一
-        assertEquals(
-            row(nextPage = 2, fetched = 14, total = 14, end = true),
-            pageKeyAfterMembership(row(nextPage = 2, fetched = 15, total = 15, end = true), false, true),
-        )
+    @Test fun overlayAddAlreadyInSnapshotNotDuplicated() {
+        val snapshot = listOf(work(1), work(2))
+        val overlay = overlayAfter(MembershipOverlay(), work(2), 2, member = true)
+        assertEquals(listOf(1L, 2L), applyOverlay(snapshot, overlay).map { it?.id })
     }
 
-    @Test fun pageKeyAfterRemoveUncachedOnlyDropsTotal() {
-        // 成员在未取回范围：已取回内容不受影响，只总数减一
-        assertEquals(
-            row(total = 59),
-            pageKeyAfterMembership(row(), added = false, wasCached = false),
-        )
+    @Test fun overlayKeepsPlaceholders() {
+        val snapshot = listOf(work(1), null, work(3))
+        val overlay = overlayAfter(MembershipOverlay(), work(1), 1, member = false)
+        assertEquals(listOf(null, 3L), applyOverlay(snapshot, overlay).map { it?.id })
+        assertEquals(snapshot, applyOverlay(snapshot, null))
+    }
+
+    @Test fun anchorFollowsWorkIdentity() {
+        // 视口上方移除一张：锚点下标减一，界面按新下标对齐画面不动
+        assertEquals(1, anchorIndexOf(listOf(1L, 3L, 4L), anchorId = 3L))
+        // 表头插入：锚点下标加一
+        assertEquals(3, anchorIndexOf(listOf(9L, 1L, 2L, 3L), anchorId = 3L))
+        // 锚点本身被移除：不补偿
+        assertEquals(-1, anchorIndexOf(listOf(1L, 2L), anchorId = 3L))
+        assertEquals(-1, anchorIndexOf(listOf(1L, 2L), anchorId = null))
     }
 }

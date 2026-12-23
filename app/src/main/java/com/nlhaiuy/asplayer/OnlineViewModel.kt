@@ -121,10 +121,13 @@ data class OnlineUiState(
     /**
      * 标记（进度/收藏/加入列表）的单一数据源：作品 id → 标记状态。
      * 详情页、列表卡片、通知控件都读这一份；改标记更新这里并乐观同步云端，
-     * 同时把进度/收藏/播放列表的本地成员行立刻增删（见 applyMembership），
-     * 不让分页缓存过期重建、不整表刷新，滚动位置原地不动。
+     * 同时把进度/收藏/播放列表的成员变更记成单条事件叠加层（见 applyMembership），
+     * 不写分页缓存行、不让 PagingSource 失效重读，滚动位置原地不动。
      */
     val marksByWork: Map<Long, OnlineMarks> = emptyMap(),
+    /** 成员事件叠加层：账号空间缓存键 → 本地加入/移除。分页缓存与成员变更解耦，
+     * 界面把叠加层套在分页快照上只增删那一张卡；下拉刷新取回站内成员后清掉。 */
+    val membershipOverlays: Map<String, MembershipOverlay> = emptyMap(),
     /** DLsite 系列编号 → 系列里的全部作品，详情页的“系列”一栏用。 */
     val seriesWorks: Map<String, List<WorkInfo>> = emptyMap(),
     /** 站点详情按 RJ 号取的 DLsite 资料（系列栏用）：code → 资料，null 表示查过没有。 */
@@ -281,6 +284,49 @@ internal fun playlistsAfterChanges(
     return result
 }
 
+/**
+ * 成员事件叠加层（纯逻辑，可测）：一次标记变化只记一条加入/移除事件，
+ * 界面套在分页快照上增删那一张卡。分页缓存行不写、PagingSource 不失效，
+ * 所以不会整表重读跳位。加入的放表头（最近加入在前，刷新后以站内序为准），
+ * 移除的从快照滤掉；[delta] 是相对缓存总数的净变化，页脚总数用。
+ */
+internal data class MembershipOverlay(
+    val added: List<OnlineWork> = emptyList(),
+    val removed: Set<Long> = emptySet(),
+    val delta: Int = 0,
+)
+
+internal fun overlayAfter(
+    overlay: MembershipOverlay,
+    work: OnlineWork?,
+    workId: Long,
+    member: Boolean,
+): MembershipOverlay =
+    if (member) overlay.copy(
+        added = listOfNotNull(work) + overlay.added.filter { it.id != workId },
+        removed = overlay.removed - workId,
+        delta = overlay.delta + 1,
+    ) else overlay.copy(
+        added = overlay.added.filter { it.id != workId },
+        removed = overlay.removed + workId,
+        delta = overlay.delta - 1,
+    )
+
+/** 把叠加层套到分页快照：加入的去重放表头，移除的滤掉，未加载占位（null）保留。 */
+internal fun applyOverlay(
+    snapshot: List<OnlineWork?>,
+    overlay: MembershipOverlay?,
+): List<OnlineWork?> {
+    if (overlay == null || (overlay.added.isEmpty() && overlay.removed.isEmpty())) return snapshot
+    val snapshotIds = snapshot.mapNotNull { it?.id }.toSet()
+    val head = overlay.added.filter { it.id !in snapshotIds && it.id !in overlay.removed }
+    return head + snapshot.filter { it == null || it.id !in overlay.removed }
+}
+
+/** 锚定作品在新列表里的下标；不在（锚点本身被移除）返回 -1，界面不补偿、下一张自然顶上。 */
+internal fun anchorIndexOf(ids: List<Long?>, anchorId: Long?): Int =
+    if (anchorId == null) -1 else ids.indexOf(anchorId)
+
 class OnlineSearchStates {
     private val states = mutableMapOf<Long, OnlineSearchState>()
 
@@ -374,8 +420,6 @@ class OnlineViewModel(
     private var playlistsJob: Job? = null
     private var playlistsAt = 0L
     private val pagers = HashMap<String, Flow<PagingData<OnlineWork>>>()
-    /** 本地成员行增删串行执行：快速连点加入/移除时按操作顺序落盘，不互相覆盖。 */
-    private val membershipMutex = Mutex()
 
     /**
      * 账号数据空间：列表缓存键、标记、播放列表、进度计数按「站点地址 + 账号」分空间。
@@ -728,6 +772,10 @@ class OnlineViewModel(
             },
             // 每个来源的第一页第一部作品当作快捷卡片封面；发现页只取没带搜索条件的默认列表；目录里的作品不用来当封面
             onFirstPage = { kept ->
+                // 刷新取回站内成员后缓存即真源，本地成员事件叠加层清掉，不再套旧事件
+                if (key in state.membershipOverlays) {
+                    update { it.copy(membershipOverlays = it.membershipOverlays - key) }
+                }
                 if (source != "playlist" && (source != "discover" || (query.isBlank() && filters.tokens().isBlank()))) {
                     kept.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id) }
                 }
@@ -1166,10 +1214,9 @@ class OnlineViewModel(
 
     /**
      * 把一次标记变化的成员变更立刻落到各列表：进度计数与播放列表作品数
-     * 原地调整，本地成员行在 Room 里增删（只动这一条，见
-     * [OnlineRepository.updateListMembership]）。缓存键按操作时的账号空间算，
-     * 期间切了账号也写回原空间。新建列表的作品数已随列表插入，
-     * 那条路径传 [adjustCounts]=false 只落成员行。
+     * 原地调整，成员变更记成单条事件叠加层（只动那一张卡）。
+     * 缓存键按操作时的账号空间算，期间切了账号也记回原空间。
+     * 新建列表的作品数已随列表插入，那条路径传 [adjustCounts]=false 只记事件。
      */
     private fun applyMembership(
         work: OnlineWork?,
@@ -1209,15 +1256,23 @@ class OnlineViewModel(
                 }
             }
         }
-        val scoped = changes.map { AccountScope.cacheKey(scope, it.key) to it.member }
-        viewModelScope.launch {
-            membershipMutex.withLock {
-                scoped.forEach { (key, member) ->
-                    onlineRepo.updateListMembership(key, work, id, member)
-                }
+        // 成员事件只记叠加层（同步生效）：不写 Room 成员行，PagingSource 不失效、
+        // 不整表重读，界面只增删那一张卡。键带账号空间，期间切了账号也记回原空间。
+        update { s ->
+            var overlays = s.membershipOverlays
+            changes.forEach { change ->
+                val key = AccountScope.cacheKey(scope, change.key)
+                overlays = overlays + (key to overlayAfter(
+                    overlays[key] ?: MembershipOverlay(), work, id, change.member,
+                ))
             }
+            s.copy(membershipOverlays = overlays)
         }
     }
+
+    /** 某个列表当前账号空间的成员叠加层；没有返回 null。 */
+    fun membershipOverlay(key: String?): MembershipOverlay? =
+        key?.let { state.membershipOverlays[scopedKey(it)] }
 
     private fun loadMarks(work: OnlineWork) {
         if (work.id in state.marksByWork || !marksInFlight.add(work.id)) return

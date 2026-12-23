@@ -417,42 +417,6 @@ class OnlineRepository(
         ).flow.map { data -> data.filter { row -> row.decode() != null }.map { row -> row.decode()!! } }
     }
 
-    /**
-     * 标记变化后把某个列表的本地成员立刻增删：Room 缓存行就是列表成员的本地真源，
-     * 加入把作品行插到表头（进度列表站内按标记时间倒序、新改档本就在表头；
-     * 收藏/播放列表站内默认序接口没给参数，本地同样以最近加入在前显示，
-     * 下拉刷新后以站内顺序为准），移除删掉那一行；翻页进度按
-     * [pageKeyAfterMembership] 衔接，后续追加不重不漏。PagingSource 随行变化
-     * 失效、只在锚点附近重读本地行，不发网络、不整表刷新，滚动位置靠稳定 key 保持。
-     * 列表还没取过（无翻页进度行）时加入只先落一行占位显示，首次打开仍按
-     * 无缓存走网络刷新、以站内成员原子替换；移除无行可删则什么都不做。
-     * [work] 为空时只能移除（加入需要作品数据造行），调用方负责补齐。
-     */
-    suspend fun updateListMembership(key: String, work: OnlineWork?, workId: Long, member: Boolean) {
-        db.useWriterConnection { it.immediateTransaction {
-            val dao = db.dao()
-            val pos = dao.workPos(key, workId)
-            val row = dao.pageKey(key)
-            if (member) {
-                if (work != null) {
-                    if (pos != null) dao.deleteWork(key, workId)
-                    val head = (dao.firstPos(key) ?: 1) - 1
-                    dao.putWork(
-                        WorkRow(key, workId, head, AppJson.encodeToString(OnlineWorkDto.fromWork(work)))
-                    )
-                    if (row != null && pos == null) {
-                        dao.putKey(pageKeyAfterMembership(row, added = true, wasCached = false))
-                    }
-                }
-            } else {
-                if (pos != null) dao.deleteWork(key, workId)
-                if (row != null) {
-                    dao.putKey(pageKeyAfterMembership(row, added = false, wasCached = pos != null))
-                }
-            }
-        } }
-    }
-
     // ---- DLsite 资料（系列、剧本、插画等站内没有的信息） ----
 
     /** 系列里的全部作品；须在后台线程调用。 */

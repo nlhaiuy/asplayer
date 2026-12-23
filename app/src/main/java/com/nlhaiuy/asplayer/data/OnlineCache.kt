@@ -41,7 +41,6 @@ import kotlinx.coroutines.withContext
 
 /**
  * 站内列表一页的条数：发现/播放列表请求都写死 pageSize=20，进度请求同样写死，
- * 本地成员增删后的翻页衔接按这个页长回退/对齐（见 [pageKeyAfterMembership]）。
  */
 internal const val ONLINE_PAGE_SIZE = 20
 
@@ -199,54 +198,7 @@ interface OnlineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putKey(row: PageKeyRow)
 
-    /** 本地成员增删用：作品在该列表缓存里的位置，没有缓存行返回 null。 */
-    @Query("SELECT pos FROM work WHERE queryKey = :key AND workId = :workId")
-    suspend fun workPos(key: String, workId: Long): Int?
-
-    /** 本地成员增删用：该列表缓存的第一行位置（新加入的作品放它前面），空表返回 null。 */
-    @Query("SELECT MIN(pos) FROM work WHERE queryKey = :key")
-    suspend fun firstPos(key: String): Int?
-
-    @Query("DELETE FROM work WHERE queryKey = :key AND workId = :workId")
-    suspend fun deleteWork(key: String, workId: Long)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putWork(row: WorkRow)
 }
-
-/**
- * 本地成员增删后翻页进度的衔接（纯逻辑，可测）。列表成员以 Room 缓存行为准原地增删，
- * 这里只把 [PageKeyRow] 调到与站内新成员一致，下一次追加不重不漏：
- * - 加入（此前没缓存行）：总数加一，已取回/下一页不动。站内列表多了一条后，
- *   下一页取回的范围整体后移一位，首条正好是已缓存的末条（主键冲突忽略），
- *   其余都是新条目；已取回条数按页长累计，最终与新总数对齐、到底判定不早不晚。
- * - 加入但缓存里已有残留行（别处改过、缓存没刷新）：只把行移到表头，
- *   缓存总数本来就含它，进度不动。
- * - 移除已缓存行且未到底：总数减一，下一页与已取回各回退一页，下一次追加
- *   重取边界页——站内列表少了一条后，原边界外第一条已移进已取回范围，
- *   不重取就会被跳过漏掉；重取页里除那一条外都是重复行（忽略），
- *   已取回按页长重新累计，与新总数对齐。只剩第一页时回退到第一页，
- *   追加即按第一页原子替换，内容仍是站内当前成员。
- * - 移除已缓存行且已到底：总数与已取回各减一，不再追加。
- * - 移除未缓存行（成员在还没取回的范围）：只总数减一。已取回范围的内容
- *   不受影响，后续页顺序取回不跳条，最终已取回与新总数对齐。
- */
-internal fun pageKeyAfterMembership(row: PageKeyRow, added: Boolean, wasCached: Boolean): PageKeyRow =
-    when {
-        added && wasCached -> row
-        added -> row.copy(total = row.total + 1)
-        wasCached && !row.end && row.nextPage > 1 -> row.copy(
-            nextPage = row.nextPage - 1,
-            fetched = (row.fetched - ONLINE_PAGE_SIZE).coerceAtLeast(0),
-            total = (row.total - 1).coerceAtLeast(0),
-        )
-        wasCached -> row.copy(
-            fetched = (row.fetched - 1).coerceAtLeast(0),
-            total = (row.total - 1).coerceAtLeast(0),
-        )
-        else -> row.copy(total = (row.total - 1).coerceAtLeast(0))
-    }
-
 
 /** 本地库曲目一行：扫描结果落 Room，[json] 为完整 Track，常用字段单独成列供查询/增量比对。 */
 @Entity(tableName = "local_track", indices = [Index("workKey"), Index("folderPath")])
