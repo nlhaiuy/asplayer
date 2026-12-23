@@ -243,7 +243,7 @@ object OnlineTracks {
                 fun filter(list: List<Triple<String, OnlineNode.File, Int>>?) =
                     list.orEmpty().filter { !sameDirOnly || it.first == path }
                 // 同名字幕按 vtt、lrc、srt 优先（与 Files.matchSubtitle 同序、同候选序）
-                for (e in listOf("vtt", "lrc", "srt")) {
+                for (e in listOf("vtt", "lrc", "srt", "ass")) {
                     val merged = (filter(byName["$audioName.$e".lowercase()]) +
                         filter(byName["$short.$e".lowercase()])).sortedBy { it.third }
                     pick(merged)?.let { return it }

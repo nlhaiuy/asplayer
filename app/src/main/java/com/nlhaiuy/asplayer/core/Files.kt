@@ -4,7 +4,7 @@ package com.nlhaiuy.asplayer.core
 object Files {
     private val audio = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "mka", "mp4")
     private val image = setOf("jpg", "jpeg", "png", "webp")
-    private val subtitle = listOf("vtt", "lrc", "srt")
+    private val subtitle = listOf("vtt", "lrc", "srt", "ass")
     private val coverNames = listOf("cover", "folder", "front", "jacket", "main")
 
     fun ext(name: String) = name.substringAfterLast('.', "").lowercase()

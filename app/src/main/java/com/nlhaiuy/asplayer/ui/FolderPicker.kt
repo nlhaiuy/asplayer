@@ -409,6 +409,31 @@ internal fun CoverFilePicker(
     onPickUri = { uri -> onPick(uri); onClose() },
 )
 
+/**
+ * 应用内字幕包选择器：同一浏览骨架，只列文件夹与压缩包（zip/rar/7z 含分卷），
+ * 可多选一次导入；无权限或点「改用系统文件选择器」时走系统多选兜底。
+ */
+@Composable
+internal fun SubpackFilePicker(
+    library: LibraryViewModel,
+    playback: PlaybackViewModel,
+    onClose: () -> Unit,
+    onPickFiles: (List<File>) -> Unit,
+    onPickUris: (List<android.net.Uri>) -> Unit,
+) = AppFilePicker(
+    library, playback, onClose,
+    title = "选择字幕包",
+    message = "授权后直接在应用里选择字幕包，可多选。\n只读取你选中的压缩包，不会改动任何文件。",
+    systemMime = "*/*", emptyHint = "这里没有文件夹或压缩包", countNoun = "压缩包",
+    fileIcon = R.drawable.ic_folder_open_rounded_fill0,
+    isFile = com.nlhaiuy.asplayer.core.SubpackRules::isImportableName,
+    onPick = { onPickFiles(listOf(it)) },
+    onPickUri = { onPickUris(listOf(it)) },
+    multiSelect = true,
+    onPickFiles = onPickFiles,
+    onPickUris = onPickUris,
+)
+
 /** 应用内文件选择共用骨架：卷切换、面包屑、逐级下钻、返回回上级、卷根返回关闭。 */
 @Composable
 private fun AppFilePicker(
@@ -424,21 +449,34 @@ private fun AppFilePicker(
     isFile: (String) -> Boolean,
     onPick: (File) -> Unit,
     onPickUri: (android.net.Uri) -> Unit,
+    multiSelect: Boolean = false,
+    onPickFiles: ((List<File>) -> Unit)? = null,
+    onPickUris: ((List<android.net.Uri>) -> Unit)? = null,
 ) {
     val access = rememberStorageAccess(library, playback)
     // 无权限兜底（与文件夹选择统一）：改用系统文件选择器，选用立即生效；
-    // 有权限时仍走下方应用内选择。
+    // 有权限时优先走下方应用内选择，底部仍留系统选择器入口兜底。
     val systemPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPickUri(uri)
     }
+    val systemMultiPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) onPickUris?.invoke(uris)
+    }
+    val launchSystem = {
+        if (multiSelect) systemMultiPicker.launch(arrayOf(systemMime))
+        else systemPicker.launch(arrayOf(systemMime))
+    }
     if (!access.granted) {
         AccessRequest(
-            playback, access, onClose, onSystemPicker = { systemPicker.launch(arrayOf(systemMime)) },
+            playback, access, onClose, onSystemPicker = launchSystem,
             title = title,
             message = message,
         )
         return
     }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     val context = LocalContext.current
     val volumes = remember { Storage.volumes(context) }
     var path by rememberSaveable {
@@ -487,8 +525,60 @@ private fun AppFilePicker(
                             shown.second, emptyHint, countNoun, fileIcon,
                             onOpen = { path = it.absolutePath },
                             onPick = { onPick(File(shown.first, it)) },
+                            multiSelect = multiSelect,
+                            selected = selected,
+                            onToggle = { name ->
+                                val full = File(shown.first, name).absolutePath
+                                selected = if (full in selected) selected - full else selected + full
+                            },
+                            dirPath = shown.first,
                         )
                     }
+                }
+            }
+        }
+        if (multiSelect) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                    // 全选只作用于当前目录的可选文件，其他目录已勾选的保留
+                    val currentFiles = listing?.takeIf { it.first == path }?.second?.files
+                        ?.map { File(path, it).absolutePath }.orEmpty()
+                    val allSelected = currentFiles.isNotEmpty() && currentFiles.all { it in selected }
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (selected.isEmpty()) "勾选要导入的压缩包，可多选" else "已选 ${selected.size} 个",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                selected = if (allSelected) selected - currentFiles.toSet()
+                                else selected + currentFiles
+                            },
+                            enabled = currentFiles.isNotEmpty(),
+                            shapes = ButtonDefaults.shapes(),
+                        ) { Text(if (allSelected) "取消全选" else "全选") }
+                    }
+                    Button(
+                        onClick = { onPickFiles?.invoke(selected.map(::File)) },
+                        enabled = selected.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("导入所选", style = MaterialTheme.typography.titleMedium)
+                    }
+                    TextButton(
+                        launchSystem, ButtonDefaults.shapes(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("改用系统文件选择器") }
                 }
             }
         }
@@ -503,6 +593,10 @@ private fun AppFileList(
     fileIcon: Int,
     onOpen: (File) -> Unit,
     onPick: (String) -> Unit,
+    multiSelect: Boolean = false,
+    selected: Set<String> = emptySet(),
+    onToggle: (String) -> Unit = {},
+    dirPath: String = "",
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
@@ -549,8 +643,10 @@ private fun AppFileList(
             }
         }
         items(listing.files, key = { it }, contentType = { "file" }) { name ->
+            val checked = File(dirPath, name).absolutePath in selected
             Row(
-                Modifier.fillMaxWidth().clickable { onPick(name) }
+                Modifier.fillMaxWidth()
+                    .clickable { if (multiSelect) onToggle(name) else onPick(name) }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -559,11 +655,17 @@ private fun AppFileList(
                 }
                 Text(
                     name,
-                    Modifier.padding(start = 14.dp),
+                    Modifier.weight(1f).padding(start = 14.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (multiSelect) {
+                    androidx.compose.material3.Checkbox(
+                        checked = checked,
+                        onCheckedChange = { onToggle(name) },
+                    )
+                }
             }
         }
     }

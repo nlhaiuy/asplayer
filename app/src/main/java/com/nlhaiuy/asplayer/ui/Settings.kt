@@ -40,12 +40,14 @@ import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
+import kotlinx.coroutines.launch
 
 /** 设置二级页：低频组下沉，入口行带摘要；二级页是导航目的地，返回回设置一级页。 */
 enum class SettingsSection(val id: String, val title: String) {
     Playback("playback", "播放"),
     Lyrics("lyrics", "歌词与悬浮歌词"),
     Library("library", "资料库"),
+    Subpacks("subpacks", "字幕包"),
     Diagnostics("diagnostics", "诊断");
 
     companion object {
@@ -135,6 +137,17 @@ fun SettingsScreen(
                         } ?: "计算中…"),
                 ) { onOpenSection(SettingsSection.Library) }
                 SectionEntryRow(
+                    SettingsSection.Subpacks.title,
+                    detail = run {
+                        val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+                        when {
+                            !subpackState.loaded -> "加载中…"
+                            subpackState.totalWorks == 0 -> "未导入"
+                            else -> "已导入 ${subpackState.totalWorks} 部"
+                        }
+                    },
+                ) { onOpenSection(SettingsSection.Subpacks) }
+                SectionEntryRow(
                     SettingsSection.Diagnostics.title,
                     detail = remember {
                         val count = com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
@@ -165,6 +178,45 @@ fun SettingsSectionScreen(
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
+    var pickingSubpacks by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (pickingSubpacks) {
+        val context = LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        SubpackFilePicker(
+            library, playback,
+            onClose = { pickingSubpacks = false },
+            onPickFiles = { files ->
+                pickingSubpacks = false
+                playback.importSubpacks(files)
+            },
+            onPickUris = { uris ->
+                pickingSubpacks = false
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val files = uris.mapNotNull { uri ->
+                        val path = Storage.pathOf(uri.toString())
+                        if (path != null && java.io.File(path).isFile) {
+                            java.io.File(path)
+                        } else {
+                            // 第三方文件提供方没有真实路径：复制到缓存再导入（分卷需同目录真实文件，不走此路）
+                            val name = runCatching {
+                                context.contentResolver.query(
+                                    uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null,
+                                )?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            }.getOrNull() ?: "subtitle-pack.zip"
+                            val copy = java.io.File(context.cacheDir, name)
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.use { input ->
+                                    copy.outputStream().use { input.copyTo(it) }
+                                }
+                            }.getOrNull()?.let { copy }
+                        }
+                    }
+                    playback.importSubpacks(files)
+                }
+            },
+        )
+        return
+    }
     Page(section.title, onBack) {
         when (section) {
             SettingsSection.Playback -> {
@@ -248,6 +300,11 @@ fun SettingsSectionScreen(
                 }
                 item(key = "settings-cache", contentType = "settings-section") {
                     CacheSection(library)
+                }
+            }
+            SettingsSection.Subpacks -> {
+                item(key = "settings-字幕包", contentType = "settings-section") {
+                    SubpackSection(playback) { pickingSubpacks = true }
                 }
             }
             SettingsSection.Diagnostics -> {
@@ -501,6 +558,47 @@ private fun CacheSection(library: LibraryViewModel) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
                 }.start()
             }, ButtonDefaults.shapes()) { Text("清除") }
+        }
+    }
+}
+
+/**
+ * 本地字幕包：导入 zip/rar/7z（含分卷与包中包，可多选，内置文件选择优先、
+ * 系统选择器兜底），只在 ASMRONE 生效，站内有字幕时用站内的，包只补缺。
+ * 同一作品多来源并存，默认用最近导入的。导入在后台进行，进度与结果显示在本节。
+ */
+@Composable
+private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
+    val state by playback.subpackState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    fun size(bytes: Long): String =
+        android.text.format.Formatter.formatShortFileSize(context, bytes)
+    Section("字幕包") {
+        SettingRow(
+            "导入字幕包",
+            detail = state.importing?.let { "正在导入 $it…" }
+                ?: "zip / rar / 7z，含分卷与包中包，可多选；只在 ASMRONE 生效，站内字幕优先",
+            enabled = state.importing == null,
+            onClick = onPick,
+        ) { Chevron() }
+        if (state.message != null) {
+            SettingRow(state.message!!)
+        }
+        if (!state.loaded) {
+            SettingRow("加载中…")
+        }
+        state.packs.forEach { pack ->
+            SettingRow(pack.name, detail = "${pack.works} 部 · ${size(pack.bytes)}") {
+                IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除字幕包")
+                }
+            }
+        }
+        if (state.packs.isNotEmpty()) {
+            SettingRow(
+                "共 ${state.totalWorks} 部 · 占用 ${size(state.totalBytes)}",
+                detail = "同一作品多来源并存，默认用最近导入的，可在字幕菜单切换",
+            )
         }
     }
 }

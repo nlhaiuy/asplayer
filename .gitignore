@@ -8,3 +8,5 @@ local.properties
 *.jks
 *.p12
 signing/
+app/src/main/cpp/third_party/
+.cxx/

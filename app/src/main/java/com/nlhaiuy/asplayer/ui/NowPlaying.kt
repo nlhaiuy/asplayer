@@ -258,7 +258,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                                 Modifier.weight(1f).fillMaxHeight(),
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                TitleRow(library, track) { panel = Panel.OPTIONS }
+                                TitleRow(library, track, onSubtitle = { panel = Panel.SUBTITLE }) { panel = Panel.OPTIONS }
                                 Spacer(Modifier.height(GapAboveSeekBar))
                                 seekAndTransport()
                             }
@@ -268,8 +268,19 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                         CoverArea(playback, library, track, videoFull, videoLandscape, Modifier.weight(1f).then(dismiss)) { lyrics = true }
                         TitleRow(library, track) { panel = Panel.OPTIONS }
                         Spacer(Modifier.height(SectionGap))
-                        // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）
-                        LyricsPreview(playback) { lyrics = true }
+                        // 歌词预览槽位固定高 40.5，有无歌词都不移位（Sona LyricsPreview）；
+                        // 右方更换字幕图标（44 栏钮/22 图标，glyph 右缘对齐 Keyline，同标题行更多钮）
+                        Row(
+                            Modifier.fillMaxWidth().padding(end = GlyphRowPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) { LyricsPreview(playback) { lyrics = true } }
+                            BarButton(
+                                R.drawable.ic_subtitles_rounded_fill1,
+                                "更换字幕",
+                                MaterialTheme.colorScheme.onBackground,
+                            ) { panel = Panel.SUBTITLE }
+                        }
                         Spacer(Modifier.height(GapAboveSeekBar))
                         seekAndTransport()
                         Spacer(Modifier.height(SectionGap - BarEdgeGap))
@@ -331,7 +342,6 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
             onOpenWork = if (isOnline) { { close(); onOpenOnline() } }
             else work?.let { item -> { close(); onOpenWork(item.key) } },
             onInfo = { panel = Panel.INFO },
-            onSubtitle = { panel = Panel.SUBTITLE },
             onDismiss = close,
         )
         Panel.SOUND -> SoundSheet(playback, close)
@@ -585,7 +595,7 @@ private fun CoverArea(
 
 /** 标题行：左 24 右 13（更多图标右缘对齐 Keyline）、标题 titleLarge SemiBold 单行、声优 15/20 Medium alpha 0.72，均跑马灯两端 16 渐隐，声优行尾留 12 空隙。 */
 @Composable
-private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit) {
+private fun TitleRow(library: LibraryViewModel, track: Track, onSubtitle: (() -> Unit)? = null, onMore: () -> Unit) {
     val work = library.workOf(track.uri)
     val voices = work?.voices?.joinToString("、")?.takeIf { it.isNotEmpty() }
         ?: work?.circle ?: track.artist.orEmpty()
@@ -615,6 +625,10 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onMore: () -> Unit
             )
         }
         Spacer(Modifier.width(12.dp))
+        // 横屏无歌词预览行，更换字幕图标放标题行更多钮左侧（竖屏在歌词预览右方）
+        if (onSubtitle != null) {
+            BarButton(R.drawable.ic_subtitles_rounded_fill1, "更换字幕", content, onClick = onSubtitle)
+        }
         // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多
         BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
     }
