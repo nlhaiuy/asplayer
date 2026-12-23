@@ -112,7 +112,7 @@ Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeNext(
     jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "([BJZZ)V");
     if (!ctor) return NULL;
     jlong size = archive_entry_size_is_set(entry) ? (jlong) archive_entry_size(entry) : -1;
-    jboolean encrypted = archive_entry_is_encrypted(entry) ? JNI_TRUE : JNI_FALSE;
+    jboolean encrypted = archive_entry_is_encrypted(entry) == 1 ? JNI_TRUE : JNI_FALSE;
     jboolean dir = archive_entry_filetype(entry) == AE_IFDIR ? JNI_TRUE : JNI_FALSE;
     return (*env)->NewObject(env, cls, ctor, path, size, encrypted, dir);
 }
@@ -133,12 +133,18 @@ Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeRead(
     return (jint) n;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeEncrypted(
+/*
+ * 整包加密判定原始值：1=有加密条目，0=已确认没有，负值=尚不知道/
+ * 格式不支持判定（ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW 等）。
+ * 读任何条目前必然是负值，绝不能把非零当真——v2.0.807 正是这样把
+ * 每个包都误判加密整包跳过。语义解释在 Kotlin 侧 SubpackRules。
+ */
+JNIEXPORT jint JNICALL
+Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeEncryptedRaw(
         JNIEnv *env, jobject thiz, jlong handle) {
     (void) env;
     (void) thiz;
-    return archive_read_has_encrypted_entries(from_handle(handle)) ? JNI_TRUE : JNI_FALSE;
+    return archive_read_has_encrypted_entries(from_handle(handle));
 }
 
 JNIEXPORT jstring JNICALL

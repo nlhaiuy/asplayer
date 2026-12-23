@@ -26,7 +26,8 @@ object ArchiveNative {
     /** 读当前条目内容，返回字节数；0=读完，-1=出错。 */
     external fun nativeRead(handle: Long, buffer: ByteArray): Int
 
-    external fun nativeEncrypted(handle: Long): Boolean
+    /** 整包加密原始值：1=有，0=确认没有，负值=尚不知道，见 SubpackRules.isEncryptedArchive。 */
+    external fun nativeEncryptedRaw(handle: Long): Int
 
     external fun nativeError(handle: Long): String
 

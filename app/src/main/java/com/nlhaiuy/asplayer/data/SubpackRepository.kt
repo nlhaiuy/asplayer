@@ -184,10 +184,9 @@ class SubpackRepository(
         val handle = ArchiveNative.nativeOpen(paths.toTypedArray())
         check(handle != 0L) { "解压引擎初始化失败" }
         try {
-            if (ArchiveNative.nativeEncrypted(handle)) {
-                stats.encrypted++
-                return
-            }
+            // 不做整包加密预判：读条目前 libarchive 只能回答「不知道」，
+            // 加密按条目逐个判定（entry.encrypted），未加密条目照常导入。
+            val filesBefore = stats.files
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val entry = ArchiveNative.nativeNext(handle) ?: break
@@ -228,8 +227,15 @@ class SubpackRepository(
                 }
             }
             val error = ArchiveNative.nativeError(handle)
-            if (error.isNotEmpty() && stats.files == 0 && depth == 0) {
-                error("无法读取压缩包：$error")
+            if (error.isNotEmpty()) {
+                when {
+                    // 条目头加密时读不出任何条目，整包值此时才可信
+                    stats.files == filesBefore &&
+                        SubpackRules.isEncryptedArchive(ArchiveNative.nativeEncryptedRaw(handle)) ->
+                        stats.encrypted++
+                    stats.files == filesBefore && depth == 0 -> error("无法读取压缩包：$error")
+                    stats.files == filesBefore && depth > 0 -> stats.failed++
+                }
             }
         } finally {
             ArchiveNative.nativeClose(handle)

@@ -4,7 +4,9 @@ import com.nlhaiuy.asplayer.core.SubpackRules
 import com.nlhaiuy.asplayer.core.Subtitles
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 本地字幕包规则：编号提取、音轨匹配、分卷分组、编码探测、ASS 解析。 */
@@ -104,5 +106,15 @@ assertEquals(1000L, cues[0].startMs)
 assertEquals(3500L, cues[0].endMs)
 assertEquals("你好\n世界,含逗号", cues[0].text)
 assertEquals(60250L, cues[1].startMs)
+}
+
+@Test
+fun encryptedArchiveVerdict() {
+// libarchive 原始值：负值=读条目前不知道/不支持判定，绝不能当加密
+// （v2.0.807 把非零当真，每个包都被整包跳过导入 0 部）
+assertFalse(SubpackRules.isEncryptedArchive(-2))
+assertFalse(SubpackRules.isEncryptedArchive(-1))
+assertFalse(SubpackRules.isEncryptedArchive(0))
+assertTrue(SubpackRules.isEncryptedArchive(1))
 }
 }

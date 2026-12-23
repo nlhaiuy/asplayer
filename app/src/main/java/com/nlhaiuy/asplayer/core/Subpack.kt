@@ -16,6 +16,15 @@ object SubpackRules {
     fun isSubtitleName(name: String): Boolean =
         name.substringAfterLast('.', "").lowercase() in subtitleExts
 
+    /**
+     * libarchive 整包加密原始值的解释：只有 1 表示确有加密条目；
+     * 0 表示已确认没有；负值（DONT_KNOW/UNSUPPORTED）表示读条目前
+     * 还不知道或格式不支持判定，不能当作加密。加密的最终判定按
+     * 条目逐个做（ArchiveEntry.encrypted），整包值只用于条目头
+     * 本身加密、读不出条目时的归因。
+     */
+    fun isEncryptedArchive(raw: Int): Boolean = raw == 1
+
     /** 内层压缩包（递归解包对象）：zip/rar/7z，含分卷首卷命名。 */
     fun isArchiveName(name: String): Boolean {
         val lower = name.lowercase()
