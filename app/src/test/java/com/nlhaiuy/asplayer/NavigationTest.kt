@@ -269,6 +269,7 @@ class NavigationTest {
 
     @Test
     fun settingsSectionFromIdRejectsUnknown() {
+        assertEquals(SettingsSection.Playback, SettingsSection.fromId("playback"))
         assertEquals(SettingsSection.Lyrics, SettingsSection.fromId("lyrics"))
         assertEquals(SettingsSection.Library, SettingsSection.fromId("library"))
         assertEquals(SettingsSection.Diagnostics, SettingsSection.fromId("diagnostics"))

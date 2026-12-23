@@ -43,6 +43,7 @@ import com.nlhaiuy.asplayer.playback.PlaybackBus
 
 /** 设置二级页：低频组下沉，入口行带摘要；二级页是导航目的地，返回回设置一级页。 */
 enum class SettingsSection(val id: String, val title: String) {
+    Playback("playback", "播放"),
     Lyrics("lyrics", "歌词与悬浮歌词"),
     Library("library", "资料库"),
     Diagnostics("diagnostics", "诊断");
@@ -112,21 +113,16 @@ fun SettingsScreen(
                 }
             }
         }
-        item(key = "settings-播放", contentType = "settings-section") {
-            Section("播放") {
-                SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "未连耳机时暂停提示") { v ->
-                    library.updateSettings { it.copy(pauseOnSpeaker = v) }
-                }
-                SwitchRow("高解析度输出", settings.hiRes, detail = "杂音或无声时关闭") { v ->
-                    library.updateSettings { it.copy(hiRes = v) }
-                }
-                SwitchRow("预加载下一首", settings.preloadNext, detail = "提前下载下一首开头") { v ->
-                    library.updateSettings { it.copy(preloadNext = v) }
-                }
-            }
-        }
         item(key = "settings-更多", contentType = "settings-section") {
             Section("更多") {
+                SectionEntryRow(
+                    SettingsSection.Playback.title,
+                    detail = listOfNotNull(
+                        "外放暂停".takeIf { settings.pauseOnSpeaker },
+                        "高解析".takeIf { settings.hiRes },
+                        "预加载".takeIf { settings.preloadNext },
+                    ).let { if (it.isEmpty()) "全部关闭" else it.joinToString("、") + "已开启" },
+                ) { onOpenSection(SettingsSection.Playback) }
                 SectionEntryRow(
                     SettingsSection.Lyrics.title,
                     detail = "悬浮歌词" + if (floating.enabled) "开" else "关",
@@ -156,7 +152,7 @@ fun SettingsScreen(
     }
 }
 
-/** 设置二级页：歌词与悬浮歌词 / 资料库（含缓存）/ 诊断。 */
+/** 设置二级页：播放 / 歌词与悬浮歌词 / 资料库（含缓存）/ 诊断。 */
 @Composable
 fun SettingsSectionScreen(
     section: SettingsSection,
@@ -171,6 +167,21 @@ fun SettingsSectionScreen(
     val toggleFloating = rememberFloatingToggle(playback)
     Page(section.title, onBack) {
         when (section) {
+            SettingsSection.Playback -> {
+                item(key = "settings-播放", contentType = "settings-section") {
+                    Section("播放") {
+                        SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "未连耳机时暂停提示") { v ->
+                            library.updateSettings { it.copy(pauseOnSpeaker = v) }
+                        }
+                        SwitchRow("高解析度输出", settings.hiRes, detail = "杂音或无声时关闭") { v ->
+                            library.updateSettings { it.copy(hiRes = v) }
+                        }
+                        SwitchRow("预加载下一首", settings.preloadNext, detail = "提前下载下一首开头") { v ->
+                            library.updateSettings { it.copy(preloadNext = v) }
+                        }
+                    }
+                }
+            }
             SettingsSection.Lyrics -> {
                 item(key = "settings-歌词", contentType = "settings-section") {
                     Section("歌词") {
