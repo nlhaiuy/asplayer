@@ -689,17 +689,14 @@ private fun PagingWorkGrid(
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
     val total by remember(key) { online.onlineTotalFlow(key) }.collectAsState(null)
     val loadState = paging.loadState
-    val display: List<OnlineWork?> = paging.itemSnapshotList.items
-    // 快照模式下滚近已加载末尾时触碰分页末项，触发下一页追加（衔接不重不漏靠分页本身）
-    LaunchedEffect(paging, display.size) {
-        snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
-            if (display.isNotEmpty() && first + 12 >= display.size && paging.itemCount > 0) {
-                paging[paging.itemCount - 1]
-            }
-        }
-    }
+    // 网格索引必须与分页索引同一坐标系：条数用 itemCount（含未加载占位），
+    // 取项用 paging[index]（顺带按 prefetchDistance 触发追加/回填）。
+    // 不能用 itemSnapshotList.items：它只含已加载窗口，Room 分页源失效重载后
+    // 窗口从锚点附近开始、placeholdersBefore 被丢掉，网格 0 号就不再是最新
+    // 第一部，滑一段后点回顶部落到窗口首项而非最新。
     WorkGridContent(
-        online, navigator, grid, key, display, collapse, emptyText, active, onList,
+        online, navigator, grid, key, paging.itemCount, { paging[it] }, emptyList(),
+        collapse, emptyText, active, onList,
         load = WorksGridLoad(
             refreshing = loadState.refresh is LoadState.Loading,
             appending = loadState.append is LoadState.Loading,
@@ -757,7 +754,8 @@ private fun MemberWorkGrid(
         }
     }
     WorkGridContent(
-        online, navigator, grid, key, works.orEmpty(), collapse, emptyText, active, onList,
+        online, navigator, grid, key, works.orEmpty().size, { works.orEmpty().getOrNull(it) },
+        works.orEmpty().map { it.id }, collapse, emptyText, active, onList,
         anchorByIdentity = true,
         load = WorksGridLoad(
             refreshing = memberListRefreshing(works != null, sync.refreshing),
@@ -784,7 +782,8 @@ private fun HistoryWorkGrid(
     val grid = rememberSaveable(saver = LazyGridState.Saver) { online.gridState(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     WorkGridContent(
-        online, navigator, grid, null, state.onlineWorks, collapse,
+        online, navigator, grid, null, state.onlineWorks.size, { state.onlineWorks.getOrNull(it) },
+        state.onlineWorks.map { it.id }, collapse,
         "还没有看过的作品，打开过的作品会记在这里", active = true, onList = onList,
         anchorByIdentity = true,
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
@@ -803,7 +802,9 @@ private fun WorkGridContent(
     navigator: Navigator,
     grid: LazyGridState,
     key: String?,
-    display: List<OnlineWork?>,
+    count: Int,
+    itemAt: (Int) -> OnlineWork?,
+    anchorIds: List<Long?>,
     collapse: CollapsingHeaderState,
     emptyText: String,
     active: Boolean,
@@ -820,10 +821,10 @@ private fun WorkGridContent(
     // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
     // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
     var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
-    LaunchedEffect(display, anchorByIdentity) {
+    LaunchedEffect(anchorIds, anchorByIdentity) {
         if (!anchorByIdentity) return@LaunchedEffect
         val anchorId = prevIds.getOrNull(grid.firstVisibleItemIndex)
-        val ids = display.map { it?.id }
+        val ids = anchorIds
         val newIndex = anchorIndexOf(ids, anchorId)
         if (newIndex >= 0 && newIndex != grid.firstVisibleItemIndex) {
             grid.scrollToItem(newIndex, grid.firstVisibleItemScrollOffset)
@@ -832,9 +833,9 @@ private fun WorkGridContent(
     }
     WorksGrid(
         state = grid,
-        count = display.size,
-        itemKey = { i -> display.getOrNull(i)?.id ?: "ph:$i" },
-        itemAt = { index -> display.getOrNull(index) },
+        count = count,
+        itemKey = { i -> itemAt(i)?.id ?: "ph:$i" },
+        itemAt = itemAt,
         collapse = collapse,
         onRefresh = onRefresh,
         load = load,
