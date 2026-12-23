@@ -269,7 +269,7 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
         return
     }
 
-    // 歌词偏移与更换字幕在播放器 … 更多菜单里（Sona 歌词页版面无此行）
+    // 歌词偏移在播放器 … 更多菜单里，更换字幕在歌词预览右方图标（Sona 歌词页版面无此行）
     // 外框横向内缩 8（keyline 24 − 文本内缩 16）、底部留白 12（Sona Lyrics 容器）
     Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
         Lines(playback, library)

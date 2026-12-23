@@ -75,7 +75,7 @@ private fun Chips(content: @Composable () -> Unit) {
 
 /**
  * 播放器 … 更多菜单：只收播放器界面没有入口的功能——查看作品、
- * 倍速、音频信息、字幕与歌词偏移。播放列表（底栏右端）、定时关闭（底栏左端）、
+ * 倍速、音频信息与歌词偏移。更换字幕在歌词预览右方图标（横屏标题行）；播放列表（底栏右端）、定时关闭（底栏左端）、
  * 随机/循环（队列页顶栏）、声场与音量（顶栏右上）界面已有入口，不再重复。
  */
 @Composable
@@ -84,7 +84,6 @@ internal fun OptionsSheet(
     trackUri: String? = null,
     onOpenWork: (() -> Unit)?,
     onInfo: () -> Unit = {},
-    onSubtitle: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
@@ -104,7 +103,6 @@ internal fun OptionsSheet(
         ) { playback.setSpeed(it) }
         // 音频信息两版都进菜单（正式版进度条已无格式摘要入口）
         SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
-        SettingRow("更换字幕", padding = 0.dp, onClick = onSubtitle)
         SettingRow(
             "歌词偏移",
             padding = 0.dp,
