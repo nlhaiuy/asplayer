@@ -140,7 +140,11 @@ fun SettingsScreen(
                     SettingsSection.Subpacks.title,
                     detail = run {
                         val subpackState by playback.subpackState.collectAsStateWithLifecycle()
-                        if (subpackState.totalWorks == 0) "未导入" else "已导入 ${subpackState.totalWorks} 部"
+                        when {
+                            !subpackState.loaded -> "加载中…"
+                            subpackState.totalWorks == 0 -> "未导入"
+                            else -> "已导入 ${subpackState.totalWorks} 部"
+                        }
                     },
                 ) { onOpenSection(SettingsSection.Subpacks) }
                 SectionEntryRow(
@@ -579,6 +583,9 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
         ) { Chevron() }
         if (state.message != null) {
             SettingRow(state.message!!)
+        }
+        if (!state.loaded) {
+            SettingRow("加载中…")
         }
         state.packs.forEach { pack ->
             SettingRow(pack.name, detail = "${pack.works} 部 · ${size(pack.bytes)}") {

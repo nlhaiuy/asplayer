@@ -29,6 +29,8 @@ data class SubpackInfo(
 
 /** 字幕包状态：包列表、总部数、总占用、已导入编号集、导入进度与最近一次结果。 */
 data class SubpackState(
+    /** 冷启动首份状态是否已读到：false 时界面显示加载中，不与「未导入」混淆。 */
+    val loaded: Boolean = false,
     val packs: List<SubpackInfo> = emptyList(),
     val totalWorks: Int = 0,
     val totalBytes: Long = 0L,
@@ -49,13 +51,13 @@ class SubpackRepository(
     private val scope: CoroutineScope,
 ) {
     private val root = File(app.filesDir, "subpacks")
-    private val dbHelper = object : SQLiteOpenHelper(app, "subpacks.db", null, 2) {
+    private val dbHelper = object : SQLiteOpenHelper(app, "subpacks.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
-                "CREATE TABLE packs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, works INTEGER, importedAt INTEGER)",
+                "CREATE TABLE packs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, works INTEGER, importedAt INTEGER, bytes INTEGER)",
             )
             db.execSQL(
-                "CREATE TABLE subs(code TEXT, name TEXT, path TEXT, packId INTEGER, hash TEXT, src TEXT, " +
+                "CREATE TABLE subs(code TEXT, name TEXT, path TEXT, packId INTEGER, hash TEXT, src TEXT, size INTEGER, " +
                     "PRIMARY KEY(code, name, packId))",
             )
             db.execSQL("CREATE INDEX subs_code ON subs(code)")
@@ -80,6 +82,13 @@ class SubpackRepository(
                 db.execSQL("CREATE INDEX subs_code ON subs(code)")
                 db.execSQL("CREATE INDEX subs_src ON subs(src)")
             }
+            if (old < 3) {
+                // v3 占用落库：每行字幕文件大小与每包占用导入时写入，
+                // 冷启动只读数字，不再遍历落盘文件算大小。旧行 -1 未知，
+                // 升级后后台补算一次（见 refresh），不要求重新导入。
+                db.execSQL("ALTER TABLE packs ADD COLUMN bytes INTEGER DEFAULT -1")
+                db.execSQL("ALTER TABLE subs ADD COLUMN size INTEGER DEFAULT -1")
+            }
         }
     }
 
@@ -90,38 +99,92 @@ class SubpackRepository(
         scope.launch(Dispatchers.IO) { refresh() }
     }
 
+    /**
+     * 读状态发布：只查数据库（包列表、编号集、占用聚合），不碰落盘文件。
+     * 此前占用靠遍历全部字幕文件逐个 stat，且状态等全部算完才发布，
+     * 冷启动徽标/设置摘要被文件遍历拖住；占用改导入时落库后这里全是索引查询。
+     * 旧版本导入的行 size 未知（-1）：先发布当前状态，后台补算一次再发布。
+     */
     private fun refresh() {
         val db = dbHelper.readableDatabase
         val packRows = mutableListOf<SubpackInfo>()
-        db.query("packs", arrayOf("id", "name", "works", "importedAt"), null, null, null, null, "importedAt DESC")
-            .use { c ->
-                while (c.moveToNext()) {
-                    packRows += SubpackInfo(c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3))
-                }
+        db.query(
+            "packs", arrayOf("id", "name", "works", "importedAt", "bytes"),
+            null, null, null, null, "importedAt DESC",
+        ).use { c ->
+            while (c.moveToNext()) {
+                packRows += SubpackInfo(
+                    c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3),
+                    c.getLong(4).coerceAtLeast(0L),
+                )
             }
+        }
         val codes = mutableSetOf<String>()
         db.rawQuery("SELECT DISTINCT code FROM subs", null).use { c ->
             while (c.moveToNext()) codes += c.getString(0)
         }
-        // 占用按落盘文件实算：总占用去重路径，各包占用含与他包共享的文件
-        val sizeByPath = mutableMapOf<String, Long>()
-        fun sizeOf(path: String): Long = sizeByPath.getOrPut(path) { File(path).length() }
-        val bytesByPack = mutableMapOf<Long, Long>()
-        db.rawQuery("SELECT DISTINCT packId, path FROM subs", null).use { c ->
-            while (c.moveToNext()) {
-                val packId = c.getLong(0)
-                bytesByPack[packId] = (bytesByPack[packId] ?: 0L) + sizeOf(c.getString(1))
-            }
-        }
-        val totalBytes = sizeByPath.values.sum()
+        // 总占用去重路径（与他包共享的文件只算一次），各包占用含共享文件
+        val totalBytes = db.rawQuery(
+            "SELECT COALESCE(SUM(size), 0) FROM " +
+                "(SELECT DISTINCT path, size FROM subs WHERE size >= 0)",
+            null,
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
         _state.update {
             it.copy(
-                packs = packRows.map { pack -> pack.copy(bytes = bytesByPack[pack.id] ?: 0L) },
+                loaded = true,
+                packs = packRows,
                 totalWorks = codes.size,
                 totalBytes = totalBytes,
                 codes = codes,
             )
         }
+        backfillSizes()
+    }
+
+    /** 某包占用：该包行去重路径后的大小和（含与他包共享的文件）。 */
+    private fun packBytes(db: SQLiteDatabase, packId: Long): Long = db.rawQuery(
+        "SELECT COALESCE(SUM(size), 0) FROM " +
+            "(SELECT DISTINCT path, size FROM subs WHERE packId = ? AND size >= 0)",
+        arrayOf(packId.toString()),
+    ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+
+    /**
+     * 旧数据补算：size 未知的行按路径 stat 一次写回，并重算各包占用，
+     * 补完重新发布。只在升级后跑一次（新导入行都带 size），
+     * 在状态已发布之后执行，不挡冷启动显示。
+     */
+    private fun backfillSizes() {
+        val db = dbHelper.writableDatabase
+        val unknown = mutableListOf<String>()
+        db.rawQuery("SELECT DISTINCT path FROM subs WHERE size < 0", null).use { c ->
+            while (c.moveToNext()) unknown += c.getString(0)
+        }
+        if (unknown.isEmpty()) return
+        db.beginTransaction()
+        try {
+            val update = db.compileStatement("UPDATE subs SET size = ? WHERE path = ?")
+            for (path in unknown) {
+                update.bindLong(1, File(path).length())
+                update.bindString(2, path)
+                update.executeUpdateDelete()
+                update.clearBindings()
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        db.query("packs", arrayOf("id"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                db.update(
+                    "packs",
+                    ContentValues().apply { put("bytes", packBytes(db, id)) },
+                    "id = ?",
+                    arrayOf(id.toString()),
+                )
+            }
+        }
+        refresh()
     }
 
     /** 某作品在各来源包中的字幕行：(来源, 文件名, 路径)，来源按导入时间新→旧。 */
@@ -266,6 +329,7 @@ class SubpackRepository(
                 put("name", file.name)
                 put("works", 0)
                 put("importedAt", System.currentTimeMillis())
+                put("bytes", 0L)
             },
         )
         val stats = Stats()
@@ -278,7 +342,10 @@ class SubpackRepository(
         }
         db.update(
             "packs",
-            ContentValues().apply { put("works", stats.works.size) },
+            ContentValues().apply {
+                put("works", stats.works.size)
+                put("bytes", packBytes(db, packId))
+            },
             "id = ?",
             arrayOf(packId.toString()),
         )
@@ -394,17 +461,17 @@ class SubpackRepository(
         val db = dbHelper.writableDatabase
         val rows = mutableListOf<Array<String>>()
         db.rawQuery(
-            "SELECT DISTINCT code, name, path, hash FROM subs WHERE src = ?",
+            "SELECT DISTINCT code, name, path, hash, size FROM subs WHERE src = ?",
             arrayOf(hash),
         ).use { c ->
-            while (c.moveToNext()) rows += arrayOf(c.getString(0), c.getString(1), c.getString(2), c.getString(3))
+            while (c.moveToNext()) rows += arrayOf(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4).toString())
         }
         if (rows.isEmpty()) return false
         val contextCode = SubpackRules.codeOf(contextName)
         if (contextCode != null && rows.any { it[0] != contextCode }) return false
         if (rows.any { !File(it[2]).isFile }) return false
         var added = 0
-        for ((code, name, path, fileHash) in rows) {
+        for ((code, name, path, fileHash, fileSize) in rows) {
             val inserted = db.insertWithOnConflict(
                 "subs", null,
                 ContentValues().apply {
@@ -414,6 +481,7 @@ class SubpackRepository(
                     put("packId", packId)
                     put("hash", fileHash)
                     put("src", hash)
+                    put("size", fileSize.toLong())
                 },
                 SQLiteDatabase.CONFLICT_IGNORE,
             )
@@ -469,6 +537,7 @@ class SubpackRepository(
                 put("packId", packId)
                 put("hash", hash)
                 put("src", srcHash)
+                put("size", text.toByteArray(Charsets.UTF_8).size.toLong())
             },
             SQLiteDatabase.CONFLICT_REPLACE,
         )
