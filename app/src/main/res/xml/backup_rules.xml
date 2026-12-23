@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 及以下（fullBackupContent，云备份与换机迁移不分开）：
+  与云备份同口径整表排除，令牌/历史/日志都不出设备。
+  Android 12+ 走 data_extraction_rules，换机迁移在那边放行非敏感数据。
+-->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

@@ -1144,17 +1144,34 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         }
     }
 
-    // 地址必须以 http 开头，否则 setHost 会静默当成“恢复默认”，这里先提示
+    // 接口地址校验（审计 23）：只接受 https，密码与令牌会发往这个地址；
+    // 换到不同主机将退出登录（旧令牌不发往新主机），先弹窗确认
+    var pendingHost by remember { mutableStateOf<String?>(null) }
+    fun applyHostValue(value: String) {
+        scope.launch {
+            val result = online.setOnlineHost(value)
+            if (result.error != null) {
+                hostError = result.error
+            } else {
+                hostError = null
+                host.setTextAndPlaceCursorAtEnd(result.effective)
+            }
+        }
+    }
     fun applyHost() {
         val value = host.text.toString().trim()
-        if (value.isNotEmpty() && !value.startsWith("http")) {
-            hostError = "地址需以 http:// 或 https:// 开头"
-            return
+        when (val parsed = com.nlhaiuy.asplayer.core.HostAddress.parse(value)) {
+            is com.nlhaiuy.asplayer.core.HostAddress.Result.Invalid -> {
+                hostError = parsed.reason
+                return
+            }
+            else -> Unit
         }
         hostError = null
         keyboard?.hide()
         focus.clearFocus()
-        host.setTextAndPlaceCursorAtEnd(online.setOnlineHost(value))
+        if (online.hostChangeClearsLogin(value)) pendingHost = value
+        else applyHostValue(value)
     }
 
     val uriHandler = LocalUriHandler.current
@@ -1240,7 +1257,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
             state = host, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
             isError = hostError != null,
-            supportingText = { Text(hostError ?: "默认自动选用可用的镜像；无法连接时可手动填写") },
+            supportingText = { Text(hostError ?: "默认自动选用可用的镜像；手动填写须为 https 地址") },
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
@@ -1252,9 +1269,28 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
             // 先设置、再用返回的实际地址回显：state 要等下一次重组才更新，直接读会拿到旧地址
-            TextButton({ hostError = null; host.setTextAndPlaceCursorAtEnd(online.setOnlineHost("")) }, ButtonDefaults.shapes()) { Text("恢复默认") }
+            TextButton({
+                hostError = null
+                if (online.hostChangeClearsLogin("")) pendingHost = "" else applyHostValue("")
+            }, ButtonDefaults.shapes()) { Text("恢复默认") }
             TextButton({ applyHost() }, ButtonDefaults.shapes()) { Text("应用") }
         }
+    }
+    pendingHost?.let { value ->
+        AlertDialog(
+            onDismissRequest = { pendingHost = null },
+            title = { Text("更换接口地址") },
+            text = { Text("新地址与当前登录的站点不同。继续将退出登录，旧令牌不会发送到新地址，之后需在新地址重新登录。") },
+            confirmButton = {
+                TextButton({
+                    pendingHost = null
+                    applyHostValue(value)
+                }, ButtonDefaults.shapes()) { Text("退出并更换") }
+            },
+            dismissButton = {
+                TextButton({ pendingHost = null }, ButtonDefaults.shapes()) { Text("取消") }
+            },
+        )
     }
 }
 

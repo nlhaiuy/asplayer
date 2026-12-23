@@ -145,6 +145,12 @@ interface SiteShelfDao {
 
     @Query("DELETE FROM site_shelf WHERE site = :site AND shelf = :shelf")
     suspend fun clear(site: String, shelf: String)
+
+    /** 删某站点全部空间（无空间旧行 + 各账号空间行）的某一架：EMOE 收藏残留清理用。 */
+    @Query(
+        "DELETE FROM site_shelf WHERE shelf = :shelf AND (site = :site OR site LIKE :site || '|%')"
+    )
+    suspend fun clearShelfForSite(site: String, shelf: String)
 }
 
 @Dao

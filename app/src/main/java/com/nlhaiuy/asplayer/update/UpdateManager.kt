@@ -227,6 +227,15 @@ class UpdateManager(
     }
 
     private suspend fun install(ready: UpdateState.Ready) {
+        // 安装前复验签名指纹/包名/版本（审计 54）：不过不装，删包并明确提示
+        val valid = withContext(Dispatchers.IO) {
+            releaseClient.isValidForInstall(context, ready.apk)
+        }
+        if (!valid) {
+            ready.apk.delete()
+            state = UpdateState.Failed("安装包校验失败，未安装")
+            return
+        }
         if (ShizukuInstaller.state() != ShizukuState.READY) {
             openSystemInstaller(ready.apk)
             return

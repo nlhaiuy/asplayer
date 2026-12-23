@@ -181,8 +181,19 @@ class SiteBrowse(
      */
     private suspend fun migrateLegacyShelves() {
         val key = shelfSiteKey()
+        if (site.key == "emoe") {
+            // EMOE 不要收藏（进度够用，入口已摘，审计 36）：旧收藏 JSON 与
+            // 全部空间的 favorites 行一次性清掉，不观察、不迁移、不恢复功能；
+            // 幂等，每次启动执行也只是删空集
+            runCatching {
+                store.removeSiteShelf(site.key, "favorites")
+                db.siteShelfDao().clearShelfForSite(site.key, "favorites")
+            }
+        }
         if (!store.siteShelfMigrated(site.key)) {
-            for (name in listOf("favorites", "history")) {
+            // EMOE 只迁历史；收藏架已删（见上），不把旧收藏灌进任何空间
+            val names = if (site.key == "emoe") listOf("history") else listOf("favorites", "history")
+            for (name in names) {
                 runCatching {
                     if (db.siteShelfDao().count(key, name) == 0 &&
                         db.siteShelfDao().count(site.key, name) == 0
@@ -205,7 +216,7 @@ class SiteBrowse(
             store.markSiteShelfMigrated(site.key)
         }
         if (site.key == "emoe") {
-            for (name in listOf("favorites", "history", "marked")) {
+            for (name in listOf("history", "marked")) {
                 runCatching {
                     val old = db.siteShelfDao().rows(site.key, name)
                     if (old.isNotEmpty()) {
@@ -234,11 +245,17 @@ class SiteBrowse(
         }
         shelfJobs = listOf(
             scope.launch {
-                db.siteShelfDao().flow(key, "favorites").collect { rows ->
-                    if (shelfScope != scopeKey) return@collect
-                    favorites.clear(); favorites.addAll(rows.map { it.toPost() })
-                    if (shelf == "favorites") rootList.updateLocal(favorites)
+                // EMOE 无收藏架（审计 36）：不观察 favorites，残留行已在迁移时清掉
+                if (site.key == "emoe") {
+                    favorites.clear()
                     markLoaded("favorites")
+                } else {
+                    db.siteShelfDao().flow(key, "favorites").collect { rows ->
+                        if (shelfScope != scopeKey) return@collect
+                        favorites.clear(); favorites.addAll(rows.map { it.toPost() })
+                        if (shelf == "favorites") rootList.updateLocal(favorites)
+                        markLoaded("favorites")
+                    }
                 }
             },
             scope.launch {
@@ -413,10 +430,9 @@ class SiteBrowse(
             val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
                 .distinctBy { it.key }.take(100)
             marked.clear(); marked.addAll(mergedMarked)
-            favorites.clear()
             history.clear(); history.addAll(mergedHistory)
             saveShelf("marked", marked, shelfSiteKey(scopeAtSync))
-            saveShelf("favorites", favorites, shelfSiteKey(scopeAtSync))
+            // EMOE 无收藏架（审计 36）：同步不再清/写 favorites 残留行
             saveShelf("history", history, shelfSiteKey(scopeAtSync))
             when (shelf) {
                 "marked" -> rootList.updateLocal(markedShown())

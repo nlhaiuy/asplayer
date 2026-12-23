@@ -41,7 +41,16 @@ class OnlineClient(private val http: Http) {
     @Volatile var preferred: String? = null
     @Volatile var token: String? = null
 
-    private fun bases(): List<String> = listOfNotNull(preferred) + defaults.filter { it != preferred }
+    /**
+     * 请求地址序列（审计 23）：默认镜像之间可回退（同一服务的不同域名）；
+     * 自定义地址只用它自己，失败不回退默认镜像——否则登录密码与令牌会
+     * 被发往用户没指定的主机。自定义地址已在 AccountRepository 校验 https。
+     */
+    private fun bases(): List<String> {
+        val pref = preferred ?: return defaults
+        return if (pref in defaults) listOf(pref) + defaults.filter { it != pref }
+        else listOf(pref)
+    }
 
     /** 封面图片地址，随首选域名变化。 */
     fun cover(id: Long): String = "${bases().first()}/cover/$id.jpg?type=main"

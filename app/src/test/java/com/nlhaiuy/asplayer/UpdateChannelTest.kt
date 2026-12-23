@@ -13,7 +13,7 @@ class UpdateChannelTest {
         tag = "v2.0.${code - 100}",
         prerelease = true,
         draft = false,
-        assets = listOf("asplayer-test-$code.apk" to "https://example.com/asplayer-test-$code.apk"),
+        assets = listOf(Triple("asplayer-test-$code.apk", "https://github.com/nlhaiuy/asplayer/releases/download/v2.0.${code - 100}/asplayer-test-$code.apk", null)),
     )
 
     private fun stableRelease(code: Int) = ReleaseCandidate(
@@ -21,7 +21,7 @@ class UpdateChannelTest {
         prerelease = false,
         draft = false,
         assets = listOf(
-            "asplayer-$code.apk" to "https://example.com/asplayer-$code.apk",
+            Triple("asplayer-$code.apk", "https://github.com/nlhaiuy/asplayer/releases/download/v2.0.${code - 100}/asplayer-$code.apk", null),
         ),
     )
 
@@ -29,7 +29,7 @@ class UpdateChannelTest {
     fun stableSkipsBetaPrerelease() {
         val picked = selectChannelRelease(listOf(betaPre(470), stableRelease(465)), isBeta = false)
         assertEquals(465, picked?.versionCode)
-        assertEquals("https://example.com/asplayer-465.apk", picked?.url)
+        assertEquals("https://github.com/nlhaiuy/asplayer/releases/download/v2.0.365/asplayer-465.apk", picked?.url)
     }
 
     @Test
@@ -41,14 +41,14 @@ class UpdateChannelTest {
     fun betaPicksNewestPrerelease() {
         val picked = selectChannelRelease(listOf(betaPre(470), stableRelease(465)), isBeta = true)
         assertEquals(470, picked?.versionCode)
-        assertEquals("https://example.com/asplayer-test-470.apk", picked?.url)
+        assertEquals("https://github.com/nlhaiuy/asplayer/releases/download/v2.0.370/asplayer-test-470.apk", picked?.url)
     }
 
     @Test
     fun betaSkipsStableOnlyRelease() {
         val picked = selectChannelRelease(listOf(stableRelease(471), betaPre(470)), isBeta = true)
         assertEquals(470, picked?.versionCode)
-        assertEquals("https://example.com/asplayer-test-470.apk", picked?.url)
+        assertEquals("https://github.com/nlhaiuy/asplayer/releases/download/v2.0.370/asplayer-test-470.apk", picked?.url)
     }
 
     @Test

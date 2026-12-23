@@ -11,6 +11,7 @@ import androidx.paging.filter
 import androidx.paging.map
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
+import com.nlhaiuy.asplayer.core.AccountScope
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.OnlinePage
@@ -300,6 +301,8 @@ class OnlineRepository(
     private val workInfo: WorkInfoRepository,
     private val scope: CoroutineScope,
     private val emoeAccount: EmoeAccountRepository? = null,
+    /** ASMRONE 当前账号空间（站点地址+账号）：历史/封面/续播按它隔离（审计 12）。 */
+    private val accountScope: () -> String = { AccountScope.of(client.defaults.first(), null) },
 ) {
     /** 网页站点的浏览状态；ASMRONE 没有。黑白名单从设置实时读。云端账号同步只 EMOE 有。 */
     private val browses: Map<String, SiteBrowse> =
@@ -352,39 +355,53 @@ class OnlineRepository(
      * 在线页快捷卡片的封面：来源 → 作品编号。各来源加载数据时更新并存盘，
      * 界面只读；下次启动直接用存下来的，不用先进一遍对应页面。
      */
-    private val _tileCovers = MutableStateFlow(store.tileCovers())
+    private val _tileCovers = MutableStateFlow(store.tileCovers(accountScope()))
     val tileCovers: StateFlow<Map<String, Long>> = _tileCovers.asStateFlow()
 
-    fun noteTileCover(source: String, id: Long?) {
-        if (_tileCovers.value[source] == id) return
-        _tileCovers.update { if (id == null) it - source else it + (source to id) }
-        store.saveTileCover(source, id)
+    /** 账号空间切换后重读该空间的快捷封面（旧空间封面不带过去）。 */
+    fun refreshTileCovers() {
+        _tileCovers.value = store.tileCovers(accountScope())
     }
 
-    // ---- 历史与在线恢复存档 ----
+    /**
+     * 记录快捷封面。[scope] 是数据所属空间（取数开始时捕获）：
+     * 取数途中换了账号，封面写回原空间，不污染新空间；只有当前空间才更新界面流。
+     */
+    fun noteTileCover(source: String, id: Long?, scope: String = accountScope()) {
+        store.saveTileCover(scope, source, id)
+        if (scope != accountScope()) return
+        if (_tileCovers.value[source] == id) return
+        _tileCovers.update { if (id == null) it - source else it + (source to id) }
+    }
+
+    // ---- 历史与在线恢复存档（按账号空间，审计 12）----
 
     fun historyWorks(): List<OnlineWork> =
-        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory) }
+        runCatching { AppJson.decodeFromString<List<OnlineWorkDto>>(store.onlineHistory(accountScope())) }
             .getOrDefault(emptyList()).mapNotNull { it.toWork() }.distinctBy { it.id }
 
     fun recordHistory(work: OnlineWork): List<OnlineWork> {
+        val scope = accountScope()
         val list = (listOf(work) + historyWorks().filter { it.id != work.id }).take(100)
-        store.onlineHistory = AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) })
-        noteTileCover("history", list.firstOrNull()?.id)
+        store.setOnlineHistory(scope, AppJson.encodeToString(list.map { OnlineWorkDto.fromWork(it) }))
+        noteTileCover("history", list.firstOrNull()?.id, scope)
         return list
     }
 
     fun clearHistory() {
-        store.onlineHistory = "[]"
+        store.setOnlineHistory(accountScope(), "[]")
     }
 
     fun saveResume(work: OnlineWork, group: String) {
-        store.onlineResume = AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(work), group))
+        store.setOnlineResume(
+            accountScope(),
+            AppJson.encodeToString(OnlineResumeDto(OnlineWorkDto.fromWork(work), group)),
+        )
     }
 
-    /** 上次在线播放的作品与所在目录；没有存档返回 null。 */
+    /** 上次在线播放的作品与所在目录（当前账号空间）；没有存档返回 null。 */
     fun resume(): Pair<OnlineWork, String>? {
-        val saved = store.onlineResume?.let {
+        val saved = store.onlineResume(accountScope())?.let {
             runCatching { AppJson.decodeFromString<OnlineResumeDto>(it) }.getOrNull()
         } ?: return null
         val work = saved.work.toWork() ?: return null

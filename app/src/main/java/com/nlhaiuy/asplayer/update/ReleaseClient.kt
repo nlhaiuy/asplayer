@@ -2,6 +2,8 @@ package com.nlhaiuy.asplayer.update
 import kotlinx.serialization.decodeFromString
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import com.nlhaiuy.asplayer.BuildConfig
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Files
@@ -12,8 +14,16 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.net.URI
+import java.security.MessageDigest
 
-data class Release(val versionCode: Int, val name: String, val url: String)
+data class Release(
+    val versionCode: Int,
+    val name: String,
+    val url: String,
+    /** GitHub release asset 的 sha256 digest（"sha256:<hex>"）；网页回退路径没有，为 null。 */
+    val digest: String? = null,
+)
 
 @Serializable
 private data class GithubReleaseDto(
@@ -26,16 +36,48 @@ private data class GithubReleaseDto(
     data class AssetDto(
         val name: String = "",
         @SerialName("browser_download_url") val downloadUrl: String = "",
+        val digest: String? = null,
     )
 }
 
-/** 一个 Release 的渠道选择所需信息（资产为文件名到下载地址）。 */
+/** 一个 Release 的渠道选择所需信息（资产为文件名、下载地址、digest）。 */
 internal data class ReleaseCandidate(
     val tag: String,
     val prerelease: Boolean,
     val draft: Boolean,
-    val assets: List<Pair<String, String>>,
+    val assets: List<Triple<String, String, String?>>,
 )
+
+/**
+ * 更新包来源白名单（审计 54）：只认本仓库 GitHub Release 下载地址，
+ * 重定向落点只认 GitHub 资产域名。其它主机一律不下载、不安装。
+ */
+internal fun isAllowedUpdateUrl(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (uri.userInfo != null) return false
+    return when (uri.host?.lowercase()) {
+        "github.com" -> uri.path?.startsWith("/nlhaiuy/asplayer/releases/download/") == true
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com" -> true
+        else -> false
+    }
+}
+
+/** asset digest 校验判定（纯逻辑）：无 digest 时不靠它放行，签名指纹仍是硬门槛。 */
+internal fun digestMatches(expected: String?, actualSha256Hex: String): Boolean {
+    val hex = expected?.trim()?.lowercase()?.removePrefix("sha256:") ?: return true
+    if (hex.length != 64 || hex.any { it !in "0123456789abcdef" }) return false
+    return hex == actualSha256Hex.lowercase()
+}
+
+/** 已知签名证书 SHA-256 指纹（正式/测试同钥；换钥须随新版更新此值，旧版靠系统同签名强制也不会误装）。 */
+internal const val KNOWN_SIGNER_SHA256 =
+    "b901eda562d647872652a70798b576386986e2e634437b595309657181332b6d"
+
+/** 签名指纹判定（纯逻辑）：安装包签名集合须含已知指纹。 */
+internal fun signerMatches(signerSha256Hexes: Collection<String>): Boolean =
+    signerSha256Hexes.any { it.lowercase().replace(":", "") == KNOWN_SIGNER_SHA256 }
 
 /**
  * 按渠道从新到旧挑第一个可用的 Release：
@@ -47,9 +89,11 @@ internal fun selectChannelRelease(candidates: List<ReleaseCandidate>, isBeta: Bo
     for (candidate in candidates) {
         if (candidate.draft) continue
         if (!isBeta && candidate.prerelease) continue
-        for ((name, url) in candidate.assets) {
+        for ((name, url, digest) in candidate.assets) {
             val code = channelVersionCode(name, isBeta) ?: continue
-            return Release(code, candidate.tag, url)
+            // 来源不在白名单的资产不选（审计 54），继续看后面的 Release
+            if (!isAllowedUpdateUrl(url)) continue
+            return Release(code, candidate.tag, url, digest)
         }
     }
     return null
@@ -101,7 +145,7 @@ class ReleaseClient(private val http: Http) {
                         tag = dto.tagName,
                         prerelease = dto.prerelease,
                         draft = dto.draft,
-                        assets = dto.assets.map { it.name to it.downloadUrl },
+                        assets = dto.assets.map { Triple(it.name, it.downloadUrl, it.digest) },
                     )
                 },
                 BuildConfig.IS_BETA,
@@ -136,7 +180,9 @@ class ReleaseClient(private val http: Http) {
             val match = Regex("""href="([^"]*/($namePattern))""").find(html) ?: continue
             val code = channelVersionCode(match.groupValues[2]) ?: continue
             val href = match.groupValues[1]
-            return Release(code, tag, if (href.startsWith("http")) href else "https://github.com$href")
+            val url = if (href.startsWith("http")) href else "https://github.com$href"
+            if (!isAllowedUpdateUrl(url)) continue
+            return Release(code, tag, url)
         }
         return null
     }
@@ -157,14 +203,19 @@ class ReleaseClient(private val http: Http) {
                 apk.delete()
                 continue
             }
-            val info = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: continue
-            if (isValid(context, apk, Release(code, "", ""))) return "v${info.versionName}" to apk
+            val info = context.packageManager.getPackageArchiveInfo(apk.path, 0)
+            if (info != null && isValid(context, apk, Release(code, "", ""))) {
+                return "v${info.versionName}" to apk
+            }
+            // 校验不过的缓存包删掉，不留着反复提示安装（审计 54）
+            apk.delete()
         }
         return null
     }
 
     /** 断点续传：数据写在 .part 里，旁边的 .tag 记录服务器给的校验值，续传时用 If-Range 确认文件没变。 */
     fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File {
+        if (!isAllowedUpdateUrl(release.url)) throw IOException("更新包来源校验失败，未下载")
         val dir = updatesDir(context).apply { mkdirs() }
         val target = File(dir, channelApkName(release.versionCode))
         if (target.exists() && isValid(context, target, release)) return target
@@ -192,6 +243,10 @@ class ReleaseClient(private val http: Http) {
                 part.delete(); tag.delete()
                 offset = 0
                 connection = request(0)
+            }
+            // 重定向落点也须在白名单内（审计 54）
+            if (!isAllowedUpdateUrl(connection.request.url.toString())) {
+                throw IOException("更新包来源校验失败，未下载")
             }
             val status = connection.code
             if (status != 200 && status != 206) throw IOException("HTTP $status")
@@ -239,10 +294,67 @@ class ReleaseClient(private val http: Http) {
         return target
     }
 
-    /** 包名和版本须相符；签名一致性由系统在安装时强制检查。 */
+    /**
+     * 安装包校验（审计 54）：包名、版本、签名指纹、asset digest 全过才算有效，
+     * 任一不过不安装。系统同签名强制是底线，这里提前拦下并给出明确失败，
+     * 静默安装（Shizuku）路径也不例外。
+     */
     @Suppress("DEPRECATION")
     private fun isValid(context: Context, apk: File, release: Release): Boolean {
         val info = context.packageManager.getPackageArchiveInfo(apk.path, 0) ?: return false
-        return info.packageName == context.packageName && info.versionCode == release.versionCode
+        if (info.packageName != context.packageName) return false
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            info.versionCode
+        }
+        if (code != release.versionCode) return false
+        if (!signerMatches(signerSha256(context, apk))) return false
+        if (release.digest != null && !digestMatches(release.digest, sha256Hex(apk))) return false
+        return true
+    }
+
+    /** 安装前复验（缓存包可能被换过）：包名对、版本更新、签名指纹对才放行。 */
+    fun isValidForInstall(context: Context, apk: File): Boolean {
+        val code = channelVersionCode(apk.name) ?: return false
+        if (code <= BuildConfig.VERSION_CODE) return false
+        return isValid(context, apk, Release(code, "", ""))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerSha256(context: Context, apk: File): List<String> {
+        val pm = context.packageManager
+        val certs: List<ByteArray> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+                ?: return emptyList()
+            val signing = info.signingInfo ?: return emptyList()
+            val signers = if (signing.hasMultipleSigners()) {
+                signing.apkContentsSigners
+            } else {
+                signing.signingCertificateHistory
+            }
+            signers?.map { it.toByteArray() }.orEmpty()
+        } else {
+            val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES)
+                ?: return emptyList()
+            info.signatures?.map { it.toByteArray() }.orEmpty()
+        }
+        return certs.map { bytes ->
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

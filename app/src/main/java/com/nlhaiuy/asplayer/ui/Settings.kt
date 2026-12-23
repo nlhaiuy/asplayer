@@ -515,7 +515,9 @@ private fun SyncStatusRow(online: OnlineViewModel) {
         ).format(java.util.Date(status.lastSuccessAt))
         else -> "未同步"
     }
-    SettingRow("账号同步", detail = detail) {
+    // 旧客户端覆写风险无代码解（审计 38）：现行版对未知新格式会中止，
+    // 但旧版登录同一账号可能整组覆写云端同步数据，只能明确提醒先更新旧版
+    SettingRow("账号同步", detail = "$detail\n旧版登录同一账号可能覆写同步数据，请先更新旧版") {
         if (status.needsRepair) {
             TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text("修复") }
         } else {

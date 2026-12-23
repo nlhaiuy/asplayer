@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  备份/迁移规则（审计 21）：
+  云备份（Google Drive）：整表排除。主库含历史/收藏/同步桶、数据库含成员与
+  历史、字幕包体积大且可重新导入，没有值得上云的数据，令牌更不能上云。
+  换机迁移（D2D，用户当面操作）：设置/历史/数据库/字幕包随迁，
+  只排除令牌文件（secrets）、崩溃/调试日志、旧 SharedPreferences 与外部日志，
+  新机重新登录即可。allowBackup 保持 true 才能走 D2D。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/secrets.preferences_pb" />
+        <exclude domain="file" path="crash" />
+        <exclude domain="file" path="debug" />
+        <exclude domain="file" path="online-subs-index.json" />
+        <exclude domain="file" path="online-subs-meta.json" />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

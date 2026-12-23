@@ -349,7 +349,9 @@ class OnlineViewModel(
     // 同一秒出现两次 work/{id}、播放列表状态。同一作品只保留一份在途请求，
     // 后来的调用等同一份结果；离开页面不取消，结果进缓存，返回直接命中不重发。
     private val workInFlight = HashMap<Long, Deferred<OnlineWork?>>()
-    private val marksInFlight = HashSet<Long>()
+    /** 在途标记拉取按账号空间+作品占位（审计 11）：换账号后同作品可立即重拉，旧结果丢弃。 */
+    private val marksInFlight = HashSet<String>()
+    private val handledFavoriteSeq = HashMap<Long, Long>()
     private val infoInFlight = HashSet<Long>()
     private val tracksInFlight = HashSet<Long>()
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
@@ -424,6 +426,13 @@ class OnlineViewModel(
             )
         }
         collectMemberCounts()
+        // 历史与快捷封面按空间隔离（审计 12）：切空间即换成该空间的数据
+        onlineRepo.refreshTileCovers()
+        if (state.onlineSource == "history") showHistory()
+        // 账号绑定的在途拉取作废：旧结果回来会因空间校验被丢弃，
+        // 先取消占位，新空间进页能立刻重拉，不被旧任务堵住
+        playlistsJob?.cancel()
+        catalogJob?.cancel()
     }
 
     /**
@@ -470,25 +479,56 @@ class OnlineViewModel(
         // 之后第一次刷新以站内为准），再开始收集
         collectMemberCounts()
         viewModelScope.launch { runCatching { onlineRepo.members.reconcilePendingOnStart() } }
-        // 通知控件点收藏已先改完云端再写共享记录：同步进标记单一数据源，
-        // 详情与卡片跟着变，收藏/标记列表的本地成员按已确认落盘增删
+        // 通知控件点收藏已先改完云端再写共享记录（带账号空间与序号，审计 11）：
+        // 同步进标记单一数据源，详情与卡片跟着变；成员真源按事件所属空间落盘。
+        // marks 还没加载（重启后未开详情就从通知收藏）也不能跳过：
+        // 现取标记拿到系统列表 id 后照样落 fav+pl 成员行与计数。
         viewModelScope.launch {
             PlaybackBus.asmrFavorite.collect { favorites ->
-                favorites.forEach { (workId, favorite) ->
-                    val old = state.marksByWork[workId] ?: return@forEach
-                    if (old.favorite == favorite) return@forEach
+                favorites.forEach { (workId, event) ->
+                    if ((handledFavoriteSeq[workId] ?: 0L) >= event.seq) return@forEach
+                    handledFavoriteSeq[workId] = event.seq
                     viewModelScope.launch {
                         workLock(workId).withLock {
-                            val current = state.marksByWork[workId] ?: return@withLock
-                            if (current.favorite == favorite) return@withLock
-                            val new = current.copy(
-                                lists = current.lists.map {
-                                    if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
+                            // 已被更新的收藏事件取代（详情页刚改过）：旧事件不回滚新状态
+                            val latest = PlaybackBus.asmrFavorite.value[workId]
+                            if (latest != null && latest.seq > event.seq) return@withLock
+                            val scope = event.scope
+                            val favorite = event.favorite
+                            val current = if (scope == currentScope) state.marksByWork[workId] else null
+                            // 详情页路径已先改标记并落成员行，事件只是回声，不重复落盘
+                            if (current != null && current.favorite == favorite) return@withLock
+                            val changes: List<MemberChange>
+                            var progress: String? = current?.progress
+                            if (current != null) {
+                                val new = current.copy(
+                                    lists = current.lists.map {
+                                        if (it.first.name == "__SYS_PLAYLIST_MARKED") it.first to favorite else it
+                                    }
+                                )
+                                putMarks(workId, new)
+                                changes = membershipChanges(current, new)
+                                    .map { MemberChange(it.key, it.member) }
+                            } else if (scope == currentScope) {
+                                // marks 未加载：现取（云端已改完，取回即新状态）拿系统列表 id
+                                val marks = withContext(Dispatchers.IO) {
+                                    runCatching { onlineRepo.client.marks(workId) }.getOrNull()
                                 }
-                            )
-                            putMarks(workId, new)
-                            val changes = membershipChanges(current, new)
-                                .map { MemberChange(it.key, it.member) }
+                                if (marks != null && scope == currentScope) putMarks(workId, marks)
+                                progress = marks?.progress
+                                val sys = marks?.lists
+                                    ?.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first
+                                changes = if (sys != null) {
+                                    listMembershipChanges(sys, favorite)
+                                        .map { MemberChange(it.key, it.member) }
+                                } else {
+                                    listOf(MemberChange("fav", favorite))
+                                }
+                            } else {
+                                // 事件属于旧空间且令牌已换：不能现取（会取到新账号的标记），
+                                // 先落 fav 成员真源，pl 行等切回该空间同步时对账
+                                changes = listOf(MemberChange("fav", favorite))
+                            }
                             val work = onlineWorkCache[workId] ?: state.onlineDetails[workId]?.work
                                 ?: if (changes.any { it.member }) {
                                     // 加入需要作品数据造本地行，手头没有就现取一次再增删
@@ -498,7 +538,7 @@ class OnlineViewModel(
                                 } else null
                             runCatching {
                                 onlineRepo.members.applyLocal(
-                                    currentScope, work?.copy(progress = new.progress), workId,
+                                    scope, work?.copy(progress = progress ?: work?.progress), workId,
                                     changes, confirmed = true,
                                 )
                             }.onFailure { setMessage(it.message ?: "操作失败") }
@@ -574,10 +614,13 @@ class OnlineViewModel(
 
     fun loadCatalog() {
         if (state.onlineCatalog != null || state.account == null || catalogJob?.isActive == true) return
+        val scopeAtStart = currentScope
         catalogJob = viewModelScope.launch {
             val catalog = runCatching {
                 withContext(Dispatchers.IO) { onlineRepo.client.catalog() }
             }.getOrNull()?.takeIf { it.isNotEmpty() }
+            // 拉取途中换了账号/地址：旧目录不回填、不拿去解析新账号收藏
+            if (currentScope != scopeAtStart) return@launch
             update { it.copy(onlineCatalog = catalog) }
             favoritesRepo.resolveFavorites(catalog)
         }
@@ -725,6 +768,7 @@ class OnlineViewModel(
         subtitle: Boolean,
         filters: OnlineFilters,
     ): Flow<PagingData<OnlineWork>> {
+        val scopeAtBuild = currentScope
         // 黑白名单是本地查询条件：作品全量进缓存，规则流变化时原地重新过滤，
         // 只动被挡/放行的条目，不重取网络。只过滤 ASMRONE 发现/搜索，
         // 按标签/社团 id、声优 uuid 精确匹配；自己标记、收藏的作品不隐藏。
@@ -758,7 +802,10 @@ class OnlineViewModel(
             // 发现页第一页第一部作品当作快捷卡片封面；只取没带搜索条件的默认列表
             onFirstPage = { kept ->
                 if (query.isBlank() && filters.tokens().isBlank()) {
-                    kept.firstOrNull()?.let { onlineRepo.noteTileCover("discover", it.id) }
+                    // 分页流按空间建：封面写回建流时的空间，换账号后旧流不污染新空间
+                    kept.firstOrNull()?.let {
+                        onlineRepo.noteTileCover("discover", it.id, scopeAtBuild)
+                    }
                 }
             },
             fetch = { page ->
@@ -863,7 +910,7 @@ class OnlineViewModel(
                 accountRepo.rememberHost()
                 val merged = onlineRepo.members.syncPage(scope, key, effectiveRefresh, fetchStartedAt, result)
                 if (effectiveRefresh && source != "playlist") {
-                    result.works.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id) }
+                    result.works.firstOrNull()?.let { onlineRepo.noteTileCover(source, it.id, scope) }
                 }
                 if (source == "marks") {
                     progressCountsAt[key.removePrefix("marks|")] = System.currentTimeMillis()
@@ -933,12 +980,12 @@ class OnlineViewModel(
         PROGRESS.forEach { (key, _) ->
             // 当前分类总数由成员列表同步回填本地计数，进页时不重复请求
             if (!force && key == state.onlineProgress) return@forEach
-            if (key in progressCountsInFlight) return@forEach
+            if ("$currentScope|$key" in progressCountsInFlight) return@forEach
             if (!force && key in state.progressCounts &&
                 now - (progressCountsAt[key] ?: 0L) < 300_000
             ) return@forEach
-            progressCountsInFlight += key
             val scopeAtStart = currentScope
+            progressCountsInFlight += "$scopeAtStart|$key"
             viewModelScope.launch {
                 try {
                     val fetchStartedAt = System.currentTimeMillis()
@@ -952,7 +999,7 @@ class OnlineViewModel(
                         progressCountsAt[key] = System.currentTimeMillis()
                     }
                 } finally {
-                    progressCountsInFlight -= key
+                    progressCountsInFlight -= "$scopeAtStart|$key"
                 }
             }
         }
@@ -992,16 +1039,22 @@ class OnlineViewModel(
                     } else if (list.id !in state.playlistCovers) launch {
                         runCatching { withContext(Dispatchers.IO) { onlineRepo.client.playlistWorks(list.id, 1) } }
                             .getOrNull()?.works?.firstOrNull()?.let { first ->
-                                update { it.copy(playlistCovers = it.playlistCovers + (list.id to first.id)) }
+                                if (currentScope == scopeAtStart) {
+                                    update { it.copy(playlistCovers = it.playlistCovers + (list.id to first.id)) }
+                                }
                                 // 目录里的封面慢一步才取到：正好是当前打开的目录，就把卡片封面换成它
-                                if (list.id == state.onlinePlaylist?.id) onlineRepo.noteTileCover("lists", first.id)
+                                if (list.id == state.onlinePlaylist?.id) {
+                                    onlineRepo.noteTileCover("lists", first.id, scopeAtStart)
+                                }
                             }
                     }
                 }
                 // 还没打开过任何目录时，列表卡片先用第一个目录的封面；打开过的以最近打开的为准
                 if ("lists" !in state.tileCovers) {
                     shown.firstOrNull()?.let { first ->
-                        state.playlistCovers[first.id]?.let { onlineRepo.noteTileCover("lists", it) }
+                        state.playlistCovers[first.id]?.let {
+                            onlineRepo.noteTileCover("lists", it, scopeAtStart)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -1320,20 +1373,22 @@ class OnlineViewModel(
     }
 
     private fun loadMarks(work: OnlineWork) {
-        if (work.id in state.marksByWork || !marksInFlight.add(work.id)) return
+        // 在途占位绑账号空间（审计 11）：换账号后同作品可立即重拉，
+        // 旧空间慢返回的结果丢弃、不回填新空间标记
         val scopeAtStart = currentScope
+        if (work.id in state.marksByWork || !marksInFlight.add("$scopeAtStart|${work.id}")) return
         viewModelScope.launch {
             try {
                 val marks = withContext(Dispatchers.IO) { onlineRepo.client.marks(work.id) }
                 if (currentScope != scopeAtStart) return@launch
                 putMarks(work.id, marks)
                 // 详情拉到的收藏状态同步给通知控件，不等它自己切歌时再拉
-                PlaybackBus.noteAsmrFavorite(work.id, marks.favorite)
+                PlaybackBus.noteAsmrFavorite(work.id, marks.favorite, scopeAtStart)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
             } finally {
-                marksInFlight.remove(work.id)
+                marksInFlight.remove("$scopeAtStart|${work.id}")
             }
         }
     }
@@ -1358,7 +1413,7 @@ class OnlineViewModel(
         val after = before?.let(change)
         if (before != null && after != null) {
             putMarks(work.id, after)
-            PlaybackBus.noteAsmrFavorite(work.id, after.favorite)
+            PlaybackBus.noteAsmrFavorite(work.id, after.favorite, scopeAtStart)
         }
         // 本地行里的进度字段写改后值：标记还没拉到时卡片先读行上的进度
         val afterProgress = change(before ?: OnlineMarks(work.progress, emptyList())).progress
@@ -1373,12 +1428,23 @@ class OnlineViewModel(
             // 本地落盘失败就不发云端请求，标记恢复原样并提示，不让两边不一致
             if (before != null && currentScope == scopeAtStart) {
                 putMarks(work.id, before)
-                PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
+                PlaybackBus.noteAsmrFavorite(work.id, before.favorite, scopeAtStart)
             }
             setMessage(e.message ?: "操作失败")
             return
         }
         try {
+            // 发云端请求前账号已切换：令牌已是新账号的，不能拿它改旧空间的标记，
+            // 本地乐观行回滚、操作取消（审计 11 同类）
+            if (currentScope != scopeAtStart) {
+                onlineRepo.members.rollback(
+                    scopeAtStart,
+                    work.copy(progress = before?.progress ?: work.progress),
+                    work.id, memberChanges,
+                )
+                setMessage("账号已切换，操作已取消")
+                return
+            }
             withContext(Dispatchers.IO) { request() }
             onlineRepo.members.confirm(scopeAtStart, work.id, memberChanges)
             if (before == null) loadMarks(work)
@@ -1387,7 +1453,7 @@ class OnlineViewModel(
         } catch (e: Exception) {
             if (before != null && currentScope == scopeAtStart) {
                 putMarks(work.id, before)
-                PlaybackBus.noteAsmrFavorite(work.id, before.favorite)
+                PlaybackBus.noteAsmrFavorite(work.id, before.favorite, scopeAtStart)
             }
             // 成员回滚按操作时的账号空间落盘，期间切了账号也写回原空间
             onlineRepo.members.rollback(
@@ -1527,10 +1593,12 @@ class OnlineViewModel(
 
     fun logout() {
         favoritesRepo.onLogout()
-        accountRepo.logout()
-        // 切回未登录空间：账号数据留在原空间，不删
-        switchAccountScope()
-        if (state.onlineSource != "discover") onlineShow("discover")
+        viewModelScope.launch {
+            accountRepo.logout()
+            // 切回未登录空间：账号数据留在原空间，不删
+            switchAccountScope()
+            if (state.onlineSource != "discover") onlineShow("discover")
+        }
     }
 
     /** EMOE 登录：成功后立刻拉云端与本地架合并。返回错误提示，成功时为 null。 */
@@ -1542,15 +1610,35 @@ class OnlineViewModel(
     }
 
     /** EMOE 退出：只清令牌，本地架保留最后同步的快照继续用。 */
-    fun emoeLogout() = emoeAccountRepo.logout()
+    fun emoeLogout() {
+        viewModelScope.launch { emoeAccountRepo.logout() }
+    }
 
-    /** 设置接口地址（空串=恢复默认），返回实际生效的地址，供输入框立刻回显。 */
-    fun setOnlineHost(address: String): String {
-        accountRepo.setHost(address)
+    /**
+     * 设置接口地址（空串=恢复默认，审计 23）：校验 https，换来源先清旧令牌退出登录。
+     * 返回结果供输入框回显与提示；校验失败不改任何状态。
+     */
+    suspend fun setOnlineHost(address: String): AccountRepository.HostChange {
+        // 换来源将清令牌：先按旧账号把同步快照归入未登录桶，再改址清登录
+        if (hostChangeClearsLogin(address)) favoritesRepo.onLogout()
+        val result = accountRepo.setHost(address)
+        if (result.error != null) return result
         update { it.copy(onlineHost = accountRepo.host) }
         // 接口地址也是空间的一部分：换地址切空间，旧地址数据保留
         switchAccountScope()
-        return accountRepo.host
+        return result
+    }
+
+    /** 当前是否登录且改到 [address] 会换来源（界面据此先提示将退出登录）。 */
+    fun hostChangeClearsLogin(address: String): Boolean {
+        if (accountRepo.current == null) return false
+        val target = when (val parsed = com.nlhaiuy.asplayer.core.HostAddress.parse(address)) {
+            is com.nlhaiuy.asplayer.core.HostAddress.Result.Valid -> parsed.address
+            is com.nlhaiuy.asplayer.core.HostAddress.Result.Default ->
+                onlineRepo.client.defaults.first()
+            is com.nlhaiuy.asplayer.core.HostAddress.Result.Invalid -> return false
+        }
+        return !com.nlhaiuy.asplayer.core.HostAddress.sameOrigin(accountRepo.host, target)
     }
 
     companion object {

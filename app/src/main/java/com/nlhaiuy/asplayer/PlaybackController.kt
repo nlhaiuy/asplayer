@@ -440,7 +440,7 @@ class PlaybackController(
         c.clearMediaItems()
         store.queue = emptyList()
         store.lastTrack = null
-        store.onlineResume = null
+        store.clearOnlineResumeAll()
         readQueue(c)
     }
 
@@ -578,26 +578,30 @@ class PlaybackController(
         }
     }
 
-    /** 使用在线字幕。 */
+    /** 使用在线字幕。手动选择是关键写（审计 7）：等落盘再套用，被杀不丢。 */
     fun useOnlineSubtitle(name: String, url: String) {
         val track = state.track ?: return
-        store.saveManualSubtitle(
-            track.uri, url, name.substringAfterLast('/'),
-            SubtitleSelection.siteKey(url),
-        )
-        subtitleKey = null
-        loadSubtitle(track, force = true)
+        scope.launch {
+            store.saveManualSubtitleNow(
+                track.uri, url, name.substringAfterLast('/'),
+                SubtitleSelection.siteKey(url),
+            )
+            subtitleKey = null
+            if (state.track?.uri == track.uri) loadSubtitle(track, force = true)
+        }
     }
 
     /** 选一份本地字幕包字幕（切换来源/诊断手动选）：按手动字幕记住，优先级最高。 */
     fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) {
         val track = state.track ?: return
-        store.saveManualSubtitle(
-            track.uri, choice.uri, choice.fileName,
-            choice.selectionKey.ifEmpty { null },
-        )
-        subtitleKey = null
-        loadSubtitle(track, force = true)
+        scope.launch {
+            store.saveManualSubtitleNow(
+                track.uri, choice.uri, choice.fileName,
+                choice.selectionKey.ifEmpty { null },
+            )
+            subtitleKey = null
+            if (state.track?.uri == track.uri) loadSubtitle(track, force = true)
+        }
     }
 
     /**
@@ -623,7 +627,7 @@ class PlaybackController(
             if (state.track?.uri != track.uri) return@launch
             // 下载期间用户改选了别的字幕：不覆盖他的选择（下载已落缓存，菜单可选）
             if (subtitleKey != appliedKeyAtClick) return@launch
-            store.saveManualSubtitle(track.uri, found.uri, found.fileName, found.selectionKey)
+            store.saveManualSubtitleNow(track.uri, found.uri, found.fileName, found.selectionKey)
             subtitleKey = null
             loadSubtitle(track, force = true)
         }
@@ -637,12 +641,14 @@ class PlaybackController(
                 .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: "subtitle.vtt"
-        store.saveManualSubtitle(
-            track.uri, uri.toString(), name,
-            SubtitleSelection.manualKey(uri.toString()),
-        )
-        subtitleKey = null
-        loadSubtitle(track, force = true)
+        scope.launch {
+            store.saveManualSubtitleNow(
+                track.uri, uri.toString(), name,
+                SubtitleSelection.manualKey(uri.toString()),
+            )
+            subtitleKey = null
+            if (state.track?.uri == track.uri) loadSubtitle(track, force = true)
+        }
     }
 
     /** 正值表示字幕提前显示。 */

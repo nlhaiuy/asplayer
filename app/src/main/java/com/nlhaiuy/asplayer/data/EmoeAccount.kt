@@ -29,12 +29,11 @@ class EmoeAccountRepository(
         if (client.token == null) _account.value = null
     }
 
-    /** 返回错误提示，成功时为 null。账号由站长创建，无自助注册。 */
+    /** 返回错误提示，成功时为 null。账号由站长创建，无自助注册。令牌等落盘（审计 7）。 */
     suspend fun login(name: String, password: String): String? = try {
         val result = client.login(name.trim(), password)
+        store.saveEmoeAccountNow(result.token, result.name)
         client.token = result.token
-        store.emoeToken = result.token
-        store.emoeUser = result.name
         _account.value = result.name
         null
     } catch (e: CancellationException) {
@@ -43,11 +42,11 @@ class EmoeAccountRepository(
         e.message ?: "登录失败"
     }
 
-    fun logout() {
+    /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
+    suspend fun logout() {
         client.token = null
-        store.emoeToken = null
-        store.emoeUser = null
         _account.value = null
+        store.saveEmoeAccountNow(null, null)
     }
 
     /**
@@ -64,7 +63,7 @@ class EmoeAccountRepository(
             return false
         }
         if (name != _account.value) {
-            store.emoeUser = name
+            store.saveEmoeAccountNow(client.token, name)
             _account.value = name
         }
         return true

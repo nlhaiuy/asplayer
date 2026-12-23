@@ -89,6 +89,15 @@ internal fun opAfterLocalChange(
 }
 
 /**
+ * 一次本地成员变更对总数的增减（纯逻辑，审计 10）：等于操作净变化的前后差。
+ * 同向重复 apply（已有同向操作）净变化不变，delta=0，不重复加减——
+ * 旧实现移除时按「无关系行且未全量同步」判 -1，重复移除会多次扣 total。
+ * 反向撤销（改回基准、操作删除）delta 与原操作相反，计数原样退回。
+ */
+internal fun memberCountDelta(existingOp: MemberOp?, newOp: MemberOp?): Int =
+    (newOp?.netDelta ?: 0) - (existingOp?.netDelta ?: 0)
+
+/**
  * 重启恢复判定（纯逻辑，审计 9）：只有进程启动前创建的未确认操作
  * 才是上个进程残留，启动时按启动时刻确认，之后刷新与站内对账；
  * 启动后创建（或本进程触碰刷新过 createdAt）的操作云端结果未定，
@@ -274,10 +283,7 @@ class MemberListRepository(
         val op = opAfterLocalChange(existingOp, change.listKey, workId, change.member, now, confirmed, pos)
         if (op == null) dao.deleteOp(scope, change.listKey, workId)
         else dao.putOp(MemberPendingRow.of(scope, op))
-        val delta = when {
-            change.member -> if (existingRel == null) 1 else 0
-            else -> if (existingRel != null || !fullySynced(state)) -1 else 0
-        }
+        val delta = memberCountDelta(existingOp, op)
         dao.putState(
             (state ?: MemberStateRow(scope, change.listKey)).copy(
                 total = state?.total?.plus(delta)?.coerceAtLeast(0),

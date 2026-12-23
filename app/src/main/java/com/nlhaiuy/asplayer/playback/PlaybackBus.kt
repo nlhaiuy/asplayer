@@ -40,11 +40,23 @@ object PlaybackBus {
      * ASMRONE 收藏状态（我标记的系统列表）按作品 id 的共享记录：
      * 详情页加入列表、通知控件点收藏都写这里，两边订阅同一份状态，
      * 不再各存一份缓存互不同步。账号切换时由播放服务清空。
+     *
+     * 每条记录带账号空间与序号（审计 11）：云端改动属于哪个空间就写回
+     * 哪个空间的成员真源，途中换账号不串；序号让订阅方区分
+     * 「同一状态重放」与「又切了一次」，不重复落盘。
      */
-    val asmrFavorite = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    data class AsmrFavorite(val favorite: Boolean, val scope: String, val seq: Long)
 
-    fun noteAsmrFavorite(workId: Long, favorite: Boolean) {
-        asmrFavorite.update { if (it[workId] == favorite) it else it + (workId to favorite) }
+    val asmrFavorite = MutableStateFlow<Map<Long, AsmrFavorite>>(emptyMap())
+    private var asmrFavoriteSeq = 0L
+
+    @Synchronized
+    fun noteAsmrFavorite(workId: Long, favorite: Boolean, scope: String) {
+        val old = asmrFavorite.value[workId]
+        if (old?.favorite == favorite && old.scope == scope) return
+        asmrFavorite.update {
+            it + (workId to AsmrFavorite(favorite, scope, ++asmrFavoriteSeq))
+        }
     }
 
     /** 悬浮窗和应用界面都能修改设置，统一从这里写入。 */

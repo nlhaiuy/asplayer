@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.AccountScope
+import com.nlhaiuy.asplayer.core.MediaSessionPolicy
 import com.nlhaiuy.asplayer.core.PlaybackSchedule
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.SKIP_BACK
@@ -14,6 +16,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -130,18 +133,26 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(activity)
             .setCallback(object : MediaSession.Callback {
+                // 控制器授权（审计 22）：只接受 trusted（本应用/系统通知与媒体控件/
+                // 蓝牙/车机，Media3 isTrusted 语义），普通第三方应用直接拒绝；
+                // 自定义命令（收藏改账号数据、悬浮歌词）只授予本应用与系统，
+                // 蓝牙/车机只有标准播放控制面。判定纯逻辑见 MediaSessionPolicy。
                 override fun onConnect(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
-                ): MediaSession.ConnectionResult =
-                    MediaSession.ConnectionResult.AcceptedResultBuilder(mediaSession)
-                        .setAvailableSessionCommands(
-                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                                .add(lyricsCommand)
-                                .add(favoriteCommand)
-                                .build()
-                        )
+                ): MediaSession.ConnectionResult {
+                    val info = controller.policyInfo()
+                    if (!MediaSessionPolicy.acceptConnection(info, packageName, Process.myUid())) {
+                        return MediaSession.ConnectionResult.reject()
+                    }
+                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    if (MediaSessionPolicy.allowCustomCommand(info, packageName, Process.myUid())) {
+                        commands.add(lyricsCommand).add(favoriteCommand)
+                    }
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(mediaSession)
+                        .setAvailableSessionCommands(commands.build())
                         .build()
+                }
 
                 override fun onCustomCommand(
                     mediaSession: MediaSession,
@@ -149,6 +160,15 @@ class PlaybackService : MediaSessionService() {
                     customCommand: SessionCommand,
                     args: Bundle,
                 ): ListenableFuture<SessionResult> {
+                    // 纵深校验：即使命令被授予过，执行时再验一次来源
+                    if (!MediaSessionPolicy.allowCustomCommand(
+                            controller.policyInfo(), packageName, Process.myUid(),
+                        )
+                    ) {
+                        return Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED)
+                        )
+                    }
                     if (customCommand.customAction == ACTION_FAVORITE) {
                         toggleFavorite()
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -167,14 +187,26 @@ class PlaybackService : MediaSessionService() {
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
 
-                // 跨进程传递时 URI 会被剥离，这里用 mediaId 还原
+                // 跨进程传递时 URI 会被剥离，这里用 mediaId 还原（审计 22：
+                // URI scheme 白名单，本应用/系统可用本地与网络地址，
+                // 其余 trusted 控制器只许 https，不借播放器读本地文件）
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { it.buildUpon().setUri(it.mediaId).build() }.toMutableList()
-                )
+                ): ListenableFuture<MutableList<MediaItem>> {
+                    val info = controller.policyInfo()
+                    return Futures.immediateFuture(
+                        mediaItems
+                            .filter {
+                                MediaSessionPolicy.allowMediaUri(
+                                    info, packageName, Process.myUid(), it.mediaId,
+                                )
+                            }
+                            .map { it.buildUpon().setUri(it.mediaId).build() }
+                            .toMutableList()
+                    )
+                }
             })
             .build()
 
@@ -214,8 +246,19 @@ class PlaybackService : MediaSessionService() {
     private val lyricsCommand = SessionCommand(ACTION_FLOATING_LYRICS, Bundle.EMPTY)
     private val favoriteCommand = SessionCommand(ACTION_FAVORITE, Bundle.EMPTY)
 
-    /** ASMRONE 当前作品的账号状态缓存（收藏=我标记的系统列表），切歌时按需拉取。 */
-    private val asmrMarks = HashMap<Long, OnlineMarks>()
+    private fun MediaSession.ControllerInfo.policyInfo() = MediaSessionPolicy.Controller(
+        packageName = packageName,
+        uid = uid,
+        isTrusted = isTrusted,
+        isPackageNameVerified = isPackageNameVerified,
+    )
+
+    /** 当前 ASMRONE 账号空间（站点地址+账号），收藏事件按它归属（审计 11）。 */
+    private fun asmrScope(): String =
+        AccountScope.of(container.account.host, container.account.current)
+
+    /** ASMRONE 当前作品的账号状态缓存（收藏=我标记的系统列表），按账号空间+作品存，切歌时按需拉取。 */
+    private val asmrMarks = HashMap<Pair<String, Long>, OnlineMarks>()
 
     /** 当前播放作品的收藏目标：按所在分区镜像详情页收藏语义。 */
     private sealed interface FavoriteTarget {
@@ -243,7 +286,8 @@ class PlaybackService : MediaSessionService() {
         is FavoriteTarget.Site -> container.online.browse(target.siteKey)?.isFavorite(target.post) == true
         // 共享记录优先：详情页刚改的收藏以它为准，本地 marks 缓存可能还没更新
         is FavoriteTarget.Asmr -> PlaybackBus.asmrFavorite.value[target.workId]
-            ?: (asmrMarks[target.workId]?.favorite == true)
+            ?.takeIf { it.scope == asmrScope() }?.favorite
+            ?: (asmrMarks[asmrScope() to target.workId]?.favorite == true)
         FavoriteTarget.None -> false
     }
 
@@ -259,13 +303,15 @@ class PlaybackService : MediaSessionService() {
         val enabled = target !is FavoriteTarget.None &&
             (target !is FavoriteTarget.Asmr || container.account.current != null)
         val favorited = enabled && isFavorited(target)
-        if (target is FavoriteTarget.Asmr && enabled && target.workId !in asmrMarks) {
+        if (target is FavoriteTarget.Asmr && enabled && (asmrScope() to target.workId) !in asmrMarks) {
+            val scopeAtFetch = asmrScope()
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
                 }.onSuccess { marks ->
-                    asmrMarks[target.workId] = marks
-                    updateButtons()
+                    // 拉取途中换了账号/地址：旧空间结果只进旧空间缓存，不回填当前按钮
+                    asmrMarks[scopeAtFetch to target.workId] = marks
+                    if (asmrScope() == scopeAtFetch) updateButtons()
                 }
             }
         }
@@ -302,24 +348,29 @@ class PlaybackService : MediaSessionService() {
             }
             is FavoriteTarget.Asmr -> {
                 if (container.account.current == null) return
+                // 本次切换绑定的账号空间（审计 11）：途中换账号就中止，
+                // 不拿新账号令牌改旧空间的收藏；云端已改完的按原空间记事件
+                val scopeAtToggle = asmrScope()
                 scope.launch {
                     try {
-                        val marks = asmrMarks[target.workId]
+                        val marks = asmrMarks[scopeAtToggle to target.workId]
                             ?: withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
+                        if (asmrScope() != scopeAtToggle) return@launch
                         val list = marks.lists.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first
                             ?: return@launch
                         // 当前状态以共享记录为准（详情页可能刚改过），缓存只提供列表 id
-                        val has = PlaybackBus.asmrFavorite.value[target.workId] ?: marks.favorite
+                        val has = PlaybackBus.asmrFavorite.value[target.workId]
+                            ?.takeIf { it.scope == scopeAtToggle }?.favorite ?: marks.favorite
                         withContext(Dispatchers.IO) {
                             if (has) container.onlineClient.removeFromPlaylist(list.id, target.workId)
                             else container.onlineClient.addToPlaylist(list.id, target.code)
                         }
-                        asmrMarks[target.workId] = marks.copy(
+                        asmrMarks[scopeAtToggle to target.workId] = marks.copy(
                             lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }
                         )
-                        // 写共享记录，详情页订阅后同步更新加入列表的勾选状态
-                        PlaybackBus.noteAsmrFavorite(target.workId, !has)
-                        updateButtons()
+                        // 写共享记录（带空间），详情页订阅后同步更新勾选并落成员真源
+                        PlaybackBus.noteAsmrFavorite(target.workId, !has, scopeAtToggle)
+                        if (asmrScope() == scopeAtToggle) updateButtons()
                     } catch (e: Exception) {
                         Toast.makeText(
                             this@PlaybackService,
