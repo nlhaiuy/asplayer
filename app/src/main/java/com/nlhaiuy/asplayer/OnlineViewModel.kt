@@ -288,7 +288,7 @@ internal fun playlistsAfterChanges(
  * 所以不会整表重读跳位。加入的放表头（最近加入在前，刷新后以站内序为准），
  * 移除的从快照滤掉；[delta] 是相对缓存总数的净变化，页脚总数用。
  */
-internal data class MembershipOverlay(
+data class MembershipOverlay(
     val added: List<OnlineWork> = emptyList(),
     val removed: Set<Long> = emptySet(),
     val delta: Int = 0,
