@@ -600,7 +600,7 @@ class Store(context: Context) {
                     it[stringPreferencesKey(AccountScope.historyKey(scope))] = legacy!!
                     it.remove(stringPreferencesKey("onlineHistory"))
                 }
-                legacy
+                legacy!!
             }
             AccountScope.LegacyClaim.USE_DEFAULT -> "[]"
         }
