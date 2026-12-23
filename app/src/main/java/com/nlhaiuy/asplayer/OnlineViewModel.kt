@@ -640,7 +640,7 @@ class OnlineViewModel(
         )
 
     /** 进入 ASMRONE 时索引过期则后台刷新（仓库内单飞+1 小时节流）。 */
-    fun ensureOnlineSubsFresh() = playbackRepo.ensureOnlineFresh()
+    fun ensureOnlineSubsFresh() = playbackRepo.ensureOnlineSubsFresh()
 
     /** 在线字幕源索引编号集（卡片「在线」徽标、字幕筛选参与用）；开关关时为空。 */
     val onlineSubCodes: StateFlow<Set<String>> =
