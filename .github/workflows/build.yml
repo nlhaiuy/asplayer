@@ -323,6 +323,14 @@ jobs:
           name: asplayer-lint-reports
           path: app/build/reports/lint-results-*.*
           if-no-files-found: ignore
+      # Room schema（审计 6）：KSP 生成的 schema JSON 随构建上传，
+      # 与仓库 app/schemas/ 入库份对照，漂移时取回更新。
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: asplayer-room-schemas
+          path: app/schemas/**
+          if-no-files-found: ignore
       # R8 混淆映射：崩溃日志里的类名是混淆后的，要靠它还原（按构建保留，不发布到 Release）
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -334,7 +342,7 @@ jobs:
   # tag/release 已存在（重跑）时 upload --clobber 覆盖同名资产，不再失败。
   publish:
     needs: build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true' && false # 审计 6 临时：只生成 Room schema artifact，不发布；批次提交还原
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
