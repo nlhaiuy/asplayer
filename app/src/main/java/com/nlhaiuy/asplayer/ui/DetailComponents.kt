@@ -69,6 +69,8 @@ internal fun Pill(
     icon: Int? = null,
     /** 长按菜单里除“复制”外的操作。 */
     actions: List<Pair<String, () -> Unit>> = emptyList(),
+    /** 非空时文字后带 × 删除（已选芯片用）。 */
+    onClose: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val container = color ?: kindContainer("tag")
@@ -94,6 +96,13 @@ internal fun Pill(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (icon != null) Icon(painterResource(icon), null, Modifier.size(16.dp))
                         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        if (onClose != null) {
+                            Icon(
+                                painterResource(R.drawable.ic_close_rounded_fill0),
+                                "删除",
+                                Modifier.size(16.dp).clickable { onClose() },
+                            )
+                        }
                     }
                 }
             }

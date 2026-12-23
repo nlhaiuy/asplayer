@@ -169,3 +169,63 @@ object SearchSyntax {
         return block.joinToString(" ") to allow.joinToString(" ")
     }
 }
+
+/**
+ * 黑白名单的一条：类型 + 名称 + 站内 id（标签/社团数字 id、声优 uuid）。
+ * 身份是类型+id，名称只是显示；编辑器草稿就是条目集合，不再是文本。
+ */
+data class RuleTerm(val kind: String, val name: String, val id: String) {
+    val key: String get() = "$kind#$id"
+}
+
+object RuleTerms {
+    private val kinds = setOf("tag", "va", "circle")
+
+    /** 从已存词条文本读条目：只认标签/声优/社团且带 id 的，按身份去重保序。 */
+    fun parseStored(text: String): List<RuleTerm> =
+        SearchSyntax.parse(text)
+            .filter { it.kind in kinds && !it.id.isNullOrBlank() }
+            .map { RuleTerm(it.kind!!, it.value, it.id!!) }
+            .distinctBy { it.key }
+
+    /** 条目写回已存词条文本（存储/同步格式不变）。 */
+    fun encode(terms: List<RuleTerm>): String =
+        terms.distinctBy { it.key }.joinToString(" ") { SearchSyntax.token(it.kind, it.name, it.id) }
+
+    /** 加入一条，已有同身份不重复加。 */
+    fun add(terms: List<RuleTerm>, term: RuleTerm): List<RuleTerm> =
+        if (terms.any { it.key == term.key }) terms else terms + term
+
+    fun remove(terms: List<RuleTerm>, term: RuleTerm): List<RuleTerm> =
+        terms.filterNot { it.key == term.key }
+
+    /**
+     * 保存合并：编辑期间云端可能改了同一名单（[current] 已不是打开时的 [base]），
+     * 只把草稿相对 [base] 的增删按身份套到 [current] 上，不整段覆盖。
+     */
+    fun merge(base: List<RuleTerm>, draft: List<RuleTerm>, current: List<RuleTerm>): List<RuleTerm> {
+        val draftKeys = draft.map { it.key }.toSet()
+        val baseKeys = base.map { it.key }.toSet()
+        val removed = baseKeys - draftKeys
+        val kept = current.filterNot { it.key in removed }
+        val keptKeys = kept.map { it.key }.toSet()
+        return kept + draft.filter { it.key !in baseKeys && it.key !in keptKeys }
+    }
+
+    /**
+     * 手打完整名称加入时在目录里精确查找：返回全部同名条目（可能跨类型同名），
+     * 调用方按 0/1/多条决定提示或加入。也认旧写法 `$tag:名称$`，此时限定类型。
+     */
+    fun resolveTyped(catalog: List<CatalogItem>, typed: String): List<RuleTerm> {
+        val text = typed.trim()
+        if (text.isEmpty()) return emptyList()
+        val parsed = SearchSyntax.parse(text).singleOrNull()
+        val kind = parsed?.kind?.takeIf { it in kinds }
+        val name = if (kind != null) parsed.value else text
+        return catalog
+            .filter { it.kind in kinds && it.id.isNotBlank() && it.name.equals(name, true) }
+            .filter { kind == null || it.kind == kind }
+            .map { RuleTerm(it.kind, it.name, it.id) }
+            .distinctBy { it.key }
+    }
+}

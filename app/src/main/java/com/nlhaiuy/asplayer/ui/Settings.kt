@@ -30,6 +30,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import com.nlhaiuy.asplayer.core.OnlineKinds
+import com.nlhaiuy.asplayer.core.RuleTerm
+import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
@@ -156,45 +163,156 @@ fun SettingsScreen(library: LibraryViewModel, online: OnlineViewModel, playback:
 private fun FilterWordsRows(online: OnlineViewModel) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
-    val block = state.settings.blockWords
-    val allow = state.settings.allowWords
-    fun count(text: String) =
-        com.nlhaiuy.asplayer.core.SearchSyntax.parse(text).count { it.kind in setOf("tag", "va", "circle") }
+    val blockTerms = RuleTerms.parseStored(state.settings.blockWords)
+    val allowTerms = RuleTerms.parseStored(state.settings.allowWords)
     SettingRow(
         "ASMRONE 黑名单",
-        detail = if (count(block) == 0) "未设置" else "${count(block)} 条",
+        detail = if (blockTerms.isEmpty()) "未设置" else "${blockTerms.size} 条",
         onClick = { editing = true },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     SettingRow(
         "ASMRONE 白名单",
-        detail = if (count(allow) == 0) "未设置" else "${count(allow)} 条",
+        detail = if (allowTerms.isEmpty()) "未设置" else "${allowTerms.size} 条",
         onClick = { editing = false },
     ) { Text("编辑", color = androidx.compose.material3.MaterialTheme.colorScheme.primary) }
     SyncStatusRow(online)
     val isBlock = editing ?: return
-    // remember(isBlock) 而非 rememberTextFieldState（saveable）：弹窗重开/黑白名单切换应回到已保存词表，
-    // 不恢复上次未保存的草稿，改变原行为
-    val draft = remember(isBlock) {
-        TextFieldState(com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(if (isBlock) block else allow))
+    RuleTermsEditor(
+        online = online,
+        isBlock = isBlock,
+        initial = if (isBlock) blockTerms else allowTerms,
+        onDismiss = { editing = null },
+    )
+}
+
+/**
+ * 黑/白名单编辑器：已选条目是可删芯片，输入框打字出目录联想（与搜索同一行），
+ * 点选或手打完整名称回车加入。草稿是条目集合，id 跟条目走，保存不再按名称解析。
+ */
+@Composable
+private fun RuleTermsEditor(
+    online: OnlineViewModel,
+    isBlock: Boolean,
+    initial: List<RuleTerm>,
+    onDismiss: () -> Unit,
+) {
+    val state by online.uiState.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(state.account) { online.loadCatalog() }
+    // 打开弹窗时的条目作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖；
+    // remember(isBlock) 使弹窗重开/黑白切换回到已保存名单，不恢复未保存草稿
+    val base = remember(isBlock) { initial }
+    var selected by remember(isBlock) { androidx.compose.runtime.mutableStateOf(initial) }
+    val input = remember(isBlock) { TextFieldState("") }
+    var message by remember(isBlock) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val catalog = state.onlineCatalog
+
+    fun displayName(term: RuleTerm): String =
+        if (term.name.isNotBlank() && !term.name.startsWith("#")) term.name
+        else catalog?.firstOrNull { it.kind == term.kind && it.id == term.id }?.name ?: term.name.ifBlank { "#${term.id}" }
+
+    fun clearInput() = input.edit { replace(0, length, "") }
+
+    fun add(term: RuleTerm) {
+        if (selected.any { it.key == term.key }) {
+            message = "已在名单里"
+        } else {
+            selected = RuleTerms.add(selected, term)
+            message = null
+        }
+        clearInput()
     }
-    // 打开弹窗时的文本作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖
-    val baseBlock = remember(isBlock) { com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(block) }
-    val baseAllow = remember(isBlock) { com.nlhaiuy.asplayer.core.SearchSyntax.displayRuleTerms(allow) }
+
+    fun addTyped() {
+        val typed = input.text.toString().trim()
+        if (typed.isEmpty()) return
+        if (catalog == null) {
+            message = if (state.account == null) "登录后才能添加" else "目录加载中…"
+            return
+        }
+        val matches = RuleTerms.resolveTyped(catalog, typed)
+        when (matches.size) {
+            0 -> message = "未找到「$typed」"
+            1 -> add(matches[0])
+            else -> message = "有多个同名，请点下方联想选择"
+        }
+    }
+
+    val query = input.text.toString().trim()
+    val suggestions = if (query.isEmpty() || catalog == null) emptyList() else {
+        val chosen = selected.map { it.key }.toSet()
+        OnlineKinds.suggest(
+            catalog.filter { it.id.isNotBlank() && "${it.kind}#${it.id}" !in chosen },
+            query,
+            4,
+        ).map { Triple(it.kind, it.name, it.id) }
+    }
+
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = { editing = null },
+        onDismissRequest = onDismiss,
         title = { Text(if (isBlock) "ASMRONE 黑名单" else "ASMRONE 白名单") },
         text = {
-            // 键盘弹起时对话框可用高度变小：整块可滚动，说明文字不会被挤没
+            // 键盘弹起时对话框可用高度变小：整块可滚动，芯片与说明不会被挤没
             androidx.compose.foundation.layout.Column(
                 Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
             ) {
+                if (selected.isEmpty()) {
+                    Text(
+                        "未设置",
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        selected.forEach { term ->
+                            Pill(
+                                "${OnlineKinds.label(term.kind)} · ${displayName(term)}",
+                                kindContainer(term.kind),
+                                onClose = {
+                                    selected = RuleTerms.remove(selected, term)
+                                    message = null
+                                },
+                            ) {}
+                        }
+                    }
+                }
                 androidx.compose.material3.OutlinedTextField(
-                    state = draft,
-                    modifier = Modifier.fillMaxWidth(),
-                    // 旧 minLines=3、无 maxLines：最少 3 行高、多行不限高
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
-                    placeholder = { Text("\$tag:名称\$ \$va:名称\$ \$circle:名称\$") },
+                    state = input,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    placeholder = { Text("输入标签、声优或社团名称") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    // 不调 performDefaultAction：回车只加入条目，不收键盘，可接着加下一条
+                    onKeyboardAction = { addTyped() },
                 )
+                when {
+                    suggestions.isNotEmpty() -> SuggestChipsRow(
+                        suggestions,
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp),
+                    ) { kind, name, id -> add(RuleTerm(kind, name, id)) }
+                    query.isNotEmpty() && state.account == null -> Text(
+                        "登录后输入时会联想标签、声优、社团",
+                        Modifier.padding(top = 8.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    query.isNotEmpty() && catalog == null -> Text(
+                        "正在加载联想…",
+                        Modifier.padding(top = 8.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                message?.let {
+                    Text(
+                        it,
+                        Modifier.padding(top = 4.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text(
                     "只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。" +
                         if (isBlock) "命中的作品不出现在发现和搜索里。"
@@ -207,13 +325,11 @@ private fun FilterWordsRows(online: OnlineViewModel) {
         },
         confirmButton = {
             androidx.compose.material3.TextButton({
-                val text = draft.text.toString()
-                if (isBlock) online.updateFilterWords(text, allow, baseBlock, baseAllow)
-                else online.updateFilterWords(block, text, baseBlock, baseAllow)
-                editing = null
+                online.saveFilterWords(isBlock, selected, base)
+                onDismiss()
             }, ButtonDefaults.shapes()) { Text("保存") }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ editing = null }, ButtonDefaults.shapes()) { Text("取消") } },
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss, ButtonDefaults.shapes()) { Text("取消") } },
     )
 }
 

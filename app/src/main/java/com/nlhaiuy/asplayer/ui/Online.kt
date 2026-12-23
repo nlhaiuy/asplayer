@@ -223,16 +223,33 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
         if (hint != null) Text(hint, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
+    SuggestChipsRow(
+        items,
+        actionsFor = { kind, name, id -> online.pillActions(kind, name, id) },
+    ) { kind, name, _ -> onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
+}
+
+/**
+ * 目录联想芯片行：搜索与黑白名单编辑器共用同一行（同一 catalog/suggest/Pill）。
+ * [items] 为 (kind, name, id)；[actionsFor] 给长按菜单动作，空列表时只留复制。
+ */
+@Composable
+internal fun SuggestChipsRow(
+    items: List<Triple<String, String, String>>,
+    contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+    actionsFor: (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
+    onPick: (kind: String, name: String, id: String) -> Unit,
+) {
     LazyRow(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(items, key = { "${it.first}:${it.third}:${it.second}" }, contentType = { "suggest" }) { (kind, name, id) ->
             Pill(
                 "${OnlineKinds.label(kind)} · $name",
                 kindContainer(kind),
-                actions = online.pillActions(kind, name, id),
-            ) { onText(text.dropLast(last.length) + SearchSyntax.token(kind, name) + " ") }
+                actions = actionsFor(kind, name, id),
+            ) { onPick(kind, name, id) }
         }
     }
 }
