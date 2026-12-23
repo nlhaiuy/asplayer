@@ -13,12 +13,14 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.nlhaiuy.asplayer.core.AppliedSubtitleSource
 import com.nlhaiuy.asplayer.core.AudioHeader
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.OnlineNode
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.Subtitles
+import com.nlhaiuy.asplayer.core.SubtitleSelection
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.core.WorkCode
@@ -58,12 +60,22 @@ data class PlaybackUiState(
     val cues: List<Cue> = emptyList(),
     /** 字幕状态：读取中（预览行微光占位）/ 无字幕（显示「暂无歌词」）/ 已就绪。 */
     val subtitleState: SubtitleState = SubtitleState.NONE,
+    /**
+     * 当前实际套用字幕的来源身份（菜单选中态用）：身份键/地址/文件名。
+     * 无字幕时全 null。身份随每次套用更新，自动优先级与手动点选一致，
+     * 下载失败回退时落在实际套用的来源上。
+     */
+    val appliedSubtitleKey: String? = null,
+    val appliedSubtitleUri: String? = null,
+    val appliedSubtitleName: String? = null,
     val lyricOffset: Long = 0L,
     val header: AudioHeader? = null,
     /** 当前作品在 ASMRONE 上的字幕文件：名称（含目录）与地址；null 表示还在加载。 */
     val onlineSubtitles: List<Pair<String, String>>? = null,
     /** 本地字幕包选项：各来源匹配文件，或没匹配上时的候选（诊断手动选）。 */
     val subpackChoices: List<com.nlhaiuy.asplayer.core.SubpackChoice> = emptyList(),
+    /** 在线字幕源选项：人工/AI，已缓存的给文件，未下载的给占位（点选下载）。 */
+    val onlineSubChoices: List<com.nlhaiuy.asplayer.core.SubpackChoice> = emptyList(),
     /** 字幕包匹配诊断文案（包里有这部但音轨没匹配上时），否则 null。 */
     val subpackDiagnosis: String? = null,
     val message: String? = null,
@@ -87,11 +99,25 @@ class PlaybackController(
     /** MediaController 就绪后恢复上次队列（本地/在线恢复逻辑在 ViewModel）。 */
     private val onControllerReady: () -> Unit,
     private val persistRead: (Uri) -> Unit,
-    /** 本地字幕包补缺：站内无字幕时才查，返回 (路径, 文件名)。 */
-    private val subpackLookup: (Track) -> Pair<String, String>? = { null },
+    /** 已落盘来源默认选择（在线人工 > 本地包 > 在线AI，不触发下载），带来源身份键。 */
+    private val subpackLookup: (Track) -> AppliedSubtitleSource? = { null },
     /** 本地字幕包多源选项与诊断（字幕菜单用）。 */
     private val subpackChoices: (Track) -> Pair<List<com.nlhaiuy.asplayer.core.SubpackChoice>, String?> =
         { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null },
+    /** 在线字幕源选项（字幕菜单用，含未下载占位）。 */
+    private val onlineSubChoices: (Track) -> List<com.nlhaiuy.asplayer.core.SubpackChoice> =
+        { emptyList() },
+    /** 播放时需要后台下载的在线 kind（手动/站内已决定时不问），无则 null。 */
+    private val pendingOnlineKind: (Track) -> com.nlhaiuy.asplayer.core.OnlineSubRules.Kind? =
+        { null },
+    /** 下载在线字幕到缓存（force 绕过失败冷却），返回是否已缓存可用。 */
+    private val downloadOnline: suspend (
+        Track, com.nlhaiuy.asplayer.core.OnlineSubRules.Kind, Boolean,
+    ) -> Boolean = { _, _, _ -> false },
+    /** 已缓存的在线字幕文件（某 kind），菜单点选下载后取用。 */
+    private val onlineLookup: (
+        Track, com.nlhaiuy.asplayer.core.OnlineSubRules.Kind,
+    ) -> AppliedSubtitleSource? = { _, _ -> null },
 ) {
     var controller: MediaController? = null
         private set
@@ -190,31 +216,92 @@ class PlaybackController(
         }
     }
 
+    /**
+     * 手动选的字幕；指向的本地文件已被删（删字幕包/清在线缓存）时视为没选，
+     * 回到自动优先级，不让失效记录堵住站内/在线字幕。
+     */
+    private fun manualSubtitleOf(track: Track): AppliedSubtitleSource? {
+        val manual = store.manualSubtitle(track.uri) ?: return null
+        if (manual.uri.startsWith("file:")) {
+            val path = runCatching { Uri.parse(manual.uri).path }.getOrNull()
+            if (path == null || !java.io.File(path).isFile) return null
+        }
+        // 旧记录无身份键：以 manual: 地址兜底，菜单按唯一地址匹配标行
+        return AppliedSubtitleSource(
+            manual.uri, manual.name,
+            manual.sourceKey ?: SubtitleSelection.manualKey(manual.uri),
+        )
+    }
+
+    /** 正在后台下载的在线字幕（曲目|kind）：播放事件反复触发 loadSubtitle 时不重复排队。 */
+    private var pendingDownloadKey: String? = null
+
     fun loadSubtitle(track: Track?) {
         // 字幕包查找查库走 IO：主线程同步查库会被导入/补算写锁堵住触发 ANR
         scope.launch {
-            // 优先级：手动选 > 站内自带 > 本地字幕包补缺
-            val source = withContext(Dispatchers.IO) {
+            // 优先级：手动选 > 站内自带 > 在线人工 > 本地字幕包 > 在线AI。
+            // 先套已落盘的最佳来源不阻塞播放；更高优先级的在线源未下载时
+            // 后台拉取，就绪后切换，失败保持当前来源（回退下一优先级）。
+            val manualOrSite = withContext(Dispatchers.IO) {
                 track?.let { t ->
-                    store.manualSubtitle(t.uri)
-                        ?: t.subtitleUri?.let { it to (t.subtitleName ?: "subtitle.vtt") }
-                        ?: subpackLookup(t)
+                    manualSubtitleOf(t)
+                        ?: t.subtitleUri?.let {
+                            AppliedSubtitleSource(
+                                it, t.subtitleName ?: "subtitle.vtt",
+                                SubtitleSelection.siteKey(it),
+                            )
+                        }
                 }
             }
-            val key = "${track?.uri}|${source?.first}"
-            if (key == subtitleKey) return@launch
-            subtitleKey = key
-            // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
-            _uiState.update {
-                it.copy(
-                    cues = emptyList(),
-                    subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
-                    lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
-                )
+            val interim = manualOrSite ?: withContext(Dispatchers.IO) {
+                track?.let { subpackLookup(it) }
             }
-            if (source == null) return@launch
+            applySubtitle(track, interim)
+            if (track == null || manualOrSite != null) return@launch
+            val kind = withContext(Dispatchers.IO) { pendingOnlineKind(track) }
+                ?: return@launch
+            val downloadKey = "${track.uri}|${kind.key}"
+            if (pendingDownloadKey == downloadKey) return@launch
+            pendingDownloadKey = downloadKey
+            try {
+                val ok = downloadOnline(track, kind, false)
+                if (!ok) return@launch
+                // 下载期间切歌或手动选了别的字幕：不覆盖
+                if (trackKey != track.uri) return@launch
+                val manualNow = withContext(Dispatchers.IO) { manualSubtitleOf(track) }
+                if (manualNow != null) return@launch
+                val resolved = withContext(Dispatchers.IO) { subpackLookup(track) }
+                applySubtitle(track, resolved)
+            } finally {
+                if (pendingDownloadKey == downloadKey) pendingDownloadKey = null
+            }
+        }
+    }
+
+    /**
+     * 套用一份字幕源（null=无字幕）：同一来源不重复读，读取走 IO。
+     * 去重键含来源身份：本地包与在线源共享同一文件时切换来源也要
+     * 更新套用身份，菜单选中行随之移动。
+     */
+    private fun applySubtitle(track: Track?, source: AppliedSubtitleSource?) {
+        val key = "${track?.uri}|${source?.selectionKey}|${source?.uri}"
+        if (key == subtitleKey) return
+        subtitleKey = key
+        // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
+        _uiState.update {
+            it.copy(
+                cues = emptyList(),
+                subtitleState = if (source == null) SubtitleState.NONE else SubtitleState.LOADING,
+                appliedSubtitleKey = source?.selectionKey,
+                appliedSubtitleUri = source?.uri,
+                appliedSubtitleName = source?.fileName,
+                lyricOffset = track?.let { t -> store.lyricOffset(t.uri) } ?: 0L,
+            )
+        }
+        if (source == null) return
+        scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                scanner.readText(app, source.first)?.let { Subtitles.parse(source.second, it) }.orEmpty()
+                scanner.readText(app, source.uri)?.let { Subtitles.parse(source.fileName, it) }.orEmpty()
             }
             if (key == subtitleKey) _uiState.update {
                 it.copy(
@@ -391,17 +478,33 @@ class PlaybackController(
 
     // ---- 字幕 ----
 
-    fun loadOnlineSubtitles() {
+    /** 字幕菜单的本地包/在线源选项（查库走 IO）；在线下载状态变化时界面重调刷新。 */
+    fun loadSubtitleChoices() {
         val track = state.track ?: return
         scope.launch {
-            // 字幕包候选查库走 IO，不堵主线程
-            val (choices, diagnosis) = withContext(Dispatchers.IO) {
-                runCatching { subpackChoices(track) }
+            val (choices, diagnosis, onlineChoices) = withContext(Dispatchers.IO) {
+                val local = runCatching { subpackChoices(track) }
                     .getOrElse { emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null }
+                val online = runCatching { onlineSubChoices(track) }.getOrDefault(emptyList())
+                Triple(local.first, local.second, online)
             }
-            _uiState.update {
-                it.copy(onlineSubtitles = null, subpackChoices = choices, subpackDiagnosis = diagnosis)
+            if (state.track?.uri == track.uri) {
+                _uiState.update {
+                    it.copy(
+                        subpackChoices = choices,
+                        subpackDiagnosis = diagnosis,
+                        onlineSubChoices = onlineChoices,
+                    )
+                }
             }
+        }
+    }
+
+    fun loadOnlineSubtitles() {
+        val track = state.track ?: return
+        loadSubtitleChoices()
+        scope.launch {
+            _uiState.update { it.copy(onlineSubtitles = null) }
             val found = try {
                 withContext(Dispatchers.IO) {
                     val id = WorkCode.find(track.folderPath)?.takeIf { it.startsWith("RJ", true) }
@@ -435,7 +538,10 @@ class PlaybackController(
     /** 使用在线字幕。 */
     fun useOnlineSubtitle(name: String, url: String) {
         val track = state.track ?: return
-        store.saveManualSubtitle(track.uri, url, name.substringAfterLast('/'))
+        store.saveManualSubtitle(
+            track.uri, url, name.substringAfterLast('/'),
+            SubtitleSelection.siteKey(url),
+        )
         subtitleKey = null
         loadSubtitle(track)
     }
@@ -443,9 +549,38 @@ class PlaybackController(
     /** 选一份本地字幕包字幕（切换来源/诊断手动选）：按手动字幕记住，优先级最高。 */
     fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) {
         val track = state.track ?: return
-        store.saveManualSubtitle(track.uri, choice.uri, choice.fileName)
+        store.saveManualSubtitle(
+            track.uri, choice.uri, choice.fileName,
+            choice.selectionKey.ifEmpty { null },
+        )
         subtitleKey = null
         loadSubtitle(track)
+    }
+
+    /**
+     * 点选未下载的在线来源：强制下载（绕过失败冷却），就绪后按手动字幕
+     * 记住并套用；失败提示一次，菜单里保留失败原因可重试。
+     */
+    fun useOnlineSubSource(choice: com.nlhaiuy.asplayer.core.SubpackChoice) {
+        val track = state.track ?: return
+        val kind = choice.onlineKind ?: return
+        scope.launch {
+            val ok = downloadOnline(track, kind, true)
+            val found = if (ok) {
+                withContext(Dispatchers.IO) { onlineLookup(track, kind) }
+            } else {
+                null
+            }
+            if (found == null) {
+                setMessage("${kind.label}下载失败，可在字幕菜单重试")
+                loadSubtitleChoices()
+                return@launch
+            }
+            if (state.track?.uri != track.uri) return@launch
+            store.saveManualSubtitle(track.uri, found.uri, found.fileName, found.selectionKey)
+            subtitleKey = null
+            loadSubtitle(track)
+        }
     }
 
     fun loadManualSubtitle(uri: Uri) {
@@ -456,7 +591,10 @@ class PlaybackController(
                 .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: "subtitle.vtt"
-        store.saveManualSubtitle(track.uri, uri.toString(), name)
+        store.saveManualSubtitle(
+            track.uri, uri.toString(), name,
+            SubtitleSelection.manualKey(uri.toString()),
+        )
         subtitleKey = null
         loadSubtitle(track)
     }

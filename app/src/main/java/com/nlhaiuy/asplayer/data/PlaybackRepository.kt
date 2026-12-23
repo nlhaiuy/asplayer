@@ -53,7 +53,20 @@ class PlaybackRepository(
     fun deleteSubpack(id: Long) = subpacks.deletePack(id)
     fun subpackSources(code: String) = subpacks.sourcesFor(code)
 
+    /** 在线字幕源状态与操作（设置页/徽标/筛选/详情预下载用）。 */
+    val onlineSubState get() = subpacks.onlineState
+    fun setOnlineSubtitlesEnabled(enabled: Boolean) =
+        settings.update { it.copy(onlineSubtitles = enabled) }
+    fun refreshOnlineSubs() = subpacks.refreshOnlineNow()
+    fun clearOnlineSubCache() = subpacks.clearOnlineCache()
+    fun ensureOnlineSubsFresh() = subpacks.ensureOnlineFresh()
+    fun prefetchOnlineSub(code: String, siteHasSubtitle: Boolean) =
+        subpacks.prefetchOnline(code, siteHasSubtitle)
+
     fun setMessage(value: String?) = controller.setMessage(value)
+
+    private fun isAsmrTrack(track: Track): Boolean =
+        library.sitePost(track.uri) == null && track.uri.startsWith("http")
 
     private val controller = PlaybackController(
         app, scope, store, library, scanner, online.client,
@@ -62,20 +75,29 @@ class PlaybackRepository(
         onTrackChangedExtra = { library.refreshProgress() },
         onControllerReady = { restoreQueue() },
         persistRead = ::persistRead,
-        // 字幕包只在 ASMRONE 分区生效：站点曲目（sitePost 有记录）不查包
+        // 字幕包与在线字幕源只在 ASMRONE 分区生效：站点曲目（sitePost 有记录）不查
         subpackLookup = { track ->
-            if (library.sitePost(track.uri) == null && track.uri.startsWith("http")) {
-                subpacks.lookup(track)
-            } else {
-                null
-            }
+            if (isAsmrTrack(track)) subpacks.bestCached(track) else null
         },
         subpackChoices = { track ->
-            if (library.sitePost(track.uri) == null && track.uri.startsWith("http")) {
+            if (isAsmrTrack(track)) {
                 subpacks.choices(track)
             } else {
                 emptyList<com.nlhaiuy.asplayer.core.SubpackChoice>() to null
             }
+        },
+        onlineSubChoices = { track ->
+            if (isAsmrTrack(track)) subpacks.onlineChoices(track) else emptyList()
+        },
+        pendingOnlineKind = { track ->
+            if (isAsmrTrack(track)) subpacks.pendingOnlineKind(track) else null
+        },
+        downloadOnline = { track, kind, force ->
+            val code = track.code
+            code != null && subpacks.ensureOnline(code, kind, force)
+        },
+        onlineLookup = { track, kind ->
+            if (isAsmrTrack(track)) subpacks.cachedOnlineLookup(track, kind) else null
         },
     )
 
@@ -344,6 +366,9 @@ class PlaybackRepository(
     fun setSleep(mode: SleepMode) = controller.setSleep(mode)
     fun cycleAbLoop() = controller.cycleAbLoop()
     fun loadOnlineSubtitles() = controller.loadOnlineSubtitles()
+    fun loadSubtitleChoices() = controller.loadSubtitleChoices()
+    fun useOnlineSubSource(choice: com.nlhaiuy.asplayer.core.SubpackChoice) =
+        controller.useOnlineSubSource(choice)
     fun useOnlineSubtitle(name: String, url: String) = controller.useOnlineSubtitle(name, url)
     fun loadManualSubtitle(uri: Uri) = controller.loadManualSubtitle(uri)
     fun useSubpackSubtitle(choice: com.nlhaiuy.asplayer.core.SubpackChoice) =

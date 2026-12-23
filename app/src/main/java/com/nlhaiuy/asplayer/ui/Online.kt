@@ -818,6 +818,8 @@ private fun WorkGridContent(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     val subpackCodes by online.subpackCodes.collectAsStateWithLifecycle()
+    val onlineSubCodes by online.onlineSubCodes.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { online.ensureOnlineSubsFresh() }
     // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
     // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
     var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
@@ -864,6 +866,7 @@ private fun WorkGridContent(
                     ageTag = work.ageLabel,
                     hasSubtitle = work.hasSubtitle,
                     localSubtitle = work.code.uppercase() in subpackCodes,
+                    onlineSubtitle = work.code.uppercase() in onlineSubCodes,
                     code = work.code,
                     onLongClick = { cardMenu = true },
                     onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
@@ -920,19 +923,23 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             .orEmpty()
     }
     val current = playbackState.playerState.track?.uri
-    // 本地字幕包来源（各来源文件名）：音轨行字幕标识按与播放相同的匹配判定
+    // 打开详情预下载需要的在线字幕（有在线人工且站内无字幕，或本地包没有且有在线AI），后台进行
+    LaunchedEffect(work.code) {
+        playback.ensureOnlineSubsFresh()
+        playback.prefetchOnlineSub(work.code, work.hasSubtitle)
+    }
+    // 字幕来源（本地包 + 已缓存在线，各来源文件名）：音轨行字幕标识按与播放相同的匹配判定，
+    // 在线未下载的不算（不假报逐轨匹配），下载就绪后 cachedWorks 变化自动重查
     val subpackState by playback.subpackState.collectAsStateWithLifecycle()
+    val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
     // 查库走 IO：组合在主线程，同步查库会被导入/补算的写锁堵住触发 ANR
     val subpackSources by produceState(
         emptyList<com.nlhaiuy.asplayer.core.SubpackRules.SourceFiles>(),
         work.code, subpackState.codes, subpackState.packs,
+        onlineSubState.cachedWorks, onlineSubState.enabled,
     ) {
-        value = if (work.code.uppercase() in subpackState.codes) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                playback.subpackSources(work.code.uppercase())
-            }
-        } else {
-            emptyList()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            playback.subpackSources(work.code.uppercase())
         }
     }
 
@@ -1071,7 +1078,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                                 subtitle = line.ifEmpty { null },
                                 state = trackStateOf(playing, finished),
                                 video = group.video,
-                                // 站内自带或本地字幕包能匹配到该音轨，行尾显示字幕标识（同一图标，不重复）
+                                // 站内自带、本地字幕包或已缓存在线字幕能匹配到该音轨，行尾显示字幕标识（同一图标，不重复）
                                 hasSubtitle = track.subtitleUri != null ||
                                     com.nlhaiuy.asplayer.core.SubpackRules.pickSource(track.fileName, subpackSources) != null,
                                 number = index + 1,

@@ -48,7 +48,7 @@ class AppContainer(context: Context) {
     val online: OnlineRepository by lazy {
         OnlineRepository(app, store, onlineClient, japaneseClient, sites, onlineDb, settings, workInfo, appScope, emoeAccount)
     }
-    val subpacks: SubpackRepository by lazy { SubpackRepository(app, appScope) }
+    val subpacks: SubpackRepository by lazy { SubpackRepository(app, appScope, settings, http) }
     val playback: PlaybackRepository by lazy {
         PlaybackRepository(app, store, library, online, settings, scanner, releaseClient, appScope, subpacks)
     }

@@ -59,6 +59,15 @@ class PlaybackViewModel(
     fun deleteSubpack(id: Long) = playbackRepo.deleteSubpack(id)
     fun subpackSources(code: String) = playbackRepo.subpackSources(code)
 
+    /** 在线字幕源（设置页/详情）：状态、开关、刷新、清缓存、预下载。 */
+    val onlineSubState get() = playbackRepo.onlineSubState
+    fun setOnlineSubtitlesEnabled(enabled: Boolean) = playbackRepo.setOnlineSubtitlesEnabled(enabled)
+    fun refreshOnlineSubs() = playbackRepo.refreshOnlineSubs()
+    fun clearOnlineSubCache() = playbackRepo.clearOnlineSubCache()
+    fun ensureOnlineSubsFresh() = playbackRepo.ensureOnlineSubsFresh()
+    fun prefetchOnlineSub(code: String, siteHasSubtitle: Boolean) =
+        playbackRepo.prefetchOnlineSub(code, siteHasSubtitle)
+
     fun clearMessage() = playbackRepo.setMessage(null)
 
     // ---- 播放事件 ----
@@ -108,6 +117,11 @@ class PlaybackViewModel(
     // ---- 字幕事件 ----
 
     fun loadOnlineSubtitles() = playbackRepo.loadOnlineSubtitles()
+
+    fun loadSubtitleChoices() = playbackRepo.loadSubtitleChoices()
+
+    fun useOnlineSubSource(choice: com.nlhaiuy.asplayer.core.SubpackChoice) =
+        playbackRepo.useOnlineSubSource(choice)
 
     fun useOnlineSubtitle(name: String, url: String) = playbackRepo.useOnlineSubtitle(name, url)
 

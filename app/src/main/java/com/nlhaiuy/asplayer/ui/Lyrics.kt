@@ -5,8 +5,9 @@ import com.nlhaiuy.asplayer.R
 import android.os.SystemClock
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -71,6 +75,7 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.SubtitleState
 import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.SubtitleSelection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
@@ -468,81 +473,173 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
     }
 }
 
-/** 选择字幕：本机文件、本地字幕包各来源（可切换/诊断手动选），或 ASMRONE 上的字幕。 */
+/**
+ * 字幕菜单的一行选项：选中态与全应用单选一致——primaryContainer
+ * 背景高亮 + onPrimaryContainer 文字/图标，不带勾（林原定）；
+ * selected 语义经官方 selectable 暴露（单选组）。
+ */
+@Composable
+private fun SubtitleChoiceRow(
+    selected: Boolean,
+    icon: Int,
+    title: String,
+    subtitle: String?,
+    enabled: Boolean = true,
+    iconTint: Color? = null,
+    titleStyle: TextStyle? = null,
+    onClick: () -> Unit,
+) {
+    val contentColor =
+        if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            )
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { onClick() }
+            .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(icon), null,
+            tint = if (selected) contentColor
+            else iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(
+                title,
+                style = titleStyle ?: MaterialTheme.typography.bodyMedium,
+                color = contentColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) contentColor.copy(alpha = 0.75f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 选择字幕：本机文件、在线字幕源（人工/AI，未下载点选下载）、
+ * 本地字幕包各来源（可切换/诊断手动选），或 ASMRONE 上的字幕。
+ * 选任意一份都按手动字幕记住，优先级最高。当前实际套用的那一行
+ * 背景高亮（身份键比对见 SubtitleSelection，自动优先级套用的也标）。
+ */
 @Composable
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
+    val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { playback.loadOnlineSubtitles() }
+    // 在线下载就绪/失败后刷新选项（占位项变文件、或显示失败原因）
+    LaunchedEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
+        playback.loadSubtitleChoices()
+    }
+    val onlineChoices = playbackState.onlineSubChoices
+    val choices = playbackState.subpackChoices
+    val siteList = playbackState.onlineSubtitles
+    val appliedKey = playbackState.appliedSubtitleKey
+    val appliedUri = playbackState.appliedSubtitleUri
+    // 菜单全部行地址：旧手动记录无身份键时靠唯一地址匹配标行
+    val allRowUris = (onlineChoices.map { it.uri } + choices.map { it.uri } +
+        siteList.orEmpty().map { it.second }).filter { it.isNotEmpty() }
+    fun rowSelected(key: String, uri: String): Boolean =
+        SubtitleSelection.isSelected(appliedKey, appliedUri, key, uri, allRowUris)
+    // 本机手动文件：套用身份是 manual 且地址不在其他行里（在其他行里
+    // 说明是旧记录从包/站内选的，标在那一行，不标本机行）
+    val manualSelected = appliedKey?.startsWith("manual:") == true &&
+        appliedUri != null && appliedUri !in allRowUris
     Sheet("选择字幕", onDismiss) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onDismiss(); onLocal() }
-                .heightIn(min = 56.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, tint = MaterialTheme.colorScheme.primary)
-            Text("从本机文件选择", Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge)
-        }
-        val choices = playbackState.subpackChoices
-        if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {
-            Text(
-                "本地字幕包",
-                Modifier.padding(top = 16.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            playbackState.subpackDiagnosis?.let { diagnosis ->
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            SubtitleChoiceRow(
+                selected = manualSelected,
+                icon = R.drawable.ic_folder_open_rounded_fill0,
+                title = "从本机文件选择",
+                subtitle = if (manualSelected) playbackState.appliedSubtitleName else null,
+                iconTint = MaterialTheme.colorScheme.primary,
+                titleStyle = MaterialTheme.typography.bodyLarge,
+            ) { onDismiss(); onLocal() }
+            if (onlineChoices.isNotEmpty()) {
                 Text(
-                    diagnosis,
-                    Modifier.padding(vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "在线字幕源",
+                    Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-            }
-            choices.forEach { choice ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable { playback.useSubpackSubtitle(choice); onDismiss() }
-                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text(choice.fileName, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            choice.packName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                onlineChoices.forEach { choice ->
+                    SubtitleChoiceRow(
+                        selected = rowSelected(choice.selectionKey, choice.uri),
+                        icon = R.drawable.ic_subtitles_rounded_fill1,
+                        title = if (choice.downloaded) choice.fileName else choice.packName,
+                        subtitle = when {
+                            choice.downloading -> "下载中…"
+                            !choice.downloaded && choice.error != null ->
+                                "下载失败：${choice.error}，点按重试"
+                            !choice.downloaded -> "未下载，点按下载"
+                            choice.matched -> choice.packName
+                            else -> "${choice.packName} · 未匹配当前音轨，可手动选"
+                        },
+                        enabled = !choice.downloading,
+                    ) {
+                        if (choice.downloaded) playback.useSubpackSubtitle(choice)
+                        else playback.useOnlineSubSource(choice)
+                        onDismiss()
                     }
                 }
             }
-        }
-        Text(
-            "${PartitionNames.ASMR} 上的字幕",
-            Modifier.padding(top = 16.dp, bottom = 4.dp),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        val list = playbackState.onlineSubtitles
-        when {
-            list == null -> Unit
-            list.isEmpty() -> Text(
-                "没有找到这部作品的在线字幕",
-                Modifier.padding(vertical = 12.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {
+                Text(
+                    "本地字幕包",
+                    Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                playbackState.subpackDiagnosis?.let { diagnosis ->
+                    Text(
+                        diagnosis,
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                choices.forEach { choice ->
+                    SubtitleChoiceRow(
+                        selected = rowSelected(choice.selectionKey, choice.uri),
+                        icon = R.drawable.ic_subtitles_rounded_fill1,
+                        title = choice.fileName,
+                        subtitle = choice.packName,
+                    ) { playback.useSubpackSubtitle(choice); onDismiss() }
+                }
+            }
+            Text(
+                "${PartitionNames.ASMR} 上的字幕",
+                Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
             )
-            else -> list.forEach { (name, url) ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .clickable { playback.useOnlineSubtitle(name, url); onDismiss() }
-                        .heightIn(min = 52.dp).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(name, Modifier.padding(start = 16.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            when {
+                siteList == null -> Unit
+                siteList.isEmpty() -> Text(
+                    "站内没有这部作品的字幕",
+                    Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> siteList.forEach { (name, url) ->
+                    SubtitleChoiceRow(
+                        selected = rowSelected(SubtitleSelection.siteKey(url), url),
+                        icon = R.drawable.ic_subtitles_rounded_fill1,
+                        title = name,
+                        subtitle = null,
+                    ) { playback.useOnlineSubtitle(name, url); onDismiss() }
                 }
             }
         }
