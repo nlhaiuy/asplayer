@@ -16,8 +16,8 @@ class CoverMetricTest {
         // 热门无热门/推荐分字段，找不到就不写；未知条件同理
         assertNull(CoverMetrics.onlineKind("popular"))
         assertNull(CoverMetrics.onlineKind("unknown"))
-        // 进度/收藏/列表/历史无排序条件，默认销量
-        assertEquals(CoverMetricKind.Downloads, CoverMetrics.onlineKind(null))
+        // 进度/收藏/列表/历史无排序条件，不写
+        assertNull(CoverMetrics.onlineKind(null))
         assertEquals(CoverMetricKind.Rating, CoverMetrics.onlineKind("rate_average_2dp"))
     }
 
@@ -25,17 +25,33 @@ class CoverMetricTest {
         assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("emoe", "release"))
         assertEquals(CoverMetricKind.Downloads, CoverMetrics.siteKind("emoe", "dl_count"))
         assertEquals(CoverMetricKind.Rating, CoverMetrics.siteKind("emoe", "rate_average_2dp"))
-        // EMOE 进度/历史架无排序条件，默认销量（架存档丢字段时 0 隐藏，见 downloadsZeroHidden）
-        assertEquals(CoverMetricKind.Downloads, CoverMetrics.siteKind("emoe", null))
-        // JP 热门/ASMR18 趋势人气评分的数值未解析，回退日期（含架与分类下钻）
-        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("jp", "PopularWeek"))
-        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("jp", null))
-        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("a18", "popularity"))
-        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("a18", null))
-        // JASMR 播放/点赞字段未解析，回退时长字符串
-        assertEquals(CoverMetricKind.Duration, CoverMetrics.siteKind("jasmr", "viewsDescending"))
-        assertEquals(CoverMetricKind.Duration, CoverMetrics.siteKind("jasmr", "likesDescending"))
-        assertEquals(CoverMetricKind.Duration, CoverMetrics.siteKind("jasmr", null))
+        // EMOE 进度/历史架无排序条件，不写；未知页签不写
+        assertNull(CoverMetrics.siteKind("emoe", null))
+        assertNull(CoverMetrics.siteKind("emoe", "unknown"))
+        // JP 最新/最旧的日期就是排序条件；热门（post_views 未解析）与架不写
+        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("jp", "Newest"))
+        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("jp", "Oldest"))
+        assertNull(CoverMetrics.siteKind("jp", "PopularWeek"))
+        assertNull(CoverMetrics.siteKind("jp", "PopularMonth"))
+        assertNull(CoverMetrics.siteKind("jp", "PopularYear"))
+        assertNull(CoverMetrics.siteKind("jp", "PopularAll"))
+        assertNull(CoverMetrics.siteKind("jp", null))
+        assertNull(CoverMetrics.siteKind("jp", "unknown"))
+        // ASMR18 男子向/全年齢是分类最新列表写日期；趋势/人气/评分未解析与架不写
+        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("a18", "boys"))
+        assertEquals(CoverMetricKind.Date, CoverMetrics.siteKind("a18", "allages"))
+        assertNull(CoverMetrics.siteKind("a18", "trend"))
+        assertNull(CoverMetrics.siteKind("a18", "popularity"))
+        assertNull(CoverMetrics.siteKind("a18", "rated"))
+        assertNull(CoverMetrics.siteKind("a18", null))
+        assertNull(CoverMetrics.siteKind("a18", "unknown"))
+        // JASMR post.date 实为时长字符串，不是上传日期/播放/点赞，三页签与架都不写
+        assertNull(CoverMetrics.siteKind("jasmr", "uploadDateDescending"))
+        assertNull(CoverMetrics.siteKind("jasmr", "viewsDescending"))
+        assertNull(CoverMetrics.siteKind("jasmr", "likesDescending"))
+        assertNull(CoverMetrics.siteKind("jasmr", null))
+        // 未知分区不写
+        assertNull(CoverMetrics.siteKind("unknown", "release"))
     }
 
     @Test fun downloadsFormattingMatchesDetail() {

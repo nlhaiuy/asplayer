@@ -17,12 +17,11 @@ data class CoverMetric(val kind: CoverMetricKind, val text: String)
 object CoverMetrics {
 
     /**
-     * ASMRONE 排序条件 → 指标种类。热门（popular）接口没有热门/推荐分字段，
-     * 找不到就不写，返回 null 不画角标（不拿销量冒充）；未知条件同理。
-     * 进度/收藏/播放列表/历史没有排序条件（order 为 null），默认销量。
+     * ASMRONE 排序条件 → 指标种类。只写当前条件自己的数值：热门（popular）
+     * 接口没有热门/推荐分字段，找不到就不写（不拿销量冒充）；未知条件、
+     * 以及进度/收藏/播放列表/历史（order 为 null，无排序条件）同样不写。
      */
     fun onlineKind(order: String?): CoverMetricKind? = when (order) {
-        null -> CoverMetricKind.Downloads
         "release" -> CoverMetricKind.Date
         "dl_count" -> CoverMetricKind.Downloads
         "rate_average_2dp" -> CoverMetricKind.Rating
@@ -30,19 +29,29 @@ object CoverMetrics {
     }
 
     /**
-     * 站点分区 + 页签 → 指标种类。tabKey 为 null 是收藏/历史/进度架（无排序条件）：
-     * EMOE 默认销量（架存档丢字段时 downloads 为 0，角标自动隐藏），其余与页签态同回退。
-     * JPASMR 热门数值、ASMR18 趋势/人气/评分数值、JASMR 播放/点赞字段均未解析，
-     * 不猜字段名：JP/ASMR18 回退日期，JASMR 回退时长字符串（post.date 实为 duration）。
+     * 站点分区 + 页签 → 指标种类，只写当前页签条件自己的数值，找不到就不写：
+     * EMOE 最新/销量/评分有对应字段；JPASMR 最新/最旧的日期就是排序条件，
+     * 热门（post_views 未解析）不写；ASMR18 男子向/全年齢是分类最新列表写日期，
+     * 趋势/人气/评分的数值未解析不写；JASMR 的 post.date 实为时长字符串，
+     * 不是上传日期/播放/点赞，三个页签都不写。tabKey 为 null 是收藏/历史/
+     * 进度架（无排序条件），不写；未知分区/页签不写。
      */
-    fun siteKind(siteKey: String, tabKey: String?): CoverMetricKind = when (siteKey) {
+    fun siteKind(siteKey: String, tabKey: String?): CoverMetricKind? = when (siteKey) {
         "emoe" -> when (tabKey) {
             "release" -> CoverMetricKind.Date
+            "dl_count" -> CoverMetricKind.Downloads
             "rate_average_2dp" -> CoverMetricKind.Rating
-            else -> CoverMetricKind.Downloads
+            else -> null
         }
-        "jasmr" -> CoverMetricKind.Duration
-        else -> CoverMetricKind.Date
+        "jp" -> when (tabKey) {
+            "Newest", "Oldest" -> CoverMetricKind.Date
+            else -> null
+        }
+        "a18" -> when (tabKey) {
+            "boys", "allages" -> CoverMetricKind.Date
+            else -> null
+        }
+        else -> null
     }
 
     /** 按种类从一组原始字段里取指标；各分区把自己有的字段传进来，没有的留默认。 */

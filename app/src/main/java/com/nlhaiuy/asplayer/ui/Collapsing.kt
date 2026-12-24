@@ -180,7 +180,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
         }
         .graphicsLayer { alpha = 1f - min(state.fraction * 2f, 1f) }
 
-/** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用五个形状：Clover4Leaf/Puffy/Flower/Sunny/Cookie6Sided。 */
+/** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
     val label: com.nlhaiuy.asplayer.core.UiText,
     val icon: Int,
@@ -264,7 +264,7 @@ private fun ButtonGroupScope.tileItem(
             label = "tilePress",
         )
         val shape = remember(index, last) { TileShape(index, last) { press } }
-        // 图标底形全应用统一五个 MaterialShapes，各页面按语义复用
+        // 图标底形全应用统一四个 MaterialShapes，各页面按语义复用
         val poly = tile.shape.toShape()
         // 纯色主题卡片（Material 3 filled card 配色），不放图片、不做模糊，四张一致
         Surface(
@@ -507,11 +507,10 @@ internal fun SonaTabs(
     }
 }
 
-/** 快捷卡片图标底形单一来源：全应用五个形状按语义复用，各界面不再各写映射。 */
+/** 快捷卡片图标底形单一来源：全应用四个形状按语义复用，各界面不再各写映射。 */
 internal object ShortcutShapes {
     val discover = androidx.compose.material3.MaterialShapes.Clover4Leaf
-    val progress = androidx.compose.material3.MaterialShapes.Puffy
-    val favorites = androidx.compose.material3.MaterialShapes.Flower
+    val progress = androidx.compose.material3.MaterialShapes.Square
     val list = androidx.compose.material3.MaterialShapes.Sunny
     val history = androidx.compose.material3.MaterialShapes.Cookie6Sided
 }
@@ -519,7 +518,7 @@ internal object ShortcutShapes {
 /** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
 internal fun discoverTile(label: com.nlhaiuy.asplayer.core.UiText, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
 internal fun progressTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_progress_tile_1), R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.favorites, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
 internal fun listTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_list_tile_1), R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
 internal fun historyTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_history_tile_1), R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
 

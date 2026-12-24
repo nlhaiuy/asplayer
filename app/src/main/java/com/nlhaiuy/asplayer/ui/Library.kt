@@ -673,14 +673,14 @@ private fun WorkGrid(
     ) { item ->
         // 卡片长按菜单：收藏/全站搜索/浏览器/DLsite（本地不用进度）
         var cardMenu by remember(item.key) { mutableStateOf(false) }
-        // 指标文本预计算：最近添加→添加日期/最近播放→播放日期/发售日期→发售日/名称→总时长（回退）
+        // 指标文本预计算：最近添加→添加日期/最近播放→播放日期/发售日期→发售日；名称排序无对应数值，不写
         val played = playedAt[item.key] ?: 0L
         val metric = remember(item.key, sort, item.work.addedAt, played, item.info?.releaseDate, item.work.tracks.size) {
             when (sort) {
                 SortMode.ADDED -> CoverMetrics.timestampDate(item.work.addedAt)
                 SortMode.PLAYED -> CoverMetrics.timestampDate(played)
                 SortMode.RELEASED -> CoverMetrics.date(item.info?.releaseDate)
-                SortMode.NAME -> CoverMetrics.durationMs(item.durationMs)
+                SortMode.NAME -> null
             }
         }
         val uriHandler = LocalUriHandler.current

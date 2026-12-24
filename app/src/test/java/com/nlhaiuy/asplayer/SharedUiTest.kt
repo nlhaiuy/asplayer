@@ -27,11 +27,12 @@ class SharedUiTest {
     }
 
     @Test
-    fun shortcutShapesAreFiveDistinct() {
+    fun shortcutShapesAreFourDistinct() {
+        // 收藏与进度有意共用 Square（favoritesTile 用 ShortcutShapes.progress），全应用四形
         val shapes = listOf(
-            ShortcutShapes.discover, ShortcutShapes.progress, ShortcutShapes.favorites,
+            ShortcutShapes.discover, ShortcutShapes.progress,
             ShortcutShapes.list, ShortcutShapes.history,
         )
-        assertEquals(5, shapes.distinct().size)
+        assertEquals(4, shapes.distinct().size)
     }
 }

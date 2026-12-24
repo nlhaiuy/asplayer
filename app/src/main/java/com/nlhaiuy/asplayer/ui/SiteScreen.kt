@@ -425,7 +425,7 @@ private fun SiteList(
         } else {
             SiteGrid(
                 browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify,
-                // 分类下钻实际按当前页签排序，指标跟它走；收藏/历史/进度架无排序条件，传 null 用分区默认
+                // 分类下钻实际按当前页签排序，指标跟它走；收藏/历史/进度架无排序条件，传 null 不写指标
                 metricTab = if (list.query is SiteQuery.Term) list.tab else null,
             )
         }
@@ -493,7 +493,7 @@ private fun SiteGrid(
     navigator: Navigator,
     collapse: CollapsingHeaderState,
     onVerify: () -> Unit,
-    // 封面指标按哪个页签条件算；null = 架（无排序条件，分区默认指标）
+    // 封面指标按哪个页签条件算；null = 架（无排序条件，不写指标）
     metricTab: com.nlhaiuy.asplayer.core.SiteTab?,
 ) {
     // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
@@ -579,12 +579,14 @@ private fun SiteGrid(
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { post ->
         var cardMenu by remember(post.key) { mutableStateOf(false) }
-        // 指标文本预计算：只在条件/数值变化时重算；EMOE 架存档丢字段时 downloads 为 0 自动隐藏
+        // 指标文本预计算：只在条件/数值变化时重算；无对应数值（metricKind 为 null）不画角标
         val metric = remember(post.key, metricKind, post.date, post.downloads, post.rating, wanSuffix) {
-            CoverMetrics.of(
-                metricKind, dateRaw = post.date, downloads = post.downloads,
-                rating = post.rating, durationRaw = post.date, wanSuffix = wanSuffix,
-            )
+            metricKind?.let {
+                CoverMetrics.of(
+                    it, dateRaw = post.date, downloads = post.downloads,
+                    rating = post.rating, durationRaw = post.date, wanSuffix = wanSuffix,
+                )
+            }
         }
         val uriHandler = LocalUriHandler.current
         Box {

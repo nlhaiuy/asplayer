@@ -841,8 +841,8 @@ private fun WorkGridContent(
     // 成员/历史列表：条目增删后按首个可见作品身份对齐画面（LazyGridState 只记索引，
     // 视口上方插入/移除会让同一索引换成别的作品）；发现分页刷新语义不同，不锚定
     anchorByIdentity: Boolean = false,
-    // 封面指标种类：发现按排序条件（热门为 null 不画角标），成员/历史无排序条件默认销量
-    metricKind: CoverMetricKind? = CoverMetricKind.Downloads,
+    // 封面指标种类：发现按排序条件（热门为 null 不画角标），成员/历史无排序条件不写（默认 null）
+    metricKind: CoverMetricKind? = null,
     load: WorksGridLoad,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,

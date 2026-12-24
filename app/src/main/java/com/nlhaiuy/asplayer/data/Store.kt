@@ -62,18 +62,18 @@ enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
 }
 
 /**
- * 种子色板由 Material 800 档换 500 档：旧存档的 800 值映射到同色系 500，
- * 选中态与实际主题色保持一致；非旧色板值原样保留。下次写设置时落盘新值。
+ * 种子色板回退 Material 800 档：v2.0.895–898 存下的 500 值映射回同色系 800，
+ * 选中态与实际主题色保持一致；非 500 色板值原样保留。下次写设置时落盘新值。
  */
 internal fun migrateSeedColor(argb: Int): Int = when (argb) {
-    0xFF6750A4.toInt() -> 0xFF9C27B0.toInt() // 紫
-    0xFF1565C0.toInt() -> 0xFF2196F3.toInt() // 蓝
-    0xFF00838F.toInt() -> 0xFF00BCD4.toInt() // 青
-    0xFF2E7D32.toInt() -> 0xFF4CAF50.toInt() // 绿
-    0xFFE65100.toInt() -> 0xFFFF9800.toInt() // 橙
-    0xFFC62828.toInt() -> 0xFFF44336.toInt() // 红
-    0xFFAD1457.toInt() -> 0xFFE91E63.toInt() // 粉
-    0xFF546E7A.toInt() -> 0xFF607D8B.toInt() // 灰蓝
+    0xFF9C27B0.toInt() -> 0xFF6750A4.toInt() // 紫
+    0xFF2196F3.toInt() -> 0xFF1565C0.toInt() // 蓝
+    0xFF00BCD4.toInt() -> 0xFF00838F.toInt() // 青
+    0xFF4CAF50.toInt() -> 0xFF2E7D32.toInt() // 绿
+    0xFFFF9800.toInt() -> 0xFFE65100.toInt() // 橙
+    0xFFF44336.toInt() -> 0xFFC62828.toInt() // 红
+    0xFFE91E63.toInt() -> 0xFFAD1457.toInt() // 粉
+    0xFF607D8B.toInt() -> 0xFF546E7A.toInt() // 灰蓝
     else -> argb
 }
 
@@ -104,7 +104,7 @@ data class Settings(
     /** 全局主题色来源（默认封面取色，等价旧版封面取色开）。 */
     val globalTheme: GlobalThemeSource = GlobalThemeSource.COVER,
     /** 固定种子色 ARGB（全局主题选种子色时生效）。 */
-    val seedColor: Int = 0xFF9C27B0.toInt(),
+    val seedColor: Int = 0xFF6750A4.toInt(),
     /** 播放器主题色来源（默认跟随全局，等价旧版行为）。 */
     val playerTheme: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
     /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
