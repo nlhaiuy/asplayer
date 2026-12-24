@@ -21,12 +21,12 @@ fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
 
     fun enable() {
         playback.updateFloating { it.copy(enabled = true, locked = false) }
-        if (playback.uiState.value.cues.isEmpty()) toast(stringResource(R.string.floating_toggle_enable_1))
-        else if (!playback.uiState.value.playerState.playing) toast(stringResource(R.string.floating_toggle_enable_2))
+        if (playback.uiState.value.cues.isEmpty()) toast(context.getString(R.string.floating_toggle_enable_1))
+        else if (!playback.uiState.value.playerState.playing) toast(context.getString(R.string.floating_toggle_enable_2))
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Settings.canDrawOverlays(context)) enable() else toast(stringResource(R.string.floating_toggle_permission_1))
+        if (Settings.canDrawOverlays(context)) enable() else toast(context.getString(R.string.floating_toggle_permission_1))
     }
 
     return { enabled ->
@@ -34,12 +34,12 @@ fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
             !enabled -> playback.updateFloating { it.copy(enabled = false) }
             Settings.canDrawOverlays(context) -> enable()
             else -> {
-                toast(stringResource(R.string.floating_toggle_permission_2))
+                toast(context.getString(R.string.floating_toggle_permission_2))
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:${context.packageName}"),
                 )
-                runCatching { permission.launch(intent) }.onFailure { toast(stringResource(R.string.floating_toggle_intent_1)) }
+                runCatching { permission.launch(intent) }.onFailure { toast(context.getString(R.string.floating_toggle_intent_1)) }
             }
         }
     }

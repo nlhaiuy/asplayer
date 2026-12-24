@@ -151,7 +151,7 @@ fun LibraryScreen(
         val before = pullBaseline
         if (pulled && before != null) {
             val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-            android.widget.Toast.makeText(context, scanSummary(latestTracks.size, before, now), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, context.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
         }
         pulled = false
         pullBaseline = null
@@ -160,7 +160,7 @@ fun LibraryScreen(
     val onPull = {
         pulled = true
         pullBaseline = state.works.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-        com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { stringResource(R.string.library_on_pull_1, state.works.size, pullBaseline?.size) }
+        com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "本地下拉重新扫描 作品=${state.works.size} 曲目=${pullBaseline?.size}" }
         library.rescan()
     }
 
@@ -437,17 +437,21 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
 }
 
 /** 下拉重新扫描完的提示：总数加新增/移除，没变化就明说。 */
-internal fun scanSummary(workCount: Int, before: Set<String>, now: Set<String>): String {
+internal fun scanSummary(workCount: Int, before: Set<String>, now: Set<String>): com.nlhaiuy.asplayer.core.UiText {
     val added = (now - before).size
     val removed = (before - now).size
-    val change = when {
-        added == 0 && removed == 0 -> stringResource(R.string.library_change_1)
-        else -> listOfNotNull(
-            stringResource(R.string.library_change_2, added).takeIf { added > 0 },
-            stringResource(R.string.library_change_3, removed).takeIf { removed > 0 },
-        ).joinToString("，")
+    val change: com.nlhaiuy.asplayer.core.UiText = when {
+        added == 0 && removed == 0 -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_change_1)
+        else -> com.nlhaiuy.asplayer.core.UiText.Join(listOfNotNull(
+            com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_change_2, listOf(added)).takeIf { added > 0 },
+            com.nlhaiuy.asplayer.core.UiText.Raw("，").takeIf { added > 0 && removed > 0 },
+            com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_change_3, listOf(removed)).takeIf { removed > 0 },
+        ))
     }
-    return stringResource(R.string.library_change_4, workCount, now.size, change)
+    return com.nlhaiuy.asplayer.core.UiText.Join(listOf(
+        com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_change_4, listOf(workCount, now.size)),
+        change,
+    ))
 }
 
 private fun facets(works: List<WorkItem>, view: LibraryView, query: String): List<Pair<String, Int>> =
@@ -527,6 +531,8 @@ private fun WorkGrid(
                                         tracks, resumeTrack?.uri, { positions[it] ?: 0L }, finished,
                                     )
                                     val isPlayingWork = playing && tracks.any { it.uri == playingUri }
+                                    val resumeDescription = stringResource(R.string.library_is_playing_work_1, item.title) +
+                                        (resumeTrack?.let { stringResource(R.string.library_is_playing_work_2, it.title) } ?: "")
                                     Column(
                                         Modifier.width(120.dp)
                                             .clip(RoundedCornerShape(24.dp))
@@ -535,8 +541,7 @@ private fun WorkGrid(
                                                 onClickLabel = stringResource(R.string.library_is_playing_work_1, item.title),
                                             ) { ifResumed { playback.resumeWork(item) } }
                                             .semantics {
-                                                contentDescription = stringResource(R.string.library_is_playing_work_1, item.title) +
-                                                    (resumeTrack?.let { stringResource(R.string.library_is_playing_work_2, it.title) } ?: "")
+                                                contentDescription = resumeDescription
                                             },
                                     ) {
                                         Box(Modifier.size(120.dp)) {

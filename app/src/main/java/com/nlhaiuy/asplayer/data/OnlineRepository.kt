@@ -260,18 +260,20 @@ internal fun seriesFailKind(e: Throwable?): SeriesFailKind = when {
 }
 
 /** 没查准弹窗正文分级：全站没查准且以网络/超时为主说网络异常，部分没查准点名未查准站。 */
-internal fun seriesUnsureMessage(result: SeriesLookupResult.Unsure): String {
+internal fun seriesUnsureMessage(result: SeriesLookupResult.Unsure): com.nlhaiuy.asplayer.core.UiText {
     val networkLike = result.unsure.count {
         it.kind == SeriesFailKind.TIMEOUT || it.kind == SeriesFailKind.NETWORK
     }
     return when {
         result.missingSites.isEmpty() && networkLike * 2 > result.unsure.size ->
-            context.getString(R.string.online_repository_network_like_1, result.code)
+            com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_1, listOf(result.code))
         result.missingSites.isEmpty() ->
-            context.getString(R.string.online_repository_network_like_2, result.code)
+            com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_2, listOf(result.code))
         else ->
-            context.getString(R.string.online_repository_network_like_3, result.unsure.joinToString("、") { it.siteName }) +
-                context.getString(R.string.online_repository_network_like_4, result.code)
+            com.nlhaiuy.asplayer.core.UiText.Join(listOf(
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_3, listOf(result.unsure.joinToString("、") { it.siteName })),
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_4, listOf(result.code)),
+            ))
     }
 }
 

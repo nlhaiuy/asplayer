@@ -1072,16 +1072,26 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
     ) {
         val gap = ((maxWidth - BarButtonSize * 2 - SkipButtonSize * 2 - PlayButtonSize) / 4)
             .coerceIn(0.dp, 32.dp)
+        val backLabel = stringResource(R.string.now_playing_gap_1, SKIP_BACK)
+        val prevLabel = stringResource(R.string.floating_lyrics_window_buttons_1)
+        val nextLabel = stringResource(R.string.floating_lyrics_window_buttons_3)
+        val forwardLabel = stringResource(R.string.now_playing_content_4, SKIP_FORWARD)
+                val abLabel = when {
+            loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
+            loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
+            else -> stringResource(R.string.now_playing_scheme_4)
+        }
+        val queueLabel = stringResource(R.string.now_playing_scheme_5)
         ButtonGroup(
             overflowIndicator = {},
             expandedRatio = PRESSED_EXPANDED_RATIO,
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            groupButton(R.drawable.ic_replay_5_rounded_fill1, stringResource(R.string.now_playing_gap_1, SKIP_BACK), BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_replay_5_rounded_fill1, backLabel, BarButtonSize, BarIconSize) {
                 playback.skip(-SKIP_BACK)
             }
-            groupButton(R.drawable.ic_skip_previous_rounded_fill1, stringResource(R.string.floating_lyrics_window_buttons_1), SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_previous_rounded_fill1, prevLabel, SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.previous()
             }
@@ -1133,11 +1143,11 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                 },
                 menuContent = {},
             )
-            groupButton(R.drawable.ic_skip_next_rounded_fill1, stringResource(R.string.floating_lyrics_window_buttons_3), SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_next_rounded_fill1, nextLabel, SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.next()
             }
-            groupButton(R.drawable.ic_forward_30_rounded_fill1, stringResource(R.string.now_playing_content_4, SKIP_FORWARD), BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_forward_30_rounded_fill1, forwardLabel, BarButtonSize, BarIconSize) {
                 playback.skip(SKIP_FORWARD)
             }
         }
@@ -1303,14 +1313,10 @@ private fun BottomBar(
             groupTextToggle(
                 checked = loop.startMs != null,
                 text = if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
-                label = when {
-                    loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
-                    loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
-                    else -> stringResource(R.string.now_playing_scheme_4)
-                },
+                label = abLabel,
                 size = BarButtonSize,
             ) { playback.cycleAbLoop() }
-            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, stringResource(R.string.now_playing_scheme_5), BarButtonSize, BarIconSize, onQueue)
+            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, queueLabel, BarButtonSize, BarIconSize, onQueue)
         }
     }
 }

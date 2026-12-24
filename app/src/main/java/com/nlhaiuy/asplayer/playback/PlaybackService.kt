@@ -188,7 +188,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     val enabled = PlaybackBus.floating.value.enabled
                     if (!enabled && !Settings.canDrawOverlays(this@PlaybackService)) {
-                        Toast.makeText(this@PlaybackService, this.getString(R.string.playback_service_enabled_1), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@PlaybackService, this@PlaybackService.getString(R.string.playback_service_enabled_1), Toast.LENGTH_LONG).show()
                     } else {
                         container.settings.updateFloating {
                             it.copy(enabled = !enabled, locked = if (enabled) it.locked else false)
@@ -411,7 +411,7 @@ class PlaybackService : MediaSessionService() {
                     } catch (e: Exception) {
                         Toast.makeText(
                             this@PlaybackService,
-                            e.message ?: this.getString(R.string.playback_service_has_1),
+                            e.message ?: this@PlaybackService.getString(R.string.playback_service_has_1),
                             Toast.LENGTH_LONG,
                         ).show()
                     }

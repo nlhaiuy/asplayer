@@ -903,7 +903,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 trackGroups(
                     listOf(
                         TrackGroup(
-                            key = "chapters", title = stringResource(R.string.site_screen_track_info_1, detail.chapters.size), collapsible = false,
+                            key = "chapters", title = context.getString(R.string.site_screen_track_info_1, detail.chapters.size), collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
                                 TranslateToggle(browse)
                             }) else null,

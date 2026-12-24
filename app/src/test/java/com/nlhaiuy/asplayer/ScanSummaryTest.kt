@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.scanSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,19 +10,47 @@ class ScanSummaryTest {
     @Test
     fun unchangedSaysNoChange() {
         val tracks = setOf("a", "b", "c")
-        assertEquals("已重新扫描：2 部作品、3 首曲目，没有变化", scanSummary(2, tracks, tracks))
+        assertEquals(
+            UiText.Join(listOf(
+                UiText.Res(R.string.library_change_4, listOf(2, 3)),
+                UiText.Res(R.string.library_change_1),
+            )),
+            scanSummary(2, tracks, tracks),
+        )
     }
 
     @Test
     fun addedAndRemovedAreCounted() {
         val before = setOf("a", "b", "c")
         val now = setOf("b", "c", "d", "e")
-        assertEquals("已重新扫描：2 部作品、4 首曲目，新增 2 首，移除 1 首", scanSummary(2, before, now))
+        assertEquals(
+            UiText.Join(listOf(
+                UiText.Res(R.string.library_change_4, listOf(2, 4)),
+                UiText.Join(listOf(
+                    UiText.Res(R.string.library_change_2, listOf(2)),
+                    UiText.Raw("，"),
+                    UiText.Res(R.string.library_change_3, listOf(1)),
+                )),
+            )),
+            scanSummary(2, before, now),
+        )
     }
 
     @Test
     fun onlyAddedOrOnlyRemoved() {
-        assertEquals("已重新扫描：1 部作品、2 首曲目，新增 1 首", scanSummary(1, setOf("a"), setOf("a", "b")))
-        assertEquals("已重新扫描：0 部作品、0 首曲目，移除 1 首", scanSummary(0, setOf("a"), emptySet()))
+        assertEquals(
+            UiText.Join(listOf(
+                UiText.Res(R.string.library_change_4, listOf(1, 2)),
+                UiText.Join(listOf(UiText.Res(R.string.library_change_2, listOf(1)))),
+            )),
+            scanSummary(1, setOf("a"), setOf("a", "b")),
+        )
+        assertEquals(
+            UiText.Join(listOf(
+                UiText.Res(R.string.library_change_4, listOf(0, 0)),
+                UiText.Join(listOf(UiText.Res(R.string.library_change_3, listOf(1)))),
+            )),
+            scanSummary(0, setOf("a"), emptySet()),
+        )
     }
 }

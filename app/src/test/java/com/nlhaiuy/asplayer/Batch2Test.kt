@@ -49,7 +49,7 @@ class Batch2Test {
     }
 
     private fun newList(site: FakeSite) =
-        SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)) { false }
+        SiteListState({ "加载失败" }, site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)) { false }
 
     @Test
     fun siteTabsHaveIndependentPagesAndEnsureDedupes() = runBlocking {

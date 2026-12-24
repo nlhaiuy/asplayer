@@ -192,6 +192,7 @@ internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel
 }
 
 /** 长按芯片的菜单：收藏/取消收藏、屏蔽/取消屏蔽，文案按当前状态区分。 */
+@Composable
 internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
     (if (isBlocked(kind, name, id)) stringResource(R.string.detail_components_menu_1) else stringResource(R.string.detail_components_menu_2)) to { toggleBlockWord(kind, name, id) },
@@ -786,7 +787,7 @@ private fun HistoryWorkGrid(
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
-            android.widget.Toast.makeText(context, stringResource(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, context.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
         },
         onRetry = {},
     )
@@ -1110,6 +1111,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // 用 remember 而非 rememberTextFieldState：后者 saveable，账号弹窗重开会恢复用户名/密码/旧接口地址，改变原行为（密码尤其不能恢复）
@@ -1160,7 +1162,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         val value = host.text.toString().trim()
         when (val parsed = com.nlhaiuy.asplayer.core.HostAddress.parse(value)) {
             is com.nlhaiuy.asplayer.core.HostAddress.Result.Invalid -> {
-                hostError = parsed.reason
+                hostError = context.getString(parsed.reasonRes)
                 return
             }
             else -> Unit
@@ -1540,14 +1542,15 @@ private fun PlaylistList(
         },
     ) {
         items(lists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { list ->
+            val listLabel = list.label.text()
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                     .combinedClickable(
-                        onClick = { online.selectPlaylist(list); onOpen(list.id to list.label.text()) },
+                        onClick = { online.selectPlaylist(list); onOpen(list.id to listLabel) },
                         onLongClick = {
                             if (list.system) {
-                                android.widget.Toast.makeText(context, stringResource(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, context.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
                             } else menuFor = list
                         },
                     )
@@ -1572,7 +1575,7 @@ private fun PlaylistList(
                     )
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(list.label.text(), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.online_cover_id_1, list.count), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

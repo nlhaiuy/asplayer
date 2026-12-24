@@ -147,6 +147,7 @@ internal fun TrackRow(
 }
 
 /** 长按菜单的共用队列项：本地与 ASMRONE 曲目行同一套。 */
+@Composable
 internal fun AppMenuScope.TrackQueueMenuItems(
     playback: com.nlhaiuy.asplayer.PlaybackViewModel,
     track: com.nlhaiuy.asplayer.core.Track,

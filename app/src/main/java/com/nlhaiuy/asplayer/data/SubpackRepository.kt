@@ -233,7 +233,7 @@ class SubpackRepository(
     private val startupCleanup = CompletableDeferred<Unit>()
 
     /** 清在线缓存后旧代次下载的中止信号：不记失败、不冷却，下次照常下载。 */
-    private class CacheClearedException : Exception(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
+    private class CacheClearedException(message: String) : Exception(message)
 
     private val onlineEnabled: Boolean get() = settings.current.onlineSubtitles
 
@@ -975,7 +975,7 @@ class SubpackRepository(
                 if (onlineGeneration != null &&
                     onlineGeneration != onlineCacheGeneration.get()
                 ) {
-                    throw CacheClearedException()
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
                 }
                 val db = dbHelper.writableDatabase
                 db.beginTransaction()
@@ -1675,7 +1675,7 @@ class SubpackRepository(
                 }
                 // 清缓存后旧代次下载到此为止：不建包、不落盘、不记失败
                 if (generation != onlineCacheGeneration.get()) {
-                    throw CacheClearedException()
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
                 }
                 val packId = ensureOnlinePack(kind)
                 // 外层名带编号：包内文件名没有编号时靠它归属这部作品。
@@ -1723,14 +1723,14 @@ class SubpackRepository(
         val stalePaths = try {
             mutationLock.withLock {
                 if (generation != onlineCacheGeneration.get()) {
-                    throw CacheClearedException()
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
                 }
                 val db = dbHelper.writableDatabase
                 val packExists = db.query(
                     "packs", arrayOf("id"), "id = ?", arrayOf(packId.toString()),
                     null, null, null,
                 ).use { it.moveToFirst() }
-                if (!packExists) throw CacheClearedException()
+                if (!packExists) throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
                 val paths = mutableListOf<String>()
                 db.beginTransaction()
                 try {

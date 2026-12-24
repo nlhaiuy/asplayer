@@ -61,11 +61,17 @@ data class WorkItem(
         get() = info?.voices?.takeIf { it.isNotEmpty() }
             ?: work.tracks.mapNotNull { it.artist }.distinct().take(4)
     val circle: String? get() = info?.circle ?: work.tracks.firstNotNullOfOrNull { it.albumArtist }
-    val subtitle: String
-        get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
-            .distinct()
-            .joinToString(" · ")
-            .ifEmpty { app.getString(R.string.library_view_model_subtitle_1, work.tracks.size) }
+    val subtitle: com.nlhaiuy.asplayer.core.UiText
+        get() {
+            val joined = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
+                .distinct()
+                .joinToString(" · ")
+            return if (joined.isEmpty()) {
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_view_model_subtitle_1, listOf(work.tracks.size))
+            } else {
+                com.nlhaiuy.asplayer.core.UiText.Raw(joined)
+            }
+        }
     val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
 
     /** 支持多个词条（空格分隔），语法见 [SearchSyntax]。 */

@@ -112,7 +112,7 @@ internal fun <T : Any> WorksGrid(
     active: Boolean = true,
     onList: (LazyGridState?) -> Unit = {},
     onRetry: () -> Unit = {},
-    endLabel: ((Int) -> String)? = null,
+    endLabel: (@Composable (Int) -> String)? = null,
     notice: (@Composable () -> Unit)? = null,
     header: LazyGridScope.() -> Unit = {},
     empty: @Composable ColumnScope.() -> Unit,

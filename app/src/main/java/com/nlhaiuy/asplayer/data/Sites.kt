@@ -22,7 +22,7 @@ interface Site {
     /** 存进设置、站点切换菜单里用的标识。 */
     val key: String
     val name: String
-    @androidx.annotation.StringRes val searchHintRes: Int
+    @get:androidx.annotation.StringRes val searchHintRes: Int
 
     /** 首页的分栏（排序或分区）。 */
     val tabs: List<SiteTab>

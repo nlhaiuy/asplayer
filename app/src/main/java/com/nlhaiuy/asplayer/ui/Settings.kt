@@ -103,7 +103,7 @@ fun SettingsScreen(
     // 一级页滚动位置由本页持有：进二级页返回后不跳回顶部
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Page(stringResource(R.string.components_header_actions_2), onBack, listState = listState) {
-        item(key = stringResource(R.string.settings_list_state_1), contentType = "settings-section") {
+        item(key = "settings_list_state_1", contentType = "settings-section") {
             Section(stringResource(R.string.settings_list_state_2)) {
                 Choices(stringResource(R.string.settings_list_state_3), ThemeMode.entries.toList(), settings.theme, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(theme = v) }
@@ -116,7 +116,7 @@ fun SettingsScreen(
                 }
             }
         }
-        item(key = stringResource(R.string.settings_list_state_7), contentType = "settings-section") {
+        item(key = "settings_list_state_7", contentType = "settings-section") {
             Section(stringResource(R.string.detail_components_more_pill_1)) {
                 SectionEntryRow(
                     stringResource(SettingsSection.Playback.titleRes),
@@ -159,12 +159,12 @@ fun SettingsScreen(
                         val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
                         }
-                        value = if (count == 0) stringResource(R.string.crash_logs_detail_4) else stringResource(R.string.settings_count_1, count)
+                        value = if (count == 0) context.getString(R.string.crash_logs_detail_4) else context.getString(R.string.settings_count_1, count)
                     }.value,
                 ) { onOpenSection(SettingsSection.Diagnostics) }
             }
         }
-        item(key = stringResource(R.string.settings_count_2), contentType = "settings-section") {
+        item(key = "settings_count_2", contentType = "settings-section") {
             Section(stringResource(R.string.settings_count_3)) {
                 FilterWordsRows(online, settings)
             }
@@ -261,7 +261,7 @@ fun SettingsSectionScreen(
     Page(stringResource(section.titleRes), onBack) {
         when (section) {
             SettingsSection.Playback -> {
-                item(key = stringResource(R.string.settings_copy_1), contentType = "settings-section") {
+                item(key = "settings_copy_1", contentType = "settings-section") {
                     Section(stringResource(R.string.app_root_source_1)) {
                         SwitchRow(stringResource(R.string.settings_copy_2), settings.pauseOnSpeaker, detail = stringResource(R.string.settings_copy_3)) { v ->
                             library.updateSettings { it.copy(pauseOnSpeaker = v) }
@@ -276,7 +276,7 @@ fun SettingsSectionScreen(
                 }
             }
             SettingsSection.Lyrics -> {
-                item(key = stringResource(R.string.settings_copy_8), contentType = "settings-section") {
+                item(key = "settings_copy_8", contentType = "settings-section") {
                     Section(stringResource(R.string.settings_copy_9)) {
                         PickRow(
                             stringResource(R.string.settings_list_state_4),
@@ -289,7 +289,7 @@ fun SettingsSectionScreen(
                         }
                     }
                 }
-                item(key = stringResource(R.string.settings_copy_12), contentType = "settings-section") {
+                item(key = "settings_copy_12", contentType = "settings-section") {
                     Section(stringResource(R.string.settings_list_state_12)) {
                         SwitchRow(stringResource(R.string.settings_copy_13), floating.enabled, detail = stringResource(R.string.settings_copy_14)) { v ->
                             toggleFloating(v)
@@ -314,7 +314,7 @@ fun SettingsSectionScreen(
                 }
             }
             SettingsSection.Library -> {
-                item(key = stringResource(R.string.settings_copy_25), contentType = "settings-section") {
+                item(key = "settings_copy_25", contentType = "settings-section") {
                     Section(stringResource(R.string.settings_copy_26)) {
                         val context = LocalContext.current
                         val access = rememberStorageAccess(library, playback)
@@ -344,7 +344,7 @@ fun SettingsSectionScreen(
                 }
             }
             SettingsSection.Subpacks -> {
-                item(key = stringResource(R.string.settings_shown_3), contentType = "settings-section") {
+                item(key = "settings_shown_3", contentType = "settings-section") {
                     SubpackSection(playback) { pickingSubpacks = true }
                 }
             }
@@ -403,6 +403,7 @@ private fun RuleTermsEditor(
     initial: List<RuleTerm>,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val state by online.uiState.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(state.account) { online.loadCatalog() }
     // 打开弹窗时的条目作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖；
@@ -421,7 +422,7 @@ private fun RuleTermsEditor(
 
     fun add(term: RuleTerm) {
         if (selected.any { it.key == term.key }) {
-            message = stringResource(R.string.settings_add_1)
+            message = context.getString(R.string.settings_add_1)
         } else {
             selected = RuleTerms.add(selected, term)
             message = null
@@ -433,14 +434,14 @@ private fun RuleTermsEditor(
         val typed = input.text.toString().trim()
         if (typed.isEmpty()) return
         if (catalog == null) {
-            message = if (state.account == null) stringResource(R.string.settings_typed_1) else stringResource(R.string.settings_typed_2)
+            message = if (state.account == null) context.getString(R.string.settings_typed_1) else context.getString(R.string.settings_typed_2)
             return
         }
         val matches = RuleTerms.resolveTyped(catalog, typed)
         when (matches.size) {
-            0 -> message = stringResource(R.string.settings_matches_1, typed)
+            0 -> message = context.getString(R.string.settings_matches_1, typed)
             1 -> add(matches[0])
-            else -> message = stringResource(R.string.settings_matches_2)
+            else -> message = context.getString(R.string.settings_matches_2)
         }
     }
 
@@ -555,7 +556,7 @@ private fun SyncStatusRow(online: OnlineViewModel) {
     }
     // 旧客户端覆写风险无代码解（审计 38）：现行版对未知新格式会中止，
     // 但旧版登录同一账号可能整组覆写云端同步数据，只能明确提醒先更新旧版
-    SettingRow(stringResource(R.string.settings_detail_4), detail = stringResource(R.string.settings_detail_5, detail)) {
+    SettingRow(stringResource(R.string.settings_detail_4), detail = stringResource(R.string.settings_detail_5, detail.orEmpty())) {
         if (status.needsRepair) {
             TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_detail_6)) }
         } else {

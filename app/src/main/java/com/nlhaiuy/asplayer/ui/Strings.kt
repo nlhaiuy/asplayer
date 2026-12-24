@@ -9,13 +9,13 @@ import com.nlhaiuy.asplayer.core.UiText
 @Composable
 internal fun UiText.text(): String = when (this) {
     is UiText.Raw -> text
-    is UiText.Res -> stringResource(id, *args.toTypedArray())
-    is UiText.Join -> parts.joinToString("") { it.text() }
+    is UiText.Res -> stringResource(id, *args.map { it ?: "" }.toTypedArray())
+    is UiText.Join -> buildString { parts.forEach { append(it.text()) } }
 }
 
 internal fun Context.text(value: UiText): String = when (value) {
     is UiText.Raw -> value.text
-    is UiText.Res -> getString(value.id, *value.args.toTypedArray())
+    is UiText.Res -> getString(value.id, *value.args.map { it ?: "" }.toTypedArray())
     is UiText.Join -> value.parts.joinToString("") { text(it) }
 }
 

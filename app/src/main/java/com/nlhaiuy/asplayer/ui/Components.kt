@@ -205,7 +205,7 @@ internal class AppMenuScope {
 internal fun AppDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    content: AppMenuScope.() -> Unit,
+    content: @Composable AppMenuScope.() -> Unit,
 ) {
     DropdownMenuPopup(
         expanded = expanded,
@@ -730,9 +730,10 @@ private fun ColumnScope.SourceMenuItems(
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val labelStyle = pageTitleStyle()
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
-    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
+    val sourceLabels = SOURCES.map { it.second.text() }
+    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults, sourceLabels) {
         if (!menuWidth.isSpecified) return@remember defaults
-        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second.text(), labelStyle).size.width }.toDp() }
+        val textWidth = with(density) { sourceLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
         val block = SourceItemIconSize + SourceItemGap + textWidth
         val group = MenuDefaults.DropdownMenuGroupContentPadding
         val rowWidth = menuWidth - group.calculateStartPadding(direction) - group.calculateEndPadding(direction)
@@ -752,7 +753,7 @@ private fun ColumnScope.SourceMenuItems(
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 onPick(key)
             },
-            text = { Text(label, style = labelStyle) },
+            text = { Text(label.text(), style = labelStyle) },
             shapes = MenuDefaults.itemShape(index, SOURCES.size),
             // 选中底色用主色调（官方默认是 tertiaryContainer）：容器 primaryContainer、文字与图标 onPrimaryContainer
             colors = MenuDefaults.selectableItemColors(
@@ -919,11 +920,11 @@ internal fun RubberBandPullToRefreshBox(
             override fun onRelease(stretch: Float) {
                 if (stretch >= thresholdPx && !latestRefreshing) {
                     triggered = true
-                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { stringResource(R.string.components_on_release_1, stretch.toInt(), thresholdPx.toInt()) }
+                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "松手触发刷新 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()}" }
                     latestOnRefresh()
                 } else {
                     com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") {
-                        stringResource(R.string.components_on_release_2, stretch.toInt(), thresholdPx.toInt(), latestRefreshing)
+                        "松手未触发 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()} 刷新中=$latestRefreshing"
                     }
                 }
             }
@@ -1437,7 +1438,7 @@ fun rememberCopier(): (String) -> Unit {
             runCatching {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
-                android.widget.Toast.makeText(context, stringResource(R.string.components_cm_1) + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, context.getString(R.string.components_cm_1) + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
             }
             Unit
         }
@@ -1918,6 +1919,7 @@ internal fun EmptyContent(
 }
 
 /** 收藏切换文案单一来源。 */
+@Composable
 internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2)
 
 /** 重试按钮单一来源（实心与弹窗文字版）。 */

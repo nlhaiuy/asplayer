@@ -97,7 +97,7 @@ internal fun CrashLogSection(
     detail?.let { file ->
         val text by produceState(stringResource(R.string.crash_logs_text_1), file) {
             value = withContext(Dispatchers.IO) {
-                runCatching { file.readText() }.getOrDefault(stringResource(R.string.crash_logs_text_2))
+                runCatching { file.readText() }.getOrDefault(context.getString(R.string.crash_logs_text_2))
             }
         }
         AlertDialog(
@@ -116,7 +116,7 @@ internal fun CrashLogSection(
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResource(R.string.crash_logs_detail_1), text))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.crash_logs_detail_1), text))
                 }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
             },
         )
@@ -161,20 +161,20 @@ private const val SHARE_LIMIT = 100_000
 private const val SHARE_HEAD = 4_000
 
 /** 过长时保留开头的摘要和最新的事件。 */
-internal fun clipForShare(text: String): String =
+internal fun clipForShare(context: Context, text: String): String =
     if (text.length <= SHARE_LIMIT) text
-    else text.take(SHARE_HEAD) + stringResource(R.string.crash_logs_clip_for_share_1) + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
+    else text.take(SHARE_HEAD) + context.getString(R.string.crash_logs_clip_for_share_1) + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
 
-private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, stringResource(R.string.crash_logs_detail_1))
+private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, context.getString(R.string.crash_logs_detail_1))
 
 private fun shareLog(context: Context, text: String, kind: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, "asplayer $kind")
         // 所有日志分享统一裁剪（审计 3）：原文可超 Binder 事务上限
-        putExtra(Intent.EXTRA_TEXT, clipForShare(text))
+        putExtra(Intent.EXTRA_TEXT, clipForShare(context, text))
     }
-    context.startActivity(Intent.createChooser(intent, stringResource(R.string.crash_logs_intent_1, kind)))
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.crash_logs_intent_1, kind)))
 }
 
 /**
@@ -198,13 +198,13 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
         stringResource(R.string.crash_logs_show_6),
         detail = produceState(stringResource(R.string.crash_logs_detail_2), tick, show) {
             val size = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
-            value = if (size == 0L) stringResource(R.string.crash_logs_detail_2) else stringResource(R.string.crash_logs_size_1, size / 1024)
+            value = if (size == 0L) context.getString(R.string.crash_logs_detail_2) else context.getString(R.string.crash_logs_size_1, size / 1024)
         }.value,
         onClick = { show = true },
     )
     if (show) {
         val text by produceState(stringResource(R.string.crash_logs_text_1), tick) {
-            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { stringResource(R.string.crash_logs_text_4) } }
+            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { context.getString(R.string.crash_logs_text_4) } }
         }
         AlertDialog(
             onDismissRequest = { show = false },
@@ -217,12 +217,12 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
                 )
             },
             confirmButton = {
-                TextButton({ shareLog(context, text, stringResource(R.string.crash_logs_show_4)) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
+                TextButton({ shareLog(context, text, context.getString(R.string.crash_logs_show_4)) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
             },
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResource(R.string.crash_logs_show_4), text))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.crash_logs_show_4), text))
                 }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
                 TextButton({
                     DebugLog.clear()

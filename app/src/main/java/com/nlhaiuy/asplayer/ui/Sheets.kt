@@ -328,17 +328,19 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
         headerActions = {
             val state = playbackState.playerState
             // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
+            val shuffleLabel = if (state.shuffle) stringResource(R.string.sheets_state_1) else stringResource(R.string.sheets_state_2)
+            val repeatLabel = when (state.repeatMode) {
+                Player.REPEAT_MODE_ONE -> stringResource(R.string.sheets_state_3)
+                Player.REPEAT_MODE_ALL -> stringResource(R.string.sheets_state_4)
+                else -> stringResource(R.string.sheets_state_5)
+            }
             ButtonGroup(overflowIndicator = {}) {
-                toggleIconItem(state.shuffle, if (state.shuffle) stringResource(R.string.sheets_state_1) else stringResource(R.string.sheets_state_2), playback::toggleShuffle) {
+                toggleIconItem(state.shuffle, shuffleLabel, playback::toggleShuffle) {
                     Icon(painterResource(R.drawable.ic_shuffle_rounded_fill1), null)
                 }
                 toggleIconItem(
                     state.repeatMode != Player.REPEAT_MODE_OFF,
-                    when (state.repeatMode) {
-                        Player.REPEAT_MODE_ONE -> stringResource(R.string.sheets_state_3)
-                        Player.REPEAT_MODE_ALL -> stringResource(R.string.sheets_state_4)
-                        else -> stringResource(R.string.sheets_state_5)
-                    },
+                    repeatLabel,
                     playback::cycleRepeat,
                 ) {
                     Icon(painterResource(if (state.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repeat_one_rounded_fill1 else R.drawable.ic_repeat_rounded_fill1), null)

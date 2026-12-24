@@ -48,7 +48,7 @@ class SiteBrowse(
     private val cloud: EmoeAccountRepository? = null,
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
-    val rootList = SiteListState(site, scope, RoomSiteListCache(db), hide)
+    val rootList = SiteListState({ context.getString(R.string.online_view_model_merged_1) }, site, scope, RoomSiteListCache(db), hide)
 
     // 根列表的便捷转发：界面与 ViewModel 读法不变
     val items get() = rootList.items
@@ -68,7 +68,7 @@ class SiteBrowse(
     fun searchList(id: Long, query: SiteQuery): SiteListState =
         searchLists.getOrPut(id) {
             // 照 ASMRONE：搜索目的地首次打开以发现根部当前字幕开关快照初始化，之后各自独立
-            SiteListState(site, scope, RoomSiteListCache(db), hide)
+            SiteListState({ context.getString(R.string.online_view_model_merged_1) }, site, scope, RoomSiteListCache(db), hide)
                 .also { it.initSubtitleOnly(rootList.subtitleOnly); it.show(query) }
         }
 
@@ -627,6 +627,7 @@ class SiteTabPage(val tab: SiteTab) {
  * 切回发现时各页签数据与滚动位置都还在。
  */
 class SiteListState(
+    private val loadFailed: () -> String,
     private val site: Site,
     private val scope: CoroutineScope,
     private val cache: SiteListCache? = null,
@@ -847,7 +848,7 @@ class SiteListState(
                 }
             } catch (e: Exception) {
                 // 失败保留已有/缓存列表，只在页脚显示错误与重试
-                if (generation == pageState.generation) pageState.error = e.message ?: context.getString(R.string.online_view_model_merged_1)
+                if (generation == pageState.generation) pageState.error = e.message ?: loadFailed()
             } finally {
                 pageState.loading = false
                 pageState.refreshing = false

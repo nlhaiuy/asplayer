@@ -211,8 +211,6 @@
     <string name="components_menu_width_3">切换音声库</string>
     <string name="components_spec_1">关闭搜索</string>
     <string name="components_spec_2">返回</string>
-    <string name="components_on_release_1">松手触发刷新 stretch=%1$s 阈值=%2$s</string>
-    <string name="components_on_release_2">松手未触发 stretch=%1$s 阈值=%2$s 刷新中=%3$s</string>
     <string name="components_cm_1">已复制：</string>
     <string name="components_logged_in_1">登录</string>
     <string name="components_logged_in_2">账号</string>
@@ -302,7 +300,6 @@
     <string name="library_label_5">最近添加</string>
     <string name="library_label_6">最近播放</string>
     <string name="library_label_7">发售日期</string>
-    <string name="library_on_pull_1">本地下拉重新扫描 作品=%1$s 曲目=%2$s</string>
     <string name="library_list_padding_1">我的标签收藏</string>
     <string name="library_suggestions_1">发现</string>
     <string name="library_suggestions_2">排序</string>
@@ -320,7 +317,7 @@
     <string name="library_change_1">没有变化</string>
     <string name="library_change_2">新增 %1$s 首</string>
     <string name="library_change_3">移除 %1$s 首</string>
-    <string name="library_change_4">重新扫描完成：%1$s 部作品、%2$s 首，%3$s</string>
+    <string name="library_change_4">重新扫描完成：%1$s 部作品、%2$s 首，</string>
     <string name="library_grid_state_1">继续收听</string>
     <string name="library_is_playing_work_1">继续收听 %1$s</string>
     <string name="library_is_playing_work_2">，从 %1$s 续播</string>
@@ -340,10 +337,6 @@
     <string name="lyrics_manual_selected_9">%1$s 上的字幕</string>
     <string name="lyrics_manual_selected_10">站内没有这部作品的字幕</string>
     <!-- Navigation.kt -->
-    <string name="navigation_log_nav_1">%1$s 分区=%2$s 栈=%3$s</string>
-    <string name="navigation_popped_1">返回 popTop=%1$s</string>
-    <string name="navigation_describe_key_1">无</string>
-    <string name="navigation_describe_key_2">Online旧(source=%1$s,search=%2$s)</string>
     <!-- NowPlaying.kt -->
     <string name="now_playing_seek_and_transport_1">更换字幕</string>
     <string name="now_playing_content_1">收起</string>
@@ -430,10 +423,6 @@
     <string name="online_text_7">保存</string>
     <string name="online_text_8">创建</string>
     <!-- Overscroll.kt -->
-    <string name="overscroll_scroll_1">拖动开始 刷新壳=%1$s 端点余量=%2$s 下拉=%3$s</string>
-    <string name="overscroll_leftover_1">列表到端点，开始拉开 余量=%1$s 刷新壳=%2$s</string>
-    <string name="overscroll_apply_to_fling_1">"松手 速度=%1$spx/s 手指总行程=%2$spx "</string>
-    <string name="overscroll_apply_to_fling_2">被吃掉=%1$spx 行程=%2$spx 橡皮筋=%3$spx</string>
     <!-- PartitionPage.kt -->
     <string name="partition_page_scroll_top_arrow_strip_1">回到顶部</string>
     <!-- PdfViewer.kt -->
@@ -451,7 +440,6 @@
     <string name="settings_list_state_4">字号</string>
     <string name="settings_list_state_5">封面取色</string>
     <string name="settings_list_state_6">跟随播放封面</string>
-    <string name="settings_list_state_7">settings-更多</string>
     <string name="settings_list_state_8">外放暂停</string>
     <string name="settings_list_state_9">高解析</string>
     <string name="settings_list_state_10">预加载</string>
@@ -465,7 +453,6 @@
     <string name="settings_online_sub_state_2">在线 %1$s 部</string>
     <string name="settings_online_sub_state_3">暂无字幕</string>
     <string name="settings_count_1">崩溃日志 %1$s 次</string>
-    <string name="settings_count_2">settings-在线</string>
     <string name="settings_count_3">在线</string>
     <string name="settings_count_4">更新</string>
     <string name="settings_count_5">关于</string>
@@ -482,11 +469,9 @@
     <string name="settings_copy_5">有杂音或无声时关闭</string>
     <string name="settings_copy_6">预加载下一首</string>
     <string name="settings_copy_7">提前下载开头</string>
-    <string name="settings_copy_8">settings-歌词</string>
     <string name="settings_copy_9">歌词</string>
     <string name="settings_copy_10">中</string>
     <string name="settings_copy_11">屏幕常亮</string>
-    <string name="settings_copy_12">settings-悬浮歌词</string>
     <string name="settings_copy_13">显示</string>
     <string name="settings_copy_14">在其他应用上方显示</string>
     <string name="settings_copy_15">颜色</string>
@@ -499,14 +484,12 @@
     <string name="settings_copy_22">锁定位置</string>
     <string name="settings_copy_23">锁定后触摸穿透</string>
     <string name="settings_copy_24">重置位置</string>
-    <string name="settings_copy_25">settings-资料库</string>
     <string name="settings_copy_26">文件夹</string>
     <string name="settings_access_1">文件访问权限</string>
     <string name="settings_access_2">未授权，无法扫描</string>
     <string name="settings_access_3">授权</string>
     <string name="settings_shown_1">移除文件夹</string>
     <string name="settings_shown_2">重新扫描</string>
-    <string name="settings_shown_3">settings-字幕包</string>
     <string name="settings_allow_terms_1">ASMRONE 黑名单</string>
     <string name="settings_allow_terms_2">未设置</string>
     <string name="settings_allow_terms_3">%1$s 条</string>
@@ -632,7 +615,6 @@
     <string name="video_on_is_playing_changed_2">横屏</string>
     <!-- WorkDetail.kt -->
     <string name="work_detail_downloads_label_1">%%.1f万</string>
-    <string name="work_detail_text_1">全年龄</string>
     <string name="work_detail_covers_1">社团 · 声优</string>
     <string name="work_detail_covers_2">其他语言</string>
     <string name="work_detail_label_1">跳到 %1$s 分区</string>

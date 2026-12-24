@@ -89,7 +89,7 @@ internal fun ageToneOf(label: String): AgeTone {
     return when {
         text.contains("18") -> AgeTone.R18
         text.contains("15") -> AgeTone.R15
-        text == stringResource(R.string.work_detail_text_1) || text == "ALL" || text == "GENERAL" -> AgeTone.All
+        text == "全年龄" || text == "ALL" || text == "GENERAL" -> AgeTone.All
         else -> AgeTone.Other
     }
 }
@@ -269,12 +269,13 @@ internal fun WorkDetailPage(
 @Composable
 private fun PartitionBadge(partitionKey: String, onClick: () -> Unit) {
     val label = sourceLabel(partitionKey)
+    val badgeDescription = stringResource(R.string.work_detail_label_2, label)
     Row(
         Modifier.heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable(onClickLabel = stringResource(R.string.work_detail_label_1, label)) { onClick() }
             .semantics(mergeDescendants = true) {
-                contentDescription = stringResource(R.string.work_detail_label_2, label)
+                contentDescription = badgeDescription
                 role = Role.Button
             }
             .padding(start = 8.dp, end = 8.dp),

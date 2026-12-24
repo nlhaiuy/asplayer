@@ -167,7 +167,7 @@ private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0,
             stringResource(R.string.audio_info_file_section_8),
             header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
         )
-        InfoRow(stringResource(R.string.audio_info_file_section_9), (header?.channels ?: channelCount).takeIf { it > 0 }?.let(::channels))
+        InfoRow(stringResource(R.string.audio_info_file_section_9), (header?.channels ?: channelCount).takeIf { it > 0 }?.let { channels(it) })
         InfoRow(stringResource(R.string.audio_info_file_section_10), bitrate(track))
         InfoRow(stringResource(R.string.audio_info_file_section_11), track.subtitleName)
     }

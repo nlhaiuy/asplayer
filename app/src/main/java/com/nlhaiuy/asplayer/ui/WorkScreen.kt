@@ -324,7 +324,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     }
     if (docGroups.size <= 1) {
         trackGroups(
-            listOf(TrackGroup(key = "texts", title = stringResource(R.string.work_screen_rows_1, texts.size), rows = rows(texts))),
+            listOf(TrackGroup(key = "texts", title = context.getString(R.string.work_screen_rows_1, texts.size), rows = rows(texts))),
             opened,
         )
         return
@@ -430,7 +430,7 @@ internal fun SeriesSection(
                 Text(
                     when (dialog) {
                         is com.nlhaiuy.asplayer.SeriesDialog.Unsure ->
-                            com.nlhaiuy.asplayer.data.seriesUnsureMessage(dialog.result)
+                            com.nlhaiuy.asplayer.data.seriesUnsureMessage(dialog.result).text()
                         is com.nlhaiuy.asplayer.SeriesDialog.Offline ->
                             stringResource(R.string.work_screen_unsure_2, dialog.code)
                         is com.nlhaiuy.asplayer.SeriesDialog.NotFound ->
@@ -592,6 +592,7 @@ internal fun SeriesSection(
 }
 
 /** 系列标签的长按菜单：DLsite 系列页（复制由芯片菜单通用注入）。 */
+@Composable
 internal fun seriesActions(info: com.nlhaiuy.asplayer.core.WorkInfo, open: (String) -> Unit): List<Pair<String, () -> Unit>> {
     val id = info.seriesId ?: return emptyList()
     if (info.series == null) return emptyList()
