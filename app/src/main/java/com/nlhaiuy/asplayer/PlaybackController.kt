@@ -56,6 +56,12 @@ data class PlaybackUiState(
     val player: Player? = null,
     /** MediaController 已就绪且曲目状态已首次读出：迷你栏据此区分启动恢复（直接在位）与运行中曲目到来（滑入）。 */
     val resolved: Boolean = false,
+    /**
+     * 上次队列恢复已落定（恢复成功、确认无可恢复队列、在线恢复结束或用户清队列）。
+     * 与 [resolved] 分开：控制器连接后、恢复前曲目暂空只是未知，不能据此
+     * 清掉冷启动持久化封面色或判定无播放。
+     */
+    val restoreSettled: Boolean = false,
     val hasVideo: Boolean = false,
     val playerState: PlayerState = PlayerState(),
     val queue: List<String> = emptyList(),
@@ -173,6 +179,11 @@ class PlaybackController(
 
     fun release() {
         MediaController.releaseFuture(controllerFuture)
+    }
+
+    /** 队列恢复落定：此后曲目为空才是确认无播放（见 PlaybackUiState.restoreSettled）。 */
+    fun markRestoreSettled() {
+        _uiState.update { if (it.restoreSettled) it else it.copy(restoreSettled = true) }
     }
 
     fun readQueue(c: MediaController) {
@@ -375,6 +386,8 @@ class PlaybackController(
     fun play(list: List<Track>, index: Int, startMs: Long? = null) {
         val c = controller ?: return
         val track = list.getOrNull(index) ?: return
+        // 用户已明确选曲：队列状态已知，恢复落定（之后清队列能正常回退壁纸色）
+        markRestoreSettled()
         if (startMs == null && c.currentMediaItem?.mediaId == track.mediaId && queue == list.map { it.mediaId } &&
             c.playbackState != Player.STATE_IDLE
         ) {
@@ -450,6 +463,9 @@ class PlaybackController(
         store.queue = emptyList()
         store.lastTrack = null
         store.clearOnlineResumeAll()
+        // 用户明确清队列：持久化封面色一并清，下次冷启动首帧直接壁纸色，不闪旧封面色
+        store.lastCoverSeed = 0
+        markRestoreSettled()
         readQueue(c)
     }
 

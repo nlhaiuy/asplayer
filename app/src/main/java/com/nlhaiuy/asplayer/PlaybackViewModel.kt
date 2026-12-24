@@ -64,15 +64,16 @@ class PlaybackViewModel(
     data class RootSlice(
         val track: Track?,
         val resolved: Boolean,
+        val restoreSettled: Boolean,
         val hasVideo: Boolean,
     )
 
     val rootSlice: StateFlow<RootSlice> = uiState
-        .map { RootSlice(it.playerState.track, it.resolved, it.hasVideo) }
+        .map { RootSlice(it.playerState.track, it.resolved, it.restoreSettled, it.hasVideo) }
         .distinctUntilChanged()
         .stateIn(
             viewModelScope, SharingStarted.Eagerly,
-            uiState.value.let { RootSlice(it.playerState.track, it.resolved, it.hasVideo) },
+            uiState.value.let { RootSlice(it.playerState.track, it.resolved, it.restoreSettled, it.hasVideo) },
         )
 
     val updates: UpdateManager get() = playbackRepo.updates
