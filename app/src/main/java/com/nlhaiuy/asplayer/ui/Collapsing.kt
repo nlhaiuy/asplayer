@@ -57,6 +57,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -185,7 +186,16 @@ internal class Tile(
     val label: com.nlhaiuy.asplayer.core.UiText,
     val icon: Int,
     val shape: androidx.graphics.shapes.RoundedPolygon,
+    val colors: TileColors,
     val onClick: () -> Unit,
+)
+
+/** 快捷卡片粉彩配色（浅/深两套）：底为粉彩色块、图标同色系深色（深色模式反之）。 */
+internal class TileColors(
+    val lightContainer: Color,
+    val lightIcon: Color,
+    val darkContainer: Color,
+    val darkIcon: Color,
 )
 
 /**
@@ -266,7 +276,11 @@ private fun ButtonGroupScope.tileItem(
         val shape = remember(index, last) { TileShape(index, last) { press } }
         // 图标底形全应用统一四个 MaterialShapes，各页面按语义复用
         val poly = tile.shape.toShape()
-        // 纯色主题卡片（Material 3 filled card 配色），不放图片、不做模糊，四张一致
+        // 卡面保持 surfaceContainerLow；图标底按语义粉彩固定色（身份标识，不跟封面取色），
+        // 深浅按当前主题实际明暗选套，封面取色/深色模式切换都跟得上
+        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val iconContainer = if (dark) tile.colors.darkContainer else tile.colors.lightContainer
+        val iconTint = if (dark) tile.colors.darkIcon else tile.colors.lightIcon
         Surface(
             onClick = tile.onClick,
             interactionSource = source,
@@ -279,10 +293,10 @@ private fun ButtonGroupScope.tileItem(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Box(
-                    Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, poly),
+                    Modifier.size(28.dp).background(iconContainer, poly),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(tile.icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(painterResource(tile.icon), null, Modifier.size(16.dp), tint = iconTint)
                 }
                 Text(
                     tile.label.text(),
@@ -515,12 +529,25 @@ internal object ShortcutShapes {
     val history = androidx.compose.material3.MaterialShapes.Cookie6Sided
 }
 
-/** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
-internal fun discoverTile(label: com.nlhaiuy.asplayer.core.UiText, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
-internal fun progressTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_progress_tile_1), R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun listTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_list_tile_1), R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
-internal fun historyTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_history_tile_1), R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
+/**
+ * 快捷卡片粉彩配色单一来源：按语义固定色相（参考 Google Play 分类粉彩图标底取色后
+ * 调整对比度，图标对底均 ≥5:1），是入口身份标识，不跟封面取色走；
+ * 深色模式用深色粉彩底+浅色图标，不直接套浅色。
+ */
+internal object ShortcutColors {
+    val discover = TileColors(Color(0xFFC9EEF2), Color(0xFF0B6B74), Color(0xFF0E3A3F), Color(0xFF8FE3EA))
+    val progress = TileColors(Color(0xFFFBE3C5), Color(0xFF8A4B08), Color(0xFF4A2E10), Color(0xFFFFC98A))
+    val favorites = TileColors(Color(0xFFFBD3E0), Color(0xFF9D174D), Color(0xFF4A1530), Color(0xFFFFA8C5))
+    val list = TileColors(Color(0xFFE2D9FB), Color(0xFF4C2E9E), Color(0xFF2E2160), Color(0xFFC4B5FD))
+    val history = TileColors(Color(0xFFDCE6EC), Color(0xFF33475B), Color(0xFF26343F), Color(0xFFAFC6D8))
+}
+
+/** 快捷卡片的文字/图标/底形/配色单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
+internal fun discoverTile(label: com.nlhaiuy.asplayer.core.UiText, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, ShortcutColors.discover, onClick)
+internal fun progressTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_progress_tile_1), R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, ShortcutColors.progress, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, ShortcutColors.favorites, onClick)
+internal fun listTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_list_tile_1), R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, ShortcutColors.list, onClick)
+internal fun historyTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_history_tile_1), R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, ShortcutColors.history, onClick)
 
 /** 当前折叠头状态，测试工具算总位移（收卡片 + 橡皮筋）用。 */
 internal val LocalCollapsingHeader = compositionLocalOf<CollapsingHeaderState?> { null }
