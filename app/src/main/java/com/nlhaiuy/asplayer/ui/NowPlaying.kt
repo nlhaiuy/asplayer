@@ -576,9 +576,9 @@ private fun CoverArea(
                             val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
                             maskPath.rewind()
                             maskPath.addRoundRect(
-                                RoundRect(Rect(mask.left, 0f, mask.right, size.height), CornerRadius(r)),
+                                RoundRect(Rect(mask.left, 0f, mask.right, sizePx), CornerRadius(r)),
                             )
-                            clipPath(maskPath) { drawContent() }
+                            clipPath(maskPath) { this@drawWithContent.drawContent() }
                         },
                 ) {
                     Cover(
@@ -821,7 +821,7 @@ private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): M
         val radius = lerp(size.minDimension / 2f, PressedCornerRadius.toPx(), fractionState.value)
         path.rewind()
         path.addRoundRect(RoundRect(size.toRect(), CornerRadius(radius)))
-        clipPath(path) { drawContent() }
+        clipPath(path) { this@drawWithContent.drawContent() }
     }
 }
 
