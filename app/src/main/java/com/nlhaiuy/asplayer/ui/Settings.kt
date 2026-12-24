@@ -201,18 +201,18 @@ fun SettingsScreen(
     }
 }
 
-/** 种子色色板：固定八色，选中环+勾；整套配色由种子经 SPEC_2025 管线生成。 */
+/** 种子色色板：固定八色（Material 色板 500 档），选中环+勾；整套配色由种子经 SPEC_2025 管线生成。 */
 @Composable
 private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
     val seeds = listOf(
-        0xFF6750A4.toInt() to R.string.theme_seed_purple,
-        0xFF1565C0.toInt() to R.string.theme_seed_blue,
-        0xFF00838F.toInt() to R.string.theme_seed_teal,
-        0xFF2E7D32.toInt() to R.string.theme_seed_green,
-        0xFFE65100.toInt() to R.string.theme_seed_orange,
-        0xFFC62828.toInt() to R.string.theme_seed_red,
-        0xFFAD1457.toInt() to R.string.theme_seed_pink,
-        0xFF546E7A.toInt() to R.string.theme_seed_slate,
+        0xFF9C27B0.toInt() to R.string.theme_seed_purple,
+        0xFF2196F3.toInt() to R.string.theme_seed_blue,
+        0xFF00BCD4.toInt() to R.string.theme_seed_teal,
+        0xFF4CAF50.toInt() to R.string.theme_seed_green,
+        0xFFFF9800.toInt() to R.string.theme_seed_orange,
+        0xFFF44336.toInt() to R.string.theme_seed_red,
+        0xFFE91E63.toInt() to R.string.theme_seed_pink,
+        0xFF607D8B.toInt() to R.string.theme_seed_slate,
     )
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(

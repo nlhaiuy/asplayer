@@ -151,7 +151,7 @@ fun AppTheme(
     fontScale: Float = 1f,
     coverSeed: Int? = null,
     globalSource: GlobalThemeSource = GlobalThemeSource.COVER,
-    seedColor: Int = 0xFF6750A4.toInt(),
+    seedColor: Int = 0xFF9C27B0.toInt(),
     playerSource: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
     content: @Composable () -> Unit,
 ) {

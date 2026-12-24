@@ -61,6 +61,22 @@ enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
     COVER(R.string.theme_player_cover),
 }
 
+/**
+ * 种子色板由 Material 800 档换 500 档：旧存档的 800 值映射到同色系 500，
+ * 选中态与实际主题色保持一致；非旧色板值原样保留。下次写设置时落盘新值。
+ */
+internal fun migrateSeedColor(argb: Int): Int = when (argb) {
+    0xFF6750A4.toInt() -> 0xFF9C27B0.toInt() // 紫
+    0xFF1565C0.toInt() -> 0xFF2196F3.toInt() // 蓝
+    0xFF00838F.toInt() -> 0xFF00BCD4.toInt() // 青
+    0xFF2E7D32.toInt() -> 0xFF4CAF50.toInt() // 绿
+    0xFFE65100.toInt() -> 0xFFFF9800.toInt() // 橙
+    0xFFC62828.toInt() -> 0xFFF44336.toInt() // 红
+    0xFFAD1457.toInt() -> 0xFFE91E63.toInt() // 粉
+    0xFF546E7A.toInt() -> 0xFF607D8B.toInt() // 灰蓝
+    else -> argb
+}
+
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
 enum class FontScale(@androidx.annotation.StringRes val labelRes: Int, val factor: Float) {
     SMALL(R.string.store_factor_1, 0.9f), STANDARD(R.string.store_factor_2, 1.0f), LARGE(R.string.store_factor_3, 1.15f)
@@ -88,7 +104,7 @@ data class Settings(
     /** 全局主题色来源（默认封面取色，等价旧版封面取色开）。 */
     val globalTheme: GlobalThemeSource = GlobalThemeSource.COVER,
     /** 固定种子色 ARGB（全局主题选种子色时生效）。 */
-    val seedColor: Int = 0xFF6750A4.toInt(),
+    val seedColor: Int = 0xFF9C27B0.toInt(),
     /** 播放器主题色来源（默认跟随全局，等价旧版行为）。 */
     val playerTheme: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
     /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
@@ -361,7 +377,7 @@ class Store(context: Context) {
                         else GlobalThemeSource.WALLPAPER.ordinal,
                     ).coerceAtMost(GlobalThemeSource.entries.lastIndex),
                 ) { d.globalTheme },
-                seedColor = prefs.getInt("seedColor", d.seedColor),
+                seedColor = migrateSeedColor(prefs.getInt("seedColor", d.seedColor)),
                 playerTheme = PlayerThemeSource.entries.getOrElse(
                     prefs.getInt("playerTheme", 0).coerceAtMost(PlayerThemeSource.entries.lastIndex),
                 ) { d.playerTheme },
