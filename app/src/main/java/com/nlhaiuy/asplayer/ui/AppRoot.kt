@@ -61,7 +61,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -198,6 +198,26 @@ private fun BottomInsetProvider(
     CompositionLocalProvider(LocalBottomInset provides inset, content = content)
 }
 
+/**
+ * 底部让位内边距在叶子处读 [LocalBottomInset]：迷你栏进出动画逐帧只失效
+ * 这一层与列表壳，不重组整屏（审计 21）。数值与各调用方原写法逐项一致。
+ */
+@Composable
+internal fun BottomInsetPadding(
+    start: Dp = 0.dp,
+    end: Dp = 0.dp,
+    top: Dp = 0.dp,
+    bottomExtra: Dp,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    content(
+        PaddingValues(
+            start = start, end = end, top = top,
+            bottom = LocalBottomInset.current + bottomExtra,
+        ),
+    )
+}
+
 @Composable
 internal fun Page(key: NavKey, content: @Composable () -> Unit) {
     val coverKey = when (key) {
@@ -331,11 +351,23 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 分区菜单打开时压在整个页面上的遮罩状态（SourceTitle 写，页面根最上层的 MenuScrimOverlay 画）
     val menuScrim = remember { MenuScrimState() }
 
+    // 全屏展开高度（屏高）只供 draw 阶段与手势回调读：普通持有者由 onSizeChanged
+    // 在 layout 阶段写入，不再用根级 BoxWithConstraints 把整棵应用放进子组合
+    // （审计 20）。首次测量前持有者为 0 且不设 sheet 上界，避免启动 snapTo
+    // 迷你停靠点被 0 上界钳住；测量后上界随屏高更新（旋转/resize 同步）。
+    val expandedBoundPx = remember { intArrayOf(0) }
+    fun expandedBound(): Dp = with(density) { expandedBoundPx[0].toDp() }
+
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-                val expandedBound = maxHeight
-                SideEffect { sheet.updateBounds(0.dp, expandedBound) }
+        Box(
+            Modifier.fillMaxSize().onSizeChanged { size ->
+                if (expandedBoundPx[0] != size.height) {
+                    expandedBoundPx[0] = size.height
+                    sheet.updateBounds(0.dp, with(density) { size.height.toDp() })
+                }
+            },
+        ) {
                 BottomInsetProvider(sheet, clearance, navigation, enabled = navigator.top != PickerKey) {
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
@@ -486,7 +518,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             .drawBehind {
                                 val reveal = maxOf(
                                     revealAnim.value,
-                                    miniReveal(sheet.value, clearance, expandedBound),
+                                    miniReveal(sheet.value, clearance, expandedBound()),
                                 )
                                 val presence = miniPresence(sheet.value, clearance) * (1f - reveal)
                                 if (presence > 0f) {
@@ -501,12 +533,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 // 前 25% 淡完（Sona collapsedContentAlpha 交接）。
                                 val reveal = maxOf(
                                     revealAnim.value,
-                                    miniReveal(sheet.value, clearance, expandedBound),
+                                    miniReveal(sheet.value, clearance, expandedBound()),
                                 )
                                 val below = (clearance - sheet.value).coerceAtLeast(0.dp)
                                 val above = maxOf(
                                     (sheet.value - clearance).coerceAtLeast(0.dp),
-                                    (expandedBound - clearance) * revealAnim.value,
+                                    (expandedBound() - clearance) * revealAnim.value,
                                 ) + 80.dp * ((reveal - MINI_HAND_OFF) / (1f - MINI_HAND_OFF))
                                     .coerceIn(0f, 1f)
                                 translationY = (below - above).toPx()
@@ -523,13 +555,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             onSheetDrag = { deltaPx ->
                                 miniScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     val delta = with(density) { deltaPx.toDp() }
-                                    sheet.snapTo((sheet.value - delta).coerceIn(0.dp, expandedBound))
+                                    sheet.snapTo((sheet.value - delta).coerceIn(0.dp, expandedBound()))
                                 }
                             },
                             onSheetFling = { velocity ->
-                                when (miniSheetFlingTarget(sheet.value, clearance, expandedBound, velocity)) {
+                                when (miniSheetFlingTarget(sheet.value, clearance, expandedBound(), velocity)) {
                                     MiniSheetAnchor.EXPANDED -> {
-                                        miniScope.launch { sheet.animateTo(expandedBound, MiniSheetSpec) }
+                                        miniScope.launch { sheet.animateTo(expandedBound(), MiniSheetSpec) }
                                         if (navigator.top != NowPlayingKey) navigator.openNowPlaying()
                                     }
                                     MiniSheetAnchor.COLLAPSED ->

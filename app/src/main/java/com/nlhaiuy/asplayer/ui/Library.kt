@@ -140,7 +140,6 @@ fun LibraryScreen(
             else -> allWorks
         }
     }
-    val bottom = LocalBottomInset.current
     // 下拉刷新 = 重新扫描文件夹。只有用户下拉触发的扫描才撑开指示器，启动时的自动扫描不抢界面。
     var pulled by remember { mutableStateOf(false) }
     // 下拉那一刻的曲目集合：扫描结束后和新的对比，告诉用户有没有变化
@@ -178,7 +177,6 @@ fun LibraryScreen(
         selectedIndex = view.ordinal,
     ) { view = LibraryView.entries[it] }
     val scrollTop = rememberScrollTop(collapse, currentList)
-    val listPadding = PaddingValues(top = 8.dp, bottom = bottom + 96.dp)
     PartitionPage(
         partitionKey = "local",
         online = online,
@@ -307,14 +305,18 @@ fun LibraryScreen(
                     }
                 }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
-                PullListPage(
-                    list, collapse, refreshing, onPull, listPadding,
-                    emptyContent = if (matched.isEmpty()) ({ Hint(stringResource(R.string.library_list_1)) }) else null,
-                ) { tracks(library, playback, matched, playbackState.playerState.track?.uri, state.finished) }
+                // 底部让位在叶子读：迷你栏动画逐帧不重组整屏（审计 21）
+                BottomInsetPadding(top = 8.dp, bottomExtra = 96.dp) { listPadding ->
+                    PullListPage(
+                        list, collapse, refreshing, onPull, listPadding,
+                        emptyContent = if (matched.isEmpty()) ({ Hint(stringResource(R.string.library_list_1)) }) else null,
+                    ) { tracks(library, playback, matched, playbackState.playerState.track?.uri, state.finished) }
+                }
             }
             else -> {
                 val groups = remember(works, pageView, query) { facets(works, pageView, query) }
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
+                BottomInsetPadding(top = 8.dp, bottomExtra = 96.dp) { listPadding ->
                 PullListPage(
                     list, collapse, refreshing, onPull, listPadding,
                     emptyContent = if (groups.isEmpty()) ({ Hint(stringResource(R.string.library_list_2)) }) else null,
@@ -326,6 +328,7 @@ fun LibraryScreen(
                             onClick = { navigator.openLibrarySearch(name) },
                         ) { Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                }
                 }
                 }
             }

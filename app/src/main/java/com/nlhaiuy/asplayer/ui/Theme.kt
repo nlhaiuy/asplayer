@@ -105,13 +105,17 @@ fun AppTheme(
     val coverScheme = remember(coverSeed, dark, coverColorEnabled) {
         if (coverColorEnabled && coverSeed != null) coverColorScheme(coverSeed, dark) else null
     }
-    val target: ColorScheme = when {
-        coverScheme != null -> coverScheme
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> expressiveLightColorScheme()
+    // 回退配色只随深浅变化重建：取色过渡逐帧重组时不再每帧重建动态配色
+    // （审计 21）。深浅/壁纸动态色变化走配置变更重建 Activity，不靠这里感知。
+    val fallback: ColorScheme = remember(dark, context) {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> darkColorScheme()
+            else -> expressiveLightColorScheme()
+        }
     }
+    val target: ColorScheme = coverScheme ?: fallback
     // 全角色单 progress 过渡：from 记动画开始时的显示色，progress 0→1 后落定 target
     var from by remember { mutableStateOf(target) }
     var shown by remember { mutableStateOf(target) }
@@ -127,17 +131,21 @@ fun AppTheme(
     }
     val colors = shown
     val view = LocalView.current
-    SideEffect {
+    // 过渡逐帧重组时不重复写窗口栏外观；只在深浅/窗口变化时写（审计 21）
+    SideEffect(dark, view) {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
     }
+    // motion/字体令牌与配色过渡无关：remember 住，过渡逐帧不重建（审计 21）
+    val motionScheme = remember { MotionScheme.expressive() }
+    val scaledTypography = remember(fontScale) { typography.scaled(fontScale) }
     MaterialExpressiveTheme(
         colorScheme = colors,
-        motionScheme = MotionScheme.expressive(),
-        typography = typography.scaled(fontScale),
+        motionScheme = motionScheme,
+        typography = scaledTypography,
     ) {
         // 全应用滚动列表橡皮筋 overscroll 替代系统拉伸（弹窗/表单继承同一工厂）
         ProvideRubberBandOverscroll(content)

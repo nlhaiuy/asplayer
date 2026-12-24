@@ -421,15 +421,28 @@ internal fun SonaTabs(
                     boundsVersion.intValue
                     val rowWidthPx = measured.rowWidthPx
                     val bounds = measured.bounds
-                    val geometry = if (rowWidthPx > 0 && bounds.all { it != null }) {
-                        tabCapsuleGeometry(
-                            bounds.map { it!!.first },
-                            bounds.map { it!!.second + padPx },
-                            pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                    // 几何直接读实测数组插值（与 tabCapsuleGeometry 同算法）：
+                    // 滑动逐帧 layout 不再 map 出两份 List 与 Pair（审计 24）
+                    var centerPx = 0f
+                    var capsuleWidthPx = 0f
+                    var measuredAll = rowWidthPx > 0 && bounds.isNotEmpty()
+                    if (measuredAll) {
+                        for (entry in bounds) if (entry == null) { measuredAll = false; break }
+                    }
+                    if (measuredAll) {
+                        val page = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        val floor = kotlin.math.floor(page).toInt()
+                        val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
+                            floor, page - floor, bounds.size,
                         )
-                    } else null
-                    val widthPx = geometry?.second?.toInt()?.coerceAtMost(rowWidthPx) ?: 0
-                    val xPx = if (geometry != null) tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx) else 0
+                        val from = bounds[interp.from]!!
+                        val to = bounds[interp.to]!!
+                        centerPx = from.first + (to.first - from.first) * interp.fraction
+                        capsuleWidthPx = (from.second + padPx) +
+                            ((to.second + padPx) - (from.second + padPx)) * interp.fraction
+                    }
+                    val widthPx = if (measuredAll) capsuleWidthPx.toInt().coerceAtMost(rowWidthPx) else 0
+                    val xPx = if (measuredAll) tabIndicatorCapsuleX(centerPx.toInt(), widthPx, rowWidthPx) else 0
                     val placeable = measurable.measure(Constraints.fixed(widthPx, capsuleHeightPx))
                     layout(constraints.maxWidth, capsuleHeightPx) { placeable.place(xPx, 0) }
                 }

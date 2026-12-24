@@ -1537,10 +1537,12 @@ private fun PlaylistList(
     SideEffect(listState) { onListRef(listState) }
     // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
     // 空/错误/加载占满整页也能下拉；下拉 force 绕过 5 分钟缓存真拉一次
+    // 底部让位在叶子读：迷你栏动画逐帧不重组整个播放列表页（审计 21）
+    BottomInsetPadding(start = 16.dp, end = 16.dp, top = 4.dp, bottomExtra = 16.dp) { listPadding ->
     PullListPage(
         listState, collapse, state.playlistsRefreshing,
         onRefresh = { online.loadPlaylists(force = true) },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+        contentPadding = listPadding,
         emptyContent = when {
             lists == null && state.playlistsError != null -> ({
                 Hint(state.playlistsError.orEmpty())
@@ -1595,6 +1597,7 @@ private fun PlaylistList(
             }
             }
         }
+    }
     }
     delete?.let { list ->
         AlertDialog(

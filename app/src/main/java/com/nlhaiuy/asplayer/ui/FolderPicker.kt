@@ -42,6 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -495,17 +498,29 @@ private fun AppFilePicker(
         )
         return
     }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 多选集合以 State 持有者下传：勾选只失效底部栏与被勾行，不整表重组（审计 22）
+    val selectedState = remember { mutableStateOf<Set<String>>(emptySet()) }
     val volumes = rememberStorageVolumes()
     if (volumes == null) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
         return
     }
-    var path by rememberSaveable {
+    val pathState = rememberSaveable {
         val last = (library.subtitlePickerDir ?: library.pickerDir)?.let(::File)?.takeIf { it.isDirectory }
         val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
         mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
     }
+    var path by pathState
+    // 稳定回调：勾选触发整页重组时 AppFileList 参数不变、可跳过（审计 22）
+    val latestOnPick by rememberUpdatedState(onPick)
+    val toggleSelected = remember {
+        { full: String ->
+            selectedState.value =
+                if (full in selectedState.value) selectedState.value - full else selectedState.value + full
+        }
+    }
+    val openDir = remember { { file: File -> pathState.value = file.absolutePath } }
+    val pickFile = remember { { file: File -> latestOnPick(file) } }
     val dir = File(path)
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
     val atVolumeRoot = path == volume.dir.path
@@ -545,14 +560,11 @@ private fun AppFilePicker(
                     states.SaveableStateProvider(shown.first) {
                         AppFileList(
                             shown.second, emptyHint, countNoun, fileIcon,
-                            onOpen = { path = it.absolutePath },
-                            onPick = { onPick(File(shown.first, it)) },
+                            onOpen = openDir,
+                            onPick = pickFile,
                             multiSelect = multiSelect,
-                            selected = selected,
-                            onToggle = { name ->
-                                val full = File(shown.first, name).absolutePath
-                                selected = if (full in selected) selected - full else selected + full
-                            },
+                            selectedState = selectedState,
+                            onToggle = toggleSelected,
                             dirPath = shown.first,
                         )
                     }
@@ -565,6 +577,7 @@ private fun AppFilePicker(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                    val selected = selectedState.value
                     // 全选只作用于当前目录的可选文件，其他目录已勾选的保留
                     val currentFiles = listing?.takeIf { it.first == path }?.second?.files
                         ?.map { File(path, it).absolutePath }.orEmpty()
@@ -581,7 +594,7 @@ private fun AppFilePicker(
                         )
                         TextButton(
                             onClick = {
-                                selected = if (allSelected) selected - currentFiles.toSet()
+                                selectedState.value = if (allSelected) selected - currentFiles.toSet()
                                 else selected + currentFiles
                             },
                             enabled = currentFiles.isNotEmpty(),
@@ -614,10 +627,10 @@ private fun AppFileList(
     countNoun: String,
     fileIcon: Int,
     onOpen: (File) -> Unit,
-    onPick: (String) -> Unit,
+    onPick: (File) -> Unit,
     multiSelect: Boolean = false,
-    selected: Set<String> = emptySet(),
-    onToggle: (String) -> Unit = {},
+    selectedState: State<Set<String>>,
+    onToggle: (String) -> Unit,
     dirPath: String = "",
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
@@ -665,10 +678,14 @@ private fun AppFileList(
             }
         }
         items(listing.files, key = { it }, contentType = { "file" }) { name ->
-            val checked = File(dirPath, name).absolutePath in selected
+            val full = remember(dirPath, name) { File(dirPath, name).absolutePath }
+            // 勾选态布尔化：集合变化只失效翻转的那一行（审计 22）
+            val checked by remember(full, selectedState) {
+                computedStateOf { full in selectedState.value }
+            }
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { if (multiSelect) onToggle(name) else onPick(name) }
+                    .clickable { if (multiSelect) onToggle(full) else onPick(File(dirPath, name)) }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -685,7 +702,7 @@ private fun AppFileList(
                 if (multiSelect) {
                     androidx.compose.material3.Checkbox(
                         checked = checked,
-                        onCheckedChange = { onToggle(name) },
+                        onCheckedChange = { onToggle(full) },
                     )
                 }
             }

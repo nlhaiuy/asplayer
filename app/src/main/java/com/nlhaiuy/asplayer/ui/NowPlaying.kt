@@ -107,11 +107,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -125,10 +124,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -565,23 +562,24 @@ private fun CoverArea(
                 // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
                 // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）。
                 // 页偏移/遮罩在 graphicsLayer（draw 阶段）读，滑动逐帧不再重组当前±1 页
+                // 遮罩裁剪 Path 按页 remember 复用（rewind 不释放缓冲）：滑动
+                // 逐帧在 draw 阶段重算裁剪，不新建 GenericShape（审计 24）；
+                // 几何与旧写法逐项一致（四角封面圆角，中间相邻边也是圆角）
+                val maskPath = remember { Path() }
                 Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        val offset = pagerState.getOffsetDistanceInPages(page)
-                        val mask = carouselMask(offset, sizePx)
-                        translationX = -offset * sizePx
-                        clip = true
-                        shape = GenericShape { _, _ ->
-                            // 遮罩四角都带封面圆角，中间相邻边也是圆角（非方角）
-                            val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
-                            addRoundRect(
-                                RoundRect(
-                                    Rect(mask.left, 0f, mask.right, sizePx),
-                                    CornerRadius(r),
-                                ),
-                            )
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            translationX = -pagerState.getOffsetDistanceInPages(page) * sizePx
                         }
-                    },
+                        .drawWithContent {
+                            val mask = carouselMask(pagerState.getOffsetDistanceInPages(page), sizePx)
+                            val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
+                            maskPath.rewind()
+                            maskPath.addRoundRect(
+                                RoundRect(Rect(mask.left, 0f, mask.right, size.height), CornerRadius(r)),
+                            )
+                            clipPath(maskPath) { drawContent() }
+                        },
                 ) {
                     Cover(
                         library.coverOf(queue.getOrNull(page) ?: track.uri),
@@ -815,13 +813,16 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
 @Composable
 private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): Modifier {
     val pressed by interaction.collectIsPressedAsState()
-    val fraction by animateFloatAsState(if (pressed) 1f else 0f, label = "pressMorph")
-    return clip(object : Shape {
-        override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-            val radius = lerp(size.minDimension / 2f, with(density) { PressedCornerRadius.toPx() }, fraction)
-            return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(radius)))
-        }
-    })
+    // 形变进度只在 draw 阶段读：按压动画逐帧不重组歌词预览，裁剪 Path
+    // remember 复用（rewind），不再逐帧新建 Shape（审计 24）
+    val fractionState = animateFloatAsState(if (pressed) 1f else 0f, label = "pressMorph")
+    val path = remember { Path() }
+    return drawWithContent {
+        val radius = lerp(size.minDimension / 2f, PressedCornerRadius.toPx(), fractionState.value)
+        path.rewind()
+        path.addRoundRect(RoundRect(size.toRect(), CornerRadius(radius)))
+        clipPath(path) { drawContent() }
+    }
 }
 
 /** 预览行三行窗口：当前步与前后步，700ms 滑动、alpha 随距离衰减、上下半行渐隐。 */
