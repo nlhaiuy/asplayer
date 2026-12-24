@@ -10,6 +10,8 @@ import com.nlhaiuy.asplayer.core.OnlinePlaylist
 import com.nlhaiuy.asplayer.core.Asmr18
 import com.nlhaiuy.asplayer.core.Japanese
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.CoverMetricKind
+import com.nlhaiuy.asplayer.core.CoverMetrics
 import com.nlhaiuy.asplayer.core.PROGRESS
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ButtonDefaults
@@ -489,7 +491,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 }
                     .collectAsLazyPagingItems()
-                PagingWorkGrid(online, navigator, pageKey, pagePaging, collapse, stringResource(R.string.online_page_paging_1), active = page == pagerState.currentPage) { listRef = it }
+                PagingWorkGrid(online, navigator, pageKey, pagePaging, collapse, order = order, stringResource(R.string.online_page_paging_1), active = page == pagerState.currentPage) { listRef = it }
             }
         } else if (source == "marks") {
             TabPager(marksPagerState) { page ->
@@ -702,6 +704,8 @@ private fun PagingWorkGrid(
     key: String,
     paging: LazyPagingItems<OnlineWork>,
     collapse: CollapsingHeaderState,
+    // 当前排序条件：封面右下指标按它显示（最新→日期/销量与热门→销量/评分→评分）
+    order: String,
     emptyText: String,
     active: Boolean = true,
     onList: (androidx.compose.foundation.gestures.ScrollableState?) -> Unit,
@@ -720,6 +724,7 @@ private fun PagingWorkGrid(
     WorkGridContent(
         online, navigator, grid, key, paging.itemCount, { paging[it] }, emptyList(),
         collapse, emptyText, active, onList,
+        metricKind = CoverMetrics.onlineKind(order),
         load = WorksGridLoad(
             refreshing = loadState.refresh is LoadState.Loading,
             appending = loadState.append is LoadState.Loading,
@@ -836,11 +841,14 @@ private fun WorkGridContent(
     // 成员/历史列表：条目增删后按首个可见作品身份对齐画面（LazyGridState 只记索引，
     // 视口上方插入/移除会让同一索引换成别的作品）；发现分页刷新语义不同，不锚定
     anchorByIdentity: Boolean = false,
+    // 封面指标种类：发现按排序条件，成员/历史无排序条件默认销量
+    metricKind: CoverMetricKind = CoverMetricKind.Downloads,
     load: WorksGridLoad,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
+    val wanSuffix = stringResource(R.string.cover_metric_wan_suffix)
     val subpackCodes by online.subpackCodes.collectAsStateWithLifecycle()
     val onlineSubCodes by online.onlineSubCodes.collectAsStateWithLifecycle()
     SideEffect(Unit) { online.ensureOnlineSubsFresh() }
@@ -879,6 +887,10 @@ private fun WorkGridContent(
         val uriHandler = LocalUriHandler.current
         // 进度读标记单一数据源：详情/长按改过立刻反映，不再本地记一份覆盖
         val progress = state.marksByWork[work.id]?.progress ?: work.progress
+        // 指标文本预计算：只在条件/数值变化时重算，不逐卡逐重组格式化
+        val metric = remember(work.id, metricKind, work.release, work.downloads, work.rating, wanSuffix) {
+            CoverMetrics.of(metricKind, dateRaw = work.release, downloads = work.downloads, rating = work.rating, wanSuffix = wanSuffix)
+        }
         Box {
             WorkCard(
                 WorkCardModel(
@@ -892,6 +904,7 @@ private fun WorkGridContent(
                     localSubtitle = work.code.uppercase() in subpackCodes,
                     onlineSubtitle = work.code.uppercase() in onlineSubCodes,
                     code = work.code,
+                    metric = metric,
                     onLongClick = { cardMenu = true },
                     onClick = { online.openOnlineWork(work); navigator.openOnlineWork(work.id) },
                 ),

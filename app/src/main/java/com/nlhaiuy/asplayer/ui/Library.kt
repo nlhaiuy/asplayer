@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.WorkItem
 import com.nlhaiuy.asplayer.core.PartitionNames
+import com.nlhaiuy.asplayer.core.CoverMetrics
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.WorkCode
 import androidx.compose.ui.platform.LocalUriHandler
@@ -288,6 +289,9 @@ fun LibraryScreen(
                                 playingUri = playbackState.playerState.track?.uri,
                                 playing = playbackState.playerState.playing,
                                 localFavorites = state.localFavorites,
+                                // 指标跟实际生效的排序走：收藏/历史/搜索同样过 sorted(sort)
+                                sort = sort,
+                                playedAt = state.playedAt,
                                 empty = {
                                     when {
                                         works.isNotEmpty() -> Hint(stringResource(R.string.library_recent_1))
@@ -545,6 +549,8 @@ private fun WorkGrid(
     playingUri: String? = null,
     playing: Boolean = false,
     localFavorites: Set<String> = emptySet(),
+    sort: SortMode = SortMode.ADDED,
+    playedAt: Map<String, Long> = emptyMap(),
     empty: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     onGrid: (LazyGridState?) -> Unit = {},
 ) {
@@ -667,6 +673,16 @@ private fun WorkGrid(
     ) { item ->
         // 卡片长按菜单：收藏/全站搜索/浏览器/DLsite（本地不用进度）
         var cardMenu by remember(item.key) { mutableStateOf(false) }
+        // 指标文本预计算：最近添加→添加日期/最近播放→播放日期/发售日期→发售日/名称→总时长（回退）
+        val played = playedAt[item.key] ?: 0L
+        val metric = remember(item.key, sort, item.work.addedAt, played, item.info?.releaseDate, item.work.tracks.size) {
+            when (sort) {
+                SortMode.ADDED -> CoverMetrics.timestampDate(item.work.addedAt)
+                SortMode.PLAYED -> CoverMetrics.timestampDate(played)
+                SortMode.RELEASED -> CoverMetrics.date(item.info?.releaseDate)
+                SortMode.NAME -> CoverMetrics.durationMs(item.durationMs)
+            }
+        }
         val uriHandler = LocalUriHandler.current
         Box {
             WorkCard(
@@ -677,6 +693,7 @@ private fun WorkGrid(
                     subtitle = item.circle ?: if (item.voices.isEmpty()) stringResource(R.string.library_view_model_subtitle_1, item.work.tracks.size) else "",
                     trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
                     code = item.code,
+                    metric = metric,
                     onLongClick = { cardMenu = true },
                     onClick = { library.openWork(item.key); navigator.openWork(item.key) },
                 ),

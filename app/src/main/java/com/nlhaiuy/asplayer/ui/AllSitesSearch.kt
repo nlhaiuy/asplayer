@@ -349,6 +349,7 @@ private fun AllSiteHitCard(
                 hasSubtitle = work?.hasSubtitle ?: post?.hasSubtitle ?: false,
                 code = work?.code ?: post?.code ?: code,
                 sourceTag = post?.source?.let { com.nlhaiuy.asplayer.core.UiText.Raw(it) },
+                // 全站搜索无列表排序条件，不显示封面指标（metric 恒 null）
                 onLongClick = { cardMenu = true },
                 onClick = {
                     when {
