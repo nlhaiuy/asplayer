@@ -322,18 +322,26 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     SideEffect(playbackSlice.track?.uri) {
         playbackSlice.track?.let { lastTrack = it }
     }
-    // 曲目到来滑入（柔和规格）、消失滑出（快一档）；首次解析直接落位不播
+    // 曲目到来滑入（柔和规格）、消失滑出（快一档）；恢复落定后首次直接落位不播
     // （启动恢复已有曲目时迷你栏直接在位，Sona initialAnchor + snap）。
+    // 门控必须是 restoreSettled 不是 resolved：控制器连接后、队列恢复前曲目
+    // 暂空只是未知，先落空位会让恢复出的曲目整栏滑入（与冷启动主题色闪变同源）。
     // 滑出途中新曲到来时 animateTo 反向滑回，不卡住。
-    LaunchedEffect(playbackSlice.resolved, hasTrack, clearance) {
-        if (!playbackSlice.resolved) return@LaunchedEffect
-        when {
-            !sheetPlaced -> {
+    LaunchedEffect(playbackSlice.restoreSettled, hasTrack, clearance) {
+        when (com.nlhaiuy.asplayer.core.MiniSheetDecision.decide(
+            restoreSettled = playbackSlice.restoreSettled,
+            sheetPlaced = sheetPlaced,
+            hasTrack = hasTrack,
+        )) {
+            com.nlhaiuy.asplayer.core.MiniSheetAction.WAIT -> Unit
+            com.nlhaiuy.asplayer.core.MiniSheetAction.SNAP -> {
                 sheet.snapTo(if (hasTrack) clearance else 0.dp)
                 sheetPlaced = true
             }
-            hasTrack -> if (sheet.value < clearance) sheet.animateTo(clearance, MiniSheetSoftSpec)
-            else -> sheet.animateTo(0.dp, MiniSheetSpec)
+            com.nlhaiuy.asplayer.core.MiniSheetAction.SLIDE_IN ->
+                if (sheet.value < clearance) sheet.animateTo(clearance, MiniSheetSoftSpec)
+            com.nlhaiuy.asplayer.core.MiniSheetAction.SLIDE_OUT ->
+                sheet.animateTo(0.dp, MiniSheetSpec)
         }
     }
     // 展开/收起交接：进播放器 reveal 0→1（迷你栏前 25% 淡出并上移），
