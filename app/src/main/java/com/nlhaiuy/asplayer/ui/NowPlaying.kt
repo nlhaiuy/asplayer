@@ -1076,13 +1076,7 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
         val prevLabel = stringResource(R.string.floating_lyrics_window_buttons_1)
         val nextLabel = stringResource(R.string.floating_lyrics_window_buttons_3)
         val forwardLabel = stringResource(R.string.now_playing_content_4, SKIP_FORWARD)
-                val abLabel = when {
-            loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
-            loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
-            else -> stringResource(R.string.now_playing_scheme_4)
-        }
-        val queueLabel = stringResource(R.string.now_playing_scheme_5)
-        ButtonGroup(
+ButtonGroup(
             overflowIndicator = {},
             expandedRatio = PRESSED_EXPANDED_RATIO,
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -1301,6 +1295,12 @@ private fun BottomBar(
             ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), stringResource(R.string.now_playing_scheme_1), Modifier.size(BarIconSize)) }
         }
         Spacer(Modifier.weight(1f))
+        val abLabel = when {
+            loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
+            loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
+            else -> stringResource(R.string.now_playing_scheme_4)
+        }
+        val queueLabel = stringResource(R.string.now_playing_scheme_5)
         ButtonGroup(
             overflowIndicator = {},
             expandedRatio = PRESSED_EXPANDED_RATIO,

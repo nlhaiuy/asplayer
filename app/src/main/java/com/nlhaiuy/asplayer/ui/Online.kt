@@ -234,7 +234,7 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
 internal fun SuggestChipsRow(
     items: List<Triple<String, String, String>>,
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-    actionsFor: (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
+    actionsFor: @Composable (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
     onPick: (kind: String, name: String, id: String) -> Unit,
 ) {
     LazyRow(

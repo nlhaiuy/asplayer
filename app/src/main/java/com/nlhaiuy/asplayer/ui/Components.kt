@@ -212,7 +212,7 @@ internal fun AppDropdownMenu(
         onDismissRequest = onDismissRequest,
         popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
     ) {
-        val entries = AppMenuScope().apply(content).entries
+        val entries = AppMenuScope().also { scope -> scope.content() }.entries
         // 长菜单限高滚动：上限取屏高八成（自定值，只为不溢出屏幕；短菜单不受影响）
         val maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.8f).dp
         DropdownMenuGroup(
