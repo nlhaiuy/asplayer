@@ -717,7 +717,7 @@
     <string name="update_channel_name">软件更新</string>
     <string name="update_channel_desc">更新包下载进度与安装提醒</string>
     <string name="update_notif_downloading_title">正在下载更新</string>
-    <string name="update_notif_downloading_text">%1$s · 已下载 %2$s%%</string>
+    <string name="update_notif_downloading_text">%1$s · 已下载 %2$d%%</string>
     <string name="update_notif_ready_text">更新包已下载，点按打开应用确认安装</string>
     <string name="update_notif_failed_title">更新失败</string>
 </resources>
