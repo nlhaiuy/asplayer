@@ -61,7 +61,6 @@ private val NormalBoundsTransform = BoundsTransform { _, _ -> SharedBoundsTween 
 private val InstantBoundsTransform = BoundsTransform { _, _ -> SharedBoundsSnap }
 private val DetailFadeIn = fadeIn(detailFadeSpec())
 private val DetailFadeOut = fadeOut(detailFadeSpec())
-private val DetailOverlayClip = SharedTransitionScope.OverlayClip(DETAIL_SHAPE)
 private val DetailResizeMode =
     SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center)
 
@@ -121,7 +120,9 @@ internal fun Modifier.sharedContainer(work: String?, detail: Boolean): Modifier 
                 exit = exit,
                 boundsTransform = transform,
                 resizeMode = DetailResizeMode,
-                clipInOverlayDuringTransition = DetailOverlayClip,
+                // OverlayClip 是 SharedTransitionScope 的成员工厂，只能在 scope 内建；
+                // 详情端单处、形状已是常量
+                clipInOverlayDuringTransition = OverlayClip(DETAIL_SHAPE),
             )
         } else {
             base.sharedBounds(
