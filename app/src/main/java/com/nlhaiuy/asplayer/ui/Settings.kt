@@ -9,6 +9,9 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -493,9 +496,16 @@ private fun RuleTermsEditor(
                         }
                     }
                 }
+                val inputFocus = remember { FocusRequester() }
                 androidx.compose.material3.OutlinedTextField(
                     state = input,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).focusRequester(inputFocus),
+                    // 与分区搜索框一致：有内容才显示清空叉，点叉只清输入不关弹窗
+                    trailingIcon = if (input.text.isEmpty()) null else ({
+                        IconButton({ input.clearText(); inputFocus.requestFocus() }, IconButtonDefaults.shapes()) {
+                            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.search_clear))
+                        }
+                    }),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     placeholder = { Text(stringResource(R.string.settings_chosen_1)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

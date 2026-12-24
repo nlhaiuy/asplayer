@@ -334,7 +334,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
         if (discover && text != effectiveQuery) {
-            delay(450)
+            // 清空（点叉/删光）立即回未搜索态，不等防抖
+            if (text.isNotEmpty()) delay(450)
             if (mode.searchId != null) {
                 committedQuery = text
                 online.noteSearchQuery(mode.searchId!!, text)

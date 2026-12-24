@@ -671,6 +671,7 @@
     <string name="a18_tab_trend">急上昇</string>
     <string name="a18_tab_popularity">人気</string>
     <string name="a18_tab_rated">高評価</string>
+    <string name="search_clear">清空搜索</string>
     <string name="search_hint_full">标题、RJ 号、社团、声优、标签</string>
     <string name="search_hint_no_tag">标题、RJ 号、社团、声优</string>
     <string name="search_hint_jasmr">标题、RJ 号、社团、标签（+必含 -排除）</string>

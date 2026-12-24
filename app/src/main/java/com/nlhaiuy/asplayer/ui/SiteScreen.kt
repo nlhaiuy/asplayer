@@ -208,7 +208,8 @@ private fun SiteList(
     val onlineState by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(text) {
         if (!searching || !typed) return@LaunchedEffect
-        delay(450)
+        // 清空（点叉/删光）立即回未搜索态，不等防抖
+        if (text.isNotEmpty()) delay(450)
         val query = if (text.isBlank()) SiteQuery.Home else SiteQuery.Search(text.trim())
         if (query != list.query) list.show(query = query)
     }

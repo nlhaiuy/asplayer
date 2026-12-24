@@ -131,7 +131,8 @@ fun LibraryScreen(
     var localSearch by rememberSaveable { mutableStateOf(false) }
     val searching = searchQuery != null || localSearch
     var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
-    Nav3Back(enabled = localSearch) { localSearch = false; query = "" }
+    // 关闭搜索保留搜索词与过滤结果（与 ASMRONE 一致），清空靠输入框里的叉
+    Nav3Back(enabled = localSearch) { localSearch = false }
     // 快捷卡片小分区：发现 / 收藏 / 历史（与在线/站点分区命名一致）（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
@@ -191,7 +192,7 @@ fun LibraryScreen(
         onSearch = {
             when {
                 searchQuery != null -> navigator.popTop()
-                localSearch -> { localSearch = false; query = "" }
+                localSearch -> localSearch = false
                 else -> localSearch = true
             }
         },
@@ -419,6 +420,16 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = stringRes
             }
         },
     )
+    // 有内容才显示清空叉：点叉清空搜索词（含词条芯片）回未搜索态，焦点与键盘留在输入框；
+    // 关闭搜索框本身不清空（保留词与结果，再打开还在）
+    if (query.isNotEmpty()) {
+        IconButton(
+            { onChange(""); requester.requestFocus(); keyboard?.show() },
+            IconButtonDefaults.shapes(),
+        ) {
+            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.search_clear))
+        }
+    }
     trailing?.invoke()
     }
 }
