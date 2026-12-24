@@ -4,7 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -104,6 +107,18 @@ internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owne
 internal fun galleryPageSharedEnabled(transitionRunning: Boolean, page: Int, currentPage: Int): Boolean =
     transitionRunning && page == currentPage
 
+/**
+ * 覆盖层转场是否进行中：点开首帧 transition.isRunning 可能还没翻真
+ * （子动画刚注册），但 currentState(PreEnter) 与 targetState(Visible)
+ * 已不同，此时就启用共享配对，飞行不比背景淡变晚起步；稳态打开
+ * current==target==Visible 且无动画运行，禁用，翻页不误飞行。
+ */
+internal fun overlayTransitionActive(
+    isRunning: Boolean,
+    currentState: EnterExitState,
+    targetState: EnterExitState,
+): Boolean = isRunning || currentState != targetState
+
 /** animateScrollToItem 居中偏移：负值把条目从视口起始边推向居中，首尾由框架钳制。 */
 internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
     if (viewportPx <= 0 || itemPx <= 0) 0 else -((viewportPx - itemPx) / 2)
@@ -123,18 +138,29 @@ private val GalleryResizeMode =
     SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center)
 
 /*
- * 覆盖层与源缩略图的 AnimatedVisibility 必须有真实 enter/exit 转场（官方
+ * 源缩略图的 AnimatedVisibility 必须有真实 enter/exit 转场（官方
  * AnimatedVisibility 共享示例源端 fadeIn/fadeOut）：转场为 None 时
- * transition.isRunning 恒假，查看器页 sharedBounds 的 isEnabled 从一开始
- * 就是禁用、源端又瞬间移除，两端配不上对，飞行不发生（v2.0.904 真机
- * 「元素共享转场没有看到」根源）。时长/曲线与 boundsTransform 一致
- * 250ms emphasized。淡变只作用于非共享部分（背景/顶栏/占位），飞行
- * 图片在共享覆盖层渲染不受父级淡变影响，本身不淡；壳层因此不再做
- * alpha 淡变，避免双重淡变。源端不用官方示例的 scaleIn/scaleOut：
+ * 源端瞬间移除、两端配不上对（v2.0.904 真机「没有看到」根源）。
+ * 覆盖层则相反：父级 AnimatedVisibility 不做整层淡变（enter/exit=None，
+ * 官方 animateEnterExit 接法），只让背景/顶栏/网格用 animateEnterExit
+ * 单独淡变，飞行图片不淡。v2.0.907 整层 fadeIn(250ms emphasized
+ * decelerate) 前段过快：16ms 背景已 51% 不透明、50ms 78%，飞行
+ * bounds 同曲线 16ms 已走完 51%，点开时详情上下文被背景迅速盖住、
+ * 飞行前半程在首帧内完成，一眼看过去像没转场；返回时背景淡出
+ * 露出详情、缩回尾段慢，反而看得清。背景/顶栏淡变改线性 250ms
+ * （时长不变，只换曲线：50ms 时 20%、125ms 时 50%），随飞行渐显
+ * 不盖住落点。子项 animateEnterExit 动画同样计入 transition，
+ * isRunning/退出移除时机不变。源端不用官方示例的 scaleIn/scaleOut：
  * 照片飞行本身就是运动，缩放源缩略图会与飞行重影。
  */
 internal val GalleryEnterTransition = fadeIn(tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd))
 internal val GalleryExitTransition = fadeOut(tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd))
+
+/** 覆盖层背景/顶栏/网格淡变：线性，与飞行同为 250ms，不抢先盖住详情。 */
+internal val GalleryShellEnterTransition =
+    fadeIn(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
+internal val GalleryShellExitTransition =
+    fadeOut(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
 
 /** 源缩略图/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。 */
 @Composable
@@ -160,6 +186,10 @@ internal fun Modifier.gallerySharedBounds(
             boundsTransform = GalleryBoundsTransform,
             resizeMode = GalleryResizeMode,
             placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
+            // 飞行全程在共享覆盖层最上层渲染（与卡片↔详情顶栏同层级
+            // 2f）：不受父级淡变/裁剪，点开返回都一眼可见
+            renderInOverlayDuringTransition = true,
+            zIndexInOverlay = 2f,
             clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
         )
     }
@@ -198,8 +228,11 @@ internal fun GalleryOverlay(
     val holder = LocalGalleryOverlay.current
     if (holder == null) {
         // 无宿主（预览/测试）：就地 AnimatedVisibility，共享配对仍成立但不覆盖全屏
-        AnimatedVisibility(visible, enter = GalleryEnterTransition, exit = GalleryExitTransition) {
-            content(transition.isRunning, visible)
+        AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+            content(
+                overlayTransitionActive(transition.isRunning, transition.currentState, transition.targetState),
+                visible,
+            )
         }
         return
     }
@@ -217,19 +250,27 @@ internal fun GalleryOverlay(
     }
 }
 
-/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，真实淡变转场驱动共享配对与背景/顶栏淡变。 */
+/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，父级不淡变，
+ * 背景/顶栏由子项 animateEnterExit 淡变并驱动 transition 与共享配对。 */
 @Composable
 internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
     holder.entries.forEach { entry ->
         key(entry.id) {
             AnimatedVisibility(
                 visible = entry.visible,
-                enter = GalleryEnterTransition,
-                exit = GalleryExitTransition,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None,
             ) {
                 val content = entry.content
                 if (content != null) {
-                    content(transition.isRunning, entry.visible)
+                    content(
+                        overlayTransitionActive(
+                            transition.isRunning,
+                            transition.currentState,
+                            transition.targetState,
+                        ),
+                        entry.visible,
+                    )
                 }
                 LaunchedEffect(transition.currentState) {
                     if (transition.currentState == EnterExitState.PostExit) entry.onExited()
@@ -245,21 +286,31 @@ internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
  * 走共享飞行不淡。返回键由内容自己接（Nav3Back），壳只管关闭按钮。
  */
 @Composable
-private fun FullscreenOverlayShell(
+private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     title: String,
     onClose: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // 背景/顶栏淡变由覆盖层 AnimatedVisibility 的 enter/exit 统一做，
-    // 壳层不再叠 alpha（双重淡变）；飞行图片在共享覆盖层渲染不淡。
+    // 背景/顶栏用 animateEnterExit 单独线性淡变（官方接法），不随
+    // 父级整层淡变；飞行图片在共享覆盖层渲染、全程不透明在最上层。
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxSize()
+            Modifier.animateEnterExit(
+                enter = GalleryShellEnterTransition,
+                exit = GalleryShellExitTransition,
+                label = "galleryShellBackground",
+            ).fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface),
         )
         content()
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+            Modifier.align(Alignment.TopCenter)
+                .animateEnterExit(
+                    enter = GalleryShellEnterTransition,
+                    exit = GalleryShellExitTransition,
+                    label = "galleryShellTopBar",
+                )
+                .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -682,6 +733,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                 gridState.animateScrollToItem(index, centerScrollOffset(viewport, itemHeight))
             }
             Nav3Back(enabled = overlayVisible && !viewerVisible) { gridVisible = false }
+            val overlayScope = this
             FullscreenOverlayShell(
                 title = "${group.label.text()} · ${group.urls.size}",
                 onClose = { gridVisible = false },
@@ -689,7 +741,15 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxSize().statusBarsPadding()
+                    // 网格内容随壳层线性淡变；查看器打开时网格转场不运行，
+                    // 源缩略图共享飞行不受影响
+                    modifier = with(overlayScope) {
+                        Modifier.animateEnterExit(
+                            enter = GalleryShellEnterTransition,
+                            exit = GalleryShellExitTransition,
+                            label = "galleryGrid",
+                        )
+                    }.fillMaxSize().statusBarsPadding()
                         .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

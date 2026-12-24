@@ -3,7 +3,9 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.centerScrollOffset
 import com.nlhaiuy.asplayer.ui.galleryPageSharedEnabled
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
+import androidx.compose.animation.EnterExitState
 import com.nlhaiuy.asplayer.ui.isItemFullyVisible
+import com.nlhaiuy.asplayer.ui.overlayTransitionActive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -58,6 +60,19 @@ class GalleryStripTest {
         assertEquals(gallerySharedKey("illust-a", 3), gallerySharedKey("illust-a", 3))
         assertNotEquals(gallerySharedKey("illust-a", 3), gallerySharedKey("illust-a", 4))
         assertNotEquals(gallerySharedKey("illust-a", 3), gallerySharedKey("cover-a", 3))
+    }
+
+    @Test
+    fun overlayActiveFromFirstEnterFrame() {
+        // 点开首帧 isRunning 未翻真，但 PreEnter->Visible 已不同：启用配对
+        assertTrue(overlayTransitionActive(false, EnterExitState.PreEnter, EnterExitState.Visible))
+        // 返回首帧 Visible->PostExit：启用
+        assertTrue(overlayTransitionActive(false, EnterExitState.Visible, EnterExitState.PostExit))
+        // 转场运行中：启用
+        assertTrue(overlayTransitionActive(true, EnterExitState.Visible, EnterExitState.Visible))
+        // 稳态打开/关闭：禁用，翻页不误飞行
+        assertFalse(overlayTransitionActive(false, EnterExitState.Visible, EnterExitState.Visible))
+        assertFalse(overlayTransitionActive(false, EnterExitState.PostExit, EnterExitState.PostExit))
     }
 
     @Test
