@@ -244,14 +244,26 @@ internal fun WorkDetailPage(
                 DetailChipsSection(stringResource(DetailTitles.TAG_RES), tags)
                 if (illust != null && (illust.names.isNotEmpty() || illust.imageCount > 0)) {
                     var viewer by remember(coverKey) { mutableStateOf<Int?>(null) }
+                    // 查看器当前页单一来源：翻页回传更新，缩略图条跟随
+                    // 滚动+高亮，关掉后条停在当前图位置。
+                    var selected by remember(coverKey) { mutableStateOf<Int?>(null) }
                     IllustSection(stringResource(DetailTitles.ILLUST_RES).let { if (illust.imageCount == 0) it else "$it · ${illust.imageCount}" }, illust.names, illust.onName) {
                         if (illust.imageGroups.isNotEmpty()) {
                             ImageGroupsSection(illust.imageGroups)
                         } else if (illust.images.isNotEmpty()) {
-                            ImageStrip(illust.images) { viewer = it }
+                            ImageStrip(illust.images, selectedIndex = selected) {
+                                selected = it
+                                viewer = it
+                            }
                         }
                     }
-                    viewer?.let { ImageViewer(illust.images, it) { viewer = null } }
+                    viewer?.let { start ->
+                        ImageViewer(
+                            illust.images,
+                            start,
+                            onPageChange = { page -> selected = page },
+                        ) { viewer = null }
+                    }
                 }
             }
         }
