@@ -371,6 +371,13 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
 
     // 分区菜单打开时压在整个页面上的遮罩状态（SourceTitle 写，页面根最上层的 MenuScrimOverlay 画）
     val menuScrim = remember { MenuScrimState() }
+    // 图片查看器/分组网格的同窗口覆盖层宿主（共享元素转场用，见 Gallery.kt）
+    val galleryOverlay = remember { GalleryOverlayHolder() }
+    val galleryOverlayAlpha by animateFloatAsState(
+        targetValue = if (galleryOverlay.anyVisible) 1f else 0f,
+        animationSpec = tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd),
+        label = "galleryOverlayAlpha",
+    )
 
     // 全屏展开高度（屏高）只供 draw 阶段与手势回调读：普通持有者由 onSizeChanged
     // 在 layout 阶段写入，不再用根级 BoxWithConstraints 把整棵应用放进子组合
@@ -397,6 +404,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                         LocalMenuScrim provides menuScrim,
+                        LocalGalleryOverlay provides galleryOverlay,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
@@ -520,6 +528,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         },
                     )
                     NavContent(backStack, entries, instantTransition)
+                    // 查看器/网格覆盖层：同窗口、页面之上，共享飞行落点在此配对
+                    GalleryOverlayHost(galleryOverlay)
                     }
                     }
                 }
@@ -543,7 +553,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                     revealAnim.value,
                                     miniReveal(sheet.value, clearance, expandedBound()),
                                 )
-                                val presence = miniPresence(sheet.value, clearance) * (1f - reveal)
+                                val presence = miniPresence(sheet.value, clearance) * (1f - reveal) * (1f - galleryOverlayAlpha)
                                 if (presence > 0f) {
                                     drawRect(brush = scrimBrush, alpha = presence)
                                 }
@@ -565,14 +575,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 ) + 80.dp * ((reveal - MINI_HAND_OFF) / (1f - MINI_HAND_OFF))
                                     .coerceIn(0f, 1f)
                                 translationY = (below - above).toPx()
-                                alpha = miniCollapsedAlpha(reveal)
+                                alpha = miniCollapsedAlpha(reveal) * (1f - galleryOverlayAlpha)
                             }
                             .navigationBarsPadding().padding(bottom = 4.dp),
                     ) {
                       PlayerTheme {
                         MiniPlayer(
                             playback, library, lastTrack!!,
-                            interactive = navigator.top != NowPlayingKey,
+                            interactive = navigator.top != NowPlayingKey && !galleryOverlay.anyVisible,
                             // 播放器打开期间迷你栏 alpha 0：停帧时钟（审计 44），返回时按锚点恢复位置不跳
                             active = navigator.top != NowPlayingKey,
                             onOpen = { navigator.openNowPlaying() },

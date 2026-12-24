@@ -1,183 +1,417 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.FileTree
+import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.DynamicZoomSpec
 import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.OverzoomEffect
 import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
 
-/**
- * 缩略图条滚动到第 [index] 张居中所需的滚动偏移（像素）：条目左缘
- * index*(thumb+gap) 减去视口居中余量，首尾钳制到 [0, maxScroll]。
- * 纯逻辑，可测。
+/*
+ * 图片查看器与详情缩略图的共享元素转场（官方 AnimatedVisibility 覆盖层形态，
+ * 同 SnackEditDetails 示例）：查看器不再走 Dialog 独立窗口（官方明确 Dialog
+ * 不支持共享元素互通），而是注册到 AppRoot 的同窗口覆盖层宿主，详情留在
+ * 下面不退出组合，滚动位置与缩略图条跟随状态都不丢。源缩略图在查看器打开
+ * 期间隐藏（AnimatedVisibility 退出），与查看器当前页同键 sharedBounds 配对：
+ * 点开从缩略图位置放大，翻页后关掉缩回当前张缩略图位置。
+ * sharedBounds 而非 sharedElement：缩略图方形 Crop、查看器 Fit，视觉内容不同，
+ * 靠 enter/exit 交叉淡变 + scaleToBounds(Crop) 做裁剪插值（官方对 ContentScale
+ * 不自动动画的推荐替代）。时长/曲线与卡片↔详情共用 250ms emphasized decelerate。
  */
-internal fun stripScrollTarget(
+
+/** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
+internal data class GallerySharedKey(val owner: String, val index: Int)
+
+internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owner, index)
+
+/**
+ * 查看器页是否启用共享：只有覆盖层进出转场期间、且是当前页才启用。
+ * 稳态打开时禁用，翻页时源缩略图隐藏/显示的切换不会误触发一次飞行；
+ * 相邻页禁用防与源端同键串扰（与卡片页签 isEnabled 策略一致）。
+ */
+internal fun galleryPageSharedEnabled(transitionRunning: Boolean, page: Int, currentPage: Int): Boolean =
+    transitionRunning && page == currentPage
+
+/** animateScrollToItem 居中偏移：负值把条目从视口起始边推向居中，首尾由框架钳制。 */
+internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
+    if (viewportPx <= 0 || itemPx <= 0) 0 else -((viewportPx - itemPx) / 2)
+
+private val GalleryBoundsTransform = BoundsTransform { _, _ ->
+    tween<Rect>(SHARED_BOUNDS_MS, easing = EmphasizedEnd)
+}
+private val GalleryResizeMode =
+    SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center)
+
+/** 源缩略图/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。 */
+@Composable
+internal fun Modifier.gallerySharedBounds(
+    owner: String?,
     index: Int,
-    thumbPx: Int,
-    gapPx: Int,
-    viewportPx: Int,
-    maxScrollPx: Int,
-): Int {
-    if (index < 0 || thumbPx <= 0 || viewportPx <= 0) return 0
-    val itemStart = index * (thumbPx + gapPx)
-    val centered = itemStart - (viewportPx - thumbPx) / 2
-    return centered.coerceIn(0, maxScrollPx.coerceAtLeast(0))
+    scope: AnimatedVisibilityScope,
+    enabled: Boolean,
+    corner: Dp,
+): Modifier {
+    val shared = LocalSharedScope.current
+    if (shared == null || owner == null) return this
+    val base = this
+    return with(shared) {
+        base.sharedBounds(
+            sharedContentState = rememberSharedContentState(
+                key = gallerySharedKey(owner, index),
+                config = sharedConfig(enabled),
+            ),
+            animatedVisibilityScope = scope,
+            enter = fadeIn(detailFadeSpec()),
+            exit = fadeOut(detailFadeSpec()),
+            boundsTransform = GalleryBoundsTransform,
+            resizeMode = GalleryResizeMode,
+            placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
+            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
+        )
+    }
+}
+
+/** 覆盖层内容：[sharedEnabled] 为覆盖层转场进行中，[visible] 为目标显隐。 */
+internal typealias GalleryOverlayContent =
+    @Composable AnimatedVisibilityScope.(sharedEnabled: Boolean, visible: Boolean) -> Unit
+
+internal class GalleryOverlayEntry(val id: String) {
+    var visible by mutableStateOf(false)
+    var content by mutableStateOf<GalleryOverlayContent?>(null)
+    var onExited: () -> Unit = {}
 }
 
 /**
- * 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。
- * [selectedIndex] 是查看器当前页（单一来源在调用方）：条自动动画滚动
- * 到那张居中并描边高亮，关掉查看器回到详情时已停在当前图位置。
+ * 同窗口全屏覆盖层宿主状态：查看器/分组网格注册进来，AppRoot 在
+ * SharedTransitionLayout 内、页面之上统一渲染。注册顺序即叠放顺序
+ * （网格先注册、查看器后注册，查看器在网格之上）。
  */
+internal class GalleryOverlayHolder {
+    val entries = mutableStateListOf<GalleryOverlayEntry>()
+    val anyVisible: Boolean get() = entries.any { it.visible }
+}
+
+internal val LocalGalleryOverlay = staticCompositionLocalOf<GalleryOverlayHolder?> { null }
+
+/** 把全屏覆盖层注册到根宿主；调用方保持组合到退出动画结束（onExited 后再清数据）。 */
 @Composable
-internal fun ImageStrip(
-    urls: List<String>,
-    thumbSize: androidx.compose.ui.unit.Dp = 104.dp,
-    selectedIndex: Int? = null,
-    onOpen: (Int) -> Unit,
+internal fun GalleryOverlay(
+    id: String,
+    visible: Boolean,
+    onExited: () -> Unit = {},
+    content: GalleryOverlayContent,
 ) {
-    // 插画条保持 Row + horizontalScroll（审计 22）：缩略图固定尺寸、解码
-    // 上限 360px 不变，急切组合的代价由固定尺寸与 Coil 缓存封顶；跟随
-    // 滚动按偏移量算，不改 LazyRow，组合/解码行为零变化。
-    val scrollState = rememberScrollState()
-    var viewportPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    LaunchedEffect(selectedIndex, viewportPx, thumbSize) {
-        val index = selectedIndex ?: return@LaunchedEffect
-        if (viewportPx <= 0) return@LaunchedEffect
-        val thumbPx = with(density) { thumbSize.roundToPx() }
-        val gapPx = with(density) { 8.dp.roundToPx() }
-        // 最大滚动量按条目总宽算，不读 ScrollState.maxValue（首帧布局前
-        // 它是 Int.MAX_VALUE，居中目标会算过头）。
-        val contentPx = urls.size * thumbPx + (urls.size - 1).coerceAtLeast(0) * gapPx
-        scrollState.animateScrollTo(
-            stripScrollTarget(index, thumbPx, gapPx, viewportPx, contentPx - viewportPx),
-        )
+    val holder = LocalGalleryOverlay.current
+    if (holder == null) {
+        // 无宿主（预览/测试）：就地 AnimatedVisibility，共享配对仍成立但不覆盖全屏
+        AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+            content(transition.isRunning, visible)
+        }
+        return
     }
-    Row(
-        // 视口宽必须在 horizontalScroll 外侧量，顺序不能反：onSizeChanged
-        // 在内侧时量到的是无界宽测量下的内容全宽，居中余量按全宽算、
-        // 滚动目标恒被钳到 0，条不跟随翻页（v2.0.902 真机）。
-        Modifier.onSizeChanged { viewportPx = it.width }
-            .horizontalScroll(scrollState),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        urls.forEachIndexed { index, url ->
-            key("$index:$url") {
-                val selected = index == selectedIndex
-                Box(
-                    Modifier.size(thumbSize).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .then(
-                            if (selected) {
-                                Modifier.border(
-                                    2.dp,
-                                    MaterialTheme.colorScheme.primary,
-                                    RoundedCornerShape(12.dp),
-                                ).semantics { this.selected = true }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable { onOpen(index) },
-                ) {
-                    RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+    val entry = remember(holder, id) {
+        holder.entries.firstOrNull { it.id == id }
+            ?: GalleryOverlayEntry(id).also { holder.entries.add(it) }
+    }
+    SideEffect {
+        entry.visible = visible
+        entry.content = content
+        entry.onExited = onExited
+    }
+    DisposableEffect(holder, entry) {
+        onDispose { holder.entries.remove(entry) }
+    }
+}
+
+/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，背景/顶栏淡变由内容自己做。 */
+@Composable
+internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
+    holder.entries.forEach { entry ->
+        key(entry.id) {
+            AnimatedVisibility(
+                visible = entry.visible,
+                enter = EnterTransition.None,
+                exit = ExitTransition.None,
+            ) {
+                val content = entry.content
+                if (content != null) {
+                    content(transition.isRunning, entry.visible)
+                }
+                LaunchedEffect(transition.currentState) {
+                    if (transition.currentState == EnterExitState.PostExit) entry.onExited()
                 }
             }
         }
     }
 }
 
-/** 全屏看图：左右翻页，双指/双击缩放（以手势/点击位置为中心），返回键或右上角关闭。背景随主题。 */
+/**
+ * 全屏覆盖层壳：与旧 FullscreenDialog 同外观（surface 背景、居中标题、右上关闭、
+ * statusBarsPadding），但在主窗口内。背景与顶栏随显隐淡变，图片本身走共享
+ * 飞行不淡。返回键由内容自己接（Nav3Back），壳只管关闭按钮。
+ */
+@Composable
+private fun FullscreenOverlayShell(
+    title: String,
+    visible: Boolean,
+    onClose: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd),
+        label = "galleryOverlayAlpha",
+    )
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = alpha)),
+        )
+        content()
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp)
+                .graphicsLayer { this.alpha = alpha },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.size(48.dp))
+            Text(
+                title,
+                Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(onClose) {
+                Icon(
+                    painterResource(R.drawable.ic_close_rounded_fill0),
+                    stringResource(R.string.common_close),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。
+ * LazyRow 懒加载（张数无界只组合可见项），[selectedIndex] 是查看器当前页
+ * （单一来源在调用方）：条用官方 animateScrollToItem 动画滚到那张居中并
+ * 描边高亮，关掉查看器回到详情时已停在当前图位置，也是共享转场的落点。
+ * 查看器打开期间当前张源缩略图隐藏，与查看器页共享配对。
+ */
+@Composable
+internal fun ImageStrip(
+    urls: List<String>,
+    thumbSize: Dp = 104.dp,
+    selectedIndex: Int? = null,
+    viewerOpen: Boolean = false,
+    sharedOwner: String? = null,
+    onOpen: (Int) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    LaunchedEffect(selectedIndex) {
+        val index = selectedIndex ?: return@LaunchedEffect
+        if (index !in urls.indices) return@LaunchedEffect
+        val viewport = listState.layoutInfo.viewportSize.width
+        val thumbPx = with(density) { thumbSize.roundToPx() }
+        listState.animateScrollToItem(index, centerScrollOffset(viewport, thumbPx))
+    }
+    LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+            val selected = index == selectedIndex
+            Box(Modifier.size(thumbSize)) {
+                AnimatedVisibility(
+                    visible = !(viewerOpen && selected),
+                    enter = EnterTransition.None,
+                    exit = ExitTransition.None,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, enabled = true, corner = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(12.dp),
+                                    ).semantics { this.selected = true }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { onOpen(index) },
+                    ) {
+                        // 缓存键与查看器同为 url（官方异步图共享要求）：查看器
+                        // placeholder 直接命中已解码缩略图，转场不闪空白
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 全屏看图：左右翻页，双指/双击缩放（以手势/点击位置为中心），返回键或右上角关闭。
+ * 同窗口覆盖层 + 共享元素：点开从源缩略图放大，关掉缩回当前张。
+ * 放大状态关闭先还原再缩回。调用方保持组合到 [onExited] 再清数据。
+ */
 @Composable
 internal fun ImageViewer(
     urls: List<String>,
     start: Int,
+    visible: Boolean,
+    sharedOwner: String,
     onPageChange: (Int) -> Unit = {},
     onClose: () -> Unit,
+    onExited: () -> Unit = {},
 ) {
-    val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
-    // 当前页单一来源在调用方：翻页落定后回传，详情缩略图条/网格据此
-    // 跟随滚动+高亮；无缩略图条的调用处（详情封面）用默认空回调。
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { onPageChange(it) }
-    }
-    FullscreenDialog(
-        onClose = onClose,
-        title = "${pager.currentPage + 1} / ${urls.size}",
-        titleStyle = MaterialTheme.typography.labelLarge,
-    ) {
-        // beyondViewportPageCount = 1 与 Telephoto 官方示例一致：相邻页保持
-        // 组合，翻页时图片已就绪，非当前页的缩放重置也能及时执行。
-        HorizontalPager(
-            pager,
-            Modifier.fillMaxSize(),
-            beyondViewportPageCount = 1,
-            key = { it },
-        ) { page ->
-            val url = urls[page.coerceIn(0, urls.lastIndex)]
-            // 缩放状态按 url 记：同一页位置换图（列表变化）不继承上一张的缩放（审计 23）
-            key(url) {
-                ZoomableImage(
-                    url,
-                    isActivePage = !shouldResetZoomOnPageChange(pager.settledPage, page),
-                )
+    GalleryOverlay(id = "$sharedOwner-viewer", visible = visible, onExited = onExited) { sharedEnabled, overlayVisible ->
+        val scope = this
+        val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
+        // 当前页单一来源在调用方：翻页落定后回传，详情缩略图条/网格据此
+        // 跟随滚动+高亮，源缩略图隐藏切换也跟它走
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.settledPage }.collect { onPageChange(it) }
+        }
+        val coroutineScope = rememberCoroutineScope()
+        var activeZoomState by remember { mutableStateOf<ZoomableState?>(null) }
+        var closingReset by remember { mutableStateOf(false) }
+        fun requestClose() {
+            if (closingReset) return
+            val state = activeZoomState
+            val userZoom = state?.contentTransformation?.scaleMetadata?.userZoom ?: 1f
+            if (state != null && userZoom.isFinite() && userZoom > 1.01f) {
+                // 放大状态先还原（期间关平移防误滑翻页），落定再关，共享缩回不带缩放
+                closingReset = true
+                coroutineScope.launch {
+                    state.resetZoom()
+                    closingReset = false
+                    onClose()
+                }
+            } else {
+                onClose()
+            }
+        }
+        Nav3Back(enabled = overlayVisible) { requestClose() }
+        FullscreenOverlayShell(
+            title = "${pager.currentPage + 1} / ${urls.size}",
+            visible = overlayVisible,
+            onClose = ::requestClose,
+        ) {
+            // beyondViewportPageCount = 1 与 Telephoto 官方示例一致：相邻页保持
+            // 组合，翻页时图片已就绪，非当前页的缩放重置也能及时执行。
+            HorizontalPager(
+                pager,
+                Modifier.fillMaxSize(),
+                beyondViewportPageCount = 1,
+                key = { it },
+            ) { page ->
+                val url = urls[page.coerceIn(0, urls.lastIndex)]
+                // 缩放状态按 url 记：同一页位置换图（列表变化）不继承上一张的缩放（审计 23）
+                key(url) {
+                    ZoomableImage(
+                        url,
+                        isActivePage = !shouldResetZoomOnPageChange(pager.settledPage, page),
+                        modifier = Modifier.gallerySharedBounds(
+                            sharedOwner,
+                            page,
+                            scope,
+                            enabled = galleryPageSharedEnabled(sharedEnabled, page, pager.settledPage),
+                            corner = 0.dp,
+                        ),
+                        externalResetting = closingReset && page == pager.settledPage,
+                        onZoomState = { activeZoomState = it },
+                    )
+                }
             }
         }
     }
@@ -258,7 +492,13 @@ internal fun zoomGesturesWhileResetting(isResetting: Boolean): EnabledZoomGestur
     if (isResetting) EnabledZoomGestures.ZoomOnly else EnabledZoomGestures.ZoomAndPan
 
 @Composable
-private fun ZoomableImage(url: String, isActivePage: Boolean) {
+private fun ZoomableImage(
+    url: String,
+    isActivePage: Boolean,
+    modifier: Modifier = Modifier,
+    externalResetting: Boolean = false,
+    onZoomState: (me.saket.telephoto.zoomable.ZoomableState) -> Unit = {},
+) {
     // 缩放/平移交给 Telephoto：双击点哪放大哪、捏合以手势中心缩放、
     // 单指平移带惯性滑动、缩放越界橡皮筋回弹、超大图自动子采样分块
     // 解码（放大清晰不爆内存）。与 Pager 的手势仲裁在库内：能平移时
@@ -283,6 +523,9 @@ private fun ZoomableImage(url: String, isActivePage: Boolean) {
     // zoomGesturesWhileResetting）。动画被捏合打断或翻页取消时
     // finally 都会恢复，不会把平移锁死。
     var isResetting by remember { mutableStateOf(false) }
+    LaunchedEffect(isActivePage, zoomableState) {
+        if (isActivePage) onZoomState(zoomableState)
+    }
     LaunchedEffect(isActivePage) {
         if (!isActivePage) {
             // 官方接法：页离开当前位立即无动画重置，翻回时是未放大状态。
@@ -306,9 +549,9 @@ private fun ZoomableImage(url: String, isActivePage: Boolean) {
     ZoomableAsyncImage(
         model = request,
         contentDescription = stringResource(R.string.gallery_max_y_1),
-        gestures = zoomGesturesWhileResetting(isResetting),
+        gestures = zoomGesturesWhileResetting(isResetting || externalResetting),
         state = rememberZoomableImageState(zoomableState),
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentScale = ContentScale.Fit,
         onDoubleClick = { state, centroid ->
             val metadata = state.contentTransformation.scaleMetadata
@@ -335,12 +578,18 @@ internal const val IMAGE_STRIP_LIMIT = 24
 /**
  * 插画区内容：图片少时一排横滑（与旧版一致）；多时按文件夹分组，
  * 每组一行入口（缩略图预览 + 组名 + 张数），点进三列网格，翻页只在组内。
+ * 网格与查看器都是同窗口覆盖层（不再 Dialog），网格内点开同样共享飞行，
+ * 关掉查看器缩回网格当前张，返回再关网格回详情。
  */
 @Composable
-internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: androidx.compose.ui.unit.Dp = 104.dp) {
+internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp = 104.dp) {
     val total = groups.sumOf { it.urls.size }
+    // 本入口实例的共享 owner：同屏多组/多详情不串键
+    val sharedOwner = remember { "gallery-" + java.util.UUID.randomUUID().toString() }
     var viewer by remember(groups) { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var viewerVisible by remember(groups) { mutableStateOf(false) }
     var gridGroup by remember(groups) { mutableStateOf<FileTree.ImageGroup?>(null) }
+    var gridVisible by remember(groups) { mutableStateOf(false) }
     // 查看器当前页单一来源：(正在看的那组 urls, 当前下标)。打开时写入
     // 起始张，翻页由 ImageViewer 回传更新；缩略图条/网格只读它跟随
     // 滚动+高亮，关掉查看器后仍保留，条停在当前图位置。
@@ -351,16 +600,24 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
             urls,
             thumbSize,
             selectedIndex = selected?.takeIf { it.first == urls }?.second,
+            viewerOpen = viewerVisible,
+            sharedOwner = sharedOwner,
         ) {
-            selected = urls to it
-            viewer = urls to it
+            if (!viewerVisible) {
+                selected = urls to it
+                viewer = urls to it
+                viewerVisible = true
+            }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             groups.forEach { group ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable { gridGroup = group }
+                        .clickable {
+                            gridGroup = group
+                            gridVisible = true
+                        }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -383,53 +640,75 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
             }
         }
     }
-    gridGroup?.let { group ->
-        val gridSelectedIndex = selected?.takeIf { it.first == group.urls }?.second
-        val gridState = rememberLazyGridState()
-        // 网格跟随查看器当前页：动画滚到当前张（尽量居中）+ 高亮，
-        // 与缩略图条同一 selected 来源。
-        LaunchedEffect(gridSelectedIndex) {
-            val index = gridSelectedIndex ?: return@LaunchedEffect
-            val viewport = gridState.layoutInfo.viewportSize.height
-            val itemHeight = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
-            val centerOffset = if (viewport > 0 && itemHeight > 0) {
-                -((viewport - itemHeight) / 2)
-            } else {
-                0
+    // 分组网格覆盖层：先注册（在查看器之下）。数据保留到退出动画结束再清。
+    GalleryOverlay(
+        id = "$sharedOwner-grid",
+        visible = gridVisible && gridGroup != null,
+        onExited = { if (!gridVisible) gridGroup = null },
+    ) { _, overlayVisible ->
+        val group = gridGroup
+        if (group != null) {
+            val gridSelectedIndex = selected?.takeIf { it.first == group.urls }?.second
+            val gridState = rememberLazyGridState()
+            // 网格跟随查看器当前页：动画滚到当前张（尽量居中）+ 高亮，
+            // 与缩略图条同一 selected 来源，也是共享缩回的落点。
+            LaunchedEffect(gridSelectedIndex) {
+                val index = gridSelectedIndex ?: return@LaunchedEffect
+                val viewport = gridState.layoutInfo.viewportSize.height
+                val itemHeight = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
+                gridState.animateScrollToItem(index, centerScrollOffset(viewport, itemHeight))
             }
-            gridState.animateScrollToItem(index, centerOffset)
-        }
-        FullscreenDialog(onClose = { gridGroup = null }, title = "${group.label.text()} · ${group.urls.size}") {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize().statusBarsPadding()
-                    .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Nav3Back(enabled = overlayVisible && !viewerVisible) { gridVisible = false }
+            FullscreenOverlayShell(
+                title = "${group.label.text()} · ${group.urls.size}",
+                visible = overlayVisible,
+                onClose = { gridVisible = false },
             ) {
-                gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
-                    val isSelected = index == gridSelectedIndex
-                    Box(
-                        Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(
-                                        2.dp,
-                                        MaterialTheme.colorScheme.primary,
-                                        RoundedCornerShape(8.dp),
-                                    ).semantics { this.selected = true }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable {
-                                selected = group.urls to index
-                                viewer = group.urls to index
-                            },
-                    ) {
-                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding()
+                        .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+                        val isSelected = index == gridSelectedIndex
+                        Box(Modifier.aspectRatio(1f)) {
+                            AnimatedVisibility(
+                                visible = !(viewerVisible && isSelected),
+                                enter = EnterTransition.None,
+                                exit = ExitTransition.None,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, enabled = true, corner = 8.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedCornerShape(8.dp),
+                                                ).semantics { this.selected = true }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clickable {
+                                            if (!viewerVisible) {
+                                                selected = group.urls to index
+                                                viewer = group.urls to index
+                                                viewerVisible = true
+                                            }
+                                        },
+                                ) {
+                                    RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -439,7 +718,11 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
         ImageViewer(
             urls,
             start,
+            visible = viewerVisible,
+            sharedOwner = sharedOwner,
             onPageChange = { page -> selected = urls to page },
-        ) { viewer = null }
+            onClose = { viewerVisible = false },
+            onExited = { if (!viewerVisible) viewer = null },
+        )
     }
 }

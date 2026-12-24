@@ -8,7 +8,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -114,6 +117,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
@@ -379,7 +384,7 @@ internal fun RemoteImage(
  * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), onClick: ((String?) -> Unit)? = null) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), viewerOpen: Boolean = false, viewerIndex: Int = 0, sharedOwner: String? = null, onClick: ((String?) -> Unit)? = null) {
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
@@ -400,9 +405,30 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     val current = candidates.getOrNull(attempt)
     // 与看图同一解码框：点开看图直接命中已解码的同一张，不再按全屏尺寸重解
     val decodeSize = rememberLargeImageDecodeSize()
+    // 查看器打开期间封面源隐藏与查看器页共享配对；高度先记下，隐藏后外框
+    // 保持原高，详情内容不塌陷上移，缩回落点不变
+    var coverHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     SharedCover(LocalSharedLocals.current, coverKey, detail = true, modifier) {
+      Box(
+        Modifier.fillMaxWidth().then(
+            if (viewerOpen && coverHeightPx > 0) {
+                Modifier.height(with(density) { coverHeightPx.toDp() })
+            } else {
+                Modifier
+            },
+        ),
+      ) {
+        AnimatedVisibility(
+            visible = !viewerOpen,
+            enter = EnterTransition.None,
+            exit = ExitTransition.None,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Box(
             Modifier.fillMaxWidth()
+                .gallerySharedBounds(sharedOwner, viewerIndex, this@AnimatedVisibility, enabled = true, corner = 20.dp)
+                .onSizeChanged { coverHeightPx = it.height }
                 // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
                 // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
                 .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current) } else Modifier)
@@ -453,6 +479,8 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                 )
             }
         }
+        }
+      }
     }
 }
 

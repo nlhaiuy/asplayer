@@ -203,15 +203,40 @@ internal fun WorkDetailPage(
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
             var coverViewer by remember(coverKey) { mutableStateOf<String?>(null) }
+            var coverViewerVisible by remember(coverKey) { mutableStateOf(false) }
+            var coverViewerPage by remember(coverKey) { mutableStateOf(0) }
             DetailCover(
                 cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp),
                 placeholder = coverPlaceholder, fallbacks = coverFallbacks,
-                onClick = if (cover != null) { shown -> coverViewer = shown ?: cover } else null,
+                viewerOpen = coverViewerVisible,
+                viewerIndex = coverViewerPage,
+                sharedOwner = "cover-$coverKey",
+                onClick = if (cover != null) { shown ->
+                    if (!coverViewerVisible) {
+                        coverViewer = shown ?: cover
+                        coverViewerPage = 0
+                        coverViewerVisible = true
+                    }
+                } else null,
             )
             coverViewer?.let { first ->
-                // 查看器第一张就是详情正在显示的那张（兜底图也一样），其余候选随后翻
+                // 查看器第一张就是详情正在显示的那张（兜底图也一样），其余候选随后翻；
+                // 数据保留到共享缩回动画结束再清
                 val covers = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct()
-                ImageViewer(covers, 0) { coverViewer = null }
+                ImageViewer(
+                    covers,
+                    0,
+                    visible = coverViewerVisible,
+                    sharedOwner = "cover-$coverKey",
+                    onPageChange = { coverViewerPage = it },
+                    onClose = { coverViewerVisible = false },
+                    onExited = {
+                        if (!coverViewerVisible) {
+                            coverViewer = null
+                            coverViewerPage = 0
+                        }
+                    },
+                )
             }
         }
         item(key = "detail-head", contentType = "detail-head") {
@@ -244,6 +269,7 @@ internal fun WorkDetailPage(
                 DetailChipsSection(stringResource(DetailTitles.TAG_RES), tags)
                 if (illust != null && (illust.names.isNotEmpty() || illust.imageCount > 0)) {
                     var viewer by remember(coverKey) { mutableStateOf<Int?>(null) }
+                    var viewerVisible by remember(coverKey) { mutableStateOf(false) }
                     // 查看器当前页单一来源：翻页回传更新，缩略图条跟随
                     // 滚动+高亮，关掉后条停在当前图位置。
                     var selected by remember(coverKey) { mutableStateOf<Int?>(null) }
@@ -251,9 +277,17 @@ internal fun WorkDetailPage(
                         if (illust.imageGroups.isNotEmpty()) {
                             ImageGroupsSection(illust.imageGroups)
                         } else if (illust.images.isNotEmpty()) {
-                            ImageStrip(illust.images, selectedIndex = selected) {
-                                selected = it
-                                viewer = it
+                            ImageStrip(
+                                illust.images,
+                                selectedIndex = selected,
+                                viewerOpen = viewerVisible,
+                                sharedOwner = "illust-$coverKey",
+                            ) {
+                                if (!viewerVisible) {
+                                    selected = it
+                                    viewer = it
+                                    viewerVisible = true
+                                }
                             }
                         }
                     }
@@ -261,8 +295,12 @@ internal fun WorkDetailPage(
                         ImageViewer(
                             illust.images,
                             start,
+                            visible = viewerVisible,
+                            sharedOwner = "illust-$coverKey",
                             onPageChange = { page -> selected = page },
-                        ) { viewer = null }
+                            onClose = { viewerVisible = false },
+                            onExited = { if (!viewerVisible) viewer = null },
+                        )
                     }
                 }
             }

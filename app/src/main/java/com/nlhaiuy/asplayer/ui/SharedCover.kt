@@ -132,7 +132,11 @@ private val DisabledSharedConfig = object : SharedTransitionScope.SharedContentC
 }
 
 private fun sharedConfig(holder: SharedLocals): SharedTransitionScope.SharedContentConfig =
-    if (holder.enabledState.value) EnabledSharedConfig else DisabledSharedConfig
+    sharedConfig(holder.enabledState.value)
+
+/** 动态开关单例入口：查看器共享元素按转场/当前页切 enabled 时复用同一对单例。 */
+internal fun sharedConfig(enabled: Boolean): SharedTransitionScope.SharedContentConfig =
+    if (enabled) EnabledSharedConfig else DisabledSharedConfig
 
 private data class SharedKey(val work: String, val origin: String, val part: SharedPart)
 
