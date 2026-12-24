@@ -53,10 +53,13 @@ import androidx.compose.ui.res.stringResource
  * 不容器化、无目录进度条。
  */
 
-/** 详情分区标题单一来源：三套详情页共用。 */
+/** 详情分区标题单一来源：三套详情页共用。
+ * 资源 id 不能用 const val：编译期 R 类里是占位值，const 会把占位 0 内联进
+ * 调用点，链接期分配的真实 id 无从改写，运行时 getString(0) 崩溃
+ * （v2.0.854 点作品卡片进详情闪退即此）。普通 val 运行时读 R 字段才是真 id。 */
 internal object DetailTitles {
-    const val TAG_RES = R.string.kind_tag
-    const val ILLUST_RES = R.string.detail_components_illust_1
+    @androidx.annotation.StringRes val TAG_RES: Int = R.string.kind_tag
+    @androidx.annotation.StringRes val ILLUST_RES: Int = R.string.detail_components_illust_1
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

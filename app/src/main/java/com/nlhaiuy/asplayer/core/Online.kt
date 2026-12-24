@@ -449,14 +449,15 @@ data class Favorite(val kind: String = "", val name: String = "", val id: String
 data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "")
 
 object OnlineKinds {
+    /** 未知类型返回 null（不用 0 哨兵：0 传进 getString 即崩，类型上直接排除）。 */
     @androidx.annotation.StringRes
-    fun labelRes(kind: String): Int = when (kind) {
+    fun labelRes(kind: String): Int? = when (kind) {
         "tag" -> com.nlhaiuy.asplayer.R.string.kind_tag
         "va" -> com.nlhaiuy.asplayer.R.string.kind_va
         "circle" -> com.nlhaiuy.asplayer.R.string.kind_circle
         "kw" -> com.nlhaiuy.asplayer.R.string.kind_keyword
         "code" -> com.nlhaiuy.asplayer.R.string.kind_code
-        else -> 0
+        else -> null
     }
 
     /** 按输入联想：前缀匹配优先，其次包含；同一类型里作品多的在前，每类最多 limit 项。 */

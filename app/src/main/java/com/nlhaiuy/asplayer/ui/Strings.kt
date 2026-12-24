@@ -25,9 +25,9 @@ internal fun Context.text(value: UiText): String = when (value) {
     is UiText.Join -> value.parts.joinToString("") { text(it) }
 }
 
-/** OnlineKinds.labelRes 为 0 表示未知类型，显示空。 */
+/** OnlineKinds.labelRes 为 null 表示未知类型，显示空。 */
 @Composable
 internal fun kindLabel(kind: String): String {
     val res = com.nlhaiuy.asplayer.core.OnlineKinds.labelRes(kind)
-    return if (res == 0) "" else stringResource(res)
+    return if (res == null) "" else stringResource(res)
 }
