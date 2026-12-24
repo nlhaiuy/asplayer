@@ -19,6 +19,8 @@
     <!-- 系列查找断网预检：无网直接提示，不查五站干等 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Live Updates 提升（更新下载进度）；非运行时权限，声明即可 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 调试开启时：系统截屏即记录一份界面问题标记（Android 14+） -->
 
