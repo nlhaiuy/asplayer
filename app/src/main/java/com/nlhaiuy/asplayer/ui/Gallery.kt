@@ -111,8 +111,11 @@ internal fun ImageStrip(
         )
     }
     Row(
-        Modifier.horizontalScroll(scrollState)
-            .onSizeChanged { viewportPx = it.width },
+        // 视口宽必须在 horizontalScroll 外侧量，顺序不能反：onSizeChanged
+        // 在内侧时量到的是无界宽测量下的内容全宽，居中余量按全宽算、
+        // 滚动目标恒被钳到 0，条不跟随翻页（v2.0.902 真机）。
+        Modifier.onSizeChanged { viewportPx = it.width }
+            .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         urls.forEachIndexed { index, url ->
