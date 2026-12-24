@@ -17,13 +17,16 @@ data class CoverMetric(val kind: CoverMetricKind, val text: String)
 object CoverMetrics {
 
     /**
-     * ASMRONE 排序条件 → 指标种类。热门（popular）接口没有推荐分字段，回退销量；
+     * ASMRONE 排序条件 → 指标种类。热门（popular）接口没有热门/推荐分字段，
+     * 找不到就不写，返回 null 不画角标（不拿销量冒充）；未知条件同理。
      * 进度/收藏/播放列表/历史没有排序条件（order 为 null），默认销量。
      */
-    fun onlineKind(order: String?): CoverMetricKind = when (order) {
+    fun onlineKind(order: String?): CoverMetricKind? = when (order) {
+        null -> CoverMetricKind.Downloads
         "release" -> CoverMetricKind.Date
+        "dl_count" -> CoverMetricKind.Downloads
         "rate_average_2dp" -> CoverMetricKind.Rating
-        else -> CoverMetricKind.Downloads
+        else -> null
     }
 
     /**

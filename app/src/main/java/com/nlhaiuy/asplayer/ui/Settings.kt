@@ -14,6 +14,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -44,6 +51,8 @@ import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.RuleTerm
 import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.data.FontScale
+import com.nlhaiuy.asplayer.data.GlobalThemeSource
+import com.nlhaiuy.asplayer.data.PlayerThemeSource
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.launch
@@ -113,19 +122,27 @@ fun SettingsScreen(
     Page(stringResource(R.string.components_header_actions_2), onBack, listState = listState) {
         item(key = "settings_list_state_1", contentType = "settings-section") {
             Section(stringResource(R.string.settings_list_state_2)) {
-                Choices(stringResource(R.string.settings_list_state_3), ThemeMode.entries.toList(), settings.theme, { stringResource(it.labelRes) }) { v ->
+                Choices(stringResource(R.string.theme_mode_label), ThemeMode.entries.toList(), settings.theme, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(theme = v) }
+                }
+                Choices(stringResource(R.string.theme_global_label), GlobalThemeSource.entries.toList(), settings.globalTheme, { stringResource(it.labelRes) }) { v ->
+                    library.updateSettings { it.copy(globalTheme = v) }
+                }
+                if (settings.globalTheme == GlobalThemeSource.SEED) {
+                    SeedColorRow(settings.seedColor) { v ->
+                        library.updateSettings { it.copy(seedColor = v) }
+                    }
+                }
+                Choices(stringResource(R.string.theme_player_label), PlayerThemeSource.entries.toList(), settings.playerTheme, { stringResource(it.labelRes) }) { v ->
+                    library.updateSettings { it.copy(playerTheme = v) }
                 }
                 Choices(stringResource(R.string.settings_list_state_4), FontScale.entries.toList(), settings.fontScale, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(fontScale = v) }
                 }
-                SwitchRow(stringResource(R.string.settings_list_state_5), settings.coverColor, detail = stringResource(R.string.settings_list_state_6)) { v ->
-                    library.updateSettings { it.copy(coverColor = v) }
-                }
             }
         }
         item(key = "settings_list_state_7", contentType = "settings-section") {
-            Section(stringResource(R.string.detail_components_more_pill_1)) {
+            Section(stringResource(R.string.settings_section_features)) {
                 SectionEntryRow(
                     stringResource(SettingsSection.Playback.titleRes),
                     detail = listOfNotNull(
@@ -173,13 +190,63 @@ fun SettingsScreen(
             }
         }
         item(key = "settings_count_2", contentType = "settings-section") {
-            Section(stringResource(R.string.badge_online)) {
+            Section(stringResource(R.string.settings_section_account)) {
                 FilterWordsRows(online, settings)
             }
         }
         item(key = "settings-update", contentType = "settings-section") { Section(stringResource(R.string.settings_count_4)) { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
         item(key = "settings-about", contentType = "settings-section") {
             Section(stringResource(R.string.settings_count_5)) { ThirdPartyLicensesRow() }
+        }
+    }
+}
+
+/** 种子色色板：固定八色（Material 色板 500 档），选中环+勾；整套配色由种子经 SPEC_2025 管线生成。 */
+@Composable
+private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
+    val seeds = listOf(
+        0xFF9C27B0.toInt() to R.string.theme_seed_purple,
+        0xFF2196F3.toInt() to R.string.theme_seed_blue,
+        0xFF00BCD4.toInt() to R.string.theme_seed_teal,
+        0xFF4CAF50.toInt() to R.string.theme_seed_green,
+        0xFFFF9800.toInt() to R.string.theme_seed_orange,
+        0xFFF44336.toInt() to R.string.theme_seed_red,
+        0xFFE91E63.toInt() to R.string.theme_seed_pink,
+        0xFF607D8B.toInt() to R.string.theme_seed_slate,
+    )
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.theme_seed_label),
+            Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            seeds.forEach { (argb, nameRes) ->
+                val name = stringResource(nameRes)
+                val circle = androidx.compose.foundation.shape.CircleShape
+                Box(
+                    Modifier.size(36.dp)
+                        .then(
+                            if (argb == selected) {
+                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, circle)
+                                    .padding(3.dp)
+                            } else Modifier
+                        )
+                        .background(androidx.compose.ui.graphics.Color(argb), circle)
+                        .clickable { onSelect(argb) }
+                        .semantics { contentDescription = name },
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    if (argb == selected) {
+                        Icon(
+                            painterResource(R.drawable.ic_check_rounded_fill1),
+                            contentDescription = null,
+                            tint = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

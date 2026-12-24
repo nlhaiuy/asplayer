@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.nlhaiuy.asplayer.data.GlobalThemeSource
+import com.nlhaiuy.asplayer.data.PlayerThemeSource
 import com.nlhaiuy.asplayer.data.ThemeMode
 
 /** 取色过渡量化档数（自选，见 AppTheme 内注释）：350ms 分 16 档。 */
@@ -90,41 +92,32 @@ internal fun pageTitleStyle(large: Boolean = false): TextStyle {
 }
 
 /**
- * Material 3 Expressive；Android 12 起跟随壁纸取色。
- * 封面取色开启且有当前播放封面种子色时，全应用配色改由封面种子生成（SPEC_2025，
- * 见 CoverColor.kt），深浅仍由 [mode] 决定；无种子（无播放/无封面/视频/取色失败）
- * 回退壁纸动态色。scheme 切换全角色单 progress 350ms 过渡（Sona 同做法），
- * 中途改目标从当前显示色续接，不跳变。无纯黑模式，封面 scheme 的 surface 按规格取值。
+ * 播放器子树配色（播放页+迷你栏）：播放器主题选封面取色时由 [AppTheme] 提供，
+ * [PlayerTheme] 包住播放器表面单独换 colorScheme；跟随全局时为 null 不覆盖。
+ * Snackbar/更新横幅等全局浮层不在播放器子树内，归全局色。
  */
+internal val LocalPlayerColorScheme =
+    androidx.compose.runtime.compositionLocalOf<ColorScheme?> { null }
+
+/** 播放器表面主题：有独立配色时只换 colorScheme，字体/形状令牌沿用全局。 */
 @Composable
-fun AppTheme(
-    mode: ThemeMode,
-    fontScale: Float = 1f,
-    coverSeed: Int? = null,
-    coverColorEnabled: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        else -> true
+internal fun PlayerTheme(content: @Composable () -> Unit) {
+    val scheme = LocalPlayerColorScheme.current
+    if (scheme == null) {
+        content()
+    } else {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = MaterialTheme.typography,
+            shapes = MaterialTheme.shapes,
+            content = content,
+        )
     }
-    val context = LocalContext.current
-    val coverScheme = remember(coverSeed, dark, coverColorEnabled) {
-        if (coverColorEnabled && coverSeed != null) coverColorScheme(coverSeed, dark) else null
-    }
-    // 回退配色只随深浅变化重建：取色过渡逐帧重组时不再每帧重建动态配色
-    // （审计 21）。深浅/壁纸动态色变化走配置变更重建 Activity，不靠这里感知。
-    val fallback: ColorScheme = remember(dark, context) {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            dark -> darkColorScheme()
-            else -> expressiveLightColorScheme()
-        }
-    }
-    val target: ColorScheme = coverScheme ?: fallback
-    // 全角色单 progress 过渡：from 记动画开始时的显示色，progress 0→1 后落定 target
+}
+
+/** scheme 切换全角色单 progress 350ms 过渡，16 档量化（审计 21），中途改目标从当前显示色续接。 */
+@Composable
+private fun rememberAnimatedScheme(target: ColorScheme): ColorScheme {
     var from by remember { mutableStateOf(target) }
     var shown by remember { mutableStateOf(target) }
     val progress = remember { Animatable(1f) }
@@ -132,9 +125,6 @@ fun AppTheme(
         if (shown == target) return@LaunchedEffect
         from = shown
         progress.snapTo(0f)
-        // 步进量化（审计 21，第二批自选 16 档）：350ms 内只在跨档时写 shown，
-        // 全树配色失效从逐帧（120Hz 约 42 次）降到最多 16 次；每档约 22ms、
-        // 颜色混合步进 1/16，切歌取色仍是连续过渡观感，终点仍精确落 target。
         var lastStep = -1
         progress.animateTo(1f, tween(350)) {
             val step = coverColorStep(value)
@@ -145,7 +135,58 @@ fun AppTheme(
         }
         shown = target
     }
-    val colors = shown
+    return shown
+}
+
+/**
+ * Material 3 Expressive。全局主题三来源：壁纸动态色（Android 12+）/ 固定种子色 /
+ * 当前播放封面取色（SPEC_2025，见 CoverColor.kt）；播放器主题独立二选：
+ * 跟随全局，或始终封面取色（全局钉种子色时播放器仍随封面）。深浅由 [mode] 决定。
+ * 无封面种子（无播放/无封面/视频/取色失败）时封面来源回退：全局回壁纸色，
+ * 播放器回全局目标色。无纯黑模式。
+ */
+@Composable
+fun AppTheme(
+    mode: ThemeMode,
+    fontScale: Float = 1f,
+    coverSeed: Int? = null,
+    globalSource: GlobalThemeSource = GlobalThemeSource.COVER,
+    seedColor: Int = 0xFF9C27B0.toInt(),
+    playerSource: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
+    content: @Composable () -> Unit,
+) {
+    val dark = when (mode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        else -> true
+    }
+    val context = LocalContext.current
+    // 壁纸回退配色只随深浅变化重建：取色过渡逐帧重组时不再每帧重建动态配色（审计 21）
+    val wallpaper: ColorScheme = remember(dark, context) {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> darkColorScheme()
+            else -> expressiveLightColorScheme()
+        }
+    }
+    val coverScheme = remember(coverSeed, dark) {
+        coverSeed?.let { coverColorScheme(it, dark) }
+    }
+    val seedScheme = remember(seedColor, dark) { coverColorScheme(seedColor, dark) }
+    val globalTarget: ColorScheme = when (globalSource) {
+        GlobalThemeSource.WALLPAPER -> wallpaper
+        GlobalThemeSource.SEED -> seedScheme
+        GlobalThemeSource.COVER -> coverScheme ?: wallpaper
+    }
+    val globalShown = rememberAnimatedScheme(globalTarget)
+    // 播放器独立取色时单独一条过渡，只失效播放器子树；跟随全局直接用全局显示色，
+    // 不另跑动画免得两套进度错位。无封面种子时目标回全局目标色。
+    val playerTarget: ColorScheme =
+        if (playerSource == PlayerThemeSource.COVER) coverScheme ?: globalTarget else globalTarget
+    val playerAnimated = rememberAnimatedScheme(playerTarget)
+    val playerShown =
+        if (playerSource == PlayerThemeSource.COVER) playerAnimated else null
     val view = LocalView.current
     // 过渡逐帧重组时不重复写窗口栏外观；只在深浅/窗口变化时写（审计 21）
     SideEffect(dark, view) {
@@ -159,11 +200,15 @@ fun AppTheme(
     val motionScheme = remember { MotionScheme.expressive() }
     val scaledTypography = remember(fontScale) { typography.scaled(fontScale) }
     MaterialExpressiveTheme(
-        colorScheme = colors,
+        colorScheme = globalShown,
         motionScheme = motionScheme,
         typography = scaledTypography,
     ) {
-        // 全应用滚动列表橡皮筋 overscroll 替代系统拉伸（弹窗/表单继承同一工厂）
-        ProvideRubberBandOverscroll(content)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalPlayerColorScheme provides playerShown,
+        ) {
+            // 全应用滚动列表橡皮筋 overscroll 替代系统拉伸（弹窗/表单继承同一工厂）
+            ProvideRubberBandOverscroll(content)
+        }
     }
 }

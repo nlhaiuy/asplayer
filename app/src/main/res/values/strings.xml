@@ -727,4 +727,23 @@
     <string name="cover_metric_rating_desc">评分 %1$s</string>
     <string name="cover_metric_date_desc">日期 %1$s</string>
     <string name="cover_metric_duration_desc">时长 %1$s</string>
+    <string name="theme_mode_label">外观模式</string>
+    <string name="theme_global_label">全局主题</string>
+    <string name="theme_global_wallpaper">壁纸</string>
+    <string name="theme_global_seed">种子色</string>
+    <string name="theme_global_cover">封面</string>
+    <string name="theme_seed_label">种子色</string>
+    <string name="theme_player_label">播放器主题</string>
+    <string name="theme_player_follow">跟随全局</string>
+    <string name="theme_player_cover">封面取色</string>
+    <string name="theme_seed_purple">紫</string>
+    <string name="theme_seed_blue">蓝</string>
+    <string name="theme_seed_teal">青</string>
+    <string name="theme_seed_green">绿</string>
+    <string name="theme_seed_orange">橙</string>
+    <string name="theme_seed_red">红</string>
+    <string name="theme_seed_pink">粉</string>
+    <string name="theme_seed_slate">灰蓝</string>
+    <string name="settings_section_features">功能</string>
+    <string name="settings_section_account">账号与过滤</string>
 </resources>

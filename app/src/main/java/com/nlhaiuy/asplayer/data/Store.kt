@@ -48,6 +48,35 @@ data class FloatingConfig(
 
 enum class ThemeMode(@androidx.annotation.StringRes val labelRes: Int) { SYSTEM(R.string.store_label_1), LIGHT(R.string.store_label_2), DARK(R.string.store_label_3) }
 
+/** 全局主题色来源：壁纸动态色 / 固定种子色 / 当前播放封面取色。 */
+enum class GlobalThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
+    WALLPAPER(R.string.theme_global_wallpaper),
+    SEED(R.string.theme_global_seed),
+    COVER(R.string.theme_global_cover),
+}
+
+/** 播放器（播放页+迷你栏）主题色来源，独立于全局：跟随全局或始终封面取色。 */
+enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
+    FOLLOW_GLOBAL(R.string.theme_player_follow),
+    COVER(R.string.theme_player_cover),
+}
+
+/**
+ * 种子色板由 Material 800 档换 500 档：旧存档的 800 值映射到同色系 500，
+ * 选中态与实际主题色保持一致；非旧色板值原样保留。下次写设置时落盘新值。
+ */
+internal fun migrateSeedColor(argb: Int): Int = when (argb) {
+    0xFF6750A4.toInt() -> 0xFF9C27B0.toInt() // 紫
+    0xFF1565C0.toInt() -> 0xFF2196F3.toInt() // 蓝
+    0xFF00838F.toInt() -> 0xFF00BCD4.toInt() // 青
+    0xFF2E7D32.toInt() -> 0xFF4CAF50.toInt() // 绿
+    0xFFE65100.toInt() -> 0xFFFF9800.toInt() // 橙
+    0xFFC62828.toInt() -> 0xFFF44336.toInt() // 红
+    0xFFAD1457.toInt() -> 0xFFE91E63.toInt() // 粉
+    0xFF546E7A.toInt() -> 0xFF607D8B.toInt() // 灰蓝
+    else -> argb
+}
+
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
 enum class FontScale(@androidx.annotation.StringRes val labelRes: Int, val factor: Float) {
     SMALL(R.string.store_factor_1, 0.9f), STANDARD(R.string.store_factor_2, 1.0f), LARGE(R.string.store_factor_3, 1.15f)
@@ -72,8 +101,12 @@ data class Settings(
     val debugLog: Boolean = false,
     /** 进度条右端显示总时长（true）还是剩余时间（false），Sona 同为持久化设置。 */
     val showsTotalDuration: Boolean = false,
-    /** 封面取色：全应用配色跟随当前播放封面（默认开，参照 Sona 默认动态色）。 */
-    val coverColor: Boolean = true,
+    /** 全局主题色来源（默认封面取色，等价旧版封面取色开）。 */
+    val globalTheme: GlobalThemeSource = GlobalThemeSource.COVER,
+    /** 固定种子色 ARGB（全局主题选种子色时生效）。 */
+    val seedColor: Int = 0xFF9C27B0.toInt(),
+    /** 播放器主题色来源（默认跟随全局，等价旧版行为）。 */
+    val playerTheme: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
     /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
     val onlineSubtitles: Boolean = true,
 )
@@ -336,7 +369,18 @@ class Store(context: Context) {
                 preloadNext = prefs.getBoolean("preloadNext", d.preloadNext),
                 debugLog = prefs.getBoolean("debugLog", d.debugLog),
                 showsTotalDuration = prefs.getBoolean("showsTotalDuration", d.showsTotalDuration),
-                coverColor = prefs.getBoolean("coverColor", d.coverColor),
+                // 旧版只有封面取色开关：开→全局封面、关→全局壁纸，播放器跟随全局
+                globalTheme = GlobalThemeSource.entries.getOrElse(
+                    prefs.getInt(
+                        "globalTheme",
+                        if (prefs.getBoolean("coverColor", true)) GlobalThemeSource.COVER.ordinal
+                        else GlobalThemeSource.WALLPAPER.ordinal,
+                    ).coerceAtMost(GlobalThemeSource.entries.lastIndex),
+                ) { d.globalTheme },
+                seedColor = migrateSeedColor(prefs.getInt("seedColor", d.seedColor)),
+                playerTheme = PlayerThemeSource.entries.getOrElse(
+                    prefs.getInt("playerTheme", 0).coerceAtMost(PlayerThemeSource.entries.lastIndex),
+                ) { d.playerTheme },
                 onlineSubtitles = prefs.getBoolean("onlineSubtitles", d.onlineSubtitles),
             )
         }
@@ -353,7 +397,11 @@ class Store(context: Context) {
             it[booleanPreferencesKey("preloadNext")] = v.preloadNext
             it[booleanPreferencesKey("debugLog")] = v.debugLog
             it[booleanPreferencesKey("showsTotalDuration")] = v.showsTotalDuration
-            it[booleanPreferencesKey("coverColor")] = v.coverColor
+            it[intPreferencesKey("globalTheme")] = v.globalTheme.ordinal
+            it[intPreferencesKey("seedColor")] = v.seedColor
+            it[intPreferencesKey("playerTheme")] = v.playerTheme.ordinal
+            // 降级兼容：旧版只认封面取色开关，按全局来源回写
+            it[booleanPreferencesKey("coverColor")] = v.globalTheme == GlobalThemeSource.COVER
             it[booleanPreferencesKey("onlineSubtitles")] = v.onlineSubtitles
             // 已删设置字段的旧存档键（审计 32/33）：写设置时一并清掉，不留残留
             it.remove(booleanPreferencesKey("resume"))

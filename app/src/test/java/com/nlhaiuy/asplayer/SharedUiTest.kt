@@ -27,11 +27,11 @@ class SharedUiTest {
     }
 
     @Test
-    fun shortcutShapesAreFourDistinct() {
+    fun shortcutShapesAreFiveDistinct() {
         val shapes = listOf(
-            ShortcutShapes.discover, ShortcutShapes.progress,
+            ShortcutShapes.discover, ShortcutShapes.progress, ShortcutShapes.favorites,
             ShortcutShapes.list, ShortcutShapes.history,
         )
-        assertEquals(4, shapes.distinct().size)
+        assertEquals(5, shapes.distinct().size)
     }
 }
