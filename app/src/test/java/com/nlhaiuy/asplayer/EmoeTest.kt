@@ -67,7 +67,7 @@ class EmoeTest {
             "memo":{"totalDuration":3600},"circle":{"id":1,"name":"C"},"vas":[],"tags":[{"id":6,"name":"ASMR"}]}],
             "pagination":{"currentPage":1,"totalCount":5841},"librarySource":"local"}"""
         ) as JsonObject
-        val p = Emoe.parsePage(root, "local").items.single()
+        val p = Emoe.parsePage(root, "local") { if (it is com.nlhaiuy.asplayer.core.UiText.Res) "本地" else (it as? com.nlhaiuy.asplayer.core.UiText.Raw)?.text }.items.single()
         assertEquals("本地", p.source)
         assertEquals(4.68, p.rating, 0.001)
         assertEquals(12L, p.downloads)

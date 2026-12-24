@@ -135,7 +135,7 @@ class SeriesLookupTest {
         assertEquals(SeriesFailKind.NETWORK, seriesFailKind(IOException("dns")))
         assertEquals(SeriesFailKind.HTTP, seriesFailKind(OnlineException("请求失败（500）", 500)))
         assertEquals(SeriesFailKind.NETWORK, seriesFailKind(OnlineException("无法连接服务器")))
-        assertEquals(SeriesFailKind.PARSE, seriesFailKind(OnlineException("返回内容无法识别")))
+        assertEquals(SeriesFailKind.PARSE, seriesFailKind(OnlineException("返回内容无法识别", kind = OnlineException.Kind.PARSE)))
         assertEquals(SeriesFailKind.PARSE, seriesFailKind(IllegalStateException("?")))
     }
 
@@ -150,7 +150,7 @@ class SeriesLookupTest {
                 unsure("emoe", "EMOE", SeriesFailKind.NETWORK),
             ),
         ) as SeriesLookupResult.Unsure
-        assertEquals("网络异常，$code 还没查准，请检查网络后重试。", seriesUnsureMessage(allNetwork))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_1, listOf(code)), seriesUnsureMessage(allNetwork))
 
         // 部分没查准：点名未查准站 + 其余未收录
         val partial = decideSeriesLookup(
@@ -158,7 +158,10 @@ class SeriesLookupTest {
             listOf(unsure("jp", "JPASMR"), missing("emoe", "EMOE")),
         ) as SeriesLookupResult.Unsure
         assertEquals(
-            "JPASMR 未查准，其余站点未收录，$code 是否收录还没确认。可以重试，或在 DLsite 打开。",
+            com.nlhaiuy.asplayer.core.UiText.Join(listOf(
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_3, listOf("JPASMR")),
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_4, listOf(code)),
+            )),
             seriesUnsureMessage(partial),
         )
 
@@ -173,7 +176,7 @@ class SeriesLookupTest {
             ),
         ) as SeriesLookupResult.Unsure
         assertEquals(
-            "各站点都未查准，$code 是否收录还没确认。可以重试，或在 DLsite 打开。",
+            com.nlhaiuy.asplayer.core.UiText.Res(R.string.online_repository_network_like_2, listOf(code)),
             seriesUnsureMessage(allHttp),
         )
     }

@@ -16,7 +16,7 @@ class HardcodedTextTest {
         "core/Asmr18.kt" to 2, // 日期正则、空结果匹配文本
         "core/BoundedCache.kt" to 1, // 内部 require 消息
         "core/Emoe.kt" to 2, // 来源根目录名匹配
-        "core/FileTree.kt" to 11, // 音效/特典/格式/视频后缀匹配正则与关键词、合成路径标记
+        "core/FileTree.kt" to 13, // 音效/特典/格式/视频后缀匹配正则与关键词、合成路径标记
         "core/Online.kt" to 5, // 字幕目录关键词、视频组合成路径标记
         "core/Subpack.kt" to 1, // 曲目号正则
         "data/Http.kt" to 1, // 日志

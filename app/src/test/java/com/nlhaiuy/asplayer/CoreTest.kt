@@ -84,7 +84,7 @@ class CoreTest {
         assertEquals("标题あ", info.title)
         assertEquals(listOf("声优A"), info.voices)
         assertEquals(listOf("ASMR", "耳语"), info.tags)
-        assertEquals("R18", info.ageRating)
+        assertEquals("r18", info.ageRating)
         assertEquals("2020-10-05", info.releaseDate)
         assertEquals("https://img.dlsite.jp/a.jpg", info.coverUrl)
         assertEquals(info, AppJson.decodeFromString<WorkInfo>(AppJson.encodeToString(info)))

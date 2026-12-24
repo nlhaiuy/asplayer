@@ -1433,12 +1433,13 @@ internal fun Sheet(
 @Composable
 fun rememberCopier(): (String) -> Unit {
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember(context) {
+    val copiedLabel = stringResource(R.string.components_cm_1)
+    return remember(context, copiedLabel) {
         { text: String ->
             runCatching {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
-                android.widget.Toast.makeText(context, context.getString(R.string.components_cm_1) + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, copiedLabel + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
             }
             Unit
         }
