@@ -403,6 +403,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 text,
                 focus = text.isEmpty(),
                 hint = stringResource(R.string.search_hint_full),
+                onClose = {
+                    // 下钻目的地先把已提交词清掉再弹栈，防 effect 随页面销毁被取消、旧词残留
+                    if (mode.searchId != null) {
+                        committedQuery = ""
+                        online.noteSearchQuery(mode.searchId!!, "")
+                        navigator.popTop()
+                    } else localSearch = false
+                },
                 trailing = { IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) } },
             ) { text = it }
         },

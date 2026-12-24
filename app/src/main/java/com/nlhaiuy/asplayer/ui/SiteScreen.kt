@@ -236,6 +236,14 @@ private fun SiteList(
         searchField = {
             SearchField(
                 text, focus = text.isEmpty(), hint = stringResource(browse.site.searchHintRes),
+                onClose = {
+                    // 根部原地关搜索；下钻目的地先回未搜索态再弹栈，防旧查询残留
+                    if (onToggleSearch != null) onToggleSearch.invoke()
+                    else {
+                        if (list.query != SiteQuery.Home) list.show(query = SiteQuery.Home)
+                        navigator.popTop()
+                    }
+                },
                 trailing = {
                     IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },

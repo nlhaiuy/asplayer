@@ -199,6 +199,7 @@ fun LibraryScreen(
         searchField = {
             SearchField(
                 query, focus = query.isEmpty(),
+                onClose = { if (searchQuery != null) navigator.popTop() else localSearch = false },
                 trailing = {
                     IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },
@@ -351,7 +352,7 @@ fun LibraryScreen(
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.search_hint_full), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.search_hint_full), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onClose: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
@@ -419,11 +420,11 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = stringRes
             }
         },
     )
-    // 有内容才显示清空叉：点叉清空搜索词（含词条芯片）回未搜索态，焦点与键盘留在输入框；
-    // 关闭搜索框本身不清空（保留词与结果，再打开还在）
+    // 有内容才显示清空叉：点叉清空搜索词（含词条芯片）并关闭搜索框回浏览态；
+    // 顶栏关闭/返回则只关不清空（保留词与结果，再打开还在）
     if (query.isNotEmpty()) {
         IconButton(
-            { onChange(""); requester.requestFocus(); keyboard?.show() },
+            { onChange(""); keyboard?.hide(); onClose?.invoke() },
             IconButtonDefaults.shapes(),
         ) {
             Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.search_clear))
