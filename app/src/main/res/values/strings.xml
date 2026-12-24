@@ -688,6 +688,7 @@
     <string name="online_sub_manual">在线人工</string>
     <string name="online_sub_ai">在线 AI</string>
     <string name="badge_online">在线</string>
+    <string name="badge_site_subtitle">站内字幕</string>
     <string name="host_err_space">地址不能含空格</string>
     <string name="host_err_format">地址格式不正确</string>
     <string name="host_err_https">地址须以 https:// 开头（http 明文会泄露密码与令牌）</string>

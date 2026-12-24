@@ -130,7 +130,7 @@ object OnlineSubRules {
         return null
     }
 
-    /** 卡片徽标：本地包优先「本地」，仅在线有「在线」，都没有不显示（站内图标另算）。 */
+    /** 卡片字幕图标的来源词（只进无障碍描述，不显示文字）：本地包优先，其次在线，都没有不显示（站内另算）。 */
     fun badge(localHas: Boolean, onlineHas: Boolean): Int? = when {
         localHas -> com.nlhaiuy.asplayer.R.string.tab_local
         onlineHas -> com.nlhaiuy.asplayer.R.string.badge_online

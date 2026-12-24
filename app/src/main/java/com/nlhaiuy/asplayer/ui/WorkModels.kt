@@ -25,9 +25,9 @@ internal class WorkCardModel(
     val trailingSubtitle: String? = null,
     val ageTag: com.nlhaiuy.asplayer.core.UiText? = null,
     val hasSubtitle: Boolean = false,
-    /** 本地字幕包有这部：右上显示「本地」徽标（优先于在线徽标与站内字幕图标）。 */
+    /** 本地字幕包有这部：右上显示字幕图标（优先于在线与站内；来源只进无障碍描述）。 */
     val localSubtitle: Boolean = false,
-    /** 在线字幕源有这部（本地包没有时）：右上显示「在线」徽标。 */
+    /** 在线字幕源有这部（本地包没有时）：右上显示字幕图标。 */
     val onlineSubtitle: Boolean = false,
     val code: String? = null,
     /** 来源标（EMOE 本地/ASMRONE/ASMR18/质量筛出），右下角。 */
@@ -57,9 +57,9 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
             model.localSubtitle, model.onlineSubtitle,
         )
         if (badge != null) {
-            CoverTag(stringResource(badge), Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.work_models_badge_1, stringResource(badge)))
+            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.work_models_badge_1, stringResource(badge)))
         } else if (model.hasSubtitle) {
-            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.track_row_colors_1))
+            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.badge_site_subtitle))
         }
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
         model.sourceTag?.let { CoverTag(it.text(), Modifier.align(Alignment.BottomEnd).padding(8.dp)) }

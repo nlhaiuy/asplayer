@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci-cache/sdk
-          key: sdk-ndk-${{ steps.toolchain.outputs.ndk }}-cmake-${{ steps.toolchain.outputs.cmake }}-ubuntu-24.04
+          key: sdk-ndk-${{ steps.toolchain.outputs.ndk }}-cmake-${{ steps.toolchain.outputs.cmake }}-ubuntu-latest
       # 字幕包解压核心源码拉取与 baseline-profile.yml 共用同一脚本（版本/哈希单源），
       # 避免两处各写一份漂移——baseline 生成曾因漏拉取一直跑不通。
       - name: Fetch native archive sources and SDK tools
@@ -337,7 +337,7 @@ jobs:
   publish:
     needs: build
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
