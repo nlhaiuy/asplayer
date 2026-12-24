@@ -79,6 +79,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -813,18 +814,18 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val state = playbackState.playerState
     val steps = remember(playbackState.cues) { previewSteps(playbackState.cues) }
     if (steps.isEmpty()) return
-    // 帧时钟推算位置（事件锚点 + 倍速），长句横滑不跳步
-    val positionMs by rememberPlaybackPosition(state)
-    val syncMs = positionMs + state.clipStartMs + playbackState.lyricOffset
-    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
-    val syncProvider = { positionMs + state.clipStartMs + playbackState.lyricOffset }
-    val stepIndex = currentStepIndex(steps, syncMs)
+    // 帧时钟推算位置（事件锚点 + 倍速），长句横滑不跳步。位置只经 provider 在
+    // draw 阶段读（审计 4），组合期不读逐帧位置，三行窗口不逐帧重组。
+    val positionState = rememberPlaybackPosition(state)
+    val offsetState = rememberUpdatedState(state.clipStartMs + playbackState.lyricOffset)
+    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步；身份恒定
+    val syncProvider = remember(positionState) { { positionState.value + offsetState.value } }
+    // 步下标 computedStateOf：逐帧位置只在换步时失效组合（同全屏歌词的失效范围）
+    val stepIndex by remember(steps) { computedStateOf { currentStepIndex(steps, syncProvider()) } }
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
-    // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，
-    // scrolled 永远停在首步，后面的行 alpha 全算成 0 —— 必须经 rememberUpdatedState 转手
-    val currentStepIndex by rememberUpdatedState(stepIndex)
     LaunchedEffect(scrolled) {
-        snapshotFlow { currentStepIndex }.collectLatest { target ->
+        // stepIndex 已是 computedStateOf 派生状态，snapshotFlow 直接读它只在换步时发射
+        snapshotFlow { stepIndex }.collectLatest { target ->
             val distance = target - scrolled.value
             when {
                 // 跳远了（seek）：先落到目标旁一格，只滑一行（Sona 同做法）
@@ -856,7 +857,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                 when (val step = steps[index]) {
                     // 长停顿步槽位空白，只参与换行滑动
                     is LyricStep.Pause -> Box(rowModifier)
-                    is LyricStep.Line -> PreviewLine(step.line, syncMs, syncProvider, textStyle, content, rowModifier)
+                    is LyricStep.Line -> PreviewLine(step.line, syncProvider, textStyle, content, rowModifier)
                 }
             }
         }
@@ -871,7 +872,6 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
 @Composable
 private fun PreviewLine(
     line: LyricLine,
-    syncMs: Long,
     syncProvider: () -> Long,
     style: TextStyle,
     content: Color,
@@ -887,14 +887,21 @@ private fun PreviewLine(
         val insetPx = with(density) { LyricsTextInset.roundToPx() }
         val overflowPx = (with(density) { (LyricsTextInset * 2 + 8.dp).roundToPx() } + textWidthPx - rowWidthPx)
             .coerceAtLeast(0)
-        val progress = ((syncMs - line.startMs).toFloat() / (line.endMs - line.startMs).coerceAtLeast(1))
-            .coerceIn(0f, 1f)
-        val slidPx = overflowPx * progress
-        val isOver = syncMs >= line.endMs
+        // 横滑量只在 graphicsLayer/draw 阶段经 provider 读逐帧位置（审计 4），
+        // 组合期不算 progress/slidPx；唱完判定布尔化，只在翻转时失效 Crossfade。
+        val slidPxProvider = {
+            val progress = ((syncProvider() - line.startMs).toFloat() /
+                (line.endMs - line.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+            overflowPx * progress
+        }
+        val isOver by remember(line) { computedStateOf { syncProvider() >= line.endMs } }
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier.fillMaxSize().padding(horizontal = LyricsTextInset)
-                .then(if (overflowPx > 0) Modifier.withinKeylines(slidPx, overflowPx.toFloat()) else Modifier),
+                .then(
+                    if (overflowPx > 0) Modifier.withinKeylines(slidPxProvider, overflowPx.toFloat())
+                    else Modifier,
+                ),
         ) {
             Crossfade(targetState = isOver, label = "previewLineOver") { over ->
                 LyricLineText(
@@ -907,7 +914,7 @@ private fun PreviewLine(
                         .wrapContentWidth(Alignment.Start, unbounded = true)
                         .requiredWidth(with(density) { (rowWidthPx - insetPx * 2 + overflowPx).toDp() })
                         .wrapContentHeight(unbounded = true)
-                        .graphicsLayer { if (overflowPx > 0) translationX = -slidPx },
+                        .graphicsLayer { if (overflowPx > 0) translationX = -slidPxProvider() },
                 )
             }
         }
@@ -915,9 +922,11 @@ private fun PreviewLine(
 }
 
 /** 只在 keyline 内绘制，文本越过哪端哪端渐隐 16（Sona withinKeylines，左到右文本）。 */
-private fun Modifier.withinKeylines(slidPx: Float, overflowPx: Float): Modifier =
+private fun Modifier.withinKeylines(slidPxProvider: () -> Float, overflowPx: Float): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
+            // draw 阶段读横滑量，逐帧位置不进组合期（审计 4）
+            val slidPx = slidPxProvider()
             val width = size.width.coerceAtLeast(1f)
             val fadePx = PreviewEdgeFade.toPx()
             val before = (minOf(fadePx, slidPx) / width).coerceIn(0f, 0.5f)
@@ -977,25 +986,49 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
  * DefaultSeekBar：滑杆高 48、左右 24；时间在拇指下方 8（距滑杆顶 42），
  * 12/16 Medium tnum，右端 alpha 0.72、点按切换剩余/总时长（− 号），
  * 模式持久化到设置（Sona showsTotalDuration 同为持久化设置）。
+ * 逐帧位置只经 fractionProvider 在 draw/snapshotFlow 读（审计 3），组合期不读，
+ * 播放中整条 SeekBar 不逐帧重组；时间文本整秒失效且隔离在 [SeekTimes] 子组合。
+ * 拖动/落定接法不变：dragging 优先、松手 settling 保持到位置追上（容差 1500ms）。
  */
 @Composable
 private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDragging: (Boolean) -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    val draggingState = remember { mutableStateOf<Float?>(null) }
     // seek 落定保持（Sona 同机制）：松手后保留目标位置，直到播放位置追上（容差 1500ms）
-    var settling by remember { mutableStateOf<Long?>(null) }
-    val livePositionMs by rememberPlaybackPosition(state)
-    LaunchedEffect(settling, livePositionMs) {
-        val target = settling
-        if (target != null && abs(livePositionMs - target) <= 1500L) settling = null
+    val settlingState = remember { mutableStateOf<Long?>(null) }
+    val positionState = rememberPlaybackPosition(state)
+    val durationState = rememberUpdatedState(state.durationMs)
+    // fraction 提供者身份恒定：拖动值 > 落定目标 > 逐帧位置，只在 draw/snapshotFlow 读
+    val fractionProvider = remember(positionState) {
+        {
+            val duration = durationState.value.coerceAtLeast(1)
+            draggingState.value
+                ?: settlingState.value?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
+                ?: (positionState.value.toFloat() / duration).coerceIn(0f, 1f)
+        }
+    }
+    // 落定判定布尔化经 snapshotFlow：位置逐帧变也只在追上翻转时发射，
+    // 不再以逐帧位置为 LaunchedEffect key 每帧取消/重启（审计 3）
+    LaunchedEffect(positionState) {
+        snapshotFlow {
+            val target = settlingState.value
+            target != null && abs(positionState.value - target) <= 1500L
+        }.collect { reached -> if (reached) settlingState.value = null }
+    }
+    // 波浪开关只关心是否在拖，布尔化后拖动逐值变化不重组（审计 3）
+    val notDragging by remember { computedStateOf { draggingState.value == null } }
+    // 时间整秒派生：逐帧位置只在整秒翻转时失效 SeekTimes（time() 本就截断到秒）
+    val shownSecondsState = remember(positionState) {
+        computedStateOf { (fractionProvider() * durationState.value).toLong() / 1000L }
+    }
+    val remainingSecondsState = remember(positionState) {
+        computedStateOf {
+            (durationState.value - (fractionProvider() * durationState.value).toLong()) / 1000L
+        }
     }
     val showsTotal = libraryState.settings.showsTotalDuration
-    val duration = state.durationMs.coerceAtLeast(1)
-    val fraction = dragging ?: settling?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
-        ?: (livePositionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val shown = (fraction * state.durationMs).toLong()
     val content = MaterialTheme.colorScheme.onBackground
     val timeStyle = MaterialTheme.typography.labelMedium.copy(
         fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
@@ -1003,61 +1036,87 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
     )
     Box(Modifier.fillMaxWidth()) {
         ValueSlider(
-            fraction,
+            fractionProvider,
             stringResource(R.string.now_playing_time_style_1),
             Modifier.fillMaxWidth().padding(horizontal = Keyline).height(SeekBarHeight),
-            wavy = state.playing && dragging == null,
+            wavy = state.playing && notDragging,
             sona = true,
             activeColor = MaterialTheme.colorScheme.secondary,
-            onChange = { dragging = it; settling = null; onDragging(true) },
+            onChange = { draggingState.value = it; settlingState.value = null; onDragging(true) },
             onFinished = {
                 onDragging(false)
-                dragging?.let {
-                    if (playbackState.playerState.durationMs > 0) {
-                        val target = (it * playbackState.playerState.durationMs).toLong()
-                        settling = target
+                draggingState.value?.let {
+                    if (durationState.value > 0) {
+                        val target = (it * durationState.value).toLong()
+                        settlingState.value = target
                         playback.seekTo(target)
                     }
                 }
-                dragging = null
+                draggingState.value = null
             },
         )
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(top = (SeekBarHeight + SeekThumbHeight) / 2 + 8.dp)
-                .padding(horizontal = Keyline),
-        ) {
-            Text(TextRules.time(shown), style = timeStyle, color = content, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            if (state.durationMs > 0) {
-                // 按压区外扩 6dp 不占位、8dp 圆角裁剪涟漪（Sona PlayerTimes 同规格）
-                Text(
-                    if (showsTotal) TextRules.time(state.durationMs)
-                    else "−" + TextRules.time(state.durationMs - shown),
-                    style = timeStyle,
-                    color = content.copy(alpha = SECONDARY_ALPHA),
-                    maxLines = 1,
-                    modifier = Modifier
-                        .layout { measurable, constraints ->
-                            val outset = 6.dp.roundToPx()
-                            val placeable = measurable.measure(
-                                constraints.copy(
-                                    maxWidth = constraints.maxWidth + outset * 2,
-                                    maxHeight = constraints.maxHeight + outset * 2,
-                                ),
-                            )
-                            layout(
-                                (placeable.width - outset * 2).coerceAtLeast(0),
-                                (placeable.height - outset * 2).coerceAtLeast(0),
-                            ) { placeable.place(-outset, -outset) }
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            onClickLabel = if (showsTotal) stringResource(R.string.now_playing_placeable_1) else stringResource(R.string.now_playing_placeable_2),
-                        ) { library.updateSettings { it.copy(showsTotalDuration = !showsTotal) } }
-                        .padding(6.dp),
-                )
-            }
+        SeekTimes(
+            shownSecondsState = shownSecondsState,
+            remainingSecondsState = remainingSecondsState,
+            durationMs = state.durationMs,
+            showsTotal = showsTotal,
+            content = content,
+            timeStyle = timeStyle,
+            onToggleShowsTotal = {
+                library.updateSettings { it.copy(showsTotalDuration = !showsTotal) }
+            },
+        )
+    }
+}
+
+/** SeekBar 两端时间：整秒状态只在本组合读，逐秒重组不波及滑杆（审计 3）。 */
+@Composable
+private fun SeekTimes(
+    shownSecondsState: State<Long>,
+    remainingSecondsState: State<Long>,
+    durationMs: Long,
+    showsTotal: Boolean,
+    content: Color,
+    timeStyle: TextStyle,
+    onToggleShowsTotal: () -> Unit,
+) {
+    val shownSeconds by shownSecondsState
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = (SeekBarHeight + SeekThumbHeight) / 2 + 8.dp)
+            .padding(horizontal = Keyline),
+    ) {
+        Text(TextRules.time(shownSeconds * 1000L), style = timeStyle, color = content, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        if (durationMs > 0) {
+            // 按压区外扩 6dp 不占位、8dp 圆角裁剪涟漪（Sona PlayerTimes 同规格）
+            Text(
+                if (showsTotal) TextRules.time(durationMs)
+                else "−" + TextRules.time(remainingSecondsState.value * 1000L),
+                style = timeStyle,
+                color = content.copy(alpha = SECONDARY_ALPHA),
+                maxLines = 1,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val outset = 6.dp.roundToPx()
+                        val placeable = measurable.measure(
+                            constraints.copy(
+                                maxWidth = constraints.maxWidth + outset * 2,
+                                maxHeight = constraints.maxHeight + outset * 2,
+                            ),
+                        )
+                        layout(
+                            (placeable.width - outset * 2).coerceAtLeast(0),
+                            (placeable.height - outset * 2).coerceAtLeast(0),
+                        ) { placeable.place(-outset, -outset) }
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        onClickLabel = if (showsTotal) stringResource(R.string.now_playing_placeable_1) else stringResource(R.string.now_playing_placeable_2),
+                        onClick = onToggleShowsTotal,
+                    )
+                    .padding(6.dp),
+            )
         }
     }
 }

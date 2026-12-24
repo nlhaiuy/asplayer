@@ -435,7 +435,9 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 itemsIndexed(steps, key = { index, _ -> index }, contentType = { _, step -> if (step is LyricStep.Pause) "pause" else "line" }) { index, step ->
                     val distance = abs(index - currentStep)
                     val active = index == currentStep
-                    val alpha by animateFloatAsState(
+                    // alpha 只在 graphicsLayer（draw 阶段）读（审计 18），换步时
+                    // 多行 alpha 动画不逐帧重组可见行；目标值与原来一致
+                    val alphaState = animateFloatAsState(
                         when {
                             active || browsing -> 1f
                             distance == 1 -> 0.55f
@@ -472,15 +474,19 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                                 } else {
                                     Text(
                                         line.content,
-                                        color = textColor.copy(alpha = alpha),
+                                        color = textColor,
                                         style = normalStyle,
+                                        modifier = Modifier.graphicsLayer { alpha = alphaState.value },
                                     )
                                 }
                                 line.translation?.let { translation ->
+                                    // 恒定 0.8 色 alpha × layer alpha = 原 alpha*0.8；
+                                    // 当前行翻译仍随 alpha 动画渐入，同原来
                                     Text(
                                         translation,
-                                        color = textColor.copy(alpha = alpha * 0.8f),
+                                        color = textColor.copy(alpha = 0.8f),
                                         style = translationStyle,
+                                        modifier = Modifier.graphicsLayer { alpha = alphaState.value },
                                     )
                                 }
                             }

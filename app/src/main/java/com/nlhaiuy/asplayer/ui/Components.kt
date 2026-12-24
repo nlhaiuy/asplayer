@@ -31,6 +31,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1152,10 +1154,41 @@ internal fun <T> Choices(
 private const val WAVE_PERIOD_SECONDS = 2.6f
 private const val SONA_WAVE_PERIOD_SECONDS = 4f  // Sona SQUIGGLES_LOOP_DURATION_MILLIS=4000
 
-/** 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。 */
+/** 低频值（音量/平衡/增益）入口：转 provider 版，provider 身份恒定不重启同步。 */
 @Composable
 internal fun ValueSlider(
     value: Float,
+    description: String,
+    modifier: Modifier = Modifier,
+    wavy: Boolean = false,
+    sona: Boolean = false,
+    activeColor: androidx.compose.ui.graphics.Color? = null,
+    onChange: (Float) -> Unit,
+    onFinished: () -> Unit = {},
+) {
+    val valueState = rememberUpdatedState(value)
+    val valueProvider = remember(valueState) { { valueState.value } }
+    ValueSlider(
+        valueProvider = valueProvider,
+        description = description,
+        modifier = modifier,
+        wavy = wavy,
+        sona = sona,
+        activeColor = activeColor,
+        onChange = onChange,
+        onFinished = onFinished,
+    )
+}
+
+/**
+ * 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。
+ * 值以 provider 传入（审计 3）：逐帧变化的值（播放位置）只在 draw 阶段读轨道、
+ * 经 snapshotFlow 同步 SliderState 供拇指 layout 读，调用方与本组件都不逐帧重组。
+ * 拖动接法不变：手势仍走官方 Slider 的 onValueChange/onValueChangeFinished。
+ */
+@Composable
+internal fun ValueSlider(
+    valueProvider: () -> Float,
     description: String,
     modifier: Modifier = Modifier,
     wavy: Boolean = false,
@@ -1170,7 +1203,14 @@ internal fun ValueSlider(
     val pressed by interaction.collectIsPressedAsState()
     val dragged by interaction.collectIsDraggedAsState()
     val thumbWidthState = animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
-    SideEffect { slider.value = value }
+    // 首帧/偶发重组时同步一次，拇指首帧不落 0；SideEffect 内读不登记组合期依赖。
+    // 持续变化（播放逐帧、拖动）由 snapshotFlow 同步，只失效拇指 layout，不重组。
+    SideEffect { slider.value = valueProvider() }
+    LaunchedEffect(valueProvider) {
+        snapshotFlow { valueProvider() }.collect { value ->
+            if (slider.value != value) slider.value = value
+        }
+    }
     // Sona PlayerSliderColors：激活色为播放器 button 色，未播放段同色 alpha 0.22
     val active = activeColor ?: MaterialTheme.colorScheme.primary
     val inactive = if (sona) active.copy(alpha = 0.22f) else MaterialTheme.colorScheme.secondaryContainer
@@ -1234,7 +1274,7 @@ internal fun ValueSlider(
                     // Sona SquigglySlider 几何：拇指中心 2+(W-4)×fraction（拇指宽内缩），
                     // 轨道与拇指边缘留 6（中心净空 8），已播 0→中心-8、未播 中心+10→W-2，波浪起于 x=2
                     val inset = 2.dp.toPx()
-                    val center = inset + (size.width - inset * 2) * value.coerceIn(0f, 1f)
+                    val center = inset + (size.width - inset * 2) * valueProvider().coerceIn(0f, 1f)
                     val end = center - 8.dp.toPx()
                     if (end > inset) {
                         val height = 3.dp.toPx() * amplitude
@@ -1258,7 +1298,7 @@ internal fun ValueSlider(
                     }
                 } else {
                     val gap = 9.dp.toPx()
-                    val x = size.width * value.coerceIn(0f, 1f)
+                    val x = size.width * valueProvider().coerceIn(0f, 1f)
                     val end = x - gap
                     if (end > 0f) {
                         val height = 3.dp.toPx() * amplitude
