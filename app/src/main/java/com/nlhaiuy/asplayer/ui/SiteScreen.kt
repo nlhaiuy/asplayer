@@ -51,7 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -247,26 +247,27 @@ private fun SiteList(
                 // 点中把那个词换成带 id 的条件芯片，留着已有芯片和前面的词
                 val plain = SearchSyntax.plainText(text)
                 val last = if (plain.endsWith(" ")) "" else plain.substringAfterLast(' ')
-                if (last.isNotBlank() && catalog.isNotEmpty()) {
-                    val suggestions = OnlineKinds.suggest(catalog, last, 4)
-                    if (suggestions.isNotEmpty()) {
-                        LazyRow(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(suggestions, key = { it.kind + ":" + it.id }, contentType = { "suggest" }) { item ->
-                                Pill(
-                                    "${kindLabel(item.kind)} · ${item.name} ${item.count}",
-                                    kindContainer(item.kind),
-                                    actions = online.pillActions(item.kind, item.name, item.id),
-                                ) {
-                                    val prefix = plain.dropLast(last.length).trim()
-                                    text = SearchSyntax.compose(
-                                        SearchSyntax.typedTokens(text) + SearchSyntax.token(item.kind, item.name, item.id),
-                                        prefix,
-                                    ) + " "
-                                    typed = true
-                                }
+                // 联想全目录扫描只在目录/输入变化时跑，搜索区其他状态变化不重扫
+                val suggestions = remember(catalog, last) {
+                    if (last.isBlank() || catalog.isEmpty()) emptyList() else OnlineKinds.suggest(catalog, last, 4)
+                }
+                if (suggestions.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(suggestions, key = { it.kind + ":" + it.id }, contentType = { "suggest" }) { item ->
+                            Pill(
+                                "${kindLabel(item.kind)} · ${item.name} ${item.count}",
+                                kindContainer(item.kind),
+                                actions = online.pillActions(item.kind, item.name, item.id),
+                            ) {
+                                val prefix = plain.dropLast(last.length).trim()
+                                text = SearchSyntax.compose(
+                                    SearchSyntax.typedTokens(text) + SearchSyntax.token(item.kind, item.name, item.id),
+                                    prefix,
+                                ) + " "
+                                typed = true
                             }
                         }
                     }
@@ -313,6 +314,11 @@ private fun SiteList(
             },
         ),
         tabs = {
+            // 进度五档计数一次分组派生：任一标记变化只重数一遍、计数表不变不失效，
+            // 不再五档各全表扫描并逐元素登记读观察。只在进度页签项里读，不订阅整个页签条。
+            val progressCounts by remember(browse) {
+                computedStateOf { browse.marked.groupingBy { it.progress }.eachCount() }
+            }
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
                 SonaTabsRow(siteTabsAll.map { stringResource(it.labelRes) }, pagerState, onReselect = scrollTop, trailing = {
@@ -364,7 +370,7 @@ private fun SiteList(
                         }
                         PROGRESS.forEach { (key, labelRes) ->
                             item(key = "marked-$key", contentType = "tab") {
-                                val count = browse.marked.count { it.progress == key }
+                                val count = progressCounts[key] ?: 0
                                 SonaTab("${stringResource(labelRes)} $count", browse.markedFilter == key) {
                                     if (browse.markedFilter == key) scrollTop() else browse.selectMarkedFilter(key)
                                 }
@@ -468,11 +474,11 @@ private fun SiteGrid(
     // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
     LaunchedEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
     val state = page.grid
-    val nearEnd by remember(page) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= page.items.size - 6 } }
+    val nearEnd by remember(page) { computedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= page.items.size - 6 } }
     LaunchedEffect(nearEnd, page.items.size) { if (nearEnd && page.items.isNotEmpty() && tab != null) list.more(tab) }
     // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
     val visibleRange by remember(page) {
-        derivedStateOf {
+        computedStateOf {
             val info = state.layoutInfo.visibleItemsInfo
             (info.firstOrNull()?.index ?: 0) to (info.lastOrNull()?.index ?: 0)
         }

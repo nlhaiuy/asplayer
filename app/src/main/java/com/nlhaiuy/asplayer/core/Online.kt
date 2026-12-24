@@ -464,12 +464,20 @@ object OnlineKinds {
     fun suggest(items: List<CatalogItem>, text: String, limit: Int = 4): List<CatalogItem> {
         val key = text.trim().lowercase()
         if (key.isEmpty()) return emptyList()
+        // 一遍扫描：每项只小写一次、按类型分桶，前缀标记随匹配一起存，比较器里不再反复小写。
+        // 分桶保持原序、排序稳定，同键次序与旧三遍扫描一致。
+        val buckets = HashMap<String, MutableList<Pair<CatalogItem, Boolean>>>()
+        for (item in items) {
+            if (item.kind != "tag" && item.kind != "va" && item.kind != "circle") continue
+            val lower = item.name.lowercase()
+            if (key !in lower) continue
+            buckets.getOrPut(item.kind) { mutableListOf() }.add(item to lower.startsWith(key))
+        }
         return listOf("tag", "va", "circle").flatMap { kind ->
-            items.asSequence()
-                .filter { it.kind == kind && it.name.lowercase().contains(key) }
-                .sortedWith(compareBy<CatalogItem> { !it.name.lowercase().startsWith(key) }.thenByDescending { it.count })
+            buckets[kind].orEmpty()
+                .sortedWith(compareBy<Pair<CatalogItem, Boolean>> { !it.second }.thenByDescending { it.first.count })
                 .take(limit)
-                .toList()
+                .map { it.first }
         }
     }
 }

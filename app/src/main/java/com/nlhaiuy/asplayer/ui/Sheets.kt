@@ -238,6 +238,10 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     var arrangedRows by remember { mutableStateOf<SnapshotStateList<Pair<String, String>>?>(null) }
     var draggedKey by remember { mutableStateOf<String?>(null) }
     val rows = arrangedRows ?: queueRows
+    // key→原队列下标一次建表：可见行不再各自 indexOfFirst 线性扫全队列
+    val queueIndexByKey = remember(queueRows) {
+        queueRows.withIndex().associate { (index, row) -> row.first to index }
+    }
     val reorderableState = rememberReorderableLazyListState(lazyListState = list) { from, to ->
         val arranged = arrangedRows ?: queueRows.toMutableStateList().also { arrangedRows = it }
         if (draggedKey == null) draggedKey = from.key as String
@@ -357,7 +361,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                     // 行来去不淡入淡出、只邻行滑动让位（Sona 同规格）
                     animateItemModifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 ) {
-                    val queueIndex = queueRows.indexOfFirst { it.first == key }
+                    val queueIndex = queueIndexByKey[key] ?: -1
                     val current = queueIndex == playbackState.playerState.queueIndex
                     val track = playback.trackByUri(uri)
                     val work = library.workOf(uri)

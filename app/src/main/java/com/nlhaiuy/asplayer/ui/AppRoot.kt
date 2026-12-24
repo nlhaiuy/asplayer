@@ -92,7 +92,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -182,7 +182,7 @@ internal fun miniSheetFlingTarget(value: Dp, collapsed: Dp, expanded: Dp, veloci
         else -> MiniSheetAnchor.EXPANDED
     }
 
-/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的 derivedStateOf 做法）。 */
+/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的派生状态做法）。 */
 @Composable
 private fun BottomInsetProvider(
     sheet: Animatable<Dp, AnimationVector1D>,
@@ -192,7 +192,7 @@ private fun BottomInsetProvider(
     content: @Composable () -> Unit,
 ) {
     val inset by remember(sheet, clearance, navigation, enabled) {
-        derivedStateOf {
+        computedStateOf {
             navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
         }
     }
@@ -319,7 +319,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             }
         }
     }
-    val sheetVisible by remember(sheet) { derivedStateOf { sheet.value > 0.dp } }
+    val sheetVisible by remember(sheet) { computedStateOf { sheet.value > 0.dp } }
     // 播放器打开期间迷你栏也保持组合（alpha 0、移出屏外、不可交互）：返回时
     // 不必在落底动画途中首次组合栏内容，避免与落底同帧抢主线程。
     val showMini = navigator.top != PickerKey && lastTrack != null &&
@@ -593,6 +593,8 @@ private fun MiniPlayer(
     val livePositionMs by rememberPlaybackPosition(state, active)
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
+    // 指示盘显隐只看是否偏离 0：布尔化后横滑/回弹逐帧不再重组整栏，位移仍在 layout 阶段读
+    val offsetNonZero by remember { computedStateOf { offsetX.value != 0f } }
     var playerWidth by remember { mutableIntStateOf(0) }
     val latestPrevious by rememberUpdatedState(playback::previous)
     val latestNext by rememberUpdatedState(playback::next)
@@ -714,7 +716,7 @@ private fun MiniPlayer(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (arm > 0f && offsetX.value != 0f) {
+        if (arm > 0f && offsetNonZero) {
             MiniSkipIndicator(offset = { offsetX.value }, arm = arm)
         }
         Surface(
@@ -853,8 +855,9 @@ private fun MiniPlayer(
 /** 滑动切歌侧边指示盘：40 盘、20 图标、2.5 环宽，武装时填充 primary 并放大 1.1。 */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, arm: Float) {
-    val toPrevious = offset() > 0f
-    val armed = abs(offset()) >= arm
+    // 方向/武装只在翻转时失效：offset 逐帧变化不再逐帧重组指示盘（位置/缩放/环仍在 layout/draw 读）
+    val toPrevious by remember { computedStateOf { offset() > 0f } }
+    val armed by remember(arm) { computedStateOf { abs(offset()) >= arm } }
     val disc by animateColorAsState(
         if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "skipDisc",

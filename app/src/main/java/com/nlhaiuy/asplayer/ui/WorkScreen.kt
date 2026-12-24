@@ -117,6 +117,19 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
 
+    // 本地库按番号一次建表（同号取首个，与旧 firstOrNull 一致）：系列卡/版本芯片不再逐项扫全库；
+    // 无系列无版本时不建表。works 换新表或系列/版本出现时重建。
+    val needLocalByCode = info?.series != null || !info?.editions.isNullOrEmpty()
+    val localByCode = remember(libraryState.works, needLocalByCode) {
+        if (!needLocalByCode) emptyMap() else {
+            val map = HashMap<String, WorkItem>()
+            for (work in libraryState.works) {
+                val code = work.code ?: continue
+                if (code !in map) map[code] = work
+            }
+            map
+        }
+    }
     val ifResumed = rememberIfResumed()
     val cardOrigins = LocalCardOrigins.current
     val pageId = LocalPageId.current
@@ -191,11 +204,11 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     onSearch = { search(it) },
                     // 本地已有的系列作品落点是本地详情，共享封面 key 按本地作品给
                     localCoverKeyFor = { code ->
-                        libraryState.works.firstOrNull { it.code == code }?.let { localCoverKey(it.key) }
+                        localByCode[code]?.let { localCoverKey(it.key) }
                     },
                 ) { other, from ->
                     // 资料库里有就直接打开，否则五站并行查、等 ASMRONE 定案
-                    val owned = libraryState.works.firstOrNull { it.code == other }
+                    val owned = localByCode[other]
                     ifResumed {
                         if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) } else openSeries(online, navigator, other, from, cardOrigins, pageId)
                     }
@@ -205,7 +218,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         // 其他语言版本：资料库里有就直接打开，否则去 ASMRONE
         editions = info?.editions.orEmpty().map { (label, other) ->
             DetailChip(label) {
-                val owned = libraryState.works.firstOrNull { it.code == other }
+                val owned = localByCode[other]
                 if (owned != null) { library.openWork(owned.key); navigator.openWork(owned.key) }
                 else runCatching { uriHandler.openUri("https://asmr.one/work/$other") }
             }

@@ -207,8 +207,11 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
     val state by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(state.account) { online.loadCatalog() }
     val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
-    val items: List<Triple<String, String, String>> = if (last.isBlank()) emptyList() else {
-        state.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { Triple(it.kind, it.name, it.id) }
+    // 联想全目录扫描只在目录/输入变化时跑，整份 uiState 其他字段变化不重扫
+    val items: List<Triple<String, String, String>> = remember(state.onlineCatalog, last) {
+        if (last.isBlank()) emptyList()
+        else state.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty()
+            .map { Triple(it.kind, it.name, it.id) }
     }
     if (items.isEmpty()) {
         val hint = when {

@@ -451,13 +451,16 @@ private fun RuleTermsEditor(
     }
 
     val query = input.text.toString().trim()
-    val suggestions = if (query.isEmpty() || catalog == null) emptyList() else {
-        val chosen = selected.map { it.key }.toSet()
-        OnlineKinds.suggest(
-            catalog.filter { it.id.isNotBlank() && "${it.kind}#${it.id}" !in chosen },
-            query,
-            4,
-        ).map { Triple(it.kind, it.name, it.id) }
+    // 联想全目录扫描只在目录/输入/已选变化时跑，弹窗其他状态变化不重扫
+    val suggestions = remember(catalog, query, selected) {
+        if (query.isEmpty() || catalog == null) emptyList() else {
+            val chosen = selected.map { it.key }.toSet()
+            OnlineKinds.suggest(
+                catalog.filter { it.id.isNotBlank() && "${it.kind}#${it.id}" !in chosen },
+                query,
+                4,
+            ).map { Triple(it.kind, it.name, it.id) }
+        }
     }
 
     androidx.compose.material3.AlertDialog(

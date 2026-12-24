@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -165,9 +166,11 @@ internal fun ScrollTopArrowStrip(
     onArrowClick: () -> Unit,
     content: LazyListScope.() -> Unit = {},
 ) {
+    // 箭头显隐布尔化：折叠动画逐帧不再重组芯片带，过半翻转才失效
+    val arrowShown by remember(collapse) { computedStateOf { scrollTopArrowShown(collapse.fraction) } }
     Box(Modifier.fillMaxWidth().height(TabTokens.rowHeight)) {
         SonaTabStrip(content)
-        if (scrollTopArrowShown(collapse.fraction)) {
+        if (arrowShown) {
             IconButton(onArrowClick, Modifier.align(Alignment.Center)) {
                 Icon(
                     painterResource(R.drawable.ic_expand_less_rounded_fill1),

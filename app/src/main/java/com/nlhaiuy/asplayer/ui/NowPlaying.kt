@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -375,23 +376,25 @@ private val LyricsSheetFootMargin = 24.dp
  */
 @Composable
 private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable () -> Unit) {
-    val progress by animateFloatAsState(
+    val progressState = animateFloatAsState(
         targetValue = if (isOpen) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "lyricsSheetTransition",
     )
-    if (!isOpen && progress <= 0.001f) return
+    // 组合守卫布尔化：动画逐帧只在 draw 阶段读进度，不再逐帧重组并重调用 content()
+    val composed by remember(isOpen) { computedStateOf { isOpen || progressState.value > 0.001f } }
+    if (!composed) return
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progress.coerceIn(0f, 1f))) }
+            .graphicsLayer { alpha = progressState.value.coerceIn(0f, 1f) }
+            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progressState.value.coerceIn(0f, 1f))) }
             // 不让点按穿透到下层播放器
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val shown = progress.coerceIn(0f, 1f)
+                    val shown = progressState.value.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     scaleX = 0.92f + 0.08f * shown
                     scaleY = 0.78f + 0.22f * shown
@@ -545,20 +548,22 @@ private fun CoverArea(
                     }
                 }
             }
+            // density/像素尺寸在页外读一次，不逐页读 CompositionLocal
+            val density = LocalDensity.current
+            val sizePx = with(density) { size.toPx() }
+            val cornerPx = with(density) { ArtworkCorner.toPx() }
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
                 modifier = Modifier.size(size),
             ) { page ->
                 // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
-                // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）
-                val offset = pagerState.getOffsetDistanceInPages(page)
-                val density = LocalDensity.current
-                val sizePx = with(density) { size.toPx() }
-                val cornerPx = with(density) { ArtworkCorner.toPx() }
-                val mask = carouselMask(offset, sizePx)
+                // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）。
+                // 页偏移/遮罩在 graphicsLayer（draw 阶段）读，滑动逐帧不再重组当前±1 页
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
+                        val offset = pagerState.getOffsetDistanceInPages(page)
+                        val mask = carouselMask(offset, sizePx)
                         translationX = -offset * sizePx
                         clip = true
                         shape = GenericShape { _, _ ->
@@ -576,7 +581,9 @@ private fun CoverArea(
                     Cover(
                         library.coverOf(queue.getOrNull(page) ?: track.uri),
                         Modifier.fillMaxSize()
-                            .graphicsLayer { translationX = mask.parallax }
+                            .graphicsLayer {
+                                translationX = carouselMask(pagerState.getOffsetDistanceInPages(page), sizePx).parallax
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

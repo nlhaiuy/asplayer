@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.delay
@@ -56,7 +57,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.layout
@@ -1175,17 +1175,20 @@ internal fun ValueSlider(
     val active = activeColor ?: MaterialTheme.colorScheme.primary
     val inactive = if (sona) active.copy(alpha = 0.22f) else MaterialTheme.colorScheme.secondaryContainer
     // Sona 拖动/暂停时波浪以 spring StiffnessLow 压平（SquigglySlider）；正式版保持原动画
-    val amplitude by animateFloatAsState(
+    val amplitudeState = animateFloatAsState(
         if (wavy) 1f else 0f,
         if (sona) androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessLow)
         else androidx.compose.animation.core.spring(),
         label = "wave",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    // Sona 相位常转（暂停/拖动只压平振幅）；非 Sona 滑块只在播放时推进
-    LaunchedEffect(wavy, sona) {
+    // 振幅压平到 0（暂停/拖动落定）后波形是直线、相位不可见，停帧不再逐帧写 phase 重绘；
+    // 振幅重新 >0 时 computedStateOf 翻转重启。偏离 Sona 相位常转，恢复时相位从冻结处续走。
+    val waveActive by remember { computedStateOf { amplitudeState.value > 0f } }
+    LaunchedEffect(waveActive, sona) {
+        if (!waveActive) return@LaunchedEffect
         var last = 0L
-        while (wavy || sona) {
+        while (true) {
             withFrameNanos { now ->
                 if (last != 0L) phase = (phase + (now - last) / ((if (sona) SONA_WAVE_PERIOD_SECONDS else WAVE_PERIOD_SECONDS) * 1_000_000_000f)) % 1f
                 last = now
@@ -1193,6 +1196,8 @@ internal fun ValueSlider(
         }
     }
     val wavePath = remember { Path() }
+    val strokePx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
+    val waveStroke = remember(strokePx) { Stroke(strokePx, cap = StrokeCap.Round) }
     Slider(
         state = slider,
         onValueChange = onChange,
@@ -1221,9 +1226,9 @@ internal fun ValueSlider(
         },
         track = {
             Box(
-                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp).drawWithCache {
-                    onDrawBehind {
-                val stroke = 4.dp.toPx()
+                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp).drawBehind {
+                val amplitude = amplitudeState.value
+                val stroke = strokePx
                 val middle = size.height / 2
                 if (sona) {
                     // Sona SquigglySlider 几何：拇指中心 2+(W-4)×fraction（拇指宽内缩），
@@ -1242,7 +1247,7 @@ internal fun ValueSlider(
                             if (at >= end) break
                             at = (at + 2f).coerceAtMost(end)
                         }
-                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawPath(path, active, style = waveStroke)
                     }
                     val restStart = center + 10.dp.toPx()
                     if (restStart < size.width - inset) {
@@ -1266,13 +1271,12 @@ internal fun ValueSlider(
                             if (at >= end) break
                             at = (at + 2f).coerceAtMost(end)
                         }
-                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawPath(path, active, style = waveStroke)
                     }
                     if (x + gap < size.width) {
                         drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
                     }
                 }
-                    }
                 },
             )
         },
@@ -1813,18 +1817,26 @@ internal fun rememberPullFillPadding(
     var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.mutableIntStateOf(0)
     }
+    // 是否在顶部布尔化：滚动逐帧只跑便宜判定，翻转才失效调用方，不再逐帧重组列表壳
+    val atTop by androidx.compose.runtime.remember(state) {
+        computedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    }
     val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
-        androidx.compose.runtime.derivedStateOf {
-            val info = state.layoutInfo
-            val items = info.visibleItemsInfo
-            if (items.any { it.key == EMPTY_FILL_KEY }) 0
-            else pullFillExtraPx(
-                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
-                items.maxOfOrNull { it.offset.y + it.size.height } ?: 0, slackPx,
-            )
+        computedStateOf {
+            // 不在顶部直接给 0 且不读 layoutInfo：补白量本来就只在顶部采用，滚动中结果恒定不失效
+            if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) 0
+            else {
+                val info = state.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.any { it.key == EMPTY_FILL_KEY }) 0
+                else pullFillExtraPx(
+                    info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset.y + it.size.height } ?: 0, slackPx,
+                )
+            }
         }
     }.value
-    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+    if (atTop) {
         androidx.compose.runtime.SideEffect { extraPx = candidatePx }
     }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
@@ -1844,18 +1856,25 @@ internal fun rememberPullFillPadding(
     var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.mutableIntStateOf(0)
     }
+    // 同网格版：顶部判定布尔化，候选量不在顶部不读 layoutInfo
+    val atTop by androidx.compose.runtime.remember(state) {
+        computedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    }
     val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
-        androidx.compose.runtime.derivedStateOf {
-            val info = state.layoutInfo
-            val items = info.visibleItemsInfo
-            if (items.any { it.key == EMPTY_FILL_KEY }) 0
-            else pullFillExtraPx(
-                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
-                items.maxOfOrNull { it.offset + it.size } ?: 0, slackPx,
-            )
+        computedStateOf {
+            if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) 0
+            else {
+                val info = state.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.any { it.key == EMPTY_FILL_KEY }) 0
+                else pullFillExtraPx(
+                    info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset + it.size } ?: 0, slackPx,
+                )
+            }
         }
     }.value
-    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+    if (atTop) {
         androidx.compose.runtime.SideEffect { extraPx = candidatePx }
     }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
