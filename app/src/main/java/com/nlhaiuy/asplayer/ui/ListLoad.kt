@@ -36,16 +36,27 @@ internal fun listLoadOf(hasItems: Boolean, replacing: Boolean, appending: Boolea
 
 /**
  * 全应用统一的加载指示器：与下拉刷新同款（Material 3 Expressive 的带容器加载指示器，
- * 容器 primaryContainer、中心 onPrimaryContainer）。首次加载、追加加载、顶栏后台任务都用它。
+ * 容器 primaryContainer、中心 onPrimaryContainer）。首次加载、追加加载、顶栏后台任务、
+ * 更新横幅都用它。[progress] 非空为确定进度（0..1），为空为不定进度。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AppLoadingIndicator(
     modifier: Modifier = Modifier.size(LoadingIndicatorDefaults.ContainerWidth, LoadingIndicatorDefaults.ContainerHeight),
+    progress: (() -> Float)? = null,
 ) {
-    ContainedLoadingIndicator(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    )
+    if (progress == null) {
+        ContainedLoadingIndicator(
+            modifier = modifier,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    } else {
+        ContainedLoadingIndicator(
+            progress = progress,
+            modifier = modifier,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
 }

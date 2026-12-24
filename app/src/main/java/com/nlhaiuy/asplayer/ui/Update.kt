@@ -1,9 +1,11 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +62,19 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
             }
         }
     }
+    // 下载/安装进度条与顶部横幅一致：下载确定进度、安装不定进度
+    when (state) {
+        is UpdateState.Downloading -> androidx.compose.material3.LinearProgressIndicator(
+            progress = { state.progress },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                .fillMaxWidth(),
+        )
+        UpdateState.Installing -> androidx.compose.material3.LinearProgressIndicator(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                .fillMaxWidth(),
+        )
+        else -> Unit
+    }
     if (state is UpdateState.Failed) SettingRow(state.message)
 }
 
@@ -91,44 +106,78 @@ fun UpdateDialog(playback: PlaybackViewModel) {
     )
 }
 
-/** 下载、安装更新时在顶部给一个不挡内容的提示。 */
+/**
+ * 下载、安装更新时在顶部给一个不挡内容的提示（自写药丸，官方无持续进度横幅组件）。
+ * 配色 surfaceContainerHigh 底、onSurface 字，指示器与全应用统一；
+ * 进出用 Expressive 动效规格滑入滑出；点横幅跳设置更新页，关闭叉只藏横幅
+ * 不取消下载，下次下载重新出现，藏的状态不跨启动保留。
+ */
 @Composable
-fun UpdateBanner(playback: PlaybackViewModel, modifier: Modifier = Modifier) {
-    val playbackState by playback.uiState.collectAsStateWithLifecycle()
+fun UpdateBanner(
+    playback: PlaybackViewModel,
+    modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
+) {
     val state = playback.updates.state
-    val text = when (state) {
-        is UpdateState.Downloading -> stringResource(R.string.update_text_1, (state.progress * 100).toInt())
-        UpdateState.Installing -> stringResource(R.string.update_text_2)
-        else -> return
+    val active = state is UpdateState.Downloading || state is UpdateState.Installing
+    var hidden by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
     }
-    androidx.compose.material3.Surface(
-        modifier.androidx_statusBarsPadding().padding(top = 8.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 4.dp,
+    // 本次下载/安装结束即重置：下次下载横幅重新出现
+    androidx.compose.runtime.LaunchedEffect(active) { if (!active) hidden = false }
+    val motion = MaterialTheme.motionScheme
+    androidx.compose.animation.AnimatedVisibility(
+        visible = active && !hidden,
+        modifier = modifier,
+        enter = androidx.compose.animation.slideInVertically(
+            animationSpec = motion.fastSpatialSpec(),
+            initialOffsetY = { -it },
+        ) + androidx.compose.animation.fadeIn(motion.defaultEffectsSpec()),
+        exit = androidx.compose.animation.slideOutVertically(
+            animationSpec = motion.fastSpatialSpec(),
+            targetOffsetY = { -it },
+        ) + androidx.compose.animation.fadeOut(motion.defaultEffectsSpec()),
     ) {
-        androidx.compose.foundation.layout.Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        // 退场动画期间 state 可能已切走：文案按最后形态兜底，不闪空
+        val text = when (state) {
+            is UpdateState.Downloading ->
+                stringResource(R.string.update_text_1, (state.progress * 100).toInt())
+            else -> stringResource(R.string.update_text_2)
+        }
+        androidx.compose.material3.Surface(
+            onClick = onOpenSettings,
+            modifier = Modifier.androidx_statusBarsPadding().padding(top = 8.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 4.dp,
         ) {
-            if (state is UpdateState.Downloading) {
-                // 横幅是 inverseSurface 底：容器 inversePrimary、中心 inverseSurface，
-                // 与 AppLoadingIndicator 的 primaryContainer 配色区分，不走共用件。
-                androidx.compose.material3.ContainedLoadingIndicator(
-                    progress = { state.progress },
-                    modifier = Modifier.size(16.dp),
-                    containerColor = MaterialTheme.colorScheme.inversePrimary,
-                    indicatorColor = MaterialTheme.colorScheme.inverseSurface,
+            androidx.compose.foundation.layout.Row(
+                Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                // 指示器与全应用统一走共用件（primaryContainer 容器、onPrimaryContainer 中心），
+                // 下载确定进度、安装不定进度。
+                AppLoadingIndicator(
+                    Modifier.size(16.dp),
+                    progress = (state as? UpdateState.Downloading)?.let { s -> { s.progress } },
                 )
-            } else {
-                androidx.compose.material3.ContainedLoadingIndicator(
-                    modifier = Modifier.size(16.dp),
-                    containerColor = MaterialTheme.colorScheme.inversePrimary,
-                    indicatorColor = MaterialTheme.colorScheme.inverseSurface,
+                Text(
+                    text,
+                    Modifier.padding(start = 10.dp),
+                    style = MaterialTheme.typography.labelLarge,
                 )
+                androidx.compose.material3.IconButton(
+                    onClick = { hidden = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(R.drawable.ic_close_rounded_fill0),
+                        contentDescription = stringResource(R.string.update_banner_dismiss),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
-            Text(text, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelLarge)
         }
     }
 }

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.ui.res.painterResource
@@ -74,7 +76,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -593,16 +595,72 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     }
 
     UpdateDialog(playback)
-    Box(Modifier.fillMaxSize()) { UpdateBanner(playback, Modifier.align(Alignment.TopCenter)) }
-
-    (playbackSlice.message ?: onlineSlice.message ?: librarySlice.message)?.let { message ->
-        AlertDialog(
-            onDismissRequest = { playback.clearMessage(); online.clearMessage(); library.clearMessage() },
-            confirmButton = {
-                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.app_root_delta_1)) }
-            },
-            text = { Text(message) },
+    Box(Modifier.fillMaxSize()) {
+        UpdateBanner(
+            playback,
+            Modifier.align(Alignment.TopCenter),
+            onOpenSettings = { navigator.openSettings() },
         )
+    }
+
+    // 全局官方 Snackbar：AppMessages 单一收集者逐条喂 SnackbarHostState，
+    // 官方 FIFO 队列不丢消息；带动作（重试）的长显，其余短显+关闭叉，
+    // 无障碍 live region 用官方默认。位置避让迷你栏与导航栏。
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(snackbarHostState) {
+        com.nlhaiuy.asplayer.core.AppMessages.events.collect { message ->
+            val result = snackbarHostState.showSnackbar(
+                message = message.text,
+                actionLabel = message.actionLabel,
+                withDismissAction = true,
+                duration = if (message.actionLabel != null) {
+                    androidx.compose.material3.SnackbarDuration.Long
+                } else {
+                    androidx.compose.material3.SnackbarDuration.Short
+                },
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                message.action?.invoke()
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.material3.SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = if (hasTrack) clearance + 12.dp else navigation + 12.dp),
+        ) { data ->
+            // 官方 Snackbar 不自带滑动关闭：SwipeToDismissBox 包一层，
+            // 方向/阈值用官方默认，划掉即 dismiss，队列下一条正常接上。
+            val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    if (value != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                        data.dismiss()
+                    }
+                    false
+                },
+            )
+            androidx.compose.material3.SwipeToDismissBox(
+                state = dismissState,
+                backgroundContent = {},
+            ) {
+                // 局内通知统一样式（与更新横幅同套）：surfaceContainerHigh 底、onSurface 字、
+                // 动作 primary、关闭叉 onSurfaceVariant、阴影 4dp 与横幅一致；
+                // 官方 inverse 黑底不再用。后台 Toast 是系统样式，不在此列。
+                androidx.compose.material3.Snackbar(
+                    snackbarData = data,
+                    modifier = Modifier.shadow(
+                        4.dp,
+                        androidx.compose.material3.SnackbarDefaults.shape,
+                    ),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    actionColor = MaterialTheme.colorScheme.primary,
+                    dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

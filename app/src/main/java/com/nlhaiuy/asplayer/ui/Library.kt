@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.key.key
@@ -131,7 +130,8 @@ fun LibraryScreen(
     var localSearch by rememberSaveable { mutableStateOf(false) }
     val searching = searchQuery != null || localSearch
     var query by rememberSaveable { mutableStateOf(searchQuery.orEmpty()) }
-    Nav3Back(enabled = localSearch) { localSearch = false; query = "" }
+    // 关闭搜索保留搜索词与过滤结果（与 ASMRONE 一致），清空靠输入框里的叉
+    Nav3Back(enabled = localSearch) { localSearch = false }
     // 快捷卡片小分区：发现 / 收藏 / 历史（与在线/站点分区命名一致）（播放过的，按最近播放排），页内状态
     val shelf = state.shelf
     val allWorks = state.works
@@ -153,7 +153,7 @@ fun LibraryScreen(
         val before = pullBaseline
         if (!state.scanning && pulled && before != null) {
             val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-            android.widget.Toast.makeText(context, resources.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(resources.text(scanSummary(latestTracks.size, before, now)))
         }
         if (!state.scanning) {
             pulled = false
@@ -191,7 +191,7 @@ fun LibraryScreen(
         onSearch = {
             when {
                 searchQuery != null -> navigator.popTop()
-                localSearch -> { localSearch = false; query = "" }
+                localSearch -> localSearch = false
                 else -> localSearch = true
             }
         },
@@ -199,12 +199,14 @@ fun LibraryScreen(
         searchField = {
             SearchField(
                 query, focus = query.isEmpty(),
+                onClose = { if (searchQuery != null) navigator.popTop() else localSearch = false },
                 trailing = {
                     IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },
             ) { query = it }
         },
         searchArea = {
+            if (searching) AllSitesSearchAssist(query, navigator)
             if (searching && query.isNotBlank()) {
                 val suggestions = onlineState.favorites
                     .filter { it.name.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
@@ -350,7 +352,7 @@ fun LibraryScreen(
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.search_hint_full), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.search_hint_full), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onClose: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
@@ -418,33 +420,74 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = stringRes
             }
         },
     )
+    // 有内容才显示清空叉：点叉清空搜索词（含词条芯片）并关闭搜索框回浏览态；
+    // 顶栏关闭/返回则只关不清空（保留词与结果，再打开还在）
+    if (query.isNotEmpty()) {
+        IconButton(
+            { onChange(""); keyboard?.hide(); onClose?.invoke() },
+            IconButtonDefaults.shapes(),
+        ) {
+            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.search_clear))
+        }
+    }
     trailing?.invoke()
     }
 }
 
-/** 搜索框里的词条芯片：颜色和图标跟作品页的标签一致，点一下删除。 */
+/**
+ * 搜索推荐栏的「全站搜索」入口：输入识别为作品编号时在联想行上方显示，
+ * 六分区共用（本地音声库也显示，全站搜索本身不查本地）。点中压全站搜索页，
+ * 返回弹回当前搜索。识别规则见 [WorkCode.fromSearchText]。
+ */
+@Composable
+internal fun AllSitesSearchAssist(text: String, navigator: Navigator) {
+    val code = remember(text) { WorkCode.fromSearchText(text) } ?: return
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        Pill(
+            stringResource(R.string.search_all_sites_code, code),
+            MaterialTheme.colorScheme.primaryContainer,
+            icon = R.drawable.ic_public_rounded_fill0,
+        ) { navigator.pushAllSitesSearch(code) }
+    }
+}
+
+/**
+ * 搜索框里的词条芯片：官方 InputChip Expressive 形变（已选 full 药丸、按下 small），
+ * 颜色按类型覆盖 tonal（与作品页标签分色一致），点一下删除。
+ */
 @Composable
 private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Unit) {
     val kind = term.kind.orEmpty()
     val label = kindLabel(kind)
-    androidx.compose.material3.Surface(
-        onClick = onRemove,
-        shape = CircleShape,
-        color = kindContainer(kind),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+    val container = kindContainer(kind)
+    // 去掉 48dp 最小触控高度，芯片在 56dp 搜索行内不撑高
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
-        Row(
-            Modifier.heightIn(min = 28.dp).padding(start = 8.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                (if (term.exclude) stringResource(R.string.library_label_8) else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-            )
-            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.library_label_9, term.value), Modifier.size(14.dp))
-        }
+        androidx.compose.material3.InputChip(
+            selected = true,
+            onClick = onRemove,
+            label = {
+                Text(
+                    (if (term.exclude) stringResource(R.string.library_label_8) else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
+            },
+            shapes = androidx.compose.material3.InputChipDefaults.shapes(),
+            trailingIcon = {
+                Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.library_label_9, term.value), Modifier.size(14.dp))
+            },
+            colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
+                containerColor = container,
+                labelColor = MaterialTheme.colorScheme.onSurface,
+                trailingIconColor = MaterialTheme.colorScheme.onSurface,
+                selectedContainerColor = container,
+                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                selectedTrailingIconColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            border = null,
+        )
     }
 }
 

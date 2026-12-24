@@ -365,7 +365,7 @@ class OnlineRepository(
     fun cover(id: Long): String = client.cover(id)
 
     fun toast(text: String) {
-        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+        com.nlhaiuy.asplayer.core.AppMessages.show(text)
     }
 
     fun japaneseUserAgent(): String = japaneseClient.userAgent()

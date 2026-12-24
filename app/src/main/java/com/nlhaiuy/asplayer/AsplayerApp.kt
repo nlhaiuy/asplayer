@@ -35,6 +35,10 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
         // 该 flag 是过渡开关，官方移除时需重新定弹窗展开语义，勿直接删这行了事。
         androidx.compose.material3.ComposeMaterial3Flags
             .isBottomSheetPartiallyExpandedDeterministicEnabled = false
+        // 官方新 Snackbar 多行对齐布局（flag 默认关，未来移除后成默认）：
+        // 引入官方 SnackbarHost 时一并打开，错误长文本对齐正确。
+        androidx.compose.material3.ComposeMaterial3Flags
+            .isSnackbarStylingFixEnabled = true
         CrashLog.install(base)
         DebugLog.init(base)
     }

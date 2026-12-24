@@ -65,15 +65,14 @@ class PlaybackViewModel(
         val track: Track?,
         val resolved: Boolean,
         val hasVideo: Boolean,
-        val message: String?,
     )
 
     val rootSlice: StateFlow<RootSlice> = uiState
-        .map { RootSlice(it.playerState.track, it.resolved, it.hasVideo, it.message) }
+        .map { RootSlice(it.playerState.track, it.resolved, it.hasVideo) }
         .distinctUntilChanged()
         .stateIn(
             viewModelScope, SharingStarted.Eagerly,
-            uiState.value.let { RootSlice(it.playerState.track, it.resolved, it.hasVideo, it.message) },
+            uiState.value.let { RootSlice(it.playerState.track, it.resolved, it.hasVideo) },
         )
 
     val updates: UpdateManager get() = playbackRepo.updates
@@ -93,7 +92,6 @@ class PlaybackViewModel(
     fun prefetchOnlineSub(code: String, siteHasSubtitle: Boolean) =
         playbackRepo.prefetchOnlineSub(code, siteHasSubtitle)
 
-    fun clearMessage() = playbackRepo.setMessage(null)
 
     // ---- 播放事件 ----
 

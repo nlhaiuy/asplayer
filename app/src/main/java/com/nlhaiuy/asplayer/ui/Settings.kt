@@ -9,10 +9,15 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
@@ -482,20 +487,47 @@ private fun RuleTermsEditor(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         selected.forEach { term ->
-                            Pill(
-                                "${kindLabel(term.kind)} · ${displayName(term)}",
-                                kindContainer(term.kind),
-                                onClose = {
-                                    selected = RuleTerms.remove(selected, term)
-                                    message = null
-                                },
-                            ) {}
+                            // 已选条目是 input 芯片语义：官方 InputChip Expressive 形变，
+                            // 颜色按类型覆盖 tonal 保留标签/声优/社团分色，点芯片或叉删除
+                            val container = kindContainer(term.kind)
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+                            ) {
+                                androidx.compose.material3.InputChip(
+                                    selected = true,
+                                    onClick = {
+                                        selected = RuleTerms.remove(selected, term)
+                                        message = null
+                                    },
+                                    label = { Text("${kindLabel(term.kind)} · ${displayName(term)}", maxLines = 1) },
+                                    shapes = androidx.compose.material3.InputChipDefaults.shapes(),
+                                    trailingIcon = {
+                                        Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.common_delete), Modifier.size(16.dp))
+                                    },
+                                    colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
+                                        containerColor = container,
+                                        labelColor = MaterialTheme.colorScheme.onSurface,
+                                        trailingIconColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedContainerColor = container,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedTrailingIconColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    border = null,
+                                )
+                            }
                         }
                     }
                 }
+                val inputFocus = remember { FocusRequester() }
                 androidx.compose.material3.OutlinedTextField(
                     state = input,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).focusRequester(inputFocus),
+                    // 与分区搜索框一致：有内容才显示清空叉，点叉只清输入不关弹窗
+                    trailingIcon = if (input.text.isEmpty()) null else ({
+                        IconButton({ input.clearText(); inputFocus.requestFocus() }, IconButtonDefaults.shapes()) {
+                            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.search_clear))
+                        }
+                    }),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     placeholder = { Text(stringResource(R.string.settings_chosen_1)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

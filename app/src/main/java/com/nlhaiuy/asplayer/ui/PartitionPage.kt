@@ -21,12 +21,19 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,12 +97,39 @@ internal fun PartitionPage(
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
     var account by remember { mutableStateOf(false) }
+    // 搜索态滑动结果列表收起键盘（词与结果保留、搜索框保持展开）：挂在分区骨架一处，
+    // 六分区共用。只认用户纵向拖动（UserInput 且有纵向位移），程序化滚动/回顶部
+    // 是 SideEffect 不误收；一次手势只调一次 hide，fling 结束重置。
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searchingNow by rememberUpdatedState(searching)
+    val hideKeyboardOnScroll = remember(keyboard) {
+        object : NestedScrollConnection {
+            private var hidden = false
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (searchingNow && source == NestedScrollSource.UserInput &&
+                    available.y != 0f && !hidden
+                ) {
+                    hidden = true
+                    keyboard?.hide()
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                hidden = false
+                return Velocity.Zero
+            }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                hidden = false
+                return Velocity.Zero
+            }
+        }
+    }
     // EMOE 分区点账号图标进 EMOE 自己的账号面板，其余分区是 ASMRONE 账号
     if (account) {
         if (partitionKey == "emoe") EmoeAccountSheet(online) { account = false }
         else AccountSheet(online, partitionKey) { account = false }
     }
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().nestedScroll(hideKeyboardOnScroll)) {
         CollapsingListPage(collapse, list, header = {
             Header(
                 sourceLabel(partitionKey),

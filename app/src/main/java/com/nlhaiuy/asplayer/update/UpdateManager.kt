@@ -60,6 +60,8 @@ class UpdateManager(
         private set
     var prompt by mutableStateOf(false)
 
+    private val notifier = UpdateNotifier(context)
+
     private var checkJob: Job? = null
     private var backgroundInstall: Job? = null
     private var grantJob: Job? = null
@@ -78,6 +80,8 @@ class UpdateManager(
     private val deadListener = Shizuku.OnBinderDeadListener { shizuku = ShizukuState.UNAVAILABLE }
 
     init {
+        // 进程被杀时下载通知可能残留粘住，启动先清掉，流程中再按需发
+        notifier.clear()
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
@@ -92,6 +96,7 @@ class UpdateManager(
             if (state == UpdateState.Idle) {
                 state = UpdateState.Ready(name, apk)
                 prompt = true
+                notifier.ready(name)
             }
         }
     }
@@ -194,8 +199,11 @@ class UpdateManager(
                 val pendingCode = pending?.let { Files.apkVersionCode(it.apk.name) }
                 if (pendingCode != null && release.versionCode <= pendingCode) return@launch
                 state = UpdateState.Downloading(0f)
+                notifier.downloading(release.name, 0f)
                 val apk = withContext(Dispatchers.IO) {
                     releaseClient.download(context, release) { progress ->
+                        // 进度回调已按整百分比节流，通知同频更新
+                        notifier.downloading(release.name, progress)
                         scope.launch {
                             if (state is UpdateState.Downloading) state = UpdateState.Downloading(progress)
                         }
@@ -206,17 +214,31 @@ class UpdateManager(
                 val silent = ShizukuInstaller.state() == ShizukuState.READY
                 when {
                     // 没有静默安装权限，或手动检查时正在播放，需要用户确认
-                    !silent || (manual && isPlaying()) -> prompt = true
+                    !silent || (manual && isPlaying()) -> {
+                        prompt = true
+                        notifier.ready(ready.name)
+                    }
                     manual -> install(ready)
                     // 自动检查：没在播放就直接装；正在播放则弹窗让用户确认
                     !isPlaying() -> install(ready)
-                    else -> prompt = true
+                    else -> {
+                        prompt = true
+                        notifier.ready(ready.name)
+                    }
                 }
             } catch (e: CancellationException) {
+                notifier.clear()
                 throw e
             } catch (e: Exception) {
-                // 自动检查失败保持安静
-                state = if (manual) UpdateState.Failed(e.message ?: context.getString(R.string.site_browse_user_at_edit_1)) else previous
+                // 自动检查失败保持安静：只撤下载通知，不发失败通知
+                if (manual) {
+                    val message = e.message ?: context.getString(R.string.site_browse_user_at_edit_1)
+                    state = UpdateState.Failed(message)
+                    notifier.failed(message)
+                } else {
+                    state = previous
+                    notifier.clear()
+                }
             }
         }
     }
@@ -228,13 +250,16 @@ class UpdateManager(
     }
 
     private suspend fun install(ready: UpdateState.Ready) {
+        notifier.clear()
         // 安装前复验签名指纹/包名/版本（审计 54）：不过不装，删包并明确提示
         val valid = withContext(Dispatchers.IO) {
             releaseClient.isValidForInstall(context, ready.apk)
         }
         if (!valid) {
             ready.apk.delete()
-            state = UpdateState.Failed(context.getString(R.string.update_manager_valid_1))
+            val message = context.getString(R.string.update_manager_valid_1)
+            state = UpdateState.Failed(message)
+            notifier.failed(message)
             return
         }
         if (ShizukuInstaller.state() != ShizukuState.READY) {
@@ -247,7 +272,13 @@ class UpdateManager(
         } catch (e: Exception) {
             "Failure: ${e.message}"
         }
-        state = if (result.contains("Success")) UpdateState.Idle else UpdateState.Failed(context.getString(R.string.update_manager_result_1, result))
+        if (result.contains("Success")) {
+            state = UpdateState.Idle
+        } else {
+            val message = context.getString(R.string.update_manager_result_1, result)
+            state = UpdateState.Failed(message)
+            notifier.failed(message)
+        }
     }
 
     private fun openSystemInstaller(apk: File) {
@@ -258,6 +289,10 @@ class UpdateManager(
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
-        }.onFailure { state = UpdateState.Failed(context.getString(R.string.update_manager_uri_1)) }
+        }.onFailure {
+            val message = context.getString(R.string.update_manager_uri_1)
+            state = UpdateState.Failed(message)
+            notifier.failed(message)
+        }
     }
 }

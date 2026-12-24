@@ -96,12 +96,10 @@ private val VoiceSplitRegex = Regex("""\s*[,，、]\s*""")
 /** 云端同步失败弹一次提示（EMOE 登录后收藏/进度推送或合并失败时）。 */
 @Composable
 private fun SyncErrorToast(browse: SiteBrowse) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
     val error = browse.syncError
     SideEffect(error) {
         if (error != null) {
-            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(error)
             browse.clearSyncError()
         }
     }
@@ -208,7 +206,8 @@ private fun SiteList(
     val onlineState by online.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(text) {
         if (!searching || !typed) return@LaunchedEffect
-        delay(450)
+        // 清空（点叉/删光）立即回未搜索态，不等防抖
+        if (text.isNotEmpty()) delay(450)
         val query = if (text.isBlank()) SiteQuery.Home else SiteQuery.Search(text.trim())
         if (query != list.query) list.show(query = query)
     }
@@ -237,6 +236,14 @@ private fun SiteList(
         searchField = {
             SearchField(
                 text, focus = text.isEmpty(), hint = stringResource(browse.site.searchHintRes),
+                onClose = {
+                    // 根部原地关搜索；下钻目的地先回未搜索态再弹栈，防旧查询残留
+                    if (onToggleSearch != null) onToggleSearch.invoke()
+                    else {
+                        if (list.query != SiteQuery.Home) list.show(query = SiteQuery.Home)
+                        navigator.popTop()
+                    }
+                },
                 trailing = {
                     IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },
@@ -247,6 +254,7 @@ private fun SiteList(
             }
         },
         searchArea = {
+            if (searching) AllSitesSearchAssist(text, navigator)
             if (isEmoe && searching) {
                 // EMOE 联想：按正在输的最后一个词匹配候选目录（标签/声优/社团带计数），
                 // 点中把那个词换成带 id 的条件芯片，留着已有芯片和前面的词

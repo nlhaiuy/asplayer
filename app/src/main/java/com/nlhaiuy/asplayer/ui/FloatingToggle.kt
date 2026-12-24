@@ -3,7 +3,6 @@ package com.nlhaiuy.asplayer.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -22,7 +21,7 @@ fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
     val needPermissionLabel = stringResource(R.string.floating_toggle_permission_2)
     val launchFailedLabel = stringResource(R.string.floating_toggle_intent_1)
 
-    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun toast(text: String) = com.nlhaiuy.asplayer.core.AppMessages.show(text)
 
     fun enable() {
         playback.updateFloating { it.copy(enabled = true, locked = false) }

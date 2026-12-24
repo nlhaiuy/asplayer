@@ -336,7 +336,9 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
             onClick = onClick,
             label = { Text(label, maxLines = 1, style = TabTokens.labelStyle) },
             modifier = modifier.height(TabTokens.height),
-            shape = TabTokens.shape,
+            // Expressive 形变（未选 medium、选中 full、按下 small）；颜色保留 TabTokens
+            // （未选透明、选中 primaryContainer 全应用统一），不换 tonal 页签底色
+            shapes = androidx.compose.material3.FilterChipDefaults.shapes(),
             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                 containerColor = TabTokens.unselectedContainer,
                 labelColor = TabTokens.unselectedContent,

@@ -111,7 +111,6 @@ data class LibraryUiState(
     val shelf: String = "all",
     /** 作品页的返回栈镜像（系列快照、本地搜索返回要用）；顶层导航由界面层 Navigator 操作。 */
     val openWorks: List<String> = emptyList(),
-    val message: String? = null,
 ) {
     val works: List<WorkItem> get() = catalog.works
 }
@@ -158,14 +157,14 @@ class LibraryViewModel(
      * 目录/扫描/进度变化不再让 MainActivity/AppRoot 整树重组。
      * 设置镜像只留这一份（LibraryUiState.settings），OnlineUiState 不再镜像。
      */
-    data class RootSlice(val settings: Settings, val message: String?)
+    data class RootSlice(val settings: Settings)
 
     val rootSlice: StateFlow<RootSlice> = _uiState
-        .map { RootSlice(it.settings, it.message) }
+        .map { RootSlice(it.settings) }
         .distinctUntilChanged()
         .stateIn(
             viewModelScope, SharingStarted.Eagerly,
-            RootSlice(_uiState.value.settings, _uiState.value.message),
+            RootSlice(_uiState.value.settings),
         )
 
     private fun update(transform: (LibraryUiState) -> LibraryUiState) = _uiState.update(transform)
@@ -229,9 +228,16 @@ class LibraryViewModel(
         app.contentResolver.unregisterContentObserver(mediaObserver)
     }
 
-    fun clearMessage() = update { it.copy(message = null) }
+    /** 短消息走 AppMessages 通道进官方 Snackbar 队列，不再占 UiState 单槽弹弹窗。 */
+    private fun setMessage(value: String?) {
+        value?.let { com.nlhaiuy.asplayer.core.AppMessages.show(it) }
+    }
 
-    private fun setMessage(value: String?) = update { it.copy(message = value) }
+    private fun setMessage(value: String, retry: () -> Unit) {
+        com.nlhaiuy.asplayer.core.AppMessages.show(
+            value, app.getString(R.string.app_message_retry), retry,
+        )
+    }
 
     fun localeOf(code: String): String = library.localeOf(code, state.settings.infoLocale)
 
@@ -320,7 +326,7 @@ class LibraryViewModel(
                     val warning = scanWarningMessage(scan.problems, result.tracks.size)
                     if (warning != null) {
                         scanOk = false
-                        setMessage(warning.joinToString("；") { app.text(it) })
+                        setMessage(warning.joinToString("；") { app.text(it) }) { rescan() }
                         continue
                     }
                     if (result != library.snapshot.value) {
@@ -332,7 +338,7 @@ class LibraryViewModel(
                 throw e
             } catch (e: Exception) {
                 scanOk = false
-                setMessage(app.getString(R.string.library_view_model_warning_1, e.message ?: e.javaClass.simpleName))
+                setMessage(app.getString(R.string.library_view_model_warning_1, e.message ?: e.javaClass.simpleName)) { rescan() }
             } finally {
                 update { it.copy(scanning = false) }
             }
@@ -377,7 +383,7 @@ class LibraryViewModel(
                 delay(300)
             }
             if (fetched > 0) rebuild()
-            if (failures >= 3) setMessage(app.getString(R.string.library_view_model_now_1))
+            if (failures >= 3) setMessage(app.getString(R.string.library_view_model_now_1)) { fetchInfo() }
             update { it.copy(fetching = false) }
         }
     }
@@ -393,13 +399,13 @@ class LibraryViewModel(
             }
             rebuild()
             update { it.copy(fetching = false) }
-            setMessage(
-                when (result) {
-                    WorkInfoRepository.Result.OK -> null
-                    WorkInfoRepository.Result.NOT_FOUND -> app.getString(R.string.library_view_model_result_1, code)
-                    WorkInfoRepository.Result.FAILED -> app.getString(R.string.library_view_model_result_2)
-                }
-            )
+            when (result) {
+                WorkInfoRepository.Result.OK -> Unit
+                WorkInfoRepository.Result.NOT_FOUND ->
+                    setMessage(app.getString(R.string.library_view_model_result_1, code))
+                WorkInfoRepository.Result.FAILED ->
+                    setMessage(app.getString(R.string.library_view_model_result_2)) { refreshInfo(item) }
+            }
         }
     }
 

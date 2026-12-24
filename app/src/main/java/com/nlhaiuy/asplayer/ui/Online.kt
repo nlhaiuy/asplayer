@@ -334,7 +334,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 输入停顿后再搜，避免每个字都请求
     LaunchedEffect(text) {
         if (discover && text != effectiveQuery) {
-            delay(450)
+            // 清空（点叉/删光）立即回未搜索态，不等防抖
+            if (text.isNotEmpty()) delay(450)
             if (mode.searchId != null) {
                 committedQuery = text
                 online.noteSearchQuery(mode.searchId!!, text)
@@ -402,11 +403,22 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 text,
                 focus = text.isEmpty(),
                 hint = stringResource(R.string.search_hint_full),
+                onClose = {
+                    // 下钻目的地先把已提交词清掉再弹栈，防 effect 随页面销毁被取消、旧词残留
+                    if (mode.searchId != null) {
+                        committedQuery = ""
+                        online.noteSearchQuery(mode.searchId!!, "")
+                        navigator.popTop()
+                    } else localSearch = false
+                },
                 trailing = { IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) } },
             ) { text = it }
         },
         searchArea = {
-            if (searching && discover) SearchAssist(online, text) { text = it }
+            if (searching && discover) {
+                AllSitesSearchAssist(text, navigator)
+                SearchAssist(online, text) { text = it }
+            }
         },
         tiles = TILES.map { source ->
             PartitionTile(
@@ -801,7 +813,7 @@ private fun HistoryWorkGrid(
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
-            android.widget.Toast.makeText(context, resources.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(resources.getString(R.string.online_count_1, count))
         },
         onRetry = {},
     )
@@ -1572,7 +1584,7 @@ private fun PlaylistList(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to listLabel) },
                         onLongClick = {
                             if (list.system) {
-                                android.widget.Toast.makeText(context, resources.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
+                                com.nlhaiuy.asplayer.core.AppMessages.show(resources.getString(R.string.online_list_state_2))
                             } else menuFor = list
                         },
                     )

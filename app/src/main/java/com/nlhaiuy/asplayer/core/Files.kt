@@ -75,6 +75,18 @@ object WorkCode {
             ?: trimmed.takeIf { (it.length == 6 || it.length == 8) && it.all(Char::isDigit) }?.let { "RJ$it" }
     }
 
+    /**
+     * 搜索框文本里识别作品编号（推荐栏「全站搜索」入口用）：只看普通词与
+     * 番号/关键词芯片，标签/声优/社团芯片和排除词不算；多个编号取最后一个
+     * （与 [find] 一致）。识别规则同 [fromInput]：RJ/VJ/BJ + 6 或 8 位数字，
+     * 大小写不敏感，可带前后缀（标题、链接）；纯 6/8 位数字按 RJ。
+     */
+    fun fromSearchText(text: String): String? =
+        SearchSyntax.parse(text)
+            .filter { !it.exclude && it.kind in setOf(null, "kw", "code") }
+            .mapNotNull { fromInput(it.value) }
+            .lastOrNull()
+
     private fun category(code: String) = when (code.take(2)) {
         "VJ" -> "professional"
         "BJ" -> "books"
