@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.key.key
@@ -451,29 +450,43 @@ internal fun AllSitesSearchAssist(text: String, navigator: Navigator) {
     }
 }
 
-/** 搜索框里的词条芯片：颜色和图标跟作品页的标签一致，点一下删除。 */
+/**
+ * 搜索框里的词条芯片：官方 InputChip Expressive 形变（已选 full 药丸、按下 small），
+ * 颜色按类型覆盖 tonal（与作品页标签分色一致），点一下删除。
+ */
 @Composable
 private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Unit) {
     val kind = term.kind.orEmpty()
     val label = kindLabel(kind)
-    androidx.compose.material3.Surface(
-        onClick = onRemove,
-        shape = CircleShape,
-        color = kindContainer(kind),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+    val container = kindContainer(kind)
+    // 去掉 48dp 最小触控高度，芯片在 56dp 搜索行内不撑高
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
-        Row(
-            Modifier.heightIn(min = 28.dp).padding(start = 8.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                (if (term.exclude) stringResource(R.string.library_label_8) else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-            )
-            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.library_label_9, term.value), Modifier.size(14.dp))
-        }
+        androidx.compose.material3.InputChip(
+            selected = true,
+            onClick = onRemove,
+            label = {
+                Text(
+                    (if (term.exclude) stringResource(R.string.library_label_8) else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
+            },
+            shapes = androidx.compose.material3.InputChipDefaults.shapes(),
+            trailingIcon = {
+                Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.library_label_9, term.value), Modifier.size(14.dp))
+            },
+            colors = androidx.compose.material3.InputChipDefaults.inputChipColors(
+                containerColor = container,
+                labelColor = MaterialTheme.colorScheme.onSurface,
+                trailingIconColor = MaterialTheme.colorScheme.onSurface,
+                selectedContainerColor = container,
+                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                selectedTrailingIconColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            border = null,
+        )
     }
 }
 

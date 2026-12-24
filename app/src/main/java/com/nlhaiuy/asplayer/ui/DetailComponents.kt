@@ -82,10 +82,12 @@ internal fun Pill(
     // 去掉 48dp 的最小触控高度，否则每行标签之间会多出一大截空白
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Box {
-            // 按 Material 3 的 Chip 规格：高 32dp、8dp 圆角、labelLarge 文字
+            // Expressive 芯片规格：高 32dp、未选 medium 圆角（shapes() 静息形）、
+            // labelLarge 文字、图标间距 4dp。Pill 含长按菜单与类型分色，官方
+            // Assist/Suggestion 芯片无 shapes 重载且不支持长按，故自写对齐规格。
             Surface(
                 modifier = Modifier.heightIn(min = androidx.compose.material3.AssistChipDefaults.Height),
-                shape = androidx.compose.material3.AssistChipDefaults.shape,
+                shape = MaterialTheme.shapes.medium,
                 color = if (dim) androidx.compose.ui.graphics.Color.Transparent else container,
                 contentColor = if (dim) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 else MaterialTheme.colorScheme.contentColorFor(container),
@@ -96,7 +98,7 @@ internal fun Pill(
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (icon != null) Icon(painterResource(icon), null, Modifier.size(16.dp))
                         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         if (onClose != null) {
