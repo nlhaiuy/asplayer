@@ -205,6 +205,7 @@ fun LibraryScreen(
             ) { query = it }
         },
         searchArea = {
+            if (searching) AllSitesSearchAssist(query, navigator)
             if (searching && query.isNotBlank()) {
                 val suggestions = onlineState.favorites
                     .filter { it.name.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
@@ -419,6 +420,23 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = stringRes
         },
     )
     trailing?.invoke()
+    }
+}
+
+/**
+ * 搜索推荐栏的「全站搜索」入口：输入识别为作品编号时在联想行上方显示，
+ * 六分区共用（本地音声库也显示，全站搜索本身不查本地）。点中压全站搜索页，
+ * 返回弹回当前搜索。识别规则见 [WorkCode.fromSearchText]。
+ */
+@Composable
+internal fun AllSitesSearchAssist(text: String, navigator: Navigator) {
+    val code = remember(text) { WorkCode.fromSearchText(text) } ?: return
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        Pill(
+            stringResource(R.string.search_all_sites_code, code),
+            MaterialTheme.colorScheme.primaryContainer,
+            icon = R.drawable.ic_public_rounded_fill0,
+        ) { navigator.pushAllSitesSearch(code) }
     }
 }
 

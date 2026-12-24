@@ -406,7 +406,10 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             ) { text = it }
         },
         searchArea = {
-            if (searching && discover) SearchAssist(online, text) { text = it }
+            if (searching && discover) {
+                AllSitesSearchAssist(text, navigator)
+                SearchAssist(online, text) { text = it }
+            }
         },
         tiles = TILES.map { source ->
             PartitionTile(

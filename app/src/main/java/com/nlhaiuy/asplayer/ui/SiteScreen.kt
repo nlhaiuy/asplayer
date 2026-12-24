@@ -247,6 +247,7 @@ private fun SiteList(
             }
         },
         searchArea = {
+            if (searching) AllSitesSearchAssist(text, navigator)
             if (isEmoe && searching) {
                 // EMOE 联想：按正在输的最后一个词匹配候选目录（标签/声优/社团带计数），
                 // 点中把那个词换成带 id 的条件芯片，留着已有芯片和前面的词

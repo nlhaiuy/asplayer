@@ -648,6 +648,7 @@
     <string name="common_clear_history">清空历史</string>
     <string name="common_open_dlsite">在 DLsite 打开</string>
     <string name="common_all_sites_search">全站搜索</string>
+    <string name="search_all_sites_code">全站搜索 · %1$s</string>
     <string name="partition_local">本地音声库</string>
     <string name="tab_all">全部</string>
     <string name="tab_local">本地</string>
