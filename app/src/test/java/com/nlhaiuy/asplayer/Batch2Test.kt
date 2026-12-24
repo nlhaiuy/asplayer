@@ -27,7 +27,7 @@ class Batch2Test {
         override val key = "fake"
         override val name = "fake"
         override val searchHintRes = R.string.common_cancel
-        override val tabs = listOf(SiteTab("a", R.string.common_cancel), SiteTab("b", R.string.common_ok))
+        override val tabs = listOf(SiteTab("a", R.string.common_cancel), SiteTab("b", R.string.common_retry))
         val calls = mutableListOf<String>()
         var slowGate: CompletableDeferred<Unit>? = null
 

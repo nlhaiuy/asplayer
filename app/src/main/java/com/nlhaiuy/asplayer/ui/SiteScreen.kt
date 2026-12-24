@@ -849,7 +849,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                             listOf(context.text(label), formatsOf(indexed.map { it.value.label }), indexed.size.toString())
                                 .filter { it.isNotEmpty() }.joinToString(" · ")
                         } else {
-                            trackGroupTitle(context, folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }))
+                            trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }), audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
                         }
                         folder to TrackGroup(key = "streams:$folder", title = title) {
                             val strip = groupTitlesStripNumbers(indexed.map { it.value.label })

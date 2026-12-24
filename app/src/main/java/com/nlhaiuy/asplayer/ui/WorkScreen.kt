@@ -241,7 +241,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     listOf(context.text(label), formatsOf(tracks.map { it.fileName }), tracks.size.toString())
                         .filter { it.isNotEmpty() }.joinToString(" · ")
                 } else {
-                    trackGroupTitle(context, path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName)
+                    trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName, audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
                 }
                 rel to TrackGroup(key = path, title = title) {
                     val strip = groupTitlesStripNumbers(tracks.map { it.title })

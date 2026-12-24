@@ -18,11 +18,11 @@ internal fun formatsOf(fileNames: List<String>): String =
  *
  * @param base 作品所在的目录名：路径里它之前的部分都去掉，只显示作品目录以下（如 “mp3 / SEなし”）
  */
-internal fun trackGroupTitle(context: android.content.Context, path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null): String {
+internal fun trackGroupTitle(path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null, audioLabel: String = "音频", videoLabel: String = "视频"): String {
     // 拆组后缀（ · WAV）不是文件夹名，标题里的格式由 formats 写，不重复
     val clean = FileTree.stripGroupSuffix(path)
     val relative = if (base != null) clean.substringAfter(base, clean).trim('/') else clean
-    val name = relative.ifEmpty { context.getString(if (video) R.string.file_video else R.string.file_audio) }.replace("/", " / ")
+    val name = relative.ifEmpty { if (video) videoLabel else audioLabel }.replace("/", " / ")
     return name + (if (formats.isNotEmpty()) " · $formats" else "") + " · $count"
 }
 

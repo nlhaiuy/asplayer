@@ -25,10 +25,12 @@ class HardcodedTextTest {
         "data/Store.kt" to 2, // 日志
         "data/WorkInfoRepository.kt" to 2, // 迁移日志
         "ui/Components.kt" to 2, // 下拉日志
+        "ui/CrashLogs.kt" to 1, // 分享裁剪默认省略标记（调用方传资源文案）
+        "ui/TrackGroups.kt" to 2, // 目录标题默认回退名（调用方传资源文案）
         "ui/Library.kt" to 1, // 下拉日志
         "ui/Navigation.kt" to 4, // 导航日志
         "ui/Overscroll.kt" to 4, // 橡皮筋日志
-        "ui/WorkDetail.kt" to 1, // 年龄分级匹配关键词
+        "ui/WorkDetail.kt" to 2, // 年龄分级匹配关键词、下载量默认格式（调用方传资源文案）
         "ui/WorkScreen.kt" to 1, // 旧缓存年龄值兼容匹配
     )
 

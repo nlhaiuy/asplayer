@@ -77,9 +77,8 @@ internal class DetailMeta(
 }
 
 /** 下载量显示：过万用“万”。 */
-@Composable
-internal fun downloadsLabel(value: Long): String =
-    if (value >= 10_000) stringResource(R.string.work_detail_downloads_label_1).format(value / 10_000.0) else value.toString()
+internal fun downloadsLabel(value: Long, wanFormat: String = "%.1f万"): String =
+    if (value >= 10_000) wanFormat.format(value / 10_000.0) else value.toString()
 
 /** 年龄分级的颜色类别：全年龄/R15/R18/其他，颜色取主题角色（审计 50，深色与封面取色下自适应）。 */
 internal enum class AgeTone { All, R15, R18, Other }
@@ -106,7 +105,7 @@ private fun DetailMetaRow(meta: DetailMeta) {
         // 下载量 secondary，层级与原硬编码色一一对应，深色/取色主题自动适配
         if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, MaterialTheme.colorScheme.tertiary, "%.1f".format(meta.rating), "(${meta.ratingCount})")
         if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, MaterialTheme.colorScheme.primary, TextRules.time(meta.durationSec * 1000))
-        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, MaterialTheme.colorScheme.secondary, downloadsLabel(meta.downloads))
+        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, MaterialTheme.colorScheme.secondary, downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
         meta.age?.let { ageText ->
             val label = ageText.text()
             val color = when (ageToneOf(label)) {

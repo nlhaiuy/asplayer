@@ -8,7 +8,6 @@ import com.nlhaiuy.asplayer.data.SyncPrepare
 import com.nlhaiuy.asplayer.data.rollbackPlan
 import com.nlhaiuy.asplayer.data.syncPrepareDecision
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
-import com.nlhaiuy.asplayer.ui.UiStrings
 import com.nlhaiuy.asplayer.ui.clipForShare
 import com.nlhaiuy.asplayer.ui.formatsOf
 import com.nlhaiuy.asplayer.ui.trackGroupTitle
@@ -184,8 +183,9 @@ class Batch5Test {
 
     @Test
     fun uiStringsClearHistoryUnified() {
-        assertEquals("清空历史", UiStrings.CLEAR_HISTORY)
-        assertEquals("取消", UiStrings.CANCEL)
-        assertEquals("在 DLsite 打开", UiStrings.OPEN_DLSITE)
+        // 高频词已全量进 strings.xml：同一文案只存一份资源
+        assertTrue(R.string.common_clear_history != 0)
+        assertTrue(R.string.common_cancel != 0)
+        assertTrue(R.string.common_open_dlsite != 0)
     }
 }

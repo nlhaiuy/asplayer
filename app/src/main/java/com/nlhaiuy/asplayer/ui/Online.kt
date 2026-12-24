@@ -1057,7 +1057,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         listOf(context.text(label), formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
                             .filter { it.isNotEmpty() }.joinToString(" · ")
                     } else {
-                        trackGroupTitle(context, group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }))
+                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }), audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
                     }
                     group.path to TrackGroup(key = group.path, title = title) {
                         val strip = groupTitlesStripNumbers(group.tracks.map { it.title })

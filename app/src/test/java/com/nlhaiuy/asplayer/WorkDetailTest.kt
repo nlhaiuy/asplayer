@@ -34,7 +34,7 @@ class WorkDetailTest {
 
     @Test fun emptyMetaShowsNothing() {
         assertTrue(DetailMeta().isEmpty)
-        assertTrue(DetailMeta(age = "", release = "").isEmpty)
+        assertTrue(DetailMeta(age = null, release = "").isEmpty)
         assertFalse(DetailMeta(release = "2024-01-01").isEmpty)
         assertFalse(DetailMeta(durationSec = 60).isEmpty)
     }

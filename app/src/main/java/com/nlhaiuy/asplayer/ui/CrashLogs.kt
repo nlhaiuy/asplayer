@@ -161,9 +161,9 @@ private const val SHARE_LIMIT = 100_000
 private const val SHARE_HEAD = 4_000
 
 /** 过长时保留开头的摘要和最新的事件。 */
-internal fun clipForShare(context: Context, text: String): String =
+internal fun clipForShare(text: String, omitted: String = "\n……（中间省略，完整内容见下载目录）\n"): String =
     if (text.length <= SHARE_LIMIT) text
-    else text.take(SHARE_HEAD) + context.getString(R.string.crash_logs_clip_for_share_1) + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
+    else text.take(SHARE_HEAD) + omitted + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
 
 private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, context.getString(R.string.crash_logs_detail_1))
 
@@ -172,7 +172,7 @@ private fun shareLog(context: Context, text: String, kind: String) {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, "asplayer $kind")
         // 所有日志分享统一裁剪（审计 3）：原文可超 Binder 事务上限
-        putExtra(Intent.EXTRA_TEXT, clipForShare(context, text))
+        putExtra(Intent.EXTRA_TEXT, clipForShare(text, context.getString(R.string.crash_logs_clip_for_share_1)))
     }
     context.startActivity(Intent.createChooser(intent, context.getString(R.string.crash_logs_intent_1, kind)))
 }
