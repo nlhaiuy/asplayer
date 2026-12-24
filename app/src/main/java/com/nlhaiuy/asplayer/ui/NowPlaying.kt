@@ -29,7 +29,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -127,9 +128,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
@@ -518,10 +519,27 @@ private fun CoverArea(
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val index = playbackState.playerState.queueIndex
-    BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
-        val size = min(maxWidth - Keyline * 2, maxHeight - ArtworkMinGap * 2).coerceAtLeast(0.dp)
+    // 封面方形边长在 layout 阶段由约束算出（审计 20 代替 BoxWithConstraints）：
+    // 子项以边长为上限测量并居中，边长写普通持有者供 draw 阶段遮罩读，
+    // 组合期不读尺寸、不子组合。公式与旧 min(宽-48, 高-32) 逐项一致。
+    val coverDensity = LocalDensity.current
+    val coverSizePx = remember { floatArrayOf(0f) }
+    Box(
+        modifier.fillMaxWidth().layout { measurable, constraints ->
+            val maxW = constraints.maxWidth
+            val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else maxW
+            val sizePx = with(coverDensity) {
+                minOf(maxW - (Keyline * 2).roundToPx(), maxH - (ArtworkMinGap * 2).roundToPx())
+            }.coerceAtLeast(0)
+            coverSizePx[0] = sizePx.toFloat()
+            val placeable = measurable.measure(Constraints(maxWidth = sizePx, maxHeight = sizePx))
+            layout(constraints.constrainWidth(maxW), constraints.constrainHeight(maxH)) {
+                placeable.place((maxW - placeable.width) / 2, (maxH - placeable.height) / 2)
+            }
+        },
+    ) {
         if (playbackState.hasVideo) {
-            VideoFrame(playbackState.player, videoFull, videoLandscape, Modifier.width(size).aspectRatio(16f / 9f))
+            VideoFrame(playbackState.player, videoFull, videoLandscape, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         } else {
             val pageCount = queue.size.coerceAtLeast(1)
             val pagerState = rememberPagerState(
@@ -550,14 +568,11 @@ private fun CoverArea(
                     }
                 }
             }
-            // density/像素尺寸在页外读一次，不逐页读 CompositionLocal
-            val density = LocalDensity.current
-            val sizePx = with(density) { size.toPx() }
-            val cornerPx = with(density) { ArtworkCorner.toPx() }
+            val cornerPx = with(coverDensity) { ArtworkCorner.toPx() }
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                modifier = Modifier.size(size),
+                modifier = Modifier.fillMaxSize(),
             ) { page ->
                 // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
                 // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）。
@@ -569,14 +584,14 @@ private fun CoverArea(
                 Box(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
-                            translationX = -pagerState.getOffsetDistanceInPages(page) * sizePx
+                            translationX = -pagerState.getOffsetDistanceInPages(page) * coverSizePx[0]
                         }
                         .drawWithContent {
-                            val mask = carouselMask(pagerState.getOffsetDistanceInPages(page), sizePx)
+                            val mask = carouselMask(pagerState.getOffsetDistanceInPages(page), coverSizePx[0])
                             val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
                             maskPath.rewind()
                             maskPath.addRoundRect(
-                                RoundRect(Rect(mask.left, 0f, mask.right, sizePx), CornerRadius(r)),
+                                RoundRect(Rect(mask.left, 0f, mask.right, coverSizePx[0]), CornerRadius(r)),
                             )
                             clipPath(maskPath) { this@drawWithContent.drawContent() }
                         },
@@ -585,7 +600,7 @@ private fun CoverArea(
                         library.coverOf(queue.getOrNull(page) ?: track.uri),
                         Modifier.fillMaxSize()
                             .graphicsLayer {
-                                translationX = carouselMask(pagerState.getOffsetDistanceInPages(page), sizePx).parallax
+                                translationX = carouselMask(pagerState.getOffsetDistanceInPages(page), coverSizePx[0]).parallax
                             }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -657,14 +672,16 @@ private fun FadingMarquee(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.clipToBounds()) {
+    // 容器宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在
+    // 尺寸变化时失效重组，首帧宽未定 distance=0 静态显示一帧，布局高不变。
+    var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    Box(modifier.clipToBounds().onSizeChanged { if (it.width != widthPx) widthPx = it.width }) {
         val endGapPx = with(density) { endGap.roundToPx() }
         val textWidthPx = remember(text, style, density) {
             measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
         }
         val contentWidthPx = textWidthPx + endGapPx
-        val widthPx = constraints.maxWidth
-        val distance = if (contentWidthPx > widthPx) {
+        val distance = if (widthPx > 0 && contentWidthPx > widthPx) {
             contentWidthPx + with(density) { MarqueeDefaults.Spacing.run { calculateSpacing(contentWidthPx, widthPx) } }
         } else 0
         val offset = remember { Animatable(0f) }
@@ -897,11 +914,16 @@ private fun PreviewLine(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.CenterStart) {
+    // 行宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在尺寸
+    // 变化时失效；首帧宽未定不画文字（行高由 modifier 固定，不跳布局）。
+    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    Box(
+        modifier.clipToBounds().onSizeChanged { if (it.width != rowWidthPx) rowWidthPx = it.width },
+        contentAlignment = Alignment.CenterStart,
+    ) {
         val textWidthPx = remember(line, style, density) {
             measurer.measure(line.content, style, maxLines = 1, softWrap = false).size.width
         }
-        val rowWidthPx = constraints.maxWidth
         val insetPx = with(density) { LyricsTextInset.roundToPx() }
         val overflowPx = (with(density) { (LyricsTextInset * 2 + 8.dp).roundToPx() } + textWidthPx - rowWidthPx)
             .coerceAtLeast(0)
@@ -913,6 +935,7 @@ private fun PreviewLine(
             overflowPx * progress
         }
         val isOver by remember(line) { computedStateOf { syncProvider() >= line.endMs } }
+        if (rowWidthPx == 0) return@Box
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier.fillMaxSize().padding(horizontal = LyricsTextInset)
@@ -1160,11 +1183,16 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val haptic = LocalHapticFeedback.current
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(horizontal = Keyline).height(PlayButtonSize),
+    // 行宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在尺寸
+    // 变化时失效重组，gap 公式不变；首帧宽未定 gap=0，次帧即正确间距。
+    val transportDensity = LocalDensity.current
+    var rowWidth by remember { mutableStateOf(0.dp) }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = Keyline).height(PlayButtonSize)
+            .onSizeChanged { rowWidth = with(transportDensity) { it.width.toDp() } },
         contentAlignment = Alignment.Center,
     ) {
-        val gap = ((maxWidth - BarButtonSize * 2 - SkipButtonSize * 2 - PlayButtonSize) / 4)
+        val gap = ((rowWidth - BarButtonSize * 2 - SkipButtonSize * 2 - PlayButtonSize) / 4)
             .coerceIn(0.dp, 32.dp)
         val backLabel = stringResource(R.string.now_playing_gap_1, SKIP_BACK)
         val prevLabel = stringResource(R.string.floating_lyrics_window_buttons_1)
@@ -1320,8 +1348,8 @@ private fun BottomBar(
     onSleep: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
+    val sleep by PlaybackBus.sleep.collectAsState()
+    val loop by PlaybackBus.abLoop.collectAsState()
     val content = MaterialTheme.colorScheme.onBackground
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Keyline, vertical = BarEdgeGap).height(BarButtonSize),

@@ -400,7 +400,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     val current = candidates.getOrNull(attempt)
     // 与看图同一解码框：点开看图直接命中已解码的同一张，不再按全屏尺寸重解
     val decodeSize = rememberLargeImageDecodeSize()
-    SharedCover(coverKey, detail = true, modifier) {
+    SharedCover(LocalSharedLocals.current, coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
                 // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
@@ -518,16 +518,18 @@ internal fun WorkCard(
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val origins = LocalCardOrigins.current
+    // 每卡只读一次静态持有者 local（审计 16），三处共享修饰符共用同一持有者
+    val sharedLocals = LocalSharedLocals.current
+    val origins = sharedLocals?.origins
     val ifResumed = rememberIfResumed()
-    val pageId = LocalPageId.current
+    val pageId = sharedLocals?.pageIdState?.value ?: ""
     val click = {
         ifResumed {
-            if (coverKey != null) origins[coverKey] = pageId
+            if (coverKey != null) origins?.set(coverKey, pageId)
             onClick()
         }
     }
-    val cardModifier = modifier.sharedContainer(coverKey, detail = false)
+    val cardModifier = modifier.sharedContainer(sharedLocals, coverKey, detail = false)
     val cardColors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )
@@ -536,16 +538,17 @@ internal fun WorkCard(
         modifier = cardModifier,
         shape = RoundedCornerShape(12.dp),
         colors = cardColors,
-    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    ) { WorkCardContent(sharedLocals, cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
     else Card(
         modifier = cardModifier.combinedClickable(onClick = click, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
         colors = cardColors,
-    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    ) { WorkCardContent(sharedLocals, cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
 }
 
 @Composable
 private fun WorkCardContent(
+    sharedLocals: SharedLocals?,
     cover: String?,
     coverFallbacks: List<String>,
     coverKey: String?,
@@ -554,7 +557,7 @@ private fun WorkCardContent(
     trailingSubtitle: String?,
     coverOverlay: @Composable BoxScope.() -> Unit,
 ) {
-        SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+        SharedCover(sharedLocals, coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
                 Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks)
@@ -564,7 +567,7 @@ private fun WorkCardContent(
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 title,
-                Modifier.sharedTitle(coverKey, detail = false),
+                Modifier.sharedTitle(sharedLocals, coverKey, detail = false),
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = 2,
@@ -725,10 +728,16 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         onDispose { scrim.visible = false }
     }
     val menuStateLabel = stringResource(if (menu) R.string.components_menu_width_1 else R.string.components_menu_width_2)
-    // 菜单与标题的选中区域（点击区域）同宽、同左缘：触发区宽度在组合期由
-    // BoxWithConstraints 约束直接得知，不再 onSizeChanged 写状态反向重组（审计 8）
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxHeight()) {
-        val menuWidth = maxWidth
+    // 菜单与标题的选中区域（点击区域）同宽、同左缘：触发区宽度由
+    // onSizeChanged 持有（审计 20 代替 BoxWithConstraints 子组合），只在
+    // 尺寸变化时失效；菜单只能在布局后点开，打开时宽度必已定。
+    val titleDensity = androidx.compose.ui.platform.LocalDensity.current
+    var menuWidth by remember { mutableStateOf(0.dp) }
+    Box(
+        modifier.fillMaxHeight().onSizeChanged {
+            menuWidth = with(titleDensity) { it.width.toDp() }
+        },
+    ) {
         Box(
             Modifier.fillMaxSize()
                 .semantics { stateDescription = menuStateLabel }
@@ -927,7 +936,7 @@ internal fun Page(
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, titleStyle, actions)
         val list: @Composable (androidx.compose.foundation.OverscrollEffect?) -> Unit = { overscroll ->
-            val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp)
+            val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current.value + 16.dp)
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -1887,7 +1896,7 @@ private fun WorkGrid(
 ) {
     val basePadding = PaddingValues(
         start = WORK_GRID_PADDING_DP.dp, end = WORK_GRID_PADDING_DP.dp,
-        top = 16.dp, bottom = LocalBottomInset.current + 16.dp,
+        top = 16.dp, bottom = LocalBottomInset.current.value + 16.dp,
     )
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
         columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(WORK_GRID_MIN_CELL_DP.dp),

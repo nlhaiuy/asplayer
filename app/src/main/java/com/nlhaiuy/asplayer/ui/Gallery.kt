@@ -15,11 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,14 +54,21 @@ import androidx.compose.ui.res.stringResource
 /** 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。 */
 @Composable
 internal fun ImageStrip(urls: List<String>, thumbSize: androidx.compose.ui.unit.Dp = 104.dp, onOpen: (Int) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
-            Box(
-                Modifier.size(thumbSize).clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .clickable { onOpen(index) },
-            ) {
-                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+    // 插画条改 Row + horizontalScroll（审计 22）：缩略图固定尺寸、解码上限
+    // 360px 不变，急切组合的代价由固定尺寸与 Coil 缓存封顶，横滑行为不变。
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        urls.forEachIndexed { index, url ->
+            key("$index:$url") {
+                Box(
+                    Modifier.size(thumbSize).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable { onOpen(index) },
+                ) {
+                    RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                }
             }
         }
     }

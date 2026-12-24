@@ -11,7 +11,9 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -231,36 +232,42 @@ internal fun LyricLineText(
     singleLine: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier) {
-        val maxWidthPx = if (singleLine || constraints.maxWidth == Constraints.Infinity) {
-            Constraints.Infinity
-        } else {
-            constraints.maxWidth
-        }
-        val layout = remember(line, style, maxWidthPx, singleLine) {
-            measurer.measure(
-                AnnotatedString(line.content),
-                style,
-                constraints = Constraints(maxWidth = maxWidthPx),
-                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-                softWrap = !singleLine,
-            )
-        }
-        val density = LocalDensity.current
-        Box(
-            Modifier
-                .size(
-                    width = with(density) { layout.size.width.toDp() },
-                    height = with(density) { layout.size.height.toDp() },
+    // 文本在 layout 阶段按约束测量（审计 20 代替 BoxWithConstraints 子组合）：
+    // 测量结果写普通持有者供 draw 阶段读；外框尺寸与旧写法一致
+    // （宽受 modifier 约束钳制、高为文本高），measurer 自带缓存。
+    val textLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Box(
+        modifier
+            .layout { measurable, constraints ->
+                val maxWidthPx = if (singleLine || constraints.maxWidth == Constraints.Infinity) {
+                    Constraints.Infinity
+                } else {
+                    constraints.maxWidth
+                }
+                val measured = measurer.measure(
+                    AnnotatedString(line.content),
+                    style,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    softWrap = !singleLine,
                 )
-                .drawWithContent {
-                    val positionMs = positionProvider()
-                    val blend = if (color.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver
-                    val alpha = if (positionMs >= line.startMs) 1f else 0.2f
-                    drawText(layout, color = color.copy(alpha = alpha), blendMode = blend)
-                },
-        )
-    }
+                textLayout[0] = measured
+                val placeable = measurable.measure(
+                    Constraints.fixed(measured.size.width, measured.size.height),
+                )
+                layout(
+                    constraints.constrainWidth(measured.size.width),
+                    constraints.constrainHeight(measured.size.height),
+                ) { placeable.place(0, 0) }
+            }
+            .drawWithContent {
+                val layout = textLayout[0] ?: return@drawWithContent
+                val positionMs = positionProvider()
+                val blend = if (color.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver
+                val alpha = if (positionMs >= line.startMs) 1f else 0.2f
+                drawText(layout, color = color.copy(alpha = alpha), blendMode = blend)
+            },
+    )
 }
 
 @Composable
@@ -370,8 +377,13 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 browsing = false
             }
         }
-        LaunchedEffect(currentStep, browsing, steps) {
-            if (!browsing && steps.isNotEmpty()) {
+        // 视口高由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：
+        // 高未定前不挂列表、不跑跟随滚动，定高后以正确 contentPadding
+        // 一次挂载落锚点，只多一帧空白、不跳位。
+        val linesDensity = LocalDensity.current
+        var viewportHeight by remember { mutableStateOf(0.dp) }
+        LaunchedEffect(currentStep, browsing, steps, viewportHeight > 0.dp) {
+            if (!browsing && steps.isNotEmpty() && viewportHeight > 0.dp) {
                 // animateScrollToItem 无规格参数，手写 700ms CubicBezier(0.2,0,0,1) 逐帧 scrollBy；
                 // 目标步不在可见区（远距离 seek）先落到其前一步再滑一行
                 var info = listState.layoutInfo.visibleItemsInfo
@@ -410,8 +422,12 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 }
             }
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            LazyColumn(
+        Box(
+            Modifier.fillMaxSize().onSizeChanged {
+                viewportHeight = with(linesDensity) { it.height.toDp() }
+            },
+        ) {
+            if (viewportHeight > 0.dp) LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     // 渐隐 Brush 只随尺寸变：drawWithCache 缓存，滚动逐帧绘制不新建（审计 15）
@@ -433,7 +449,7 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                         }
                     },
                 state = listState,
-                contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
+                contentPadding = PaddingValues(top = viewportHeight * 0.35f, bottom = viewportHeight * 0.65f),
             ) {
                 itemsIndexed(steps, key = { index, _ -> index }, contentType = { _, step -> if (step is LyricStep.Pause) "pause" else "line" }) { index, step ->
                     val distance = abs(index - currentStep)

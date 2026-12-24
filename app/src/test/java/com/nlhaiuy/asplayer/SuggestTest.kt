@@ -25,6 +25,14 @@ class SuggestTest {
     }
 
     @Test
+    fun catalogItemPrecomputesLowerName() {
+        // 目录构建时预存小写名，联想扫描不再逐项 lowercase（审计 10）
+        assertEquals("alpha", CatalogItem("tag", "Alpha", 5, "2").lowerName)
+        assertEquals("alpha circle", CatalogItem("circle", "ALPHA circle", 1, "5").lowerName)
+        assertEquals("姐妹", CatalogItem("tag", "姐妹", 91, "42").lowerName)
+    }
+
+    @Test
     fun suggestLimitIsPerKindAndBlankIsEmpty() {
         assertEquals(listOf("2", "7", "5"), OnlineKinds.suggest(catalog, "alpha", 1).map { it.id })
         assertEquals(emptyList<CatalogItem>(), OnlineKinds.suggest(catalog, "  ", 4))

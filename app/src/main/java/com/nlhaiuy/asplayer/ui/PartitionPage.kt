@@ -3,13 +3,15 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
@@ -142,10 +144,13 @@ internal fun PartitionPage(
  * 条目用 [SonaTab]。
  */
 @Composable
-internal fun SonaTabStrip(content: LazyListScope.() -> Unit) {
-    LazyRow(
-        Modifier.height(TabTokens.rowHeight),
-        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+internal fun SonaTabStrip(content: @Composable RowScope.() -> Unit) {
+    // 小集合（0–6 项）不用 LazyRow（审计 22）：Row + horizontalScroll 保持
+    // 横滑与边距/间距，省懒列表的子组合与预取开销，急切组合至多 6 个芯片。
+    Row(
+        Modifier.height(TabTokens.rowHeight)
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -164,7 +169,7 @@ internal fun scrollTopArrowShown(fraction: Float): Boolean = fraction >= 0.5f
 internal fun ScrollTopArrowStrip(
     collapse: CollapsingHeaderState,
     onArrowClick: () -> Unit,
-    content: LazyListScope.() -> Unit = {},
+    content: @Composable RowScope.() -> Unit = {},
 ) {
     // 箭头显隐布尔化：折叠动画逐帧不再重组芯片带，过半翻转才失效
     val arrowShown by remember(collapse) { computedStateOf { scrollTopArrowShown(collapse.fraction) } }
@@ -196,8 +201,19 @@ internal fun TabPager(state: PagerState, userScrollEnabled: Boolean = true, cont
         userScrollEnabled = userScrollEnabled,
     ) { page ->
         Box(Modifier.fillMaxSize()) {
-            // 修饰符常驻，官方 isEnabled 按页切：当前页开、非当前页关
-            CompositionLocalProvider(LocalSharedCoverEnabled provides (page == state.currentPage)) { content(page) }
+            // 修饰符常驻，官方 isEnabled 按页切：当前页开、非当前页关。
+            // 每页克隆持有者只换 enabled 状态（审计 16），翻转只失效读它的卡片。
+            val parentLocals = LocalSharedLocals.current
+            if (parentLocals == null) {
+                content(page)
+            } else {
+                val pageLocals = remember(parentLocals) {
+                    parentLocals.withEnabled(page == state.currentPage)
+                }
+                val enabled = page == state.currentPage
+                if (pageLocals.enabledState.value != enabled) pageLocals.enabledState.value = enabled
+                CompositionLocalProvider(LocalSharedLocals provides pageLocals) { content(page) }
+            }
         }
     }
 }

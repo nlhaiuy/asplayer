@@ -162,7 +162,7 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 @Composable
 internal fun DetailTitleRow(title: String, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
+        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }

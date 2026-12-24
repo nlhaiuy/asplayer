@@ -39,7 +39,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -208,13 +210,17 @@ fun LibraryScreen(
                     .filter { it.name.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
                     .distinctBy { it.kind + it.name }.take(8)
                 if (suggestions.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    // 联想至多 8 项：Row + horizontalScroll 代替 LazyRow（审计 22）
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(suggestions, key = { it.kind + ":" + it.name }, contentType = { "suggest" }) { fav ->
-                            Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
-                                query = fav.name
+                        suggestions.forEach { fav ->
+                            key(fav.kind + ":" + fav.name) {
+                                Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
+                                    query = fav.name
+                                }
                             }
                         }
                     }
@@ -231,7 +237,7 @@ fun LibraryScreen(
             when (shelf) {
                 "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                 "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab(stringResource(R.string.common_clear_history), false) { library.clearHistory() } }
+                    SonaTab(stringResource(R.string.common_clear_history), false) { library.clearHistory() }
                 }
                 else -> SonaTabsRow(LibraryView.entries.map { stringResource(it.labelRes) }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
@@ -517,14 +523,17 @@ private fun WorkGrid(
                         if (recent.isNotEmpty()) {
                             // 下距 16 与「全部作品」标题到网格卡（bottom 0 + 网格纵距 16）一致
                             SectionTitle(stringResource(R.string.library_grid_state_1), top = 0.dp, bottom = 16.dp, start = 0.dp)
-                            val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+                            // 继续收听至多 10 项：Row + horizontalScroll 代替嵌套 LazyRow
+                            // （审计 22）；滚动位置仍 saveable 保存，封面 120dp 固定尺寸
+                            // 急切组合至多 10 张，解码走 Coil 缓存。
+                            val rowState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
                             val ifResumed = rememberIfResumed()
-                            LazyRow(
-                                state = rowState,
+                            Row(
+                                Modifier.horizontalScroll(rowState),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                contentPadding = PaddingValues(horizontal = 0.dp),
                             ) {
-                                items(recent, key = { it.key }, contentType = { "recent-work" }) { item ->
+                                recent.forEach { item ->
+                                    key(item.key) {
                                     val tracks = item.work.tracks
                                     // 按该作品自己的记录选曲（无记录时全局上次曲目在组内才作种子），
                                     // 与点击 resumeWork 同一落点，进度条/曲目名与实际续播一致
@@ -601,6 +610,7 @@ private fun WorkGrid(
                                                 )
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

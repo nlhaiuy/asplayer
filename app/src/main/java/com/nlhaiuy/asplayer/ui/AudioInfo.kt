@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import com.nlhaiuy.asplayer.LibraryViewModel
@@ -100,8 +101,8 @@ internal fun AudioInfoSheet(playback: PlaybackViewModel, library: LibraryViewMod
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val track = playbackState.playerState.track ?: return
-    val path by PlaybackBus.audio.collectAsStateWithLifecycle()
-    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
+    val path by PlaybackBus.audio.collectAsState()
+    val dsp by PlaybackBus.dsp.collectAsState()
     val context = LocalContext.current
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val header = playbackState.header

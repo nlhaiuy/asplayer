@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
@@ -96,7 +97,7 @@ fun SettingsScreen(
     onAddFolder: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsState()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -217,7 +218,7 @@ fun SettingsSectionScreen(
     onBack: () -> Unit,
     onAddFolder: () -> Unit,
 ) {
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsState()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
@@ -550,7 +551,7 @@ private fun RuleTermsEditor(
 /** 账号同步状态：上次成功/失败原因，手动同步；云端分片损坏时提供确认修复入口。 */
 @Composable
 private fun SyncStatusRow(online: OnlineViewModel) {
-    val status by online.syncStatus.collectAsStateWithLifecycle()
+    val status by online.syncStatus.collectAsState()
     var confirmRepair by remember { androidx.compose.runtime.mutableStateOf(false) }
     val detail = when {
         status.syncing -> stringResource(R.string.settings_detail_1)

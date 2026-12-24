@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -241,16 +243,25 @@ internal fun SuggestChipsRow(
     actionsFor: @Composable (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
     onPick: (kind: String, name: String, id: String) -> Unit,
 ) {
-    LazyRow(
-        contentPadding = contentPadding,
+    // 联想至多 12 项（每类 4）：Row + horizontalScroll 代替 LazyRow（审计 22），
+    // 边距取 contentPadding 的左右下（上边距调用方均为 0），间距不变。
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(
+            start = contentPadding.calculateStartPadding(layoutDirection),
+            end = contentPadding.calculateEndPadding(layoutDirection),
+            bottom = contentPadding.calculateBottomPadding(),
+        ),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(items, key = { "${it.first}:${it.third}:${it.second}" }, contentType = { "suggest" }) { (kind, name, id) ->
-            Pill(
-                "${kindLabel(kind)} · $name",
-                kindContainer(kind),
-                actions = actionsFor(kind, name, id),
-            ) { onPick(kind, name, id) }
+        items.forEach { (kind, name, id) ->
+            key("$kind:$id:$name") {
+                Pill(
+                    "${kindLabel(kind)} · $name",
+                    kindContainer(kind),
+                    actions = actionsFor(kind, name, id),
+                ) { onPick(kind, name, id) }
+            }
         }
     }
 }
@@ -410,7 +421,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         },
         tabs = {
             if (source == "lists") ScrollTopArrowStrip(collapse, scrollTop) {
-                item(key = "new-playlist", contentType = "tab") { SonaTab(stringResource(R.string.online_toggle_search_1), false) { createListSheet = true } }
+                SonaTab(stringResource(R.string.online_toggle_search_1), false) { createListSheet = true }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { stringResource(it.second) }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
@@ -438,20 +449,16 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                         onReselect = scrollTop,
                     )
                     "playlist" -> SonaTabStrip {
-                    item(key = "all-playlists", contentType = "tab") {
                         SonaTab(stringResource(R.string.online_n_2), false) {
                             if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
                         }
-                    }
-                    item(key = "playlist-name", contentType = "tab") {
                         SonaTab(
                             mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label?.text().orEmpty() },
                             true,
                         ) { scrollTop() }
                     }
-                    }
                     "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                        item(key = "clear-history", contentType = "tab") { SonaTab(stringResource(R.string.common_clear_history), false) { online.clearOnlineHistory() } }
+                        SonaTab(stringResource(R.string.common_clear_history), false) { online.clearOnlineHistory() }
                     }
                     "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                     else -> Unit
@@ -954,8 +961,9 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
     val ifResumed = rememberIfResumed()
-    val cardOrigins = LocalCardOrigins.current
-    val pageId = LocalPageId.current
+    val sharedLocals = LocalSharedLocals.current
+    val cardOrigins = sharedLocals?.origins
+    val pageId = sharedLocals?.pageIdState?.value
     fun search(token: String) = ifResumed {
         val base = navigator.onlineSearchBase(state.onlineSource, state.onlineQuery, online::searchQueryOf)
         navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))

@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.nlhaiuy.asplayer.LibraryViewModel
@@ -155,7 +156,7 @@ private fun VolumeBar() {
 
 @Composable
 internal fun SoundSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
-    val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
+    val dsp by PlaybackBus.dsp.collectAsState()
     Sheet(stringResource(R.string.now_playing_content_2), onDismiss) {
         VolumeBar()
         SwitchRow(stringResource(R.string.sheets_dsp_1), dsp.swap, padding = 0.dp) { v -> playback.updateDsp { it.copy(swap = v) } }
@@ -189,7 +190,7 @@ internal fun SoundSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
 @Composable
 internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
+    val sleep by PlaybackBus.sleep.collectAsState()
     Sheet(stringResource(R.string.now_playing_scheme_1), onDismiss) {
         // 秒级倒计时：睡到整秒边界再刷新（审计 44，两处共用 rememberCountdownNowMs）
         val nowMs by rememberCountdownNowMs((sleep as? SleepMode.After)?.deadlineElapsedMs)

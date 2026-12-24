@@ -446,7 +446,15 @@ data class Favorite(val kind: String = "", val name: String = "", val id: String
 }
 
 /** 站内的标签、声优、社团目录里的一项，用来做联想。 */
-data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "")
+data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "") {
+    /**
+     * 构建目录时预存的小写名（审计 10 根治）：联想扫描不再逐项 lowercase。
+     * 内存代价：每项多一份小写字符串（约 24B 头 + 每字 1–2B；目录量级
+     * 万级、名长个位数时约 1MB 内），换每次按键扫描零分配。
+     * 不进 data class 的 equals/hash（派生值，同名必同小写）。
+     */
+    val lowerName: String = name.lowercase()
+}
 
 object OnlineKinds {
     /** 未知类型返回 null（不用 0 哨兵：0 传进 getString 即崩，类型上直接排除）。 */
@@ -464,12 +472,12 @@ object OnlineKinds {
     fun suggest(items: List<CatalogItem>, text: String, limit: Int = 4): List<CatalogItem> {
         val key = text.trim().lowercase()
         if (key.isEmpty()) return emptyList()
-        // 一遍扫描：每项只小写一次、按类型分桶，前缀标记随匹配一起存，比较器里不再反复小写。
+        // 一遍扫描：小写名目录构建时已预存（lowerName），按类型分桶，前缀标记随匹配一起存。
         // 分桶保持原序、排序稳定，同键次序与旧三遍扫描一致。
         val buckets = HashMap<String, MutableList<Pair<CatalogItem, Boolean>>>()
         for (item in items) {
             if (item.kind != "tag" && item.kind != "va" && item.kind != "circle") continue
-            val lower = item.name.lowercase()
+            val lower = item.lowerName
             if (key !in lower) continue
             buckets.getOrPut(item.kind) { mutableListOf() }.add(item to lower.startsWith(key))
         }

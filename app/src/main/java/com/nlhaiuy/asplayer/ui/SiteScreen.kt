@@ -21,7 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -256,22 +257,26 @@ private fun SiteList(
                     if (last.isBlank() || catalog.isEmpty()) emptyList() else OnlineKinds.suggest(catalog, last, 4)
                 }
                 if (suggestions.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    // 联想至多 12 项：Row + horizontalScroll 代替 LazyRow（审计 22）
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(suggestions, key = { it.kind + ":" + it.id }, contentType = { "suggest" }) { item ->
-                            Pill(
-                                "${kindLabel(item.kind)} · ${item.name} ${item.count}",
-                                kindContainer(item.kind),
-                                actions = online.pillActions(item.kind, item.name, item.id),
-                            ) {
-                                val prefix = plain.dropLast(last.length).trim()
-                                text = SearchSyntax.compose(
-                                    SearchSyntax.typedTokens(text) + SearchSyntax.token(item.kind, item.name, item.id),
-                                    prefix,
-                                ) + " "
-                                typed = true
+                        suggestions.forEach { item ->
+                            key(item.kind + ":" + item.id) {
+                                Pill(
+                                    "${kindLabel(item.kind)} · ${item.name} ${item.count}",
+                                    kindContainer(item.kind),
+                                    actions = online.pillActions(item.kind, item.name, item.id),
+                                ) {
+                                    val prefix = plain.dropLast(last.length).trim()
+                                    text = SearchSyntax.compose(
+                                        SearchSyntax.typedTokens(text) + SearchSyntax.token(item.kind, item.name, item.id),
+                                        prefix,
+                                    ) + " "
+                                    typed = true
+                                }
                             }
                         }
                     }
@@ -282,14 +287,17 @@ private fun SiteList(
                     .filter { it.name.isNotBlank() && it.name.contains(text.trim(), ignoreCase = true) }
                     .distinctBy { it.kind + it.name }.take(8)
                 if (suggestions.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(suggestions, key = { it.kind + ":" + it.name }, contentType = { "suggest" }) { fav ->
-                            Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
-                                text = fav.name
-                                typed = true
+                        suggestions.forEach { fav ->
+                            key(fav.kind + ":" + fav.name) {
+                                Pill(fav.name, kindContainer(fav.kind), actions = online.pillActions(fav.kind, fav.name, fav.id)) {
+                                    text = fav.name
+                                    typed = true
+                                }
                             }
                         }
                     }
@@ -359,7 +367,7 @@ private fun SiteList(
                 })
             } else if (browse.shelf == "history") {
                 ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab(stringResource(R.string.common_clear_history), false) { browse.clearHistory() } }
+                    SonaTab(stringResource(R.string.common_clear_history), false) { browse.clearHistory() }
                 }
             } else if (browse.shelf == "favorites" && !searching) {
                 ScrollTopArrowStrip(collapse, scrollTop)
@@ -367,13 +375,11 @@ private fun SiteList(
                 when {
                     browse.shelf == "marked" && !searching -> {
                         // 进度分档与 ASMRONE 进度页签统一：全部 + 五档带计数
-                        item(key = "marked-all", contentType = "tab") {
-                            SonaTab(stringResource(R.string.site_screen_active_1, browse.marked.size), browse.markedFilter == null) {
-                                if (browse.markedFilter == null) scrollTop() else browse.selectMarkedFilter(null)
-                            }
+                        SonaTab(stringResource(R.string.site_screen_active_1, browse.marked.size), browse.markedFilter == null) {
+                            if (browse.markedFilter == null) scrollTop() else browse.selectMarkedFilter(null)
                         }
                         PROGRESS.forEach { (key, labelRes) ->
-                            item(key = "marked-$key", contentType = "tab") {
+                            key("marked-$key") {
                                 val count = progressCounts[key] ?: 0
                                 SonaTab("${stringResource(labelRes)} $count", browse.markedFilter == key) {
                                     if (browse.markedFilter == key) scrollTop() else browse.selectMarkedFilter(key)
@@ -383,7 +389,7 @@ private fun SiteList(
                     }
                     q is SiteQuery.Term -> {
                         // 分类搜索是下钻目的地：返回弹栈回详情/根部，这里只显示分类名
-                        item(key = "term", contentType = "tab") { SonaTab(q.label, true) { scrollTop() } }
+                        SonaTab(q.label, true) { scrollTop() }
                     }
                     else -> Unit
                 }
@@ -696,8 +702,9 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     val code = detail?.code ?: post.code
     SideEffect(code) { code?.let { online.loadSiteInfo(it) } }
     val info = code?.let { onlineState.siteInfos[it] }
-    val cardOrigins = LocalCardOrigins.current
-    val pageId = LocalPageId.current
+    val sharedLocals = LocalSharedLocals.current
+    val cardOrigins = sharedLocals?.origins
+    val pageId = sharedLocals?.pageIdState?.value
     // 文件夹目录默认全部折叠，点组头展开
     val chapterGroups = remember(post.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     var document by remember(post.key) { mutableStateOf<com.nlhaiuy.asplayer.core.Extra?>(null) }

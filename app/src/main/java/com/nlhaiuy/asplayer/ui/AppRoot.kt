@@ -94,7 +94,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,8 +120,16 @@ import com.nlhaiuy.asplayer.core.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 
-/** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
-internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
+/**
+ * 列表底部需要让出的高度（导航条与悬浮播放条）。
+ * 下发的是稳定 State 持有者而非 Dp 值本身（审计 21 残余）：迷你栏进出
+ * 动画逐帧只改持有者的值，provider 不再逐帧重组、CompositionLocal 值
+ * 不再逐帧变化传播，只有真正读 .value 的叶子（列表内边距）失效。
+ */
+internal val LocalBottomInset =
+    androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Dp>> {
+        androidx.compose.runtime.mutableStateOf(0.dp)
+    }
 
 // Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
 private val MINI_PLAYER_HEIGHT = 86.dp
@@ -190,7 +197,9 @@ private fun BottomInsetProvider(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val inset by remember(sheet, clearance, navigation, enabled) {
+    // 只造派生状态对象、不在组合期读它的值：逐帧变化只失效读值的叶子，
+    // provider 本身与 content 壳不再逐帧重组（审计 21 残余）。
+    val inset = remember(sheet, clearance, navigation, enabled) {
         computedStateOf {
             navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
         }
@@ -213,7 +222,7 @@ internal fun BottomInsetPadding(
     content(
         PaddingValues(
             start = start, end = end, top = top,
-            bottom = LocalBottomInset.current + bottomExtra,
+            bottom = LocalBottomInset.current.value + bottomExtra,
         ),
     )
 }
@@ -227,9 +236,11 @@ internal fun Page(key: NavKey, content: @Composable () -> Unit) {
         else -> null
     }
     val detail = coverKey != null
-    CompositionLocalProvider(LocalPageId provides key.toString()) {
+    // 页面层读一次共享 local 造持有者下传（审计 16），卡片不再逐卡读 local
+    val sharedLocals = rememberSharedLocals(key.toString())
+    CompositionLocalProvider(LocalSharedLocals provides sharedLocals) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        val container = if (detail) Modifier.sharedContainer(coverKey, detail = true) else Modifier
+        val container = if (detail) Modifier.sharedContainer(sharedLocals, coverKey, detail = true) else Modifier
         Box(container.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }

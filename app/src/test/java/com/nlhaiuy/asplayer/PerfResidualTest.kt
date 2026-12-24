@@ -1,5 +1,8 @@
 package com.nlhaiuy.asplayer
 
+import com.nlhaiuy.asplayer.ui.COVER_COLOR_STEPS
+import com.nlhaiuy.asplayer.ui.PDF_PAGE_CACHE_KB
+import com.nlhaiuy.asplayer.ui.coverColorStep
 import com.nlhaiuy.asplayer.ui.largeImageDecodePx
 import com.nlhaiuy.asplayer.ui.quantizeSliderValue
 import org.junit.Assert.assertEquals
@@ -7,8 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 性能残余第一批（Perfetto 实证两项）纯逻辑回归：
- * 滑块无障碍值量化（整秒步长）与大图统一解码框（详情封面/看图同尺寸）。
+ * 性能残余纯逻辑回归：第一批滑块无障碍值量化（整秒步长）与大图统一
+ * 解码框（详情封面/看图同尺寸）；第二批取色步进量化与 PDF 页缓存上限。
  */
 class PerfResidualTest {
 
@@ -51,5 +54,26 @@ class PerfResidualTest {
     @Test
     fun largeImageDecodeDegenerate() {
         assertEquals(1 to 1, largeImageDecodePx(0, 0, 3f))
+    }
+
+    @Test
+    fun coverColorStepQuantizesToSixteenSteps() {
+        assertEquals(16, COVER_COLOR_STEPS)
+        assertEquals(0, coverColorStep(0f))
+        assertEquals(0, coverColorStep(0.06f))
+        assertEquals(1, coverColorStep(0.07f))
+        assertEquals(8, coverColorStep(0.5f))
+        assertEquals(15, coverColorStep(0.99f))
+        assertEquals(16, coverColorStep(1f))
+        assertEquals(0, coverColorStep(-0.5f))
+        assertEquals(16, coverColorStep(1.5f))
+        assertEquals(0, coverColorStep(Float.NaN))
+    }
+
+    @Test
+    fun pdfPageCacheCapIsThirtyTwoMb() {
+        // A4 页约 6.6MB：32MB 约容 4–5 页，长页单页约 17.7MB 至少容 1 页
+        assertEquals(32 * 1024, PDF_PAGE_CACHE_KB)
+        assertTrue(PDF_PAGE_CACHE_KB / 1024 >= 17)
     }
 }

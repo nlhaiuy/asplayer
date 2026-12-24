@@ -27,7 +27,13 @@ data class AudioPath(
     val bufferBytes: Int = 0,
 )
 
-/** 界面与播放服务处于同一进程，用共享状态传递控制项。 */
+/**
+ * 界面与播放服务处于同一进程，用共享状态传递控制项。
+ * sleep/abLoop/floating/dsp/audio 是纯内存 MutableStateFlow、只随用户
+ * 操作或切歌低频变化，界面用 collectAsState 收集（审计 24 试点）；
+ * 播放/在线/资料库 UiState 与 rootSlice 会在后台持续发射（播放、同步、
+ * 扫描），仍用 collectAsStateWithLifecycle 在后台停收集，不换。
+ */
 object PlaybackBus {
     val sleep = MutableStateFlow<SleepMode>(SleepMode.Off)
     val abLoop = MutableStateFlow(AbLoop())

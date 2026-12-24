@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import com.nlhaiuy.asplayer.ui.loadCoverSeed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.ui.AppRoot
 import com.nlhaiuy.asplayer.ui.AppTheme
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
         // 灌入在 IO 线程并行跑六份文件，墙钟不长于旧的串行同步读。
         splash.setKeepOnScreenCondition { !container.store.ready.value }
         setContent {
-            val ready by container.store.ready.collectAsStateWithLifecycle()
+            val ready by container.store.ready.collectAsState()
             // ready 前不组合内容、不构造 ViewModel/仓库：它们会把空镜像缓存成真值
             if (!ready) return@setContent
             // 根部只收集切片（审计 18），整份 UiState 变化不让根部整树重组

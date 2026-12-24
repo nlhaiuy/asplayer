@@ -24,9 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +91,16 @@ internal fun rememberStorageVolumes(): List<Storage.Volume>? {
     return volumes
 }
 
+/**
+ * 选择器初始目录：上次目录存在用它，否则 Download 存在用它，否则卷根。
+ * 两次 isDirectory stat 在 IO 线程做（审计 23 残余），且短路——上次目录
+ * 有效时不再 stat Download。显示落点与旧组合期同步计算逐项一致。
+ */
+private fun initialPickerPath(last: String?, volumeDir: File): String =
+    (last?.let(::File)?.takeIf { it.isDirectory }
+        ?: File(volumeDir, "Download").takeIf { it.isDirectory }
+        ?: volumeDir).absolutePath
+
 /** 当前是否能读取存储；从系统设置返回或 Shizuku 授权完成后自动刷新。 */
 @Composable
 internal fun rememberStorageAccess(library: LibraryViewModel, playback: PlaybackViewModel): StorageAccess {
@@ -149,10 +160,17 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
         return
     }
-    var path by rememberSaveable {
-        val last = library.pickerDir?.let(::File)?.takeIf { it.isDirectory }
-        val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
-        mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
+    // 空串 = 初始目录未定：stat 移到 IO（审计 23），定下前显示加载，
+    // 不在组合期同步 stat；saveable 恢复出真路径时不重算。
+    var path by rememberSaveable { mutableStateOf("") }
+    if (path.isEmpty()) {
+        LaunchedEffect(volumes) {
+            path = withContext(Dispatchers.IO) {
+                initialPickerPath(library.pickerDir, volumes.first().dir)
+            }
+        }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
     }
     val dir = File(path)
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
@@ -259,27 +277,34 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
             it to current
         }
     }
-    val state = rememberLazyListState()
-    LaunchedEffect(path) { state.animateScrollToItem(crumbs.lastIndex) }
-    LazyRow(
-        state = state,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
+    // 面包屑层级有限：Row + horizontalScroll 代替 LazyRow（审计 22）。
+    // 路径变化滚到末尾：等两帧让新内容布局完、maxValue 更新后再动画，
+    // 与旧 animateScrollToItem(末项) 同落点。
+    val state = rememberScrollState()
+    LaunchedEffect(path) {
+        withFrameMillis { }
+        withFrameMillis { }
+        if (state.maxValue > 0) state.animateScrollTo(state.maxValue)
+    }
+    Row(
+        Modifier.horizontalScroll(state).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(crumbs.size, key = { crumbs[it].second }, contentType = { "crumb" }) { index ->
-            val (name, target) = crumbs[index]
-            val last = index == crumbs.lastIndex
-            if (index > 0) {
-                Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+        crumbs.forEachIndexed { index, (name, target) ->
+            key(target) {
+                val last = index == crumbs.lastIndex
+                if (index > 0) {
+                    Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                }
+                Text(
+                    name,
+                    Modifier.clip(CircleShape).clickable(enabled = !last) { onOpen(target) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (last) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-            Text(
-                name,
-                Modifier.clip(CircleShape).clickable(enabled = !last) { onOpen(target) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (last) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -364,11 +389,15 @@ private fun VolumeTabs(volumes: List<Storage.Volume>, volume: Storage.Volume, on
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         ) { onSelect(it) }
     } else if (volumes.size > 4) {
-        LazyRow(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        // 卷标 >4 才走此行，数量仍小：Row + horizontalScroll 代替 LazyRow（审计 22）
+        Row(
+            Modifier.horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(volumes, key = { it.dir.path }, contentType = { "volume" }) { SonaTab(it.name, it == volume) { onSelect(it) } }
+            volumes.forEach { vol ->
+                key(vol.dir.path) { SonaTab(vol.name, vol == volume) { onSelect(vol) } }
+            }
         }
     }
 }
@@ -505,12 +534,18 @@ private fun AppFilePicker(
         Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
         return
     }
-    val pathState = rememberSaveable {
-        val last = (library.subtitlePickerDir ?: library.pickerDir)?.let(::File)?.takeIf { it.isDirectory }
-        val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
-        mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
-    }
+    // 空串 = 初始目录未定：stat 移到 IO（审计 23），同 FolderPicker。
+    val pathState = rememberSaveable { mutableStateOf("") }
     var path by pathState
+    if (path.isEmpty()) {
+        LaunchedEffect(volumes) {
+            path = withContext(Dispatchers.IO) {
+                initialPickerPath(library.subtitlePickerDir ?: library.pickerDir, volumes.first().dir)
+            }
+        }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
+    }
     // 稳定回调：勾选触发整页重组时 AppFileList 参数不变、可跳过（审计 22）
     val latestOnPick by rememberUpdatedState(onPick)
     val toggleSelected = remember {

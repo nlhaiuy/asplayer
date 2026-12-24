@@ -132,8 +132,9 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         }
     }
     val ifResumed = rememberIfResumed()
-    val cardOrigins = LocalCardOrigins.current
-    val pageId = LocalPageId.current
+    val sharedLocals = LocalSharedLocals.current
+    val cardOrigins = sharedLocals?.origins
+    val pageId = sharedLocals?.pageIdState?.value
     fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
     WorkDetailPage(
@@ -400,8 +401,9 @@ internal fun SeriesSection(
     onOpen: (String, String) -> Unit,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    val sectionOrigins = LocalCardOrigins.current
-    val sectionPageId = LocalPageId.current
+    val sectionLocals = LocalSharedLocals.current
+    val sectionOrigins = sectionLocals?.origins
+    val sectionPageId = sectionLocals?.pageIdState?.value
     val id = info.seriesId ?: return
     SideEffect(id) { online.loadSeries(id, info.code) }
     val works = state.seriesWorks[id]
@@ -508,9 +510,14 @@ internal fun SeriesSection(
                     }
                 }
             }
-            val origins = LocalCardOrigins.current
-            val pageId = LocalPageId.current
+            val seriesLocals = LocalSharedLocals.current
+            val origins = seriesLocals?.origins
+            val pageId = seriesLocals?.pageIdState?.value ?: ""
             Box {
+            // 系列行保留 LazyRow（审计 22 逐处核对后唯一不改）：系列部数无界，
+            // 每卡注册共享元素且靠可见区间预查落点；改 Row 急切组合会让全部
+            // 卡片同时注册共享元素、预查范围从可见区扩大到全系列，改变转场
+            // 注册语义而非仅性能取舍。其余九处有界小行已改 Row。
             androidx.compose.foundation.lazy.LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(works, key = { it.code }, contentType = { "series-work" }) { work ->
                     val current = work.code == info.code
@@ -525,17 +532,17 @@ internal fun SeriesSection(
                         ?: hit?.work?.let { onlineCoverKey(it.id) }
                         ?: hit?.post?.let { siteCoverKey(hit.siteKey, it.key) }
                     Box {
-                    Column(Modifier.width(120.dp).sharedContainer(targetCoverKey, detail = false).combinedClickable(
+                    Column(Modifier.width(120.dp).sharedContainer(seriesLocals, targetCoverKey, detail = false).combinedClickable(
                         onClick = {
                             if (!current) {
-                                if (targetCoverKey != null) origins[targetCoverKey] = pageId
+                                if (targetCoverKey != null) origins?.set(targetCoverKey, pageId)
                                 onOpen(work.code, info.code)
                             }
                         },
                         onLongClick = { menu = true },
                     )) {
                         Box(Modifier.size(120.dp)) {
-                            SharedCover(targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
+                            SharedCover(seriesLocals, targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
                                 Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
                             }
                             // RJ 号封面左上；当前部与「当前」标记并排，不重叠
@@ -556,7 +563,7 @@ internal fun SeriesSection(
                                 Column {
                                     Text(
                                         work.title,
-                                        Modifier.sharedTitle(targetCoverKey, detail = false),
+                                        Modifier.sharedTitle(seriesLocals, targetCoverKey, detail = false),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = androidx.compose.ui.graphics.Color.White,
                                         maxLines = 2,

@@ -29,6 +29,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nlhaiuy.asplayer.data.ThemeMode
 
+/** 取色过渡量化档数（自选，见 AppTheme 内注释）：350ms 分 16 档。 */
+internal const val COVER_COLOR_STEPS = 16
+
+/** 过渡进度落到的档位 0..[COVER_COLOR_STEPS]；越界/NaN 按端点钳住。 */
+internal fun coverColorStep(progress: Float): Int =
+    if (progress.isNaN()) 0
+    else (progress.coerceIn(0f, 1f) * COVER_COLOR_STEPS).toInt().coerceAtMost(COVER_COLOR_STEPS)
+
 /** 官方默认 type scale：字号/字重/行高/字距全部用 Material 3 令牌，不做自定义收紧。 */
 private val typography = Typography()
 
@@ -124,8 +132,16 @@ fun AppTheme(
         if (shown == target) return@LaunchedEffect
         from = shown
         progress.snapTo(0f)
+        // 步进量化（审计 21，第二批自选 16 档）：350ms 内只在跨档时写 shown，
+        // 全树配色失效从逐帧（120Hz 约 42 次）降到最多 16 次；每档约 22ms、
+        // 颜色混合步进 1/16，切歌取色仍是连续过渡观感，终点仍精确落 target。
+        var lastStep = -1
         progress.animateTo(1f, tween(350)) {
-            shown = lerpColorScheme(from, target, value)
+            val step = coverColorStep(value)
+            if (step != lastStep) {
+                lastStep = step
+                shown = lerpColorScheme(from, target, step.toFloat() / COVER_COLOR_STEPS)
+            }
         }
         shown = target
     }
