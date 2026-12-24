@@ -80,7 +80,6 @@ data class PlaybackUiState(
     val onlineSubChoices: List<com.nlhaiuy.asplayer.core.SubpackChoice> = emptyList(),
     /** 字幕包匹配诊断文案（包里有这部但音轨没匹配上时），否则 null。 */
     val subpackDiagnosis: String? = null,
-    val message: String? = null,
 )
 /** 当前曲目字幕的加载状态，区分「还在读」与「确认没有」，预览行与歌词页据此显示。 */
 enum class SubtitleState { LOADING, NONE, READY }
@@ -131,7 +130,10 @@ class PlaybackController(
 
     val state: PlayerState get() = _uiState.value.playerState
 
-    fun setMessage(value: String?) = _uiState.update { it.copy(message = value) }
+    /** 短消息走 AppMessages 通道进官方 Snackbar 队列，不再占 UiState 单槽弹弹窗。 */
+    fun setMessage(value: String?) {
+        value?.let { com.nlhaiuy.asplayer.core.AppMessages.show(it) }
+    }
     val queue: List<String> get() = _uiState.value.queue
 
     private var trackKey: String? = null

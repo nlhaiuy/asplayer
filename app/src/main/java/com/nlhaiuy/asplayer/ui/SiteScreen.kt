@@ -96,12 +96,10 @@ private val VoiceSplitRegex = Regex("""\s*[,，、]\s*""")
 /** 云端同步失败弹一次提示（EMOE 登录后收藏/进度推送或合并失败时）。 */
 @Composable
 private fun SyncErrorToast(browse: SiteBrowse) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
     val error = browse.syncError
     SideEffect(error) {
         if (error != null) {
-            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(error)
             browse.clearSyncError()
         }
     }

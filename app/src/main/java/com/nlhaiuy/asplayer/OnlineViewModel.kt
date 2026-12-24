@@ -151,7 +151,6 @@ data class OnlineUiState(
     val seriesDialog: SeriesDialog? = null,
     /** 账号数据空间切换时加一，界面据此换用新空间的分页数据流（旧空间数据保留）。 */
     val pagerEpoch: Int = 0,
-    val message: String? = null,
     val onlineHost: String = "",
     /** 已听完的曲目 uri 集合（与本地库同一份记录），目录行打勾用。 */
     val finishedTracks: Set<String> = emptySet(),
@@ -329,14 +328,14 @@ class OnlineViewModel(
      * 根部只需要的切片（审计 18）：启动分区与消息。约 40 字段的整份状态
      * 任一变化（标记、成员同步、详情）不再让 AppRoot 整树重组。
      */
-    data class RootSlice(val online: Boolean, val site: String, val message: String?)
+    data class RootSlice(val online: Boolean, val site: String)
 
     val rootSlice: StateFlow<RootSlice> = _uiState
-        .map { RootSlice(it.online, it.site, it.message) }
+        .map { RootSlice(it.online, it.site) }
         .distinctUntilChanged()
         .stateIn(
             viewModelScope, SharingStarted.Eagerly,
-            RootSlice(_uiState.value.online, _uiState.value.site, _uiState.value.message),
+            RootSlice(_uiState.value.online, _uiState.value.site),
         )
 
     private fun update(transform: (OnlineUiState) -> OnlineUiState) = _uiState.update(transform)
@@ -591,9 +590,16 @@ class OnlineViewModel(
         runCatching { onlineRepo.browse(state.site)?.show() }
     }
 
-    fun clearMessage() = update { it.copy(message = null) }
+    /** 短消息走 AppMessages 通道进官方 Snackbar 队列，不再占 UiState 单槽弹弹窗。 */
+    private fun setMessage(value: String?) {
+        value?.let { com.nlhaiuy.asplayer.core.AppMessages.show(it) }
+    }
 
-    private fun setMessage(value: String?) = update { it.copy(message = value) }
+    private fun setMessage(value: String, retry: () -> Unit) {
+        com.nlhaiuy.asplayer.core.AppMessages.show(
+            value, app.getString(R.string.app_message_retry), retry,
+        )
+    }
 
     // ---- 站点与来源切换 ----
 
@@ -1250,12 +1256,12 @@ class OnlineViewModel(
                     // 已离开作品页就只留缓存，不把页面重新打开
                     if (pendingWorkId == id) openOnlineWork(work)
                 } else if (pendingWorkId == id) {
-                    setMessage(app.getString(R.string.online_view_model_work_2))
+                    setMessage(app.getString(R.string.online_view_model_work_2)) { openOnlineById(id) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (pendingWorkId == id) setMessage(e.message)
+                if (pendingWorkId == id) setMessage(e.message ?: app.getString(R.string.online_view_model_work_1)) { openOnlineById(id) }
             }
         }
     }
@@ -1578,7 +1584,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: app.getString(R.string.online_view_model_created_1))
+                setMessage(e.message ?: app.getString(R.string.online_view_model_created_1)) { createPlaylist(name, work) }
             }
         }
     }
@@ -1595,7 +1601,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: app.getString(R.string.online_view_model_edit_playlist_1))
+                setMessage(e.message ?: app.getString(R.string.online_view_model_edit_playlist_1)) { editPlaylist(list, name, description) }
             }
         }
     }
@@ -1611,7 +1617,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: app.getString(R.string.online_view_model_scope_at_start_1))
+                setMessage(e.message ?: app.getString(R.string.online_view_model_scope_at_start_1)) { deletePlaylist(list) }
             }
         }
     }

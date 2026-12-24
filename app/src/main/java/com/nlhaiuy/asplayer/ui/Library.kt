@@ -154,7 +154,7 @@ fun LibraryScreen(
         val before = pullBaseline
         if (!state.scanning && pulled && before != null) {
             val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-            android.widget.Toast.makeText(context, resources.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(resources.text(scanSummary(latestTracks.size, before, now)))
         }
         if (!state.scanning) {
             pulled = false

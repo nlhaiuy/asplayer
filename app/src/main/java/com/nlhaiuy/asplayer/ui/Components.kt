@@ -1584,7 +1584,7 @@ fun rememberCopier(): (String) -> Unit {
             runCatching {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
-                android.widget.Toast.makeText(context, copiedLabel + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+                com.nlhaiuy.asplayer.core.AppMessages.show(copiedLabel + text.take(40))
             }
             Unit
         }

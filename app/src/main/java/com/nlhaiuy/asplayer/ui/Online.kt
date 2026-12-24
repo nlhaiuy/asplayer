@@ -805,7 +805,7 @@ private fun HistoryWorkGrid(
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
-            android.widget.Toast.makeText(context, resources.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
+            com.nlhaiuy.asplayer.core.AppMessages.show(resources.getString(R.string.online_count_1, count))
         },
         onRetry = {},
     )
@@ -1576,7 +1576,7 @@ private fun PlaylistList(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to listLabel) },
                         onLongClick = {
                             if (list.system) {
-                                android.widget.Toast.makeText(context, resources.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
+                                com.nlhaiuy.asplayer.core.AppMessages.show(resources.getString(R.string.online_list_state_2))
                             } else menuFor = list
                         },
                     )

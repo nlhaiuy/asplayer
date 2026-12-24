@@ -141,7 +141,6 @@
     <string name="all_sites_search_progress_1">取消想听</string>
     <string name="all_sites_search_next_1">在 %1$s 打开</string>
     <!-- AppRoot.kt -->
-    <string name="app_root_delta_1">知道了</string>
     <string name="app_root_source_1">播放</string>
     <!-- AudioInfo.kt -->
     <string name="audio_info_channels_1">单声道</string>
@@ -671,7 +670,10 @@
     <string name="a18_tab_trend">急上昇</string>
     <string name="a18_tab_popularity">人気</string>
     <string name="a18_tab_rated">高評価</string>
+    <string name="app_root_delta_1">知道了</string>
     <string name="search_clear">清空搜索</string>
+    <string name="app_message_retry">重试</string>
+    <string name="update_banner_dismiss">隐藏下载提示</string>
     <string name="search_hint_full">标题、RJ 号、社团、声优、标签</string>
     <string name="search_hint_no_tag">标题、RJ 号、社团、声优</string>
     <string name="search_hint_jasmr">标题、RJ 号、社团、标签（+必含 -排除）</string>

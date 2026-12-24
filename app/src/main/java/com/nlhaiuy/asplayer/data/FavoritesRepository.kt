@@ -3,7 +3,6 @@ package com.nlhaiuy.asplayer.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.widget.Toast
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Favorite
@@ -183,15 +182,13 @@ class FavoritesRepository(
         _favorites.update { if (existing != null) it - existing else listOf(fav) + it }
         saveFavorites()
         favoriteSync.changed(account.current)
-        Toast.makeText(
-            context,
+        com.nlhaiuy.asplayer.core.AppMessages.show(
             if (existing == null) context.getString(R.string.favorites_repository_fav_1, name) else context.getString(R.string.favorites_repository_fav_2),
-            Toast.LENGTH_SHORT,
-        ).show()
+        )
     }
 
     private fun toastDropped(count: Int) {
-        Toast.makeText(context, context.getString(R.string.favorites_repository_toast_dropped_1, count), Toast.LENGTH_SHORT).show()
+        com.nlhaiuy.asplayer.core.AppMessages.show(context.getString(R.string.favorites_repository_toast_dropped_1, count))
     }
 
     /** 黑白名单变了，通知同步。 */
