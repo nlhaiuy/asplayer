@@ -74,7 +74,8 @@ private fun Chevron() {
 /** 缓存占用（图片、音频字节数）；清除后 [tick] 变化重算。 */
 @Composable
 private fun rememberCacheSizes(library: LibraryViewModel, tick: Int): Pair<Long, Long>? {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var sizes by remember { androidx.compose.runtime.mutableStateOf<Pair<Long, Long>?>(null) }
     androidx.compose.runtime.LaunchedEffect(tick) {
         sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -98,7 +99,8 @@ fun SettingsScreen(
     val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val cacheSizes = rememberCacheSizes(library, 0)
     // 一级页滚动位置由本页持有：进二级页返回后不跳回顶部
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -159,7 +161,7 @@ fun SettingsScreen(
                         val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
                         }
-                        value = if (count == 0) context.getString(R.string.crash_logs_detail_4) else context.getString(R.string.settings_count_1, count)
+                        value = if (count == 0) resources.getString(R.string.crash_logs_detail_4) else resources.getString(R.string.settings_count_1, count)
                     }.value,
                 ) { onOpenSection(SettingsSection.Diagnostics) }
             }
@@ -221,7 +223,8 @@ fun SettingsSectionScreen(
     val toggleFloating = rememberFloatingToggle(playback)
     var pickingSubpacks by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (pickingSubpacks) {
-        val context = LocalContext.current
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val resources = androidx.compose.ui.platform.LocalResources.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         SubpackFilePicker(
             library, playback,
@@ -316,7 +319,8 @@ fun SettingsSectionScreen(
             SettingsSection.Library -> {
                 item(key = "settings_copy_25", contentType = "settings-section") {
                     Section(stringResource(R.string.settings_copy_26)) {
-                        val context = LocalContext.current
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val resources = androidx.compose.ui.platform.LocalResources.current
                         val access = rememberStorageAccess(library, playback)
                         if (!access.granted && libraryState.roots.any(Storage::isPath)) {
                             SettingRow(stringResource(R.string.settings_access_1), detail = stringResource(R.string.settings_access_2)) {
@@ -403,7 +407,8 @@ private fun RuleTermsEditor(
     initial: List<RuleTerm>,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val state by online.uiState.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(state.account) { online.loadCatalog() }
     // 打开弹窗时的条目作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖；
@@ -422,7 +427,7 @@ private fun RuleTermsEditor(
 
     fun add(term: RuleTerm) {
         if (selected.any { it.key == term.key }) {
-            message = context.getString(R.string.settings_add_1)
+            message = resources.getString(R.string.settings_add_1)
         } else {
             selected = RuleTerms.add(selected, term)
             message = null
@@ -434,14 +439,14 @@ private fun RuleTermsEditor(
         val typed = input.text.toString().trim()
         if (typed.isEmpty()) return
         if (catalog == null) {
-            message = if (state.account == null) context.getString(R.string.settings_typed_1) else context.getString(R.string.settings_typed_2)
+            message = if (state.account == null) resources.getString(R.string.settings_typed_1) else resources.getString(R.string.settings_typed_2)
             return
         }
         val matches = RuleTerms.resolveTyped(catalog, typed)
         when (matches.size) {
-            0 -> message = context.getString(R.string.settings_matches_1, typed)
+            0 -> message = resources.getString(R.string.settings_matches_1, typed)
             1 -> add(matches[0])
-            else -> message = context.getString(R.string.settings_matches_2)
+            else -> message = resources.getString(R.string.settings_matches_2)
         }
     }
 
@@ -586,7 +591,8 @@ private fun SyncStatusRow(online: OnlineViewModel) {
 
 @Composable
 private fun CacheSection(library: LibraryViewModel) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val sizes = rememberCacheSizes(library, tick)
     Section(stringResource(R.string.all_sites_search_result_1)) {
@@ -616,7 +622,8 @@ private fun CacheSection(library: LibraryViewModel) {
 private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
     val state by playback.subpackState.collectAsStateWithLifecycle()
     val online by playback.onlineSubState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     fun size(bytes: Long): String =
         android.text.format.Formatter.formatShortFileSize(context, bytes)
     Section(stringResource(R.string.settings_title_3)) {

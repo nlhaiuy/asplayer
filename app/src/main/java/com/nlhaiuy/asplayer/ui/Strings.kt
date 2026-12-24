@@ -13,6 +13,12 @@ internal fun UiText.text(): String = when (this) {
     is UiText.Join -> buildString { parts.forEach { append(it.text()) } }
 }
 
+internal fun android.content.res.Resources.text(value: UiText): String = when (value) {
+    is UiText.Raw -> value.text
+    is UiText.Res -> getString(value.id, *value.args.map { it ?: "" }.toTypedArray())
+    is UiText.Join -> buildString { value.parts.forEach { append(text(it)) } }
+}
+
 internal fun Context.text(value: UiText): String = when (value) {
     is UiText.Raw -> value.text
     is UiText.Res -> getString(value.id, *value.args.map { it ?: "" }.toTypedArray())

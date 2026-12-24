@@ -16,17 +16,22 @@ import androidx.compose.ui.res.stringResource
 @Composable
 fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
     val context = LocalContext.current
+    val noCuesLabel = stringResource(R.string.floating_toggle_enable_1)
+    val notPlayingLabel = stringResource(R.string.floating_toggle_enable_2)
+    val deniedLabel = stringResource(R.string.floating_toggle_permission_1)
+    val needPermissionLabel = stringResource(R.string.floating_toggle_permission_2)
+    val launchFailedLabel = stringResource(R.string.floating_toggle_intent_1)
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     fun enable() {
         playback.updateFloating { it.copy(enabled = true, locked = false) }
-        if (playback.uiState.value.cues.isEmpty()) toast(context.getString(R.string.floating_toggle_enable_1))
-        else if (!playback.uiState.value.playerState.playing) toast(context.getString(R.string.floating_toggle_enable_2))
+        if (playback.uiState.value.cues.isEmpty()) toast(noCuesLabel)
+        else if (!playback.uiState.value.playerState.playing) toast(notPlayingLabel)
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Settings.canDrawOverlays(context)) enable() else toast(context.getString(R.string.floating_toggle_permission_1))
+        if (Settings.canDrawOverlays(context)) enable() else toast(deniedLabel)
     }
 
     return { enabled ->
@@ -34,12 +39,12 @@ fun rememberFloatingToggle(playback: PlaybackViewModel): (Boolean) -> Unit {
             !enabled -> playback.updateFloating { it.copy(enabled = false) }
             Settings.canDrawOverlays(context) -> enable()
             else -> {
-                toast(context.getString(R.string.floating_toggle_permission_2))
+                toast(needPermissionLabel)
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:${context.packageName}"),
                 )
-                runCatching { permission.launch(intent) }.onFailure { toast(context.getString(R.string.floating_toggle_intent_1)) }
+                runCatching { permission.launch(intent) }.onFailure { toast(launchFailedLabel) }
             }
         }
     }

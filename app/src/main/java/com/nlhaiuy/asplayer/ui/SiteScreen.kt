@@ -92,6 +92,7 @@ private const val LOCAL_SEARCH_ID = -1L
 @Composable
 private fun SyncErrorToast(browse: SiteBrowse) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val error = browse.syncError
     LaunchedEffect(error) {
         if (error != null) {
@@ -477,6 +478,7 @@ private fun SiteGrid(
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     // 预取解码尺寸与卡片一致（审计 43）：按网格规格算卡片封面像素，
     // 不按原图下载解码进内存缓存；详情页仍按自己约束取图（磁盘缓存命中）。
     val coverPx = cardCoverPx(
@@ -653,6 +655,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
 @Composable
 private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val post = detailState.post
     val detail = detailState.detail
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
@@ -826,7 +829,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         ),
     ) {
         // 台本与说明（EMOE 文件树）：与 ASMRONE/本地同一节，章节型站点无文档不显示
-        textsGroup(context, detail?.documents.orEmpty(), chapterGroups, streamSections.map { it.label }.toSet()) { document = it }
+        textsGroup(resources, detail?.documents.orEmpty(), chapterGroups, streamSections.map { it.label }.toSet()) { document = it }
         when {
             browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
             detailState.error != null -> item(key = "error", contentType = "error") {
@@ -846,10 +849,10 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                             val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
                                 folder, sectionLabel, allPaths = byFolder.keys.toList(),
                             )
-                            listOf(context.text(label), formatsOf(indexed.map { it.value.label }), indexed.size.toString())
+                            listOf(resources.text(label), formatsOf(indexed.map { it.value.label }), indexed.size.toString())
                                 .filter { it.isNotEmpty() }.joinToString(" · ")
                         } else {
-                            trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }), audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
+                            trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }), audioLabel = resources.getString(R.string.file_audio), videoLabel = resources.getString(R.string.file_video))
                         }
                         folder to TrackGroup(key = "streams:$folder", title = title) {
                             val strip = groupTitlesStripNumbers(indexed.map { it.value.label })
@@ -903,7 +906,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 trackGroups(
                     listOf(
                         TrackGroup(
-                            key = "chapters", title = context.getString(R.string.site_screen_track_info_1, detail.chapters.size), collapsible = false,
+                            key = "chapters", title = resources.getString(R.string.site_screen_track_info_1, detail.chapters.size), collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
                                 TranslateToggle(browse)
                             }) else null,

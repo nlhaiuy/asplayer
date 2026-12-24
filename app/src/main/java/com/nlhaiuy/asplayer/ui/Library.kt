@@ -145,13 +145,14 @@ fun LibraryScreen(
     // 下拉那一刻的曲目集合：扫描结束后和新的对比，告诉用户有没有变化
     var pullBaseline by remember { mutableStateOf<Set<String>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val latestTracks by androidx.compose.runtime.rememberUpdatedState(state.works)
     LaunchedEffect(state.scanning) {
         if (state.scanning) return@LaunchedEffect
         val before = pullBaseline
         if (pulled && before != null) {
             val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-            android.widget.Toast.makeText(context, context.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, resources.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
         }
         pulled = false
         pullBaseline = null

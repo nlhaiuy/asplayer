@@ -779,6 +779,7 @@ private fun HistoryWorkGrid(
     val state by online.uiState.collectAsStateWithLifecycle()
     val grid = rememberSaveable(saver = LazyGridState.Saver) { online.gridState(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     WorkGridContent(
         online, navigator, grid, null, state.onlineWorks.size, { state.onlineWorks.getOrNull(it) },
         state.onlineWorks.map { it.id }, collapse,
@@ -787,7 +788,7 @@ private fun HistoryWorkGrid(
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
-            android.widget.Toast.makeText(context, context.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, resources.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
         },
         onRetry = {},
     )
@@ -908,6 +909,7 @@ private fun WorkGridContent(
 @Composable
 private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, work: OnlineWork) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
@@ -1039,7 +1041,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         ),
     ) {
         // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方；按子作品节分组
-        textsGroup(context, detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
+        textsGroup(resources, detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
         when {
             detail?.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
@@ -1054,10 +1056,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
                             group.path, sectionLabel, group.video, groups.map { it.path },
                         )
-                        listOf(context.text(label), formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
+                        listOf(resources.text(label), formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
                             .filter { it.isNotEmpty() }.joinToString(" · ")
                     } else {
-                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }), audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
+                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }), audioLabel = resources.getString(R.string.file_audio), videoLabel = resources.getString(R.string.file_video))
                     }
                     group.path to TrackGroup(key = group.path, title = title) {
                         val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
@@ -1112,6 +1114,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 @Composable
 internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // 用 remember 而非 rememberTextFieldState：后者 saveable，账号弹窗重开会恢复用户名/密码/旧接口地址，改变原行为（密码尤其不能恢复）
@@ -1162,7 +1165,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         val value = host.text.toString().trim()
         when (val parsed = com.nlhaiuy.asplayer.core.HostAddress.parse(value)) {
             is com.nlhaiuy.asplayer.core.HostAddress.Result.Invalid -> {
-                hostError = context.getString(parsed.reasonRes)
+                hostError = resources.getString(parsed.reasonRes)
                 return
             }
             else -> Unit
@@ -1523,6 +1526,7 @@ private fun PlaylistList(
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     LaunchedEffect(listState) { onListRef(listState) }
     // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
@@ -1550,7 +1554,7 @@ private fun PlaylistList(
                         onClick = { online.selectPlaylist(list); onOpen(list.id to listLabel) },
                         onLongClick = {
                             if (list.system) {
-                                android.widget.Toast.makeText(context, context.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, resources.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
                             } else menuFor = list
                         },
                     )

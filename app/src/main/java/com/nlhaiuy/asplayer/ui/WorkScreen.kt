@@ -115,6 +115,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
 
     val ifResumed = rememberIfResumed()
     val cardOrigins = LocalCardOrigins.current
@@ -223,7 +224,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             }
         }
         textsGroup(
-            context,
+            resources,
             entry.work.texts.map { it.copy(folderPath = relative(it.folderPath)) },
             opened,
             localSections.map { it.label }.toSet(),
@@ -238,10 +239,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         rel, sectionLabel,
                         allPaths = folders.map { if (localDuplicateRel) it.first else relative(it.first) },
                     )
-                    listOf(context.text(label), formatsOf(tracks.map { it.fileName }), tracks.size.toString())
+                    listOf(resources.text(label), formatsOf(tracks.map { it.fileName }), tracks.size.toString())
                         .filter { it.isNotEmpty() }.joinToString(" · ")
                 } else {
-                    trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName, audioLabel = context.getString(R.string.file_audio), videoLabel = context.getString(R.string.file_video))
+                    trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName, audioLabel = resources.getString(R.string.file_audio), videoLabel = resources.getString(R.string.file_video))
                 }
                 rel to TrackGroup(key = path, title = title) {
                     val strip = groupTitlesStripNumbers(tracks.map { it.title })
@@ -306,7 +307,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
  * 只有一组时与旧版一致。没有 txt/pdf 时整节不显示。
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
-    context: android.content.Context,
+    resources: android.content.res.Resources,
     texts: List<Extra>,
     opened: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
     sectionLabels: Set<String> = emptySet(),
@@ -324,7 +325,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     }
     if (docGroups.size <= 1) {
         trackGroups(
-            listOf(TrackGroup(key = "texts", title = context.getString(R.string.work_screen_rows_1, texts.size), rows = rows(texts))),
+            listOf(TrackGroup(key = "texts", title = resources.getString(R.string.work_screen_rows_1, texts.size), rows = rows(texts))),
             opened,
         )
         return
@@ -338,7 +339,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
             docGroups.map { group ->
                 TrackGroup(
                     key = "texts:${group.label}",
-                    title = "${context.text(group.label)} · ${group.docs.size}",
+                    title = "${resources.text(group.label)} · ${group.docs.size}",
                     rows = rows(group.docs),
                 )
             },

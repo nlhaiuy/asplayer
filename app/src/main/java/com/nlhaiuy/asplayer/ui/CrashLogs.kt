@@ -96,6 +96,7 @@ internal fun CrashLogSection(
 
     detail?.let { file ->
         val readFailed = stringResource(R.string.crash_logs_text_2)
+        val clipLabel = stringResource(R.string.crash_logs_detail_1)
         val text by produceState(stringResource(R.string.crash_logs_text_1), file) {
             value = withContext(Dispatchers.IO) {
                 runCatching { file.readText() }.getOrDefault(readFailed)
@@ -117,7 +118,7 @@ internal fun CrashLogSection(
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.crash_logs_detail_1), text))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(clipLabel, text))
                 }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
             },
         )
@@ -185,6 +186,10 @@ private fun shareLog(context: Context, text: String, kind: String) {
 @Composable
 internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val debugLabel = stringResource(R.string.crash_logs_show_4)
+    val emptyLabel = stringResource(R.string.crash_logs_detail_2)
+    val sizeTemplate = stringResource(R.string.crash_logs_size_1, "%1$s")
+    val noLogLabel = stringResource(R.string.crash_logs_text_4)
     var tick by remember { mutableIntStateOf(0) }
     var show by remember { mutableStateOf(false) }
     SwitchRow(
@@ -199,13 +204,13 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
         stringResource(R.string.crash_logs_show_6),
         detail = produceState(stringResource(R.string.crash_logs_detail_2), tick, show) {
             val size = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
-            value = if (size == 0L) context.getString(R.string.crash_logs_detail_2) else context.getString(R.string.crash_logs_size_1, size / 1024)
+            value = if (size == 0L) emptyLabel else sizeTemplate.format(size / 1024)
         }.value,
         onClick = { show = true },
     )
     if (show) {
         val text by produceState(stringResource(R.string.crash_logs_text_1), tick) {
-            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { context.getString(R.string.crash_logs_text_4) } }
+            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { noLogLabel } }
         }
         AlertDialog(
             onDismissRequest = { show = false },
@@ -218,12 +223,12 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
                 )
             },
             confirmButton = {
-                TextButton({ shareLog(context, text, context.getString(R.string.crash_logs_show_4)) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
+                TextButton({ shareLog(context, text, debugLabel) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
             },
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.crash_logs_show_4), text))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(debugLabel, text))
                 }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
                 TextButton({
                     DebugLog.clear()
