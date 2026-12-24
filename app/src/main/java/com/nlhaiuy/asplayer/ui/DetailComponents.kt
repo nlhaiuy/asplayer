@@ -55,7 +55,7 @@ import androidx.compose.ui.res.stringResource
 
 /** 详情分区标题单一来源：三套详情页共用。 */
 internal object DetailTitles {
-    const val TAG_RES = R.string.detail_components_tag_1
+    const val TAG_RES = R.string.kind_tag
     const val ILLUST_RES = R.string.detail_components_illust_1
 }
 

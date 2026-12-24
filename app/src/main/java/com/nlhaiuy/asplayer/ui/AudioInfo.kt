@@ -163,9 +163,14 @@ private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0,
         InfoRow(stringResource(R.string.audio_info_file_section_5), track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
         InfoRow(stringResource(R.string.audio_info_file_section_6), header?.container ?: Files.ext(track.fileName).uppercase())
         InfoRow(stringResource(R.string.audio_info_file_section_7), (header?.sampleRate ?: sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
+        val bitDepth = header?.bitsPerSample?.takeIf { it > 0 }
         InfoRow(
             stringResource(R.string.audio_info_file_section_8),
-            header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
+            when {
+                bitDepth == null -> null
+                header?.isFloat == true -> stringResource(R.string.audio_info_bit_depth_float, bitDepth)
+                else -> stringResource(R.string.audio_info_bit_depth, bitDepth)
+            },
         )
         InfoRow(stringResource(R.string.audio_info_file_section_9), (header?.channels ?: channelCount).takeIf { it > 0 }?.let { channels(it) })
         InfoRow(stringResource(R.string.audio_info_file_section_10), bitrate(track))

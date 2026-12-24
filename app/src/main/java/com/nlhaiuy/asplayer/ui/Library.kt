@@ -89,7 +89,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 
 private enum class LibraryView(@androidx.annotation.StringRes val labelRes: Int) {
-    WORKS(R.string.library_label_1), TRACKS(R.string.library_label_2), VOICES(R.string.library_label_3), CIRCLES(R.string.library_label_4), TAGS(R.string.detail_components_tag_1)
+    WORKS(R.string.library_label_1), TRACKS(R.string.library_label_2), VOICES(R.string.kind_va), CIRCLES(R.string.kind_circle), TAGS(R.string.kind_tag)
 }
 
 private enum class SortMode(@androidx.annotation.StringRes val labelRes: Int) {
@@ -339,7 +339,7 @@ fun LibraryScreen(
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.library_search_field_1), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.search_hint_full), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }

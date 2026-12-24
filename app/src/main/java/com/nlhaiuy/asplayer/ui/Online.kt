@@ -124,10 +124,10 @@ internal const val ASMR_SITE = "https://asmr.one/work/"
 private val TILES = listOf("discover", "marks", "lists", "history")
 
 private val ORDERS = listOf(
-    "release" to R.string.online_orders_1,
+    "release" to R.string.sort_latest,
     "popular" to R.string.online_orders_2,
-    "dl_count" to R.string.online_orders_3,
-    "rate_average_2dp" to R.string.online_orders_4,
+    "dl_count" to R.string.sort_sales,
+    "rate_average_2dp" to R.string.sort_rating,
 )
 
 /**
@@ -384,7 +384,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             if (discover) SearchField(
                 text,
                 focus = text.isEmpty(),
-                hint = stringResource(R.string.library_search_field_1),
+                hint = stringResource(R.string.search_hint_full),
                 trailing = { IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) } },
             ) { text = it }
         },
@@ -551,20 +551,20 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
     val f = filters
     Sheet(stringResource(R.string.online_n_1), onDismiss) {
         FilterGroup(
-            stringResource(R.string.online_orders_4),
-            OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: stringResource(R.string.online_f_1)) },
+            stringResource(R.string.sort_rating),
+            OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: stringResource(R.string.filter_unlimited)) },
             f.rate,
             custom = CustomInput(stringResource(R.string.online_f_2), decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
         ) { onFiltersChange(f.copy(rate = it)) }
         FilterGroup(
-            stringResource(R.string.online_orders_3),
-            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: stringResource(R.string.online_f_1)) },
+            stringResource(R.string.sort_sales),
+            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: stringResource(R.string.filter_unlimited)) },
             f.sell,
-            custom = CustomInput(stringResource(R.string.online_orders_3), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
+            custom = CustomInput(stringResource(R.string.sort_sales), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
         ) { onFiltersChange(f.copy(sell = it)) }
         FilterGroup(
             stringResource(R.string.audio_info_file_section_5),
-            OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: stringResource(R.string.online_f_1)) },
+            OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: stringResource(R.string.filter_unlimited)) },
             f.durationMin,
             custom = CustomInput(stringResource(R.string.online_f_3), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
         ) { onFiltersChange(f.copy(durationMin = it)) }
@@ -874,7 +874,7 @@ private fun WorkGridContent(
             )
             AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 AppMenuItem(
-                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.all_sites_search_progress_2),
+                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     {
                         cardMenu = false
                         if (state.account == null) account = true else {
@@ -1422,7 +1422,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             // 状态还在加载：先摆出占位，免得这一行突然冒出来
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(R.drawable.ic_headphones_rounded_fill0, stringResource(R.string.all_sites_search_progress_2), false) {}
+                    ActionPill(R.drawable.ic_headphones_rounded_fill0, stringResource(R.string.progress_marked), false) {}
                     ActionPill(R.drawable.ic_flag_rounded_fill0, stringResource(R.string.collapsing_progress_tile_1), false) {}
                     ActionPill(R.drawable.ic_playlist_add_rounded_fill1, stringResource(R.string.online_marks_2), false) {}
                 }
@@ -1431,7 +1431,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
             val want = marks.progress == "marked"
             ActionPill(
                 if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                stringResource(R.string.all_sites_search_progress_2),
+                stringResource(R.string.progress_marked),
                 want,
             ) { online.setProgress(work, if (want) null else "marked") }
             Box {

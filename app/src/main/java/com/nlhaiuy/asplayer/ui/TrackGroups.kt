@@ -93,7 +93,7 @@ internal fun LazyListScope.trackSections(
             val open = opened[key] == true
             item(key = key, contentType = "section-header") {
                 DirectoryGroupHeader(
-                    stringResource(R.string.track_groups_open_1, section.label.ifEmpty { stringResource(R.string.track_groups_name_2) }, members.size, section.trackCount),
+                    stringResource(R.string.track_groups_open_1, section.label.ifEmpty { stringResource(R.string.file_audio) }, members.size, section.trackCount),
                     open,
                     { opened[key] = !open },
                 )

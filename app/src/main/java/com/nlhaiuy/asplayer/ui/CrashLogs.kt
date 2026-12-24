@@ -188,7 +188,6 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     val context = LocalContext.current
     val debugLabel = stringResource(R.string.crash_logs_show_4)
     val emptyLabel = stringResource(R.string.crash_logs_detail_2)
-    val sizeTemplate = stringResource(R.string.crash_logs_size_1, "%1$s")
     val noLogLabel = stringResource(R.string.crash_logs_text_4)
     var tick by remember { mutableIntStateOf(0) }
     var show by remember { mutableStateOf(false) }
@@ -202,10 +201,12 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     }
     SettingRow(
         stringResource(R.string.crash_logs_show_6),
-        detail = produceState(stringResource(R.string.crash_logs_detail_2), tick, show) {
-            val size = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
-            value = if (size == 0L) emptyLabel else sizeTemplate.format(size / 1024)
-        }.value,
+        detail = produceState<Long?>(null, tick, show) {
+            value = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
+        }.value.let { size ->
+            if (size == null || size == 0L) emptyLabel
+            else stringResource(R.string.crash_logs_size_1, size / 1024)
+        },
         onClick = { show = true },
     )
     if (show) {

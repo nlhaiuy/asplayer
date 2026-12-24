@@ -167,7 +167,7 @@ fun SettingsScreen(
             }
         }
         item(key = "settings_count_2", contentType = "settings-section") {
-            Section(stringResource(R.string.settings_count_3)) {
+            Section(stringResource(R.string.badge_online)) {
                 FilterWordsRows(online, settings)
             }
         }

@@ -575,7 +575,7 @@ private fun SiteGrid(
             if (browse.site.key == "emoe") {
                 val prog = browse.progressOf(post)
                 AppMenuItem(
-                    if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.all_sites_search_progress_2),
+                    if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
                     icon = R.drawable.ic_headphones_rounded_fill1,
                 )
@@ -759,7 +759,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 val want = prog == "marked"
                 ActionPill(
                     if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                    stringResource(R.string.all_sites_search_progress_2),
+                    stringResource(R.string.progress_marked),
                     want,
                 ) { browse.setProgress(post, if (want) null else "marked") }
                 var progMenu by remember(post.key) { mutableStateOf(false) }

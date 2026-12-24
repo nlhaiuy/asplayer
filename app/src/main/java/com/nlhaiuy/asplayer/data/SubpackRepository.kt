@@ -795,7 +795,7 @@ class SubpackRepository(
                 }
                 val result = runCatching { importBlocking(file) }
                 messages += if (files.size > 1) {
-                    "${file.name}：${result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }}"
+                    "${file.name}：${result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }}"
                 } else {
                     result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }
                 }

@@ -357,7 +357,7 @@ private fun AllSiteHitCard(
             if (work != null) {
                 val progress = onlineState.marksByWork[work.id]?.progress ?: work.progress
                 AppMenuItem(
-                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.all_sites_search_progress_2),
+                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     {
                         cardMenu = false
                         if (account == null) accountSheet = true else {
@@ -389,7 +389,7 @@ private fun AllSiteHitCard(
                 if (hit.siteKey == "emoe") {
                     val prog = browse.progressOf(post)
                     AppMenuItem(
-                        if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.all_sites_search_progress_2),
+                        if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                         {
                             cardMenu = false
                             browse.setProgress(post, if (prog == "marked") null else "marked")

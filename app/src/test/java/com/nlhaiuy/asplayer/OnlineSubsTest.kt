@@ -135,8 +135,8 @@ class OnlineSubsTest {
 
     @Test
     fun badgeAndFilter() {
-        assertEquals(R.string.badge_local, OnlineSubRules.badge(localHas = true, onlineHas = true))
-        assertEquals(R.string.badge_local, OnlineSubRules.badge(localHas = true, onlineHas = false))
+        assertEquals(R.string.tab_local, OnlineSubRules.badge(localHas = true, onlineHas = true))
+        assertEquals(R.string.tab_local, OnlineSubRules.badge(localHas = true, onlineHas = false))
         assertEquals(R.string.badge_online, OnlineSubRules.badge(localHas = false, onlineHas = true))
         assertNull(OnlineSubRules.badge(localHas = false, onlineHas = false))
 
