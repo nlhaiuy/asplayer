@@ -88,38 +88,18 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci-cache/native-src
-          key: native-src-${{ hashFiles('.github/workflows/build.yml') }}
+          key: native-src-${{ hashFiles('.github/scripts/fetch-native-sources.sh') }}
       # 审计 60+27：NDK/CMake 按单源版本号键缓存，版本一变键就变，不会拿旧工具链。
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ci-cache/sdk
           key: sdk-ndk-${{ steps.toolchain.outputs.ndk }}-cmake-${{ steps.toolchain.outputs.cmake }}-ubuntu-24.04
-      # 字幕包解压核心源码：版本钉死 + sha256 校验，解到 cpp/third_party（不进仓库）。
-      # 升级时改版本号与哈希，跑一遍 CI 验证即可；不做自动维护（native 钉版手动升级）。
+      # 字幕包解压核心源码拉取与 baseline-profile.yml 共用同一脚本（版本/哈希单源），
+      # 避免两处各写一份漂移——baseline 生成曾因漏拉取一直跑不通。
       - name: Fetch native archive sources and SDK tools
         run: |
           set -euxo pipefail
-          mkdir -p app/src/main/cpp/third_party .ci-cache/native-src
-          fetch() {
-            url="$1"; sha="$2"; dir="$3"; file=".ci-cache/native-src/$dir.tar.gz"
-            if [ -f "$file" ] && ! echo "$sha  $file" | sha256sum -c -; then
-              echo "缓存的 $file 哈希不符，删掉重下"
-              rm -f "$file"
-            fi
-            if [ ! -f "$file" ]; then
-              curl -fsSL --retry 3 -o "$file" "$url"
-            fi
-            # 缓存命中也必须校验，缓存不能掩盖哈希校验（审计 60）
-            echo "$sha  $file" | sha256sum -c -
-            mkdir -p "app/src/main/cpp/third_party/$dir"
-            tar xzf "$file" -C "app/src/main/cpp/third_party/$dir" --strip-components=1
-          }
-          fetch https://www.libarchive.org/downloads/libarchive-3.8.11.tar.gz \
-            900fe9fc7237c2b04f090f3c3648de8fe597525771f5035016537ce2d667d12b libarchive
-          fetch https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz \
-            7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789 xz
-          fetch https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz \
-            ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 bzip2
+          bash .github/scripts/fetch-native-sources.sh
           ls "$ANDROID_HOME"
           if [ -d ".ci-cache/sdk/ndk/$NDK_VERSION" ] && [ -d ".ci-cache/sdk/cmake/$CMAKE_VERSION" ]; then
             echo "NDK $NDK_VERSION / CMake $CMAKE_VERSION 命中缓存，链接进 SDK"
@@ -290,6 +270,20 @@ jobs:
               sys.exit(1)
           print(f"libasarchive.so 16KB 页对齐 ok：{[hex(a) for a in aligns]}")
           PY
+          done
+      # Baseline Profile 硬校验：发货 APK 必须真含 assets/dexopt/baseline.prof 且非空，
+      # 生成失效时规则会被静默清空（2026-12-24 实测），不能等冷启动变慢才发现。
+      - name: Verify baseline profile in APK
+        if: steps.build.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          for apk in dist/*.apk; do
+            size="$(unzip -l "$apk" assets/dexopt/baseline.prof | awk '/baseline\.prof/ {print $1}')"
+            if [ -z "$size" ] || [ "$size" -eq 0 ]; then
+              echo "::error::$apk 缺少非空 assets/dexopt/baseline.prof，Baseline Profile 未打包"
+              exit 1
+            fi
+            echo "$apk baseline.prof: $size 字节"
           done
       # 审计 59：apksigner 校验必须真失败——去 || true、pipefail、断言指纹。
       - name: Verify APK signature

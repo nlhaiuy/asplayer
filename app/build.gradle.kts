@@ -90,6 +90,21 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // Baseline Profile 生成专用变体：插件默认自动创建同名 build type，
+        // 这里显式声明只为给它补 x86_64 ABI——发货包只打 arm64（defaultConfig），
+        // GMD 模拟器是 x86_64，不补则 INSTALL_FAILED_NO_MATCHING_ABIS 装不上，
+        // 且生成任务仍报成功、把 generated 规则清空（2026-12-24 实测）。
+        // 其余配置与插件默认一致：源自 release、关混淆/资源收缩、非 debuggable。
+        create("nonMinifiedRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            isMinifyEnabled = false
+            isShrinkResources = false
+            isDebuggable = false
+            ndk {
+                abiFilters += "x86_64"
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -120,8 +135,12 @@ room3 {
     schemaDirectory("$projectDir/schemas")
 }
 
-// Baseline Profile 由 :baselineprofile 模块在 Gradle Managed Device 上生成后回填到 src/main/generated，
-// 与手写通配规则 src/main/baseline-prof.txt 合并打包（官方插件合并两处规则）。
+// Baseline Profile 由 :baselineprofile 模块在 Gradle Managed Device 上生成后回填到
+// src/main/generated（mergeIntoMain：stable/beta 双 flavor 共用一份 main 规则，
+// saveInSrc：生成产物入库）。src/main/baseline-prof.txt 只留手写窄规则补播放页：
+// CI 两次生成实测详情可达、曲目/播放不可达（2026-12-24），生成规则覆盖不到
+// NowPlaying/Lyrics/TrackRow/TrackGroups/Sheets，故按文件通配补齐，非生成产物；
+// 其余路径一律以生成规则为准，不再整包 ui/** 通配。
 baselineProfile {
     mergeIntoMain = true
     saveInSrc = true
