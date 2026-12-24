@@ -41,8 +41,45 @@ object Storage {
         }
     }
 
-    /** 内部存储在前，之后是存储卡和 U 盘。 */
+    // 卷枚举走 StorageManager binder：进程内缓存一份，卷状态变化时回调失效；
+    // 启动时由 AppContainer 在 IO 预热，界面组合期只读缓存（审计 23）
+    @Volatile private var cachedVolumes: List<Volume>? = null
+    @Volatile private var volumeCallbackRegistered = false
+
+    /** 已缓存的卷列表（未预热完为 null），供界面首帧同步取用、不触发 binder。 */
+    fun peekVolumes(): List<Volume>? = cachedVolumes
+
+    /** 内部存储在前，之后是存储卡和 U 盘。结果缓存，卷插拔后自动失效重枚举。 */
     fun volumes(context: Context): List<Volume> {
+        cachedVolumes?.let { return it }
+        synchronized(this) {
+            cachedVolumes?.let { return it }
+            val result = enumerateVolumes(context)
+            // 只有能收到卷变化回调的系统才缓存；旧系统每次现枚举（与旧行为一致）
+            if (Build.VERSION.SDK_INT >= 30) {
+                registerVolumeCallback(context)
+                cachedVolumes = result
+            }
+            return result
+        }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private fun registerVolumeCallback(context: Context) {
+        if (volumeCallbackRegistered) return
+        volumeCallbackRegistered = true
+        val manager = context.applicationContext.getSystemService(StorageManager::class.java)
+        manager.registerStorageVolumeCallback(
+            { it.run() },
+            object : StorageManager.StorageVolumeCallback() {
+                override fun onStateChanged(volume: android.os.storage.StorageVolume) {
+                    cachedVolumes = null
+                }
+            },
+        )
+    }
+
+    private fun enumerateVolumes(context: Context): List<Volume> {
         val found = if (Build.VERSION.SDK_INT >= 30) {
             context.getSystemService(StorageManager::class.java).storageVolumes
                 .sortedByDescending { it.isPrimary }

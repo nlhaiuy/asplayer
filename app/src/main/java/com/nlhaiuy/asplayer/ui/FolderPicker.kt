@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -73,6 +74,19 @@ import androidx.compose.ui.res.stringResource
 
 internal class StorageAccess(val granted: Boolean, val request: () -> Unit)
 
+/**
+ * 存储卷列表：启动预热的缓存首帧同步可用；没预热完时在 IO 枚举，
+ * 组合期不走 StorageManager binder（审计 23）。未就绪为 null。
+ */
+@Composable
+internal fun rememberStorageVolumes(): List<Storage.Volume>? {
+    val context = LocalContext.current
+    val volumes by produceState(Storage.peekVolumes(), context) {
+        if (value == null) value = withContext(Dispatchers.IO) { Storage.volumes(context) }
+    }
+    return volumes
+}
+
 /** 当前是否能读取存储；从系统设置返回或 Shizuku 授权完成后自动刷新。 */
 @Composable
 internal fun rememberStorageAccess(library: LibraryViewModel, playback: PlaybackViewModel): StorageAccess {
@@ -87,7 +101,7 @@ internal fun rememberStorageAccess(library: LibraryViewModel, playback: Playback
         refresh()
         onPauseOrDispose {}
     }
-    LaunchedEffect(playback.updates.grantResult) { refresh() }
+    SideEffect(playback.updates.grantResult) { refresh() }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         // 被永久拒绝时系统不再弹窗，只能去设置里打开
         if (ok) refresh() else Storage.openSettings(context)
@@ -127,8 +141,11 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         AccessRequest(playback, access, onClose, onSystemPicker)
         return
     }
-    val context = LocalContext.current
-    val volumes = remember { Storage.volumes(context) }
+    val volumes = rememberStorageVolumes()
+    if (volumes == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
+    }
     var path by rememberSaveable {
         val last = library.pickerDir?.let(::File)?.takeIf { it.isDirectory }
         val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
@@ -479,8 +496,11 @@ private fun AppFilePicker(
         return
     }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val context = LocalContext.current
-    val volumes = remember { Storage.volumes(context) }
+    val volumes = rememberStorageVolumes()
+    if (volumes == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
+    }
     var path by rememberSaveable {
         val last = (library.subtitlePickerDir ?: library.pickerDir)?.let(::File)?.takeIf { it.isDirectory }
         val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
@@ -492,7 +512,7 @@ private fun AppFilePicker(
     val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
     // 覆盖层形态：卷根返回也要拦截关闭，不落到播放器/歌词页返回
     Nav3Back(enabled = true, onBack = up)
-    LaunchedEffect(path) { library.subtitlePickerDir = path }
+    SideEffect(path) { library.subtitlePickerDir = path }
 
     val listing by produceState<Pair<String, FileListing>?>(null, path) {
         value = path to withContext(Dispatchers.IO) { listFiles(File(path), isFile) }
@@ -685,7 +705,7 @@ private fun AccessRequest(
     val updates = playback.updates
     var waiting by remember { mutableStateOf(false) }
     // 先申请 Shizuku 授权时，拿到后接着完成文件权限
-    LaunchedEffect(updates.shizuku) {
+    SideEffect(updates.shizuku) {
         if (waiting && updates.shizuku == ShizukuState.READY) {
             waiting = false
             updates.grantPermissions()

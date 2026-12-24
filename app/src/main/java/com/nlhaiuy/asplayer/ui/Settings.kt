@@ -319,18 +319,16 @@ fun SettingsSectionScreen(
             SettingsSection.Library -> {
                 item(key = "settings_copy_25", contentType = "settings-section") {
                     Section(stringResource(R.string.settings_copy_26)) {
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        val resources = androidx.compose.ui.platform.LocalResources.current
                         val access = rememberStorageAccess(library, playback)
                         if (!access.granted && libraryState.roots.any(Storage::isPath)) {
                             SettingRow(stringResource(R.string.settings_access_1), detail = stringResource(R.string.settings_access_2)) {
                                 TextButton(access.request, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_access_3)) }
                             }
                         }
-                        val volumes = remember { Storage.volumes(context) }
+                        val volumes = rememberStorageVolumes()
                         libraryState.roots.forEach { root ->
                             val path = Storage.pathOf(root)
-                            val shown = path?.let { Storage.display(it, volumes) }
+                            val shown = path?.let { Storage.display(it, volumes.orEmpty()) }
                             SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
                                 IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.settings_shown_1)) }
                             }
@@ -410,7 +408,7 @@ private fun RuleTermsEditor(
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     val state by online.uiState.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(state.account) { online.loadCatalog() }
+    androidx.compose.runtime.SideEffect(state.account) { online.loadCatalog() }
     // 打开弹窗时的条目作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖；
     // remember(isBlock) 使弹窗重开/黑白切换回到已保存名单，不恢复未保存草稿
     val base = remember(isBlock) { initial }
@@ -597,6 +595,7 @@ private fun CacheSection(library: LibraryViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val sizes = rememberCacheSizes(library, tick)
     Section(stringResource(R.string.all_sites_search_result_1)) {
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
@@ -606,11 +605,13 @@ private fun CacheSection(library: LibraryViewModel) {
         ) {
             TextButton({
                 coil3.SingletonImageLoader.get(context).memoryCache?.clear()
-                Thread {
+                // 清磁盘缓存走 IO 协程，不再裸 Thread+Handler 回主线程（审计 23）；
+                // 阻塞式 clear 不响应取消，离开页面也会清完，tick 写快照状态可跨线程
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     coil3.SingletonImageLoader.get(context).diskCache?.clear()
                     library.clearAudioCache(context)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
-                }.start()
+                    tick++
+                }
             }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_fmt_3)) }
         }
     }

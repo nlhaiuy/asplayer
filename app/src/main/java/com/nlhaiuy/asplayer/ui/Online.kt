@@ -76,6 +76,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
@@ -175,7 +176,7 @@ internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key
             onSettings,
         )
         else -> {
-            LaunchedEffect(key) { if (key.source != state.onlineSource) online.onlineShow(key.source) }
+            SideEffect(key) { if (key.source != state.onlineSource) online.onlineShow(key.source) }
             OnlineScreen(online, navigator, OnlineListMode(), onSettings)
         }
     }
@@ -185,7 +186,7 @@ internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key
 @Composable
 internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, id: Long) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(id) { online.ensureOnlineWork(id) }
+    SideEffect(id) { online.ensureOnlineWork(id) }
     val work = state.onlineDetails[id]?.work
     if (work != null) OnlineWorkScreen(online, playback, navigator, work)
     else Box(Modifier.fillMaxSize())
@@ -205,7 +206,7 @@ internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String 
 @Composable
 private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String) -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.account) { online.loadCatalog() }
+    SideEffect(state.account) { online.loadCatalog() }
     val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
     // 联想全目录扫描只在目录/输入变化时跑，整份 uiState 其他字段变化不重扫
     val items: List<Triple<String, String, String>> = remember(state.onlineCatalog, last) {
@@ -301,7 +302,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 已经交给列表的关键字。根部外部改了关键字时输入框跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(state.onlineQuery) }
-    LaunchedEffect(state.onlineQuery) {
+    SideEffect(state.onlineQuery) {
         if (mode.searchId == null && state.onlineQuery != sent) {
             sent = state.onlineQuery
             text = state.onlineQuery
@@ -355,7 +356,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     val scrollTop = rememberScrollTop(collapse) { listRef }
     // 只在小分区真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
     var lastSource by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(source) {
+    SideEffect(source) {
         if (lastSource != null && lastSource != source) collapse.open()
         lastSource = source
     }
@@ -744,7 +745,7 @@ private fun MemberWorkGrid(
         .collectAsStateWithLifecycle()
     val sync = online.memberSync(key)
     // 进列表确保同步过站内成员；账号空间切换（pagerEpoch）后按新空间重新确保
-    LaunchedEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
+    SideEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
     // 滚近已同步末尾时追加下一页站内成员进库
     LaunchedEffect(key, works?.size, sync.end) {
         snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
@@ -821,7 +822,7 @@ private fun WorkGridContent(
     val state by online.uiState.collectAsStateWithLifecycle()
     val subpackCodes by online.subpackCodes.collectAsStateWithLifecycle()
     val onlineSubCodes by online.onlineSubCodes.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { online.ensureOnlineSubsFresh() }
+    SideEffect(Unit) { online.ensureOnlineSubsFresh() }
     // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
     // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
     var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
@@ -928,7 +929,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     }
     val current = playbackState.playerState.track?.uri
     // 打开详情预下载需要的在线字幕（有在线人工且站内无字幕，或本地包没有且有在线AI），后台进行
-    LaunchedEffect(work.code) {
+    SideEffect(work.code) {
         playback.ensureOnlineSubsFresh()
         playback.prefetchOnlineSub(work.code, work.hasSubtitle)
     }
@@ -1519,19 +1520,21 @@ private fun PlaylistList(
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
-    LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
-    // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
-    val lists = state.playlists?.sortedBy {
-        when (it.name) {
-            "__SYS_PLAYLIST_MARKED" -> 0
-            "__SYS_PLAYLIST_LIKED" -> 1
-            else -> 2
+    SideEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
+    // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序；只在列表变化时重排（审计 23）
+    val lists = remember(state.playlists) {
+        state.playlists?.sortedBy {
+            when (it.name) {
+                "__SYS_PLAYLIST_MARKED" -> 0
+                "__SYS_PLAYLIST_LIKED" -> 1
+                else -> 2
+            }
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    LaunchedEffect(listState) { onListRef(listState) }
+    SideEffect(listState) { onListRef(listState) }
     // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
     // 空/错误/加载占满整页也能下拉；下拉 force 绕过 5 分钟缓存真拉一次
     PullListPage(

@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -88,13 +89,16 @@ import androidx.compose.ui.res.stringResource
 
 private const val LOCAL_SEARCH_ID = -1L
 
+/** 声优串分隔（逗号/顿号）：正则提顶层，不逐次重组编译。 */
+private val VoiceSplitRegex = Regex("""\s*[,，、]\s*""")
+
 /** 云端同步失败弹一次提示（EMOE 登录后收藏/进度推送或合并失败时）。 */
 @Composable
 private fun SyncErrorToast(browse: SiteBrowse) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     val error = browse.syncError
-    LaunchedEffect(error) {
+    SideEffect(error) {
         if (error != null) {
             android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
             browse.clearSyncError()
@@ -148,7 +152,7 @@ internal fun SiteSearchHost(online: OnlineViewModel, browse: SiteBrowse, key: Si
 internal fun SiteWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, site: String, postKey: String) {
     val browse = online.browse(site) ?: return
     var verifying by remember { mutableStateOf(false) }
-    LaunchedEffect(site, postKey) {
+    SideEffect(site, postKey) {
         if (postKey !in browse.details) {
             val post = (browse.allItems() + browse.favorites + browse.history).firstOrNull { it.key == postKey }
             if (post != null) browse.open(post)
@@ -472,10 +476,10 @@ private fun SiteGrid(
     onVerify: () -> Unit,
 ) {
     // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
-    LaunchedEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
+    SideEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
     val state = page.grid
     val nearEnd by remember(page) { computedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= page.items.size - 6 } }
-    LaunchedEffect(nearEnd, page.items.size) { if (nearEnd && page.items.isNotEmpty() && tab != null) list.more(tab) }
+    SideEffect(nearEnd, page.items.size) { if (nearEnd && page.items.isNotEmpty() && tab != null) list.more(tab) }
     // 预加载：可见区及接下来几个作品提前取详情+封面，停稳 300ms 才发，快速滑动不堆过期请求
     val visibleRange by remember(page) {
         computedStateOf {
@@ -690,7 +694,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
     val pageUrl = detail?.pageUrl ?: post.url
     // DLsite 资料补系列栏，与本地/ASMRONE 详情统一（有 RJ 号才取）
     val code = detail?.code ?: post.code
-    LaunchedEffect(code) { code?.let { online.loadSiteInfo(it) } }
+    SideEffect(code) { code?.let { online.loadSiteInfo(it) } }
     val info = code?.let { onlineState.siteInfos[it] }
     val cardOrigins = LocalCardOrigins.current
     val pageId = LocalPageId.current
@@ -709,21 +713,30 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         }.let { com.nlhaiuy.asplayer.core.FileTree.sections(it) }
     }
 
-    // 详情没回来之前，先用列表里的社团、声优撑着
-    val circles = detail?.circles ?: listOfNotNull(post.circle?.let {
-        if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("circle/$it", it))
-        else SiteTerm(it, SiteQuery.Search(it))
-    })
-    val voices = detail?.voices
-        ?: post.cv?.split(Regex("""\s*[,，、]\s*""")).orEmpty().filter { it.isNotBlank() }.map {
-            if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("va/$it", it))
+    // 详情没回来之前，先用列表里的社团、声优撑着。集合加工只在输入变化时跑，
+    // 详情页任一状态变化不再重拆声优/重过滤图片（审计 23）
+    val circles = remember(detail?.circles, post.circle, browse.site.key) {
+        detail?.circles ?: listOfNotNull(post.circle?.let {
+            if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("circle/$it", it))
             else SiteTerm(it, SiteQuery.Search(it))
-        }
+        })
+    }
+    val voices = remember(detail?.voices, post.cv, browse.site.key) {
+        detail?.voices
+            ?: post.cv?.split(VoiceSplitRegex).orEmpty().filter { it.isNotBlank() }.map {
+                if (browse.site.key == "emoe") SiteTerm(it, SiteQuery.Term("va/$it", it))
+                else SiteTerm(it, SiteQuery.Search(it))
+            }
+    }
     val series = detail?.series.orEmpty()
-    val images = detail?.images.orEmpty().filter { it != detail?.cover }
-    val imageGroups = detail?.imageGroups.orEmpty()
-        .map { it.copy(urls = it.urls.filter { url -> url != detail?.cover }) }
-        .filter { it.urls.isNotEmpty() }
+    val images = remember(detail?.images, detail?.cover) {
+        detail?.images.orEmpty().filter { it != detail?.cover }
+    }
+    val imageGroups = remember(detail?.imageGroups, detail?.cover) {
+        detail?.imageGroups.orEmpty()
+            .map { it.copy(urls = it.urls.filter { url -> url != detail?.cover }) }
+            .filter { it.urls.isNotEmpty() }
+    }
     val illustrators = detail?.illustrators.orEmpty()
     val date = detail?.date?.ifEmpty { null } ?: post.date
     WorkDetailPage(

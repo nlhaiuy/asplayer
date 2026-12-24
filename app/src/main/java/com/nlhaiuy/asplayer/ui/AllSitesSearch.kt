@@ -17,7 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,9 +114,15 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
         }
     }
 
-    LaunchedEffect(code) { start() }
-    // 离开页面取消本页会话（停回调）；共享查询任务在数据层继续，不误取消
-    DisposableEffect(code) { onDispose { session?.cancel() } }
+    // 同步触发搜索（数据层自起协程）：keyed SideEffect，不为它分配协程（审计 11）
+    SideEffect(code) { start() }
+    // 离开页面取消本页会话（停回调）；共享查询任务在数据层继续，不误取消。
+    // 捕获本轮 session 再取消：SideEffect 先于 DisposableEffect 执行，
+    // code 变化时 start() 已换新 session，读最新值会误取消新会话
+    DisposableEffect(code) {
+        val current = session
+        onDispose { current?.cancel() }
+    }
 
     val foundSites = results.values.count { it.hits.isNotEmpty() }
     val unsureSites = results.values.count { it.unsure }
@@ -279,6 +285,11 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                                             code = code,
                                             hit = hit,
                                             account = onlineState.account,
+                                            // 进度父级已 collect 整份状态，算好传入：
+                                            // 逐卡不再各 collect 一份全量 uiState（审计 19）
+                                            progress = hit.work?.let {
+                                                onlineState.marksByWork[it.id]?.progress ?: it.progress
+                                            },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -306,6 +317,7 @@ private fun AllSiteHitCard(
     code: String,
     hit: SeriesHit,
     account: String?,
+    progress: String?,
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -313,8 +325,7 @@ private fun AllSiteHitCard(
     val post = hit.post
     var cardMenu by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
     var accountSheet by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
-    // 进度读标记单一数据源（同列表卡），不本地记覆盖
-    val onlineState by online.uiState.collectAsStateWithLifecycle()
+    // 进度由父级从标记单一数据源算好传入（同列表卡），不本地记覆盖
     val browse = online.browse(hit.siteKey)
 
     Box(modifier) {
@@ -355,7 +366,6 @@ private fun AllSiteHitCard(
         )
         AppDropdownMenu(cardMenu, { cardMenu = false }) {
             if (work != null) {
-                val progress = onlineState.marksByWork[work.id]?.progress ?: work.progress
                 AppMenuItem(
                     if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     {

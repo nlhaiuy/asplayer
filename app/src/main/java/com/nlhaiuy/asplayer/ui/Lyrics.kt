@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +49,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -412,22 +414,23 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
             LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
+                    // 渐隐 Brush 只随尺寸变：drawWithCache 缓存，滚动逐帧绘制不新建（审计 15）
+                    .drawWithCache {
                         // 顶部渐隐至锚点下 16dp，底部下半视口渐隐
                         val topStop = ((size.height * 0.35f + 16.dp.toPx()) / size.height)
                             .coerceIn(0f, 0.5f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    topStop to Color.Black,
-                                    0.5f to Color.Black,
-                                    1f to Color.Transparent,
-                                ),
+                        val fadeBrush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                topStop to Color.Black,
+                                0.5f to Color.Black,
+                                1f to Color.Transparent,
                             ),
-                            blendMode = BlendMode.DstIn,
                         )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                        }
                     },
                 state = listState,
                 contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
@@ -563,9 +566,9 @@ private fun SubtitleChoiceRow(
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { playback.loadOnlineSubtitles() }
+    SideEffect(Unit) { playback.loadOnlineSubtitles() }
     // 在线下载就绪/失败后刷新选项（占位项变文件、或显示失败原因）
-    LaunchedEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
+    SideEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
         playback.loadSubtitleChoices()
     }
     val onlineChoices = playbackState.onlineSubChoices

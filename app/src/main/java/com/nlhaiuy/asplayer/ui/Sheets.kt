@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +87,7 @@ internal fun OptionsSheet(
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     // 菜单绑定打开时的曲目，换曲自动关闭（Sona 歌词菜单同机制）
-    LaunchedEffect(playbackState.playerState.track?.uri) {
+    SideEffect(playbackState.playerState.track?.uri) {
         val current = playbackState.playerState.track?.uri
         if (trackUri != null && current != null && current != trackUri) onDismiss()
     }
@@ -249,22 +250,23 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     }
     // 落位：把拖起行在原队列的位置移到排好顺序中的位置，一次性改播放队列（Sona 同做法）；
     // 原地落下或拖拽期间队列被改动则直接交还队列显示
-    LaunchedEffect(reorderableState.isAnyItemDragging) {
-        if (reorderableState.isAnyItemDragging) return@LaunchedEffect
-        val arranged = arrangedRows ?: return@LaunchedEffect
-        val key = draggedKey
-        draggedKey = null
-        val fromPosition = queueRows.indexOfFirst { it.first == key }
-        val toPosition = arranged.indexOfFirst { it.first == key }
-        val isSameQueue = queueRows.mapTo(HashSet()) { it.first } == arranged.mapTo(HashSet()) { it.first }
-        if (isSameQueue && fromPosition >= 0 && fromPosition != toPosition) {
-            playback.moveQueueItem(fromPosition, toPosition)
-        } else {
-            arrangedRows = null
+    SideEffect(reorderableState.isAnyItemDragging) {
+        val arranged = if (reorderableState.isAnyItemDragging) null else arrangedRows
+        if (arranged != null) {
+            val key = draggedKey
+            draggedKey = null
+            val fromPosition = queueRows.indexOfFirst { it.first == key }
+            val toPosition = arranged.indexOfFirst { it.first == key }
+            val isSameQueue = queueRows.mapTo(HashSet()) { it.first } == arranged.mapTo(HashSet()) { it.first }
+            if (isSameQueue && fromPosition >= 0 && fromPosition != toPosition) {
+                playback.moveQueueItem(fromPosition, toPosition)
+            } else {
+                arrangedRows = null
+            }
         }
     }
     // 播放队列的回应（或任何队列变化）接管显示
-    LaunchedEffect(queue) {
+    SideEffect(queue) {
         if (!reorderableState.isAnyItemDragging) arrangedRows = null
     }
     // 歌曲定位。上一版半展开时定位失效的真因不在下标（queueIndex 是时间线下标，

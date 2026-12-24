@@ -67,15 +67,19 @@ class EmoeClient(private val context: android.content.Context, private val http:
     /** 搜索候选目录（标签/声优/社团带计数）：三份列表并发取，进程内缓存一份，失败不缓存下次重试。 */
     suspend fun catalog(): List<CatalogItem> {
         catalogCache?.let { return it }
-        return catalogMutex.withLock {
-            catalogCache?.let { return it }
-            val items = coroutineScope {
-                listOf("tag" to "/api/tags", "va" to "/api/vas", "circle" to "/api/circles")
-                    .map { (kind, path) -> async { Emoe.parseCatalog(kind, getJson(Emoe.BASE + path)) } }
-                    .flatMap { it.await() }
+        // 解析在 Default：调用方是界面 LaunchedEffect（主线程），三份大列表的
+        // parseCatalog 不能占主线程；取数本身在 getJson 内切 IO（审计 23）
+        return withContext(Dispatchers.Default) {
+            catalogMutex.withLock {
+                catalogCache?.let { return@withLock it }
+                val items = coroutineScope {
+                    listOf("tag" to "/api/tags", "va" to "/api/vas", "circle" to "/api/circles")
+                        .map { (kind, path) -> async { Emoe.parseCatalog(kind, getJson(Emoe.BASE + path)) } }
+                        .flatMap { it.await() }
+                }
+                if (items.isNotEmpty()) catalogCache = items
+                items
             }
-            if (items.isNotEmpty()) catalogCache = items
-            items
         }
     }
 

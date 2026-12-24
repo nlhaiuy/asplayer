@@ -7,6 +7,7 @@ import com.nlhaiuy.asplayer.update.ReleaseClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 进程启动时刻（墙钟）：Application.attachBaseContext 第一时间触碰初始化，
@@ -34,6 +35,11 @@ class AppContainer(context: Context) {
 
     /** 应用级作用域：Repository 的后台同步、站点浏览、播放状态都在这里跑。 */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    init {
+        // 存储卷枚举（binder）启动时在 IO 预热进缓存，文件夹选择/设置组合期只读缓存
+        appScope.launch(Dispatchers.IO) { Storage.volumes(app) }
+    }
 
     val store: Store by lazy { Store(app) }
     val onlineDb: OnlineDb by lazy { OnlineDb.build(app) }

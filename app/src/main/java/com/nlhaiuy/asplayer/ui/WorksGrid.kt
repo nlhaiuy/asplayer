@@ -14,7 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,7 +122,7 @@ internal fun <T : Any> WorksGrid(
     // 下拉手动触发的刷新：即使列表是空的也属于“刷新”而不是“首次加载”；
     // 网格和刷新壳不能卸载，否则指示器会随之消失
     var pulled by remember(scrollKey) { mutableStateOf(false) }
-    LaunchedEffect(load.refreshing) { if (!load.refreshing) pulled = false }
+    SideEffect(load.refreshing) { if (!load.refreshing) pulled = false }
     val effectiveCount = count
     val kind = listLoadOf(hasItems = effectiveCount > 0, replacing = load.refreshing, appending = load.appending, userPulled = pulled)
     // 首次加载数据还没回来时不组合空网格（避免滚动索引被钳到顶部）：整页居中一个加载指示器
@@ -130,9 +131,28 @@ internal fun <T : Any> WorksGrid(
         return
     }
 
-    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
-    LaunchedEffect(active, state) { if (active) onList(state) }
-    DisposableEffect(state) { onDispose { if (active) onList(null) } }
+    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部。
+    // dispose 读最新 active/onList：预组合时 active=false、后来变当前页的网格，
+    // 离开时也要清掉上报，否则折叠头拿着已卸载的网格（审计 12）
+    val activeNow by rememberUpdatedState(active)
+    val onListNow by rememberUpdatedState(onList)
+    // 已上报的网格持有者：state 变化时 SideEffect 先上报新网格、旧 DisposableEffect
+    // 后 dispose，只清自己上报的那份，不误清新上报
+    val reported = remember { arrayOfNulls<LazyGridState>(1) }
+    SideEffect(active, state) {
+        if (active) {
+            reported[0] = state
+            onListNow(state)
+        }
+    }
+    DisposableEffect(state) {
+        onDispose {
+            if (activeNow && reported[0] === state) {
+                reported[0] = null
+                onListNow(null)
+            }
+        }
+    }
 
     WorkLazyGrid(
         state = state,

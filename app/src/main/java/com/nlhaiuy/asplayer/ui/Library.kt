@@ -11,6 +11,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -147,15 +148,16 @@ fun LibraryScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     val latestTracks by androidx.compose.runtime.rememberUpdatedState(state.works)
-    LaunchedEffect(state.scanning) {
-        if (state.scanning) return@LaunchedEffect
+    SideEffect(state.scanning) {
         val before = pullBaseline
-        if (pulled && before != null) {
+        if (!state.scanning && pulled && before != null) {
             val now = latestTracks.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
             android.widget.Toast.makeText(context, resources.text(scanSummary(latestTracks.size, before, now)), android.widget.Toast.LENGTH_SHORT).show()
         }
-        pulled = false
-        pullBaseline = null
+        if (!state.scanning) {
+            pulled = false
+            pullBaseline = null
+        }
     }
     val refreshing = state.scanning && pulled
     val onPull = {
@@ -249,7 +251,7 @@ fun LibraryScreen(
         },
     ) {
         // 收藏/历史只看作品网格：回作品页并禁横滑，与其他分区一致
-        LaunchedEffect(shelf) { if (shelf != "all") view = LibraryView.WORKS }
+        SideEffect(shelf) { if (shelf != "all") view = LibraryView.WORKS }
         TabPager(pagerState, userScrollEnabled = shelf == "all") { page ->
                 val pageView = LibraryView.entries[page]
                 when (pageView) {
@@ -359,7 +361,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = stringRes
     }
     // 外部改了内容（比如点联想填入词条）时同步进来，光标放到末尾，方便接着输入；
     // 自己打字时 plain 随 onChange 同步更新、与框内一致，守卫挡住不触发，光标位置不被打扰
-    LaunchedEffect(plain) {
+    SideEffect(plain) {
         if (value.text.toString() != plain) value.setTextAndPlaceCursorAtEnd(plain)
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -550,14 +552,7 @@ private fun WorkGrid(
                                             // 标题/曲目名/进度叠在封面底部，渐变遮罩保可读
                                             Box(
                                                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                                    .background(
-                                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                                            listOf(
-                                                                androidx.compose.ui.graphics.Color.Transparent,
-                                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
-                                                            ),
-                                                        ),
-                                                    )
+                                                    .background(CoverScrimBrush)
                                                     .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
                                             ) {
                                                 Column {
@@ -708,22 +703,31 @@ private fun LazyListScope.tracks(library: LibraryViewModel, playback: PlaybackVi
 /** 横向滚动内容两端的渐隐：还能往那个方向滑时，那一端的内容淡出。 */
 private fun Modifier.fadeEdges(scroll: androidx.compose.foundation.ScrollState, width: androidx.compose.ui.unit.Dp = 16.dp): Modifier =
     graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
+        // 两端渐隐 Brush 只随尺寸变：drawWithCache 缓存，横滑逐帧不新建（审计 15）
+        .drawWithCache {
             val w = width.toPx()
-            if (scroll.canScrollBackward) {
-                drawRect(
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w),
-                    size = androidx.compose.ui.geometry.Size(w, size.height),
-                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
-            }
-            if (scroll.canScrollForward) {
-                drawRect(
-                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width),
-                    topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
-                    size = androidx.compose.ui.geometry.Size(w, size.height),
-                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                )
+            val startBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Color.Transparent, Color.Black), 0f, w,
+            )
+            val endBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                listOf(Color.Black, Color.Transparent), size.width - w, size.width,
+            )
+            onDrawWithContent {
+                drawContent()
+                if (scroll.canScrollBackward) {
+                    drawRect(
+                        startBrush,
+                        size = androidx.compose.ui.geometry.Size(w, size.height),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
+                if (scroll.canScrollForward) {
+                    drawRect(
+                        endBrush,
+                        topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                        size = androidx.compose.ui.geometry.Size(w, size.height),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                    )
+                }
             }
         }

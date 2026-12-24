@@ -9,8 +9,6 @@ import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
 import androidx.compose.animation.Crossfade
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -294,16 +292,20 @@ fun kindIcon(kind: String): Int? = when (kind) {
     else -> null
 }
 
+/** 封面底部标题渐变遮罩（继续收听/系列卡共用）：常量 Brush 提顶层，逐卡重组不新建（审计 15）。 */
+internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+)
+
 /**
  * Coil 加载图片（本地文件、content 地址、网络封面都行），官方推荐的 Compose 图片方案。
- * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。adjustBounds 保留兼容旧调用点。
+ * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。
  */
 @Composable
 internal fun RemoteImage(
     uri: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    adjustBounds: Boolean = false,
     crossfade: Boolean = true,
     cacheKey: String? = null,
     placeholderKey: String? = cacheKey,
@@ -315,14 +317,20 @@ internal fun RemoteImage(
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
-    AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+    // 请求只随参数变化重建：逐卡重组不再新建 ImageRequest（审计 15），
+    // AsyncImage 也不会因 model 换实例重走一遍请求比对
+    val context = LocalContext.current
+    val request = remember(context, uri, decodePx, crossfade, cacheKey, placeholderKey) {
+        ImageRequest.Builder(context)
             .data(uri)
             .apply { if (decodePx != null) size(decodePx, decodePx) }
             .crossfade(crossfade)
             .memoryCacheKey(cacheKey)
             .placeholderMemoryCacheKey(placeholderKey)
-            .build(),
+            .build()
+    }
+    AsyncImage(
+        model = request,
         contentDescription = description,
         modifier = modifier,
         contentScale = contentScale,
@@ -341,7 +349,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
-    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    val candidates = remember(uri, fallbacks) { CoverResolutions.cache.candidates(uri, fallbacks) }
     // 卡片端已解析成功的那张先垫底：本号无封面靠兜底图显示时，详情不从头重试
     // 已失败的本号地址，转场中间不露耳机占位图
     var shown by remember {
@@ -381,7 +389,6 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     under,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
-                    adjustBounds = true,
                     crossfade = false,
                     cacheKey = under,
                     description = stringResource(R.string.components_under_1),
@@ -392,7 +399,6 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     current,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
-                    adjustBounds = true,
                     crossfade = false,
                     cacheKey = current,
                     description = stringResource(R.string.components_under_1),
@@ -415,29 +421,36 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
-    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    val candidates = remember(uri, fallbacks) { CoverResolutions.cache.candidates(uri, fallbacks) }
     // 返回列表时卡片可能重组：直达已解析成功的那张，不重试已失败地址、不闪占位
     var attempt by remember(uri, fallbacks) {
         mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
     }
     val current = candidates.getOrNull(attempt)
+    // 占位图标只在图还没加载成功时组合/绘制：成功后撤掉，不再常驻图下 overdraw（审计 15）
+    var loadedFor by remember(current) { mutableStateOf<String?>(null) }
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_headphones_rounded_fill1),
-            null,
-            Modifier.fillMaxSize(0.42f),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
+        if (current == null || loadedFor != current) {
+            Icon(
+                painterResource(R.drawable.ic_headphones_rounded_fill1),
+                null,
+                Modifier.fillMaxSize(0.42f),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
         if (current != null) {
             RemoteImage(
                 current,
                 Modifier.fillMaxSize(),
                 contentScale = scale,
                 cacheKey = current,
-                onLoaded = { CoverResolutions.cache.recordSuccess(candidates, current) },
+                onLoaded = {
+                    CoverResolutions.cache.recordSuccess(candidates, current)
+                    loadedFor = current
+                },
                 onError = {
                     CoverResolutions.cache.recordFailure(current)
                     attempt++
@@ -673,18 +686,18 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         scrim.visible = true
         onDispose { scrim.visible = false }
     }
-    // 菜单与标题的选中区域（点击区域）同宽、同左缘：量出这块区域的宽度，用在菜单上
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var menuWidth by remember { mutableStateOf(Dp.Unspecified) }
     val menuStateLabel = stringResource(if (menu) R.string.components_menu_width_1 else R.string.components_menu_width_2)
-    Box(
-        modifier.fillMaxHeight()
-            .onSizeChanged { menuWidth = with(density) { it.width.toDp() } }
-            .semantics { stateDescription = menuStateLabel }
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable(onClickLabel = stringResource(R.string.components_menu_width_3)) { menu = true },
-        contentAlignment = Alignment.CenterStart,
-    ) {
+    // 菜单与标题的选中区域（点击区域）同宽、同左缘：触发区宽度在组合期由
+    // BoxWithConstraints 约束直接得知，不再 onSizeChanged 写状态反向重组（审计 8）
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxHeight()) {
+        val menuWidth = maxWidth
+        Box(
+            Modifier.fillMaxSize()
+                .semantics { stateDescription = menuStateLabel }
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                .clickable(onClickLabel = stringResource(R.string.components_menu_width_3)) { menu = true },
+            contentAlignment = Alignment.CenterStart,
+        ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(large = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
@@ -699,11 +712,12 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
                 )
             }
         }
-        val widthModifier = if (menuWidth.isSpecified) Modifier.width(menuWidth) else Modifier
+        val widthModifier = Modifier.width(menuWidth)
         DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, modifier = widthModifier) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = widthModifier) {
                 SourceMenuItems(online, menuWidth) { key -> menu = false; selectSource(online, navigator, key) }
             }
+        }
         }
     }
 }
@@ -717,7 +731,7 @@ private val SourceItemIconSize = 24.dp
  * 只在菜单展开时才组合。
  *
  * 内容整块居中、块内左对齐：块宽 = 图标 + 间距 + 最宽的分区名，所有项用同一个左内边距把这一块推到菜单水平居中，
- * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。菜单宽度还没量出来时用官方默认内边距。
+ * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。
  */
 @Composable
 private fun ColumnScope.SourceMenuItems(
@@ -734,7 +748,6 @@ private fun ColumnScope.SourceMenuItems(
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
     val sourceLabels = SOURCES.map { it.second.text() }
     val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults, sourceLabels) {
-        if (!menuWidth.isSpecified) return@remember defaults
         val textWidth = with(density) { sourceLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
         val block = SourceItemIconSize + SourceItemGap + textWidth
         val group = MenuDefaults.DropdownMenuGroupContentPadding
@@ -1631,7 +1644,9 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
             var dragging by remember { mutableStateOf(false) }
             // 刚切过来的页面：图标先在上方，随后弹下来
             var entered by remember { mutableStateOf(!online.switchEnter) }
-            LaunchedEffect(Unit) {
+            // entered 在首帧组合后、绘制前翻转，animateFloatAsState 已以偏移为初值
+            // 组合，弹簧回位与旧 LaunchedEffect 调度等价（审计 11）
+            SideEffect(Unit) {
                 online.switchEnter = false
                 entered = true
             }

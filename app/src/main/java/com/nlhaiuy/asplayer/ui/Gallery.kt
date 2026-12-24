@@ -83,8 +83,9 @@ internal fun ImageViewer(urls: List<String>, start: Int, onClose: () -> Unit) {
 
 @Composable
 private fun ZoomableImage(url: String) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    // 缩放状态按 url 记：同一页位置换图（列表变化）不继承上一张的缩放（审计 23）
+    var scale by remember(url) { mutableFloatStateOf(1f) }
+    var offset by remember(url) { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize.Zero) }
     val transform = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 5f)

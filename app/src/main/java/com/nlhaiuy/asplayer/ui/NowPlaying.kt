@@ -78,6 +78,7 @@ import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -94,7 +95,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -198,7 +202,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
     // 状态不丢；切纯音频或离开播放页时重置，方向锁随 VideoFrame 销毁恢复
     val videoFull = rememberSaveable { mutableStateOf(false) }
     val videoLandscape = rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(playbackState.hasVideo) {
+    SideEffect(playbackState.hasVideo) {
         if (!playbackState.hasVideo) { videoFull.value = false; videoLandscape.value = false }
     }
     DisposableEffect(Unit) {
@@ -693,20 +697,33 @@ private fun FadingMarquee(
                     compositingStrategy =
                         if (distance > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
-                .drawWithContent {
-                    drawContent()
-                    if (distance == 0 || size.width <= 0f) return@drawWithContent
+                // 渐隐分解为两个只随尺寸变的缓存 Brush（审计 15）：右端 DstIn 渐隐 +
+                // 左端 DstOut 擦除（alpha=leaving 时左缘 alpha 恰为 1-leaving、fade 处为 1，
+                // 与旧四档渐变逐点等价），跑马灯逐帧绘制不再新建 Brush/Pair
+                .drawWithCache {
                     val fade = fadePx.coerceAtMost(size.width / 2)
-                    val leaving = (minOf(offset.value, distance - offset.value) / fade).coerceIn(0f, 1f)
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 1f - leaving),
-                            fade / size.width to Color.Black,
-                            1f - fade / size.width to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
+                    val mainBrush = if (size.width > 0f) Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f - fade / size.width to Color.Black,
+                        1f to Color.Transparent,
+                    ) else null
+                    val leftBrush = Brush.horizontalGradient(
+                        listOf(Color.Black, Color.Transparent), 0f, fade,
                     )
+                    onDrawWithContent {
+                        drawContent()
+                        if (distance == 0 || size.width <= 0f || mainBrush == null) return@onDrawWithContent
+                        val leaving = (minOf(offset.value, distance - offset.value) / fade).coerceIn(0f, 1f)
+                        drawRect(brush = mainBrush, blendMode = BlendMode.DstIn)
+                        if (leaving > 0f) {
+                            drawRect(
+                                brush = leftBrush,
+                                size = Size(fade, size.height),
+                                alpha = leaving,
+                                blendMode = BlendMode.DstOut,
+                            )
+                        }
+                    }
                 },
         ) {
             val line: @Composable (Int) -> Unit = { shift ->
@@ -921,6 +938,10 @@ private fun PreviewLine(
     }
 }
 
+// 单位渐隐 Brush（0..1px）：绘制时按渐隐宽缩放坐标复用，逐帧不新建（审计 15）
+private val FadeOutUnitBrush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), 0f, 1f)
+private val FadeInUnitBrush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, 1f)
+
 /** 只在 keyline 内绘制，文本越过哪端哪端渐隐 16（Sona withinKeylines，左到右文本）。 */
 private fun Modifier.withinKeylines(slidPxProvider: () -> Float, overflowPx: Float): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -929,29 +950,32 @@ private fun Modifier.withinKeylines(slidPxProvider: () -> Float, overflowPx: Flo
             val slidPx = slidPxProvider()
             val width = size.width.coerceAtLeast(1f)
             val fadePx = PreviewEdgeFade.toPx()
-            val before = (minOf(fadePx, slidPx) / width).coerceIn(0f, 0.5f)
-            val after = (minOf(fadePx, overflowPx - slidPx) / width).coerceIn(0f, 0.5f)
+            // 两端渐隐宽（px）：越过哪端哪端在该宽内 alpha 线性 0→1，与旧四档
+            // DstIn 渐变逐点等价，改用 DstOut 擦除 + 单位 Brush 缩放绘制
+            val beforePx = minOf(fadePx, slidPx).coerceIn(0f, width / 2)
+            val afterPx = minOf(fadePx, overflowPx - slidPx).coerceIn(0f, width / 2)
             drawContent()
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to (if (before > 0f) Color.Transparent else Color.Black),
-                    before to Color.Black,
-                    1f - after to Color.Black,
-                    1f to (if (after > 0f) Color.Transparent else Color.Black),
-                    startX = 0f,
-                    endX = size.width,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+            if (beforePx > 0f) {
+                withTransform({ scale(beforePx, 1f, Offset.Zero) }) {
+                    drawRect(FadeOutUnitBrush, size = Size(1f, size.height), blendMode = BlendMode.DstOut)
+                }
+            }
+            if (afterPx > 0f) {
+                withTransform({
+                    translate(left = size.width - afterPx)
+                    scale(afterPx, 1f, Offset.Zero)
+                }) {
+                    drawRect(FadeInUnitBrush, size = Size(1f, size.height), blendMode = BlendMode.DstOut)
+                }
+            }
         }
 
 /** 上下渐隐（Sona smoothFadingEdge）：半行高内六档渐变。 */
 private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
-    graphicsLayer(alpha = 0.99f).drawWithContent {
-        drawContent()
+    graphicsLayer(alpha = 0.99f).drawWithCache {
+        // 六档渐变只随尺寸变：drawWithCache 缓存，逐帧不新建（审计 15）
         val fadePx = vertical.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
+        val topBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Transparent,
                     0.3f to Color.Black.copy(alpha = 0.15f),
@@ -962,11 +986,8 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
                 ),
                 startY = 0f,
                 endY = fadePx,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
+            )
+        val bottomBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Black,
                     0.15f to Color.Black.copy(alpha = 0.9f),
@@ -977,9 +998,12 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
                 ),
                 startY = size.height - fadePx,
                 endY = size.height,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
+            )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = topBrush, blendMode = BlendMode.DstIn)
+            drawRect(brush = bottomBrush, blendMode = BlendMode.DstIn)
+        }
     }
 
 /**

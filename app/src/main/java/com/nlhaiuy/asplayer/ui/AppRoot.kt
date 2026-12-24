@@ -30,7 +30,6 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.WavyProgressIndicatorDefaults
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
@@ -253,6 +252,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 同级六分区切换/弹回分区根无转场：切换完成后清除标记，
     // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
     val instantTransition = navigator.instantTransition
+    // 保留 LaunchedEffect：标记必须等这一帧转场规格定下后再清，SideEffect 会在
+    // 布局前清掉、让同级切换的共享元素误走 250ms 动画（审计 11 时序核对）
     LaunchedEffect(navigator.topLevel, navigator.top) {
         if (instantTransition) navigator.clearInstantTransition()
     }
@@ -285,7 +286,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     var sheetPlaced by remember { mutableStateOf(false) }
     // 退场滑出期间曲目已清空，保留最后一首的栏内容滑完。
     var lastTrack by remember { mutableStateOf<Track?>(null) }
-    LaunchedEffect(playbackSlice.track?.uri) {
+    SideEffect(playbackSlice.track?.uri) {
         playbackSlice.track?.let { lastTrack = it }
     }
     // 曲目到来滑入（柔和规格）、消失滑出（快一档）；首次解析直接落位不播
@@ -431,7 +432,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                     val section = SettingsSection.fromId(key.section)
                                     if (section == null) {
                                         // 未知二级页（旧保存状态）：回设置一级页，不停在空白页
-                                        LaunchedEffect(key) { navigator.popTop() }
+                                        SideEffect(key) { navigator.popTop() }
                                     } else {
                                         SettingsSectionScreen(
                                             section, library, playback,
@@ -472,6 +473,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // Sona 栏下渐隐 scrim：高 clearance+32、surface alpha 0→0.85，
                     // 随 presence 与展开交接逐帧（绘制期读取，不重组）。
                     val scrimColor = MaterialTheme.colorScheme.surface
+                    // 渐变形状不变、只有整体 alpha 随 presence 变：Brush 按颜色 remember，
+                    // 逐帧用 drawRect alpha 乘（与旧逐帧新建等价，审计 15）
+                    val scrimBrush = remember(scrimColor) {
+                        Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = 0f),
+                            1f to scrimColor.copy(alpha = 0.85f),
+                        )
+                    }
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(clearance + 32.dp)
                             .drawBehind {
@@ -481,12 +490,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 )
                                 val presence = miniPresence(sheet.value, clearance) * (1f - reveal)
                                 if (presence > 0f) {
-                                    drawRect(
-                                        Brush.verticalGradient(
-                                            0f to scrimColor.copy(alpha = 0f),
-                                            1f to scrimColor.copy(alpha = 0.85f * presence),
-                                        ),
-                                    )
+                                    drawRect(brush = scrimBrush, alpha = presence)
                                 }
                             },
                     )
@@ -595,11 +599,12 @@ private fun MiniPlayer(
     val offsetX = remember { Animatable(0f) }
     // 指示盘显隐只看是否偏离 0：布尔化后横滑/回弹逐帧不再重组整栏，位移仍在 layout 阶段读
     val offsetNonZero by remember { computedStateOf { offsetX.value != 0f } }
-    var playerWidth by remember { mutableIntStateOf(0) }
+    // 栏宽只供手势与指示盘在事件/布局/绘制阶段读：普通持有者，onSizeChanged
+    // 写它不触发重组（旧状态写法是反向写，首帧与 resize 都多重组一轮，审计 8）
+    val playerWidthPx = remember { intArrayOf(0) }
     val latestPrevious by rememberUpdatedState(playback::previous)
     val latestNext by rememberUpdatedState(playback::next)
     val settleSpec = tween<Float>(240, easing = Easing(DecelerateInterpolator(1.6f)::getInterpolation))
-    val arm = playerWidth * 0.15f
     val view = LocalView.current
 
     fun rubber(pull: Float, width: Float): Float {
@@ -616,7 +621,7 @@ private fun MiniPlayer(
     Box(
         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
-            .onSizeChanged { playerWidth = it.width }
+            .onSizeChanged { playerWidthPx[0] = it.width }
             // 纵向拖 sheet（上拖展开、下拖 dismiss）：只认陡峭纵向（纵向分量 ≥ 横向 2 倍，
             // 约 27° 内，Sona awaitSteepDragSlop），浅斜让给横向滑切歌；认领后全程消费，
             // 松手按速度/中点落位（onSheetFling）。横向切歌与震动逻辑不变。
@@ -673,7 +678,7 @@ private fun MiniPlayer(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         dragOffset = offsetX.value
-                        dragPull = if (playerWidth > 0) dragOffset / 0.6f else 0f
+                        dragPull = if (playerWidthPx[0] > 0) dragOffset / 0.6f else 0f
                         armed = false
                         tracker.resetTracking()
                     },
@@ -681,8 +686,8 @@ private fun MiniPlayer(
                     onHorizontalDrag = { change, amount ->
                         tracker.addPosition(change.uptimeMillis, change.position)
                         dragPull += amount
-                        dragOffset = rubber(dragPull, playerWidth.toFloat())
-                        val armPx = playerWidth * 0.15f
+                        dragOffset = rubber(dragPull, playerWidthPx[0].toFloat())
+                        val armPx = playerWidthPx[0] * 0.15f
                         val reachedArm = armPx > 0f && abs(dragOffset) >= armPx
                         // 越过武装阈值双向都震：武装/解除手感不同（API 34+），以下统一 CLOCK_TICK
                         if (reachedArm != armed) {
@@ -716,8 +721,8 @@ private fun MiniPlayer(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (arm > 0f && offsetNonZero) {
-            MiniSkipIndicator(offset = { offsetX.value }, arm = arm)
+        if (offsetNonZero) {
+            MiniSkipIndicator(offset = { offsetX.value }, armPx = { playerWidthPx[0] * 0.15f })
         }
         Surface(
             onClick = onOpen,
@@ -854,10 +859,10 @@ private fun MiniPlayer(
 
 /** 滑动切歌侧边指示盘：40 盘、20 图标、2.5 环宽，武装时填充 primary 并放大 1.1。 */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, arm: Float) {
+private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, armPx: () -> Float) {
     // 方向/武装只在翻转时失效：offset 逐帧变化不再逐帧重组指示盘（位置/缩放/环仍在 layout/draw 读）
     val toPrevious by remember { computedStateOf { offset() > 0f } }
-    val armed by remember(arm) { computedStateOf { abs(offset()) >= arm } }
+    val armed by remember { computedStateOf { abs(offset()) >= armPx() } }
     val disc by animateColorAsState(
         if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "skipDisc",
@@ -881,7 +886,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset
                 IntOffset(if (toPrevious) inset else -inset, 0)
             }
             .graphicsLayer {
-                val shown = (abs(offset()) / arm).coerceIn(0f, 1f)
+                val shown = (abs(offset()) / armPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                 alpha = (shown * 2f).coerceAtMost(1f)
                 scaleX = lerp(0.6f, 1f, shown) * armedScale
                 scaleY = scaleX
@@ -892,7 +897,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset
                 drawCircle(disc, radius = size.minDimension / 2f - stroke)
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 val topLeft = Offset(stroke / 2f, stroke / 2f)
-                val nearness = (abs(offset()) / arm).coerceIn(0f, 1f)
+                val nearness = (abs(offset()) / armPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                 drawArc(ringTrack, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 drawArc(
                     ring, -90f, 360f * nearness, false, topLeft, arcSize,

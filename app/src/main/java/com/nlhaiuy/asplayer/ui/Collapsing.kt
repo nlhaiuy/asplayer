@@ -39,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -61,7 +62,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.offset
@@ -153,7 +153,9 @@ internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     // 折叠偏移按目的地 saved state 保存：进作品页再返回恢复原折叠状态，不展开。
     // heightPx 重新测量前 offsetPx 被钳到 0，所以保存像素偏移、测高后恢复。
     var savedOffset by rememberSaveable { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.heightPx) {
+    // 同步恢复折叠偏移：SideEffect 在组合应用后、布局前执行，首帧即恢复位，
+    // 不等协程调度（审计 11）
+    SideEffect(state.heightPx) {
         if (state.heightPx > 0 && savedOffset > 0f && behavior.state.heightOffset == 0f) {
             behavior.state.heightOffset = -savedOffset.coerceAtMost(state.heightPx.toFloat())
         }
@@ -193,17 +195,26 @@ internal class Tile(
  */
 @Composable
 internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
-    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
-    val resting = (rowWidthPx - gapPx * (tiles.size - 1)) / tiles.size
+    // 静止宽只在布局阶段用（shiftedWithWidth）：行宽由 layout 约束在测子项前算出
+    // 写进普通持有者，子项布局时读 provider。旧 onSizeChanged 写状态再组合期读是
+    // 反向写，首帧 resting 为负/0 还要多重组一轮才对（审计 8）
+    val restingPx = remember { intArrayOf(0) }
+    val tileCount = tiles.size
     val sources = remember(tiles.size) { List(tiles.size) { MutableInteractionSource() } }
     ButtonGroup(
         overflowIndicator = {},
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .onSizeChanged { rowWidthPx = it.width },
+            .layout { measurable, constraints ->
+                restingPx[0] = if (constraints.hasBoundedWidth && tileCount > 0) {
+                    (constraints.maxWidth - gapPx * (tileCount - 1)) / tileCount
+                } else 0
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, resting, sources[i]) }
+        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, { restingPx[0] }, sources[i]) }
     }
 }
 
@@ -225,15 +236,16 @@ private class TileShape(val index: Int, val last: Int, val press: () -> Float) :
 }
 
 /** 内容按静止宽度排版，再随卡片宽度变化平移一半，所以图标和文字跟着卡片中心走，不拉伸、不重排。 */
-private fun Modifier.shiftedWithWidth(restingWidthPx: Int) = layout { measurable, constraints ->
-    if (restingWidthPx <= 0) {
+private fun Modifier.shiftedWithWidth(restingWidthPx: () -> Int) = layout { measurable, constraints ->
+    val resting = restingWidthPx()
+    if (resting <= 0) {
         val p = measurable.measure(constraints)
         return@layout layout(p.width, p.height) { p.place(0, 0) }
     }
-    val p = measurable.measure(Constraints(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val p = measurable.measure(Constraints(minWidth = resting, maxWidth = resting))
     val width = constraints.maxWidth
     layout(width, constraints.constrainHeight(p.height)) {
-        p.placeWithLayer(0, 0) { translationX = (width - restingWidthPx) / 2f }
+        p.placeWithLayer(0, 0) { translationX = (width - resting) / 2f }
     }
 }
 
@@ -241,7 +253,7 @@ private fun ButtonGroupScope.tileItem(
     tile: Tile,
     index: Int,
     last: Int,
-    restingWidthPx: Int,
+    restingWidthPx: () -> Int,
     source: MutableInteractionSource,
 ) = customItem(
     buttonGroupContent = {
@@ -563,12 +575,15 @@ internal fun rememberSyncedPagerState(
     var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
     val selectedNow by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
     val enabledNow by androidx.compose.runtime.rememberUpdatedState(enabled)
+    // 回调同样转最新：调用方 lambda 捕获 mode/列表等会变的状态，只抓首帧会把
+    // 滑页签写到旧目的地（审计 12，Online 搜索模式切换可达）
+    val onPageSelectedNow by androidx.compose.runtime.rememberUpdatedState(onPageSelected)
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow {
             if (pagerState.isScrollInProgress) null else pagerState.currentPage
         }.collect { settled ->
             if (settled != null) {
-                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelected(settled)
+                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelectedNow(settled)
                 previousPage = settled
             }
         }

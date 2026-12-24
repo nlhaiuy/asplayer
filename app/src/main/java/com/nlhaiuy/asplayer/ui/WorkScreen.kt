@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -402,7 +403,7 @@ internal fun SeriesSection(
     val sectionOrigins = LocalCardOrigins.current
     val sectionPageId = LocalPageId.current
     val id = info.seriesId ?: return
-    androidx.compose.runtime.LaunchedEffect(id) { online.loadSeries(id, info.code) }
+    SideEffect(id) { online.loadSeries(id, info.code) }
     val works = state.seriesWorks[id]
     if (works == null) {
         // 一次骨架占位：标题行（含系列标签）先占好位，作品到了整栏替换，不闪烁、不跳动
@@ -428,7 +429,7 @@ internal fun SeriesSection(
     if (works.size < 2) return
     val uriHandler = LocalUriHandler.current
     // 弹窗绑定来源详情：切到别的作品时清掉不属于它的待弹弹窗，不悬空错位
-    LaunchedEffect(info.code, state.seriesDialog?.fromCode) {
+    SideEffect(info.code, state.seriesDialog?.fromCode) {
         online.clearSeriesDialogIfFromOther(info.code)
     }
     state.seriesDialog?.takeIf { it.fromCode == info.code }?.let { dialog ->
@@ -489,8 +490,23 @@ internal fun SeriesSection(
             // 屏幕上看得到的几部，后台提前查好“哪个站点有”，点的时候就是现成的（封面不显示标记）
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LaunchedEffect(works) {
-                snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
-                    .collect { codes -> online.prefetchSeries(codes.filter { it != info.code }) }
+                // 只观察可见下标区间（打包 Long），滚动逐帧不分配 codes List（审计 23）；
+                // 区间变化才按 works 取码预取，与旧逐帧建表去重等价
+                snapshotFlow {
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    if (visible.isEmpty()) -1L
+                    else (visible.first().index.toLong() shl 32) or visible.last().index.toLong()
+                }.collect { packed ->
+                    if (packed >= 0L) {
+                        val from = (packed shr 32).toInt().coerceIn(0, works.size)
+                        val to = packed.toInt()
+                        online.prefetchSeries(
+                            works.subList(from, (to + 1).coerceAtMost(works.size))
+                                .map { it.code }
+                                .filter { it != info.code },
+                        )
+                    }
+                }
             }
             val origins = LocalCardOrigins.current
             val pageId = LocalPageId.current
@@ -534,14 +550,7 @@ internal fun SeriesSection(
                             Box(
                                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                                     .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                                    .background(
-                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                            listOf(
-                                                androidx.compose.ui.graphics.Color.Transparent,
-                                                androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
-                                            ),
-                                        ),
-                                    )
+                                    .background(CoverScrimBrush)
                                     .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
                             ) {
                                 Column {
