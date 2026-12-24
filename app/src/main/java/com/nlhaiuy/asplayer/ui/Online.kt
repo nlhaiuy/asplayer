@@ -704,7 +704,7 @@ private fun PagingWorkGrid(
     key: String,
     paging: LazyPagingItems<OnlineWork>,
     collapse: CollapsingHeaderState,
-    // 当前排序条件：封面右下指标按它显示（最新→日期/销量与热门→销量/评分→评分）
+    // 当前排序条件：封面右下指标按它显示（最新→日期/销量→销量/评分→评分；热门无数值字段不写）
     order: String,
     emptyText: String,
     active: Boolean = true,
@@ -841,8 +841,8 @@ private fun WorkGridContent(
     // 成员/历史列表：条目增删后按首个可见作品身份对齐画面（LazyGridState 只记索引，
     // 视口上方插入/移除会让同一索引换成别的作品）；发现分页刷新语义不同，不锚定
     anchorByIdentity: Boolean = false,
-    // 封面指标种类：发现按排序条件，成员/历史无排序条件默认销量
-    metricKind: CoverMetricKind = CoverMetricKind.Downloads,
+    // 封面指标种类：发现按排序条件（热门为 null 不画角标），成员/历史无排序条件默认销量
+    metricKind: CoverMetricKind? = CoverMetricKind.Downloads,
     load: WorksGridLoad,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
@@ -889,7 +889,9 @@ private fun WorkGridContent(
         val progress = state.marksByWork[work.id]?.progress ?: work.progress
         // 指标文本预计算：只在条件/数值变化时重算，不逐卡逐重组格式化
         val metric = remember(work.id, metricKind, work.release, work.downloads, work.rating, wanSuffix) {
-            CoverMetrics.of(metricKind, dateRaw = work.release, downloads = work.downloads, rating = work.rating, wanSuffix = wanSuffix)
+            metricKind?.let {
+                CoverMetrics.of(it, dateRaw = work.release, downloads = work.downloads, rating = work.rating, wanSuffix = wanSuffix)
+            }
         }
         Box {
             WorkCard(

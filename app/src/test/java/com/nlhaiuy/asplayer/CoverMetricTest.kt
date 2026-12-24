@@ -13,8 +13,10 @@ class CoverMetricTest {
     @Test fun onlineOrderMapping() {
         assertEquals(CoverMetricKind.Date, CoverMetrics.onlineKind("release"))
         assertEquals(CoverMetricKind.Downloads, CoverMetrics.onlineKind("dl_count"))
-        // 热门无推荐分字段，回退销量；进度/收藏/列表/历史无排序条件，默认销量
-        assertEquals(CoverMetricKind.Downloads, CoverMetrics.onlineKind("popular"))
+        // 热门无热门/推荐分字段，找不到就不写；未知条件同理
+        assertNull(CoverMetrics.onlineKind("popular"))
+        assertNull(CoverMetrics.onlineKind("unknown"))
+        // 进度/收藏/列表/历史无排序条件，默认销量
         assertEquals(CoverMetricKind.Downloads, CoverMetrics.onlineKind(null))
         assertEquals(CoverMetricKind.Rating, CoverMetrics.onlineKind("rate_average_2dp"))
     }
