@@ -95,9 +95,10 @@ internal fun CrashLogSection(
     }
 
     detail?.let { file ->
+        val readFailed = stringResource(R.string.crash_logs_text_2)
         val text by produceState(stringResource(R.string.crash_logs_text_1), file) {
             value = withContext(Dispatchers.IO) {
-                runCatching { file.readText() }.getOrDefault(context.getString(R.string.crash_logs_text_2))
+                runCatching { file.readText() }.getOrDefault(readFailed)
             }
         }
         AlertDialog(
