@@ -193,7 +193,7 @@ class PlaybackRepository(
     fun restoreQueue() {
         val c = controller.controller ?: return
         if (c.mediaItemCount > 0) {
-            controller.markRestoreSettled()
+            controller.markRestoreSettled(c.currentMediaItem?.mediaId)
             return
         }
         // 本地库还没载入：队列是否可恢复未知，不落定，等载入后再次调用
@@ -214,7 +214,7 @@ class PlaybackRepository(
         c.setMediaItems(list.map(::mediaItem), index, if (found >= 0) startPosition(list[index].uri) else 0L)
         c.setPlaybackSpeed(store.speed)
         c.prepare()
-        controller.markRestoreSettled()
+        controller.markRestoreSettled(list[index].mediaId)
     }
 
     private var restoreJob: Job? = null
@@ -233,6 +233,7 @@ class PlaybackRepository(
         }
         val (work, path) = resume
         restoreJob = scope.launch {
+            var restoredMediaId: String? = null
             try {
                 val groups = withContext(Dispatchers.IO) {
                     OnlineTracks.groups(work, online.client.tracks(work.id), online.client.cover(work.id))
@@ -247,13 +248,14 @@ class PlaybackRepository(
                 c.setMediaItems(group.tracks.map(::mediaItem), index, if (found >= 0) startPosition(group.tracks[index].uri) else 0L)
                 c.setPlaybackSpeed(store.speed)
                 c.prepare()
+                restoredMediaId = group.tracks[index].mediaId
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
             } finally {
-                // 在线恢复成功/无此组/失败都落定：曲目仍空即确认无播放，
-                // 冷启动持久化封面色此时才允许回退壁纸色
-                controller.markRestoreSettled()
+                // 在线恢复成功/无此组/失败都落定：成功等曲目快照确认后发布，
+                // 失败曲目仍空即确认无播放，冷启动持久化封面色此时才允许回退
+                controller.markRestoreSettled(restoredMediaId)
             }
         }
     }

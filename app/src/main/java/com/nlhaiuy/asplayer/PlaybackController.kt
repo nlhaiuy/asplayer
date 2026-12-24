@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 /** 播放界面的不可变状态：播放器、当前曲目状态、队列、歌词与音频头。 */
 data class PlaybackUiState(
     val player: Player? = null,
-    /** MediaController 已就绪且曲目状态已首次读出：迷你栏据此区分启动恢复（直接在位）与运行中曲目到来（滑入）。 */
+    /** MediaController 已就绪且曲目状态已首次读出。不表示队列恢复落定，迷你栏落位/封面色回退看 [restoreSettled]。 */
     val resolved: Boolean = false,
     /**
      * 上次队列恢复已落定（恢复成功、确认无可恢复队列、在线恢复结束或用户清队列）。
@@ -181,8 +181,26 @@ class PlaybackController(
         MediaController.releaseFuture(controllerFuture)
     }
 
-    /** 队列恢复落定：此后曲目为空才是确认无播放（见 PlaybackUiState.restoreSettled）。 */
-    fun markRestoreSettled() {
+    // 恢复已发出但曲目快照还没经 MediaController 回调刷新回来时，期望的当前曲目。
+    // 落定信号必须与曲目快照同帧发布：先发布落定、曲目随后才到，迷你栏会先
+    // 落空位再整栏滑入，封面色也会先回退再切回（同一时序竞态）。
+    private var pendingSettledMediaId: String? = null
+
+    /**
+     * 队列恢复落定：此后曲目为空才是确认无播放（见 PlaybackUiState.restoreSettled）。
+     * 恢复出曲目时传 [expectedMediaId]：当前曲目快照确认到该曲目才发布落定；
+     * 确认无队列/用户选曲/清队列不传，立即落定并取消待确认的恢复。
+     */
+    fun markRestoreSettled(expectedMediaId: String? = null) {
+        if (_uiState.value.restoreSettled) return
+        // 先同步读一次当前快照：库载入后曲目可能已可解析，只是还没等到播放事件
+        if (expectedMediaId != null && state.track?.mediaId != expectedMediaId) refresh()
+        if (_uiState.value.restoreSettled) return
+        if (expectedMediaId != null && state.track?.mediaId != expectedMediaId) {
+            pendingSettledMediaId = expectedMediaId
+            return
+        }
+        pendingSettledMediaId = null
         _uiState.update { if (it.restoreSettled) it else it.copy(restoreSettled = true) }
     }
 
@@ -210,6 +228,10 @@ class PlaybackController(
             clipStartMs = track?.clipStartMs?.coerceAtLeast(0) ?: 0,
         )
         _uiState.update { it.copy(playerState = newState, resolved = true) }
+        if (pendingSettledMediaId != null && track?.mediaId == pendingSettledMediaId) {
+            pendingSettledMediaId = null
+            _uiState.update { if (it.restoreSettled) it else it.copy(restoreSettled = true) }
+        }
         if (track?.uri != trackKey) {
             trackKey = track?.uri
             onTrackChanged(track)
