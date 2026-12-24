@@ -722,4 +722,9 @@
     <string name="update_notif_downloading_text">%1$s · 已下载 %2$d%%</string>
     <string name="update_notif_ready_text">更新包已下载，点按打开应用确认安装</string>
     <string name="update_notif_failed_title">更新失败</string>
+    <string name="cover_metric_wan_suffix">万</string>
+    <string name="cover_metric_downloads_desc">销量 %1$s</string>
+    <string name="cover_metric_rating_desc">评分 %1$s</string>
+    <string name="cover_metric_date_desc">日期 %1$s</string>
+    <string name="cover_metric_duration_desc">时长 %1$s</string>
 </resources>

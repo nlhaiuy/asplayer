@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.CoverResolutions
+import com.nlhaiuy.asplayer.core.CoverMetrics
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.WorkCode
@@ -419,10 +420,14 @@ private fun SiteList(
         if ((searching || browse.shelf == "home") && list.query !is SiteQuery.Term && siteTabsAll.size > 1) {
             TabPager(pagerState) { page ->
                 val tab = siteTabsAll[page]
-                SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, collapse, onVerify)
+                SiteGrid(browse, list, list.pageFor(tab), tab, emptyText, navigator, collapse, onVerify, metricTab = tab)
             }
         } else {
-            SiteGrid(browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify)
+            SiteGrid(
+                browse, list, list.currentPage, null, emptyText, navigator, collapse, onVerify,
+                // 分类下钻实际按当前页签排序，指标跟它走；收藏/历史/进度架无排序条件，传 null 用分区默认
+                metricTab = if (list.query is SiteQuery.Term) list.tab else null,
+            )
         }
         }
     }
@@ -488,6 +493,8 @@ private fun SiteGrid(
     navigator: Navigator,
     collapse: CollapsingHeaderState,
     onVerify: () -> Unit,
+    // 封面指标按哪个页签条件算；null = 架（无排序条件，分区默认指标）
+    metricTab: com.nlhaiuy.asplayer.core.SiteTab?,
 ) {
     // 预组合到这一页就按需加载首屏（ensure 去重，已加载不重发）
     SideEffect(tab, list.query) { if (tab != null) list.ensure(tab) }
@@ -545,6 +552,8 @@ private fun SiteGrid(
     // 页面的作品列表是会被直接改写的 SnapshotStateList：网格的 key/内容回调在重新测量时才被调用，
     // 那时列表可能已被清空（刷新替换），直接读会下标越界。这里取一份快照，条数和回调读的是同一份。
     val posts = page.items.toList()
+    val wanSuffix = stringResource(R.string.cover_metric_wan_suffix)
+    val metricKind = CoverMetrics.siteKind(browse.site.key, metricTab?.key)
     val empty = posts.isEmpty()
     val load = WorksGridLoad(
         refreshing = page.loading && (page.refreshing || empty),
@@ -570,6 +579,13 @@ private fun SiteGrid(
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { post ->
         var cardMenu by remember(post.key) { mutableStateOf(false) }
+        // 指标文本预计算：只在条件/数值变化时重算；EMOE 架存档丢字段时 downloads 为 0 自动隐藏
+        val metric = remember(post.key, metricKind, post.date, post.downloads, post.rating, wanSuffix) {
+            CoverMetrics.of(
+                metricKind, dateRaw = post.date, downloads = post.downloads,
+                rating = post.rating, durationRaw = post.date, wanSuffix = wanSuffix,
+            )
+        }
         val uriHandler = LocalUriHandler.current
         Box {
         WorkCard(
@@ -584,6 +600,7 @@ private fun SiteGrid(
                 hasSubtitle = post.hasSubtitle,
                 code = post.code,
                 sourceTag = post.source?.let { com.nlhaiuy.asplayer.core.UiText.Raw(it) },
+                metric = metric,
                 onLongClick = { cardMenu = true },
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ),
