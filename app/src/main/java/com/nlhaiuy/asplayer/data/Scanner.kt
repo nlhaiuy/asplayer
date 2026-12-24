@@ -29,15 +29,15 @@ enum class ScanProblem { NO_PERMISSION, NOT_FOUND }
 data class ScanResult(val snapshot: Snapshot, val problems: List<Pair<String, ScanProblem>>)
 
 /** 只有读不了文件夹且一首没扫到时才弹窗；能读但为空不弹。返回弹窗文案，不弹为 null。 */
-internal fun scanWarningMessage(problems: List<Pair<String, ScanProblem>>, trackCount: Int): String? {
+internal fun scanWarningMessage(problems: List<Pair<String, ScanProblem>>, trackCount: Int): List<com.nlhaiuy.asplayer.core.UiText>? {
     if (problems.isEmpty() || trackCount > 0) return null
     val parts = problems.distinct().map { (name, problem) ->
         when (problem) {
-            ScanProblem.NO_PERMISSION -> "「$name」没有访问权限，请重新授权"
-            ScanProblem.NOT_FOUND -> "「$name」不存在，请重新选择"
+            ScanProblem.NO_PERMISSION -> com.nlhaiuy.asplayer.core.UiText.Res(com.nlhaiuy.asplayer.R.string.scan_no_permission, listOf(name))
+            ScanProblem.NOT_FOUND -> com.nlhaiuy.asplayer.core.UiText.Res(com.nlhaiuy.asplayer.R.string.scan_not_found, listOf(name))
         }
     }
-    return parts.joinToString("；")
+    return parts
 }
 
 /**

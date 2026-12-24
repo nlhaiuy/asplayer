@@ -74,8 +74,8 @@ class Batch3Test {
     private class FakeSite(var fail: Boolean = false) : Site {
         override val key = "fake"
         override val name = "fake"
-        override val searchHint = ""
-        override val tabs = listOf(SiteTab("a", "甲"))
+        override val searchHintRes = R.string.common_cancel
+        override val tabs = listOf(SiteTab("a", R.string.common_cancel))
         var calls = 0
         override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
             calls++

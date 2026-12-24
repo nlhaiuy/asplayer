@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
+import androidx.compose.ui.res.stringResource
 
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -70,7 +71,7 @@ internal fun VideoFrame(
         // 同一个播放器同时只能把画面交给一个界面，全屏时这里先不显示
         if (!full) ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         IconButton({ full = true }, Modifier.align(Alignment.BottomEnd)) {
-            Icon(painterResource(R.drawable.ic_fullscreen_rounded_fill1), "全屏", tint = Color.White)
+            Icon(painterResource(R.drawable.ic_fullscreen_rounded_fill1), stringResource(R.string.video_activity_1), tint = Color.White)
         }
     }
     if (full) {
@@ -78,7 +79,7 @@ internal fun VideoFrame(
         FullscreenDialog(
             onClose = { full = false; landscape = false },
             closeIcon = R.drawable.ic_fullscreen_exit_rounded_fill1,
-            closeDescription = "退出全屏",
+            closeDescription = stringResource(R.string.video_activity_2),
             darkCloseButton = true,
         ) {
             ContentFrame(player, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -104,7 +105,7 @@ internal fun VideoFrame(
                     Modifier.align(Alignment.Center).size(72.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
                 ) {
-                    Icon(painterResource(R.drawable.ic_play_arrow_rounded_fill1), "播放", Modifier.size(40.dp), tint = Color.White)
+                    Icon(painterResource(R.drawable.ic_play_arrow_rounded_fill1), stringResource(R.string.app_root_source_1), Modifier.size(40.dp), tint = Color.White)
                 }
             }
             IconButton(
@@ -114,7 +115,7 @@ internal fun VideoFrame(
             ) {
                 Icon(
                     painterResource(R.drawable.ic_screen_rotation_rounded_fill0),
-                    if (landscape) "竖屏" else "横屏",
+                    if (landscape) stringResource(R.string.video_on_is_playing_changed_1) else stringResource(R.string.video_on_is_playing_changed_2),
                     tint = Color.White,
                 )
             }

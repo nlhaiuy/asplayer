@@ -79,6 +79,7 @@ import com.nlhaiuy.asplayer.core.SubtitleSelection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+import androidx.compose.ui.res.stringResource
 
 /** 停顿超过此值插入空白停顿步（Sona LYRICS_PAUSE_MIN_MS 同阈值）。 */
 internal const val LYRICS_PAUSE_MIN_MS = 5_000L
@@ -286,8 +287,8 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ choosing = true }, ButtonDefaults.shapes()) { Text("选择字幕文件") }
+            Text(stringResource(R.string.lyrics_cues_1), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ choosing = true }, ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_subtitle_file_picker_1)) }
         }
         return
     }
@@ -575,19 +576,19 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
     // 说明是旧记录从包/站内选的，标在那一行，不标本机行）
     val manualSelected = appliedKey?.startsWith("manual:") == true &&
         appliedUri != null && appliedUri !in allRowUris
-    Sheet("选择字幕", onDismiss) {
+    Sheet(stringResource(R.string.lyrics_manual_selected_1), onDismiss) {
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SubtitleChoiceRow(
                 selected = manualSelected,
                 icon = R.drawable.ic_folder_open_rounded_fill0,
-                title = "从本机文件选择",
+                title = stringResource(R.string.lyrics_manual_selected_2),
                 subtitle = if (manualSelected) playbackState.appliedSubtitleName else null,
                 iconTint = MaterialTheme.colorScheme.primary,
                 titleStyle = MaterialTheme.typography.bodyLarge,
             ) { onDismiss(); onLocal() }
             if (onlineChoices.isNotEmpty()) {
                 Text(
-                    "在线字幕源",
+                    stringResource(R.string.lyrics_manual_selected_3),
                     Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -598,12 +599,12 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                         icon = R.drawable.ic_subtitles_rounded_fill1,
                         title = if (choice.downloaded) choice.fileName else choice.packName,
                         subtitle = when {
-                            choice.downloading -> "下载中…"
+                            choice.downloading -> stringResource(R.string.lyrics_manual_selected_4)
                             !choice.downloaded && choice.error != null ->
-                                "下载失败：${choice.error}，点按重试"
-                            !choice.downloaded -> "未下载，点按下载"
+                                stringResource(R.string.lyrics_manual_selected_5, choice.error)
+                            !choice.downloaded -> stringResource(R.string.lyrics_manual_selected_6)
                             choice.matched -> choice.packName
-                            else -> "${choice.packName} · 未匹配当前音轨，可手动选"
+                            else -> stringResource(R.string.lyrics_manual_selected_7, choice.packName)
                         },
                         enabled = !choice.downloading,
                     ) {
@@ -615,7 +616,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
             }
             if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {
                 Text(
-                    "本地字幕包",
+                    stringResource(R.string.lyrics_manual_selected_8),
                     Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -638,7 +639,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                 }
             }
             Text(
-                "${PartitionNames.ASMR} 上的字幕",
+                stringResource(R.string.lyrics_manual_selected_9, PartitionNames.ASMR),
                 Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
@@ -646,7 +647,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
             when {
                 siteList == null -> Unit
                 siteList.isEmpty() -> Text(
-                    "站内没有这部作品的字幕",
+                    stringResource(R.string.lyrics_manual_selected_10),
                     Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

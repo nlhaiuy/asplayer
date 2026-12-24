@@ -59,8 +59,8 @@ class EmoeTest {
     @Test
     fun sourceFilterAndMeta() {
         assertEquals(listOf("all", "local", "asmr18", "asmr-one"), Emoe.sourceFilters.map { it.key })
-        assertEquals("本地", Emoe.sourceLabel("local"))
-        assertEquals("ASMR18", Emoe.sourceLabel("online"))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.tab_local), Emoe.sourceLabel("local"))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Raw("ASMR18"), Emoe.sourceLabel("online"))
         val root = AppJson.parseToJsonElement(
             """{"works":[{"id":1700041,"title":"T","release":"2026-12-17","nsfw":true,
             "dl_count":12,"rate_average_2dp":4.68,"rate_count":79,"lyric_status":"x",
@@ -100,7 +100,7 @@ class EmoeTest {
 
     @Test
     fun unknownSourceKeptAndEmpty() {
-        assertEquals("other", Emoe.sourceLabel("other"))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Raw("other"), Emoe.sourceLabel("other"))
         assertNull(Emoe.sourceLabel(null))
         val page = Emoe.parsePage(AppJson.parseToJsonElement("""{"works":[],"pagination":{"currentPage":1,"totalCount":0}}""") as JsonObject)
         assertFalse(page.hasNext)

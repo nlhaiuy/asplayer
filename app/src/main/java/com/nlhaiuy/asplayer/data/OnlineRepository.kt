@@ -44,6 +44,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import com.nlhaiuy.asplayer.R
 
 /** 系列里的一部在某个站点找到了：ASMRONE 的是 [work]，网页站点的是 [post]。 */
 class SeriesHit(
@@ -193,7 +194,7 @@ internal fun allSitesPrefill(
 ): AllSitesPrefill {
     val fromCache = mutableMapOf<String, SeriesSiteOutcome>()
     if (cacheAllMissing) {
-        siteKeys.forEach { fromCache[it] = SeriesSiteOutcome.Missing(it, PartitionNames.label(it)) }
+        siteKeys.forEach { fromCache[it] = SeriesSiteOutcome.Missing(it, (PartitionNames.label(it) ?: it)) }
     } else if (cachedHit != null) {
         fromCache[cachedHit.siteKey] = SeriesSiteOutcome.Found(cachedHit)
         if (cachedHit.siteKey != "asmr") {
@@ -250,7 +251,7 @@ internal fun seriesCacheFresh(found: Boolean, updatedAt: Long, now: Long): Boole
 internal fun seriesFailKind(e: Throwable?): SeriesFailKind = when {
     e is TimeoutCancellationException || e is SocketTimeoutException -> SeriesFailKind.TIMEOUT
     e is OnlineException && e.httpCode != null -> SeriesFailKind.HTTP
-    e is OnlineException && e.message?.contains("无法识别") == true -> SeriesFailKind.PARSE
+    e is OnlineException && e.kind == OnlineException.Kind.PARSE -> SeriesFailKind.PARSE
     e is OnlineException -> SeriesFailKind.NETWORK
     e is JapaneseChallenge || e is JapaneseException -> SeriesFailKind.HTTP
     e is IOException -> SeriesFailKind.NETWORK
@@ -265,12 +266,12 @@ internal fun seriesUnsureMessage(result: SeriesLookupResult.Unsure): String {
     }
     return when {
         result.missingSites.isEmpty() && networkLike * 2 > result.unsure.size ->
-            "网络异常，${result.code} 还没查准，请检查网络后重试。"
+            context.getString(R.string.online_repository_network_like_1, result.code)
         result.missingSites.isEmpty() ->
-            "各站点都未查准，${result.code} 是否收录还没确认。可以重试，或在 DLsite 打开。"
+            context.getString(R.string.online_repository_network_like_2, result.code)
         else ->
-            "${result.unsure.joinToString("、") { it.siteName }} 未查准，其余站点未收录，" +
-                "${result.code} 是否收录还没确认。可以重试，或在 DLsite 打开。"
+            context.getString(R.string.online_repository_network_like_3, result.unsure.joinToString("、") { it.siteName }) +
+                context.getString(R.string.online_repository_network_like_4, result.code)
     }
 }
 
@@ -327,7 +328,7 @@ class OnlineRepository(
         browses[key]?.let { return it }
         val site = sites.find(key) ?: return null
         val created = SiteBrowse(
-            site, scope, store, db, hide = { post -> isHidden(site.key, post) },
+            context, site, scope, store, db, hide = { post -> isHidden(site.key, post) },
             cloud = emoeAccount.takeIf { site.key == "emoe" },
         )
         browses[key] = created
@@ -516,7 +517,7 @@ class OnlineRepository(
 
     private fun SeriesLookupRow.toHit(): SeriesHit? {
         val key = siteKey ?: return null
-        val name = siteName ?: PartitionNames.label(key)
+        val name = siteName ?: (PartitionNames.label(key) ?: key) ?: key
         val body = json ?: return null
         return if (key == "asmr") {
             runCatching { AppJson.decodeFromString<OnlineWorkDto>(body) }.getOrNull()
@@ -753,7 +754,7 @@ class OnlineRepository(
         val id = code.filter { it.isDigit() }.toLongOrNull()
         if (id == null) {
             // 不是 RJ 号：五站直接无结果，不发查询（入口只传 RJ 号，这里兜底）
-            allSiteKeys.forEach { emit(AllSitesUpdate(AllSiteResult(it, PartitionNames.label(it)))) }
+            allSiteKeys.forEach { emit(AllSitesUpdate(AllSiteResult(it, (PartitionNames.label(it) ?: it)))) }
             emit(AllSitesUpdate(done = true))
             return@launch
         }
@@ -841,7 +842,7 @@ class OnlineRepository(
                     queryAsmr(code, id)
                 } else {
                     sites.find(key)?.let { querySite(code, it) }
-                        ?: SeriesSiteOutcome.Unsure(key, PartitionNames.label(key), SeriesFailKind.PARSE)
+                        ?: SeriesSiteOutcome.Unsure(key, (PartitionNames.label(key) ?: key), SeriesFailKind.PARSE)
                 }
                 channel.trySend(outcome)
             }

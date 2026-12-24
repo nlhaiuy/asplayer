@@ -14,14 +14,14 @@ object Asmr18 {
 
     /** 首页分区。girls（乙女向）不收：既不出现在标签里，列表和搜索结果里也会被过滤掉。 */
     val tabs = listOf(
-        Section("boys", "男子向け", "boys", paged = true),
-        Section("allages", "全年齢向け", "allages", paged = true),
-        Section("trend", "急上昇", "trend", paged = false),
-        Section("popularity", "人気", "popularity", paged = false),
-        Section("rated", "高評価", "rated", paged = false),
+        Section("boys", com.nlhaiuy.asplayer.R.string.a18_tab_boys, "boys", paged = true),
+        Section("allages", com.nlhaiuy.asplayer.R.string.a18_tab_allages, "allages", paged = true),
+        Section("trend", com.nlhaiuy.asplayer.R.string.a18_tab_trend, "trend", paged = false),
+        Section("popularity", com.nlhaiuy.asplayer.R.string.a18_tab_popularity, "popularity", paged = false),
+        Section("rated", com.nlhaiuy.asplayer.R.string.a18_tab_rated, "rated", paged = false),
     )
 
-    data class Section(val key: String, val label: String, val path: String, val paged: Boolean)
+    data class Section(val key: String, @androidx.annotation.StringRes val labelRes: Int, val path: String, val paged: Boolean)
 }
 
 object Asmr18Parser {

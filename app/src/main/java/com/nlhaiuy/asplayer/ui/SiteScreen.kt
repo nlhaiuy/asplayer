@@ -84,6 +84,7 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.data.JapaneseClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 private const val LOCAL_SEARCH_ID = -1L
 
@@ -229,9 +230,9 @@ private fun SiteList(
         onSearch = { onToggleSearch?.invoke() ?: navigator.popTop() },
         searchField = {
             SearchField(
-                text, focus = text.isEmpty(), hint = browse.site.searchHint,
+                text, focus = text.isEmpty(), hint = stringResource(browse.site.searchHintRes),
                 trailing = {
-                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), "我的标签收藏") }
+                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },
                 onSubmit = if (isEmoe) ({ submitEmoe() }) else null,
             ) {
@@ -254,7 +255,7 @@ private fun SiteList(
                         ) {
                             items(suggestions, key = { it.kind + ":" + it.id }, contentType = { "suggest" }) { item ->
                                 Pill(
-                                    "${OnlineKinds.label(item.kind)} · ${item.name} ${item.count}",
+                                    "${kindLabel(item.kind)} · ${item.name} ${item.count}",
                                     kindContainer(item.kind),
                                     actions = online.pillActions(item.kind, item.name, item.id),
                                 ) {
@@ -291,7 +292,7 @@ private fun SiteList(
         },
         tiles = listOfNotNull(
             // 搜索展开时点卡片先退出搜索再切小分区，避免画面与状态错位
-            PartitionTile({ discoverTile("发现", it) }) {
+            PartitionTile({ discoverTile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_suggestions_1), it) }) {
                 if (searching) onToggleSearch?.invoke()
                 browse.show(SiteQuery.Home)
             },
@@ -313,7 +314,7 @@ private fun SiteList(
         tabs = {
             val q = list.query
             if ((searching || browse.shelf == "home") && q !is SiteQuery.Term) {
-                SonaTabsRow(siteTabsAll.map { it.label }, pagerState, onReselect = scrollTop, trailing = {
+                SonaTabsRow(siteTabsAll.map { stringResource(it.labelRes) }, pagerState, onReselect = scrollTop, trailing = {
                     if (browse.site.key == "jasmr") {
                         TranslateToggle(browse)
                     }
@@ -322,9 +323,9 @@ private fun SiteList(
                         val on = list.subtitleOnly
                         val toggle = { browse.toggleSubtitle(list) }
                         if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), "只看有字幕（已开启）")
+                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), stringResource(R.string.online_toggle_1))
                         } else IconButton(toggle, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill0), "只看有字幕")
+                            Icon(painterResource(R.drawable.ic_subtitles_rounded_fill0), stringResource(R.string.online_toggle_2))
                         }
                     }
                     // 筛选按 ASMRONE 做：页签行最右图标按钮（选中非全部带角标），点开筛选 Sheet
@@ -338,7 +339,7 @@ private fun SiteList(
                             BadgedBox(badge = { if (active) Badge { Text(activeCount.toString()) } }) {
                                 Icon(
                                     painterResource(R.drawable.ic_filter_list_rounded_fill0),
-                                    "筛选",
+                                    stringResource(R.string.online_n_1),
                                     tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
                             }
@@ -347,7 +348,7 @@ private fun SiteList(
                 })
             } else if (browse.shelf == "history") {
                 ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab(UiStrings.CLEAR_HISTORY, false) { browse.clearHistory() } }
+                    item(key = "clear-history", contentType = "tab") { SonaTab(stringResource(R.string.common_clear_history), false) { browse.clearHistory() } }
                 }
             } else if (browse.shelf == "favorites" && !searching) {
                 ScrollTopArrowStrip(collapse, scrollTop)
@@ -356,14 +357,14 @@ private fun SiteList(
                     browse.shelf == "marked" && !searching -> {
                         // 进度分档与 ASMRONE 进度页签统一：全部 + 五档带计数
                         item(key = "marked-all", contentType = "tab") {
-                            SonaTab("全部 ${browse.marked.size}", browse.markedFilter == null) {
+                            SonaTab(stringResource(R.string.site_screen_active_1, browse.marked.size), browse.markedFilter == null) {
                                 if (browse.markedFilter == null) scrollTop() else browse.selectMarkedFilter(null)
                             }
                         }
-                        PROGRESS.forEach { (key, label) ->
+                        PROGRESS.forEach { (key, labelRes) ->
                             item(key = "marked-$key", contentType = "tab") {
                                 val count = browse.marked.count { it.progress == key }
-                                SonaTab("$label $count", browse.markedFilter == key) {
+                                SonaTab("${stringResource(labelRes)} $count", browse.markedFilter == key) {
                                     if (browse.markedFilter == key) scrollTop() else browse.selectMarkedFilter(key)
                                 }
                             }
@@ -382,11 +383,11 @@ private fun SiteList(
         // 预组合相邻页（beyondViewportPageCount=1）时该页自己加载，滑动中不空白。
         // 收藏/历史/词条态不分页，显示本地/单页列表。
         val emptyText = when {
-            searching -> "没有找到作品"
-            browse.shelf == "favorites" -> "还没有收藏，在作品页点爱心就会出现在这里"
-            browse.shelf == "history" -> "还没有看过的作品，打开过的作品会记在这里"
-            browse.shelf == "marked" -> "还没有标记进度，在作品页点想听或进度就会出现在这里"
-            else -> "没有找到作品"
+            searching -> stringResource(R.string.online_page_paging_1)
+            browse.shelf == "favorites" -> stringResource(R.string.library_recent_2)
+            browse.shelf == "history" -> stringResource(R.string.online_context_1)
+            browse.shelf == "marked" -> stringResource(R.string.site_screen_empty_text_1)
+            else -> stringResource(R.string.online_page_paging_1)
         }
         // 筛选变化要重组内容区：pages 是普通 map，selectFilter 清空重取后界面不读 filter 就不会刷新，看起来点了没反应
         key(list.filter?.key, list.ageFilter?.key, list.subtitleOnly) {
@@ -404,20 +405,20 @@ private fun SiteList(
     if (filterSheet && browse.site.filters.isNotEmpty()) {
         val current = list.filter ?: browse.site.filters.first()
         val ageCurrent = list.ageFilter ?: browse.site.ageFilters.firstOrNull()
-        Sheet("筛选", { filterSheet = false }) {
+        Sheet(stringResource(R.string.online_n_1), { filterSheet = false }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("来源", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.site_screen_age_current_1), Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
                 ConnectedTabs(
-                    browse.site.filters.map { it.key to it.label },
+                    browse.site.filters.map { it.key to stringResource(it.labelRes) },
                     { it == current.key },
                     Modifier.weight(1f),
                 ) { key -> browse.site.filters.firstOrNull { it.key == key }?.let { list.selectFilter(it) } }
             }
             if (browse.site.ageFilters.isNotEmpty() && ageCurrent != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp)) {
-                    Text("分级", Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.online_f_4), Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
                     ConnectedTabs(
-                        browse.site.ageFilters.map { it.key to it.label },
+                        browse.site.ageFilters.map { it.key to stringResource(it.labelRes) },
                         { it == ageCurrent.key },
                         Modifier.weight(1f),
                     ) { key -> browse.site.ageFilters.firstOrNull { it.key == key }?.let { list.selectAgeFilter(it) } }
@@ -432,8 +433,8 @@ private fun SiteList(
                     Modifier.weight(1f),
                     enabled = current.key != browse.site.filters.first().key ||
                         (ageCurrent != null && ageCurrent.key != browse.site.ageFilters.first().key),
-                ) { Text("重置") }
-                Button({ filterSheet = false }, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
+                ) { Text(stringResource(R.string.online_f_5)) }
+                Button({ filterSheet = false }, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text(stringResource(R.string.online_f_6)) }
             }
         }
     }
@@ -537,7 +538,7 @@ private fun SiteGrid(
         load = load,
         scrollKey = tab?.key,
         onRetry = retry,
-        endLabel = { "没有更多了" },
+        endLabel = { stringResource(R.string.site_screen_retry_1) },
         notice = if (list.challenge != null) ({ ChallengeHint(onVerify) }) else null,
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
@@ -553,10 +554,10 @@ private fun SiteGrid(
                 title = if (browse.chineseTitle) post.titleAlt ?: post.title else post.title,
                 subtitle = (post.circle ?: post.date.takeIf { it.isNotEmpty() }).orEmpty(),
                 trailingSubtitle = post.cv,
-                ageTag = "R18".takeIf { post.adult },
+                ageTag = com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r18).takeIf { post.adult },
                 hasSubtitle = post.hasSubtitle,
                 code = post.code,
-                sourceTag = post.source,
+                sourceTag = post.source?.let { com.nlhaiuy.asplayer.core.UiText.Raw(it) },
                 onLongClick = { cardMenu = true },
                 onClick = { browse.open(post); navigator.openSiteWork(browse.site.key, post.key) },
             ),
@@ -564,7 +565,7 @@ private fun SiteGrid(
         )
         AppDropdownMenu(cardMenu, { cardMenu = false }) {
             if (browse.site.key != "emoe") AppMenuItem(
-                if (browse.isFavorite(post)) "取消收藏" else "收藏",
+                if (browse.isFavorite(post)) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2),
                 { cardMenu = false; browse.toggleFavorite(post) },
                 icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
             )
@@ -572,25 +573,25 @@ private fun SiteGrid(
             if (browse.site.key == "emoe") {
                 val prog = browse.progressOf(post)
                 AppMenuItem(
-                    if (prog == "marked") "取消想听" else "想听",
+                    if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.all_sites_search_progress_2),
                     { cardMenu = false; browse.setProgress(post, if (prog == "marked") null else "marked") },
                     icon = R.drawable.ic_headphones_rounded_fill1,
                 )
             }
             post.code?.let { code ->
                 AppMenuItem(
-                    UiStrings.ALL_SITES_SEARCH,
+                    stringResource(R.string.common_all_sites_search),
                     { cardMenu = false; navigator.pushAllSitesSearch(code) },
                     icon = R.drawable.ic_search_rounded_fill0,
                 )
                 AppMenuItem(
-                    UiStrings.OPEN_DLSITE,
+                    stringResource(R.string.common_open_dlsite),
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
             }
             if (post.url.isNotEmpty()) AppMenuItem(
-                "在 ${PartitionNames.label(browse.site.key)} 打开",
+                stringResource(R.string.all_sites_search_next_1, PartitionNames.label(browse.site.key) ?: browse.site.key),
                 { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
                 icon = R.drawable.ic_public_rounded_fill0,
             )
@@ -603,18 +604,18 @@ private fun SiteGrid(
 private fun ChallengeHint(onVerify: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "网站要求先通过验证（Cloudflare）才能访问",
+            stringResource(R.string.site_screen_challenge_hint_1),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onVerify, shapes = ButtonDefaults.shapes()) { Text("去验证") }
+        Button(onVerify, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.site_screen_challenge_hint_2)) }
     }
 }
 
 /** 在可见的 WebView 里打开网站，让人通过验证；通过后自动关闭并重试。 */
 @Composable
 private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> Unit, onClose: () -> Unit) {
-    FullscreenDialog(onClose = onClose, title = "通过验证后会自动返回") {
+    FullscreenDialog(onClose = onClose, title = stringResource(R.string.site_screen_challenge_dialog_1)) {
         AndroidView(
             factory = { context ->
                 var done = false
@@ -651,6 +652,7 @@ private fun ChallengeDialog(address: String, userAgent: String, onPassed: () -> 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, browse: SiteBrowse, detailState: com.nlhaiuy.asplayer.data.SiteWorkDetail, navigator: Navigator, onVerify: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val post = detailState.post
     val detail = detailState.detail
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
@@ -730,13 +732,13 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         title = if (browse.chineseTitle) detail?.titleAlt ?: post.titleAlt ?: detail?.title ?: post.title else detail?.title?.ifEmpty { null } ?: post.title,
         onPlay = { if (detail != null) online.playSite(browse.site.key, post, detail, chinese = browse.chineseTitle) },
         playEnabled = detail != null && detail.streams.isNotEmpty(),
-        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink("在 ${PartitionNames.label(browse.site.key)} 打开", it) },
+        link = pageUrl.takeIf { it.isNotEmpty() }?.let { DetailLink(stringResource(R.string.all_sites_search_next_1, PartitionNames.label(browse.site.key) ?: browse.site.key), it) },
         meta = DetailMeta(
             rating = detail?.rating ?: post.rating,
             ratingCount = detail?.ratingCount ?: post.ratingCount,
             durationSec = detail?.durationSec ?: post.durationSec,
             downloads = detail?.downloads ?: post.downloads,
-            age = "R18".takeIf { post.adult },
+            age = com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r18).takeIf { post.adult },
             release = date.ifEmpty { null },
         ),
         actions = {
@@ -744,7 +746,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 val fav = browse.isFavorite(post)
                 ActionPill(
                     if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
-                    "收藏",
+                    stringResource(R.string.playback_service_lyrics_enabled_2),
                     fav,
                 ) { browse.toggleFavorite(post) }
             }
@@ -754,22 +756,22 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 val want = prog == "marked"
                 ActionPill(
                     if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                    "想听",
+                    stringResource(R.string.all_sites_search_progress_2),
                     want,
                 ) { browse.setProgress(post, if (want) null else "marked") }
                 var progMenu by remember(post.key) { mutableStateOf(false) }
                 Box {
                     ActionPill(
                         if (prog != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
-                        if (want) "进度" else PROGRESS.firstOrNull { it.first == prog }?.second ?: "进度",
+                        if (want) stringResource(R.string.collapsing_progress_tile_1) else PROGRESS.firstOrNull { it.first == prog }?.second?.let { stringResource(it) } ?: stringResource(R.string.collapsing_progress_tile_1),
                         prog != null,
                     ) { progMenu = true }
                     AppDropdownMenu(progMenu, { progMenu = false }) {
-                        PROGRESS.forEach { (key, label) ->
-                            AppMenuItem(label, { progMenu = false; browse.setProgress(post, key) }, checked = prog == key)
+                        PROGRESS.forEach { (key, labelRes) ->
+                            AppMenuItem(stringResource(labelRes), { progMenu = false; browse.setProgress(post, key) }, checked = prog == key)
                         }
                         if (prog != null) AppMenuItem(
-                            "清除进度",
+                            stringResource(R.string.online_want_1),
                             { progMenu = false; browse.setProgress(post, null) },
                             checked = false,
                         )
@@ -781,21 +783,21 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             Box {
                 MorePill { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
-                    AppMenuItem("在 ${PartitionNames.label(browse.site.key)} 打开", { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill0)
+                    AppMenuItem(stringResource(R.string.all_sites_search_next_1, PartitionNames.label(browse.site.key) ?: browse.site.key), { menu = false; runCatching { uriHandler.openUri(pageUrl) } }, icon = R.drawable.ic_public_rounded_fill0)
                     code?.let { c ->
                         AppMenuItem(
-                            UiStrings.OPEN_DLSITE,
+                            stringResource(R.string.common_open_dlsite),
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(c)) } },
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            UiStrings.ALL_SITES_SEARCH,
+                            stringResource(R.string.common_all_sites_search),
                             { menu = false; navigator.pushAllSitesSearch(c) },
                             icon = R.drawable.ic_search_rounded_fill0,
                         )
                     }
                     detail?.downloadUrl?.let { link ->
-                        AppMenuItem("打开下载页", { menu = false; runCatching { uriHandler.openUri(link) } }, icon = R.drawable.ic_download_rounded_fill1)
+                        AppMenuItem(stringResource(R.string.site_screen_prog_menu_1), { menu = false; runCatching { uriHandler.openUri(link) } }, icon = R.drawable.ic_download_rounded_fill1)
                     }
                 }
             }
@@ -804,7 +806,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             // 芯片长按与 ASMRONE 统一：复制/收藏/屏蔽
             circles.forEach { c -> add(DetailChip(c.name, "circle", actions = online.pillActions("circle", c.name)) { search(c.query) }) }
             voices.forEach { v -> add(DetailChip(v.name, "va", actions = online.pillActions("va", v.name)) { search(v.query) }) }
-            series.forEach { s -> add(DetailChip("系列 ${s.name}", "series") { search(s.query) }) }
+            series.forEach { s -> add(DetailChip(stringResource(R.string.online_base_1, s.name), "series") { search(s.query) }) }
         },
         series = {
             info?.let { i ->
@@ -824,14 +826,14 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
         ),
     ) {
         // 台本与说明（EMOE 文件树）：与 ASMRONE/本地同一节，章节型站点无文档不显示
-        textsGroup(detail?.documents.orEmpty(), chapterGroups, streamSections.map { it.label }.toSet()) { document = it }
+        textsGroup(context, detail?.documents.orEmpty(), chapterGroups, streamSections.map { it.label }.toSet()) { document = it }
         when {
             browse.challenge != null -> item(key = "challenge", contentType = "challenge") { ChallengeHint(onVerify) }
             detailState.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detailState.error.orEmpty()) { browse.reloadDetail(post.key) }
             }
             detail == null -> Unit
-            detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
+            detail.streams.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint(stringResource(R.string.online_view_model_play_site_1)) }
             // 音频目录（含单轨）：样式、分组、编号、副标题都照 ASMRONE 目录，
             // 按文件夹分组折叠，组内编号，副标题格式 · 时长 · 大小，点哪轨从哪轨播
             detail.streams.isNotEmpty() && detail.chapters.isEmpty() -> {
@@ -844,10 +846,10 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                             val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
                                 folder, sectionLabel, allPaths = byFolder.keys.toList(),
                             )
-                            listOf(label, formatsOf(indexed.map { it.value.label }), indexed.size.toString())
+                            listOf(context.text(label), formatsOf(indexed.map { it.value.label }), indexed.size.toString())
                                 .filter { it.isNotEmpty() }.joinToString(" · ")
                         } else {
-                            trackGroupTitle(folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }))
+                            trackGroupTitle(context, folder, indexed.size, formats = formatsOf(indexed.map { it.value.label }))
                         }
                         folder to TrackGroup(key = "streams:$folder", title = title) {
                             val strip = groupTitlesStripNumbers(indexed.map { it.value.label })
@@ -886,7 +888,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                                 var trackInfo by remember(stream.url) { mutableStateOf(false) }
                                 AppDropdownMenu(trackMenu, { trackMenu = false }) {
                                     TrackQueueMenuItems(playback, menuTrack) { trackMenu = false }
-                                    AppMenuItem("歌曲信息", { trackInfo = true; trackMenu = false }, icon = R.drawable.ic_info_rounded_fill0)
+                                    AppMenuItem(stringResource(R.string.audio_info_header_1), { trackInfo = true; trackMenu = false }, icon = R.drawable.ic_info_rounded_fill0)
                                 }
                                 if (trackInfo) TrackInfoSheet(menuTrack, detail.code ?: post.code) { trackInfo = false }
                                 }
@@ -901,7 +903,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
                 trackGroups(
                     listOf(
                         TrackGroup(
-                            key = "chapters", title = "章节 · ${detail.chapters.size}", collapsible = false,
+                            key = "chapters", title = stringResource(R.string.site_screen_track_info_1, detail.chapters.size), collapsible = false,
                             trailing = if (browse.site.key == "jasmr") ({
                                 TranslateToggle(browse)
                             }) else null,
@@ -932,7 +934,7 @@ private fun TranslateToggle(browse: SiteBrowse) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painterResource(R.drawable.ic_translate_rounded_fill1), "翻译", Modifier.size(18.dp),
+            painterResource(R.drawable.ic_translate_rounded_fill1), stringResource(R.string.site_screen_translate_toggle_1), Modifier.size(18.dp),
             tint = if (browse.chineseTitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -960,14 +962,14 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
             onClick = onClick,
         )
         AppDropdownMenu(menu, { menu = false }) {
-            AppMenuItem("从此处播放", { menu = false; onClick() }, icon = R.drawable.ic_play_arrow_rounded_fill1)
-            AppMenuItem("查看全名", { menu = false; fullName = true }, icon = R.drawable.ic_info_rounded_fill0)
+            AppMenuItem(stringResource(R.string.site_screen_full_name_1), { menu = false; onClick() }, icon = R.drawable.ic_play_arrow_rounded_fill1)
+            AppMenuItem(stringResource(R.string.site_screen_full_name_2), { menu = false; fullName = true }, icon = R.drawable.ic_info_rounded_fill0)
         }
     }
     if (fullName) {
         AlertDialog(
             onDismissRequest = { fullName = false },
-            title = { Text("章节全名") },
+            title = { Text(stringResource(R.string.site_screen_full_name_3)) },
             text = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -986,7 +988,7 @@ private fun ChapterRow(chapter: JpChapter, chinese: Boolean = false, onClick: ()
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { fullName = false }, shapes = ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) } },
+            confirmButton = { TextButton(onClick = { fullName = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_close)) } },
         )
     }
 }

@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.data
 
+import com.nlhaiuy.asplayer.ui.text
+
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.CatalogItem
 import com.nlhaiuy.asplayer.core.Emoe
@@ -22,13 +24,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.nlhaiuy.asplayer.R
 
 /**
  * EMOE（asmr.emoe.top，Kikoeru fork）接口；字段解析在 core/Emoe.kt。
  * 匿名可浏览；登录后带 Bearer token，收藏/进度走 /api/review、历史走 /api/histroy，
  * 与 ASMRONE 同接口族（登录 POST /api/auth/me、标记 PUT/DELETE /api/review）。
  */
-class EmoeClient(private val http: Http) {
+class EmoeClient(private val context: android.content.Context, private val http: Http) {
     @Volatile var token: String? = null
 
     suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0", subtitleOnly: Boolean = false): SitePage {
@@ -55,7 +58,7 @@ class EmoeClient(private val http: Http) {
             .addQueryParameter("page", page.toString())
             .build()
         val root = getJson(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
-        return Emoe.parsePage(root, source)
+        return Emoe.parsePage(root, source) { it?.let { v -> context.text(v) } }
     }
 
     @Volatile private var catalogCache: List<CatalogItem>? = null
@@ -80,7 +83,7 @@ class EmoeClient(private val http: Http) {
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return null
         val work = getJson("${Emoe.BASE}/api/work/$id") as? JsonObject ?: return null
         val tracks = getJson("${Emoe.BASE}/api/tracks/$id") as? JsonArray ?: JsonArray(emptyList())
-        return Emoe.detail(work, tracks, post)
+        return Emoe.detail(work, tracks, post) { it?.let { v -> context.text(v) } }
     }
 
     // ---- 账号（无自助注册，账号由站长创建） ----
@@ -92,9 +95,9 @@ class EmoeClient(private val http: Http) {
             put("password", password)
         }.toString()
         val root = request("${Emoe.BASE}/api/auth/me", "POST", body) as? JsonObject
-            ?: throw OnlineException("返回内容无法识别")
+            ?: throw OnlineException(context.getString(R.string.emoe_client_root_1), kind = OnlineException.Kind.PARSE)
         return Emoe.parseLogin(root, name)
-            ?: throw OnlineException(Emoe.errorOf(root) ?: "登录失败")
+            ?: throw OnlineException(Emoe.errorOf(root) ?: context.getString(R.string.account_repository_result_1))
     }
 
     /** 当前登录用户名；游客/令牌失效返回 null（失效时由调用方清掉本地令牌）。 */
@@ -169,13 +172,13 @@ class EmoeClient(private val http: Http) {
                     // 登录密码错也是 401 带站内文案（“用户名或密码错误.”），优先用它，
                     // 没有文案才按令牌失效报
                     throw OnlineException(
-                        Emoe.errorOf(root as? JsonObject) ?: "登录状态已失效，请重新登录",
+                        Emoe.errorOf(root as? JsonObject) ?: context.getString(R.string.emoe_client_root_2),
                         response.code,
                     )
                 }
                 if (response.code !in 200..299) {
                     throw OnlineException(
-                        Emoe.errorOf(root as? JsonObject) ?: "网站返回 ${response.code}",
+                        Emoe.errorOf(root as? JsonObject) ?: context.getString(R.string.emoe_client_root_3, response.code),
                         response.code,
                     )
                 }

@@ -35,6 +35,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 橡皮筋 overscroll（照 Sona 的数值与结构自写实现，GPL 只借参数不抄代码）：
@@ -146,7 +148,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         if (source == NestedScrollSource.UserInput && !isHorizontal) debugDragPx += scroll
         // 每次拖动只记一笔：这个列表有没有挂刷新壳（顶端/底端），用来区分“手势没到刷新壳”和“到了但没触发”
         if (dragStart && !isHorizontal) {
-            DebugLog.log("pull") { "拖动开始 刷新壳=${startHold != null} 端点余量=${pull.toInt()} 下拉=${scroll > 0f}" }
+            DebugLog.log("pull") { stringResource(R.string.overscroll_scroll_1, startHold != null, pull.toInt(), scroll > 0f) }
         }
 
         // 已拉开时，朝静止方向的移动先还给橡皮筋，不越过静止点
@@ -163,7 +165,7 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         val leftover = scroll - released - consumed.along()
         if (source == NestedScrollSource.UserInput && abs(leftover) > MOVEMENT_THRESHOLD && stretchLimit > 0f) {
             if (pull == 0f && !isHorizontal) {
-                DebugLog.log("pull") { "列表到端点，开始拉开 余量=${leftover.toInt()} 刷新壳=${if (leftover > 0f) startHold != null else endHold != null}" }
+                DebugLog.log("pull") { stringResource(R.string.overscroll_leftover_1, leftover.toInt(), if (leftover > 0f) startHold != null else endHold != null) }
             }
             pull += leftover
         }
@@ -174,8 +176,8 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
         isDragged = false
         if (!isHorizontal) {
             DebugLog.log("swipe") {
-                "松手 速度=${velocity.y.toInt()}px/s 手指总行程=${debugDragPx.toInt()}px " +
-                    "被吃掉=${debugConsumedPx.toInt()}px 行程=${pull.toInt()}px 橡皮筋=${stretch.toInt()}px"
+                stringResource(R.string.overscroll_apply_to_fling_1, velocity.y.toInt(), debugDragPx.toInt()) +
+                    stringResource(R.string.overscroll_apply_to_fling_2, debugConsumedPx.toInt(), pull.toInt(), stretch.toInt())
             }
         }
         if (pull != 0f) {

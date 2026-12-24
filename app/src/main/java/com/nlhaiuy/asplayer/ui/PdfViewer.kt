@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 内置 PDF 查看（官方 PdfRenderer）：逐页懒渲染成位图纵向滚动，
@@ -67,14 +69,14 @@ internal fun PdfViewer(name: String, onClose: () -> Unit, loadFile: suspend () -
     val pages = renderer?.pageCount ?: 0
     FullscreenDialog(
         onClose = onClose,
-        title = if (pages > 0) "$name · $pages 页" else name,
+        title = if (pages > 0) stringResource(R.string.pdf_viewer_pages_1, name, pages) else name,
     ) {
         when {
             failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("无法读取此文件", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.pdf_viewer_pages_2), style = MaterialTheme.typography.bodyLarge)
             }
             renderer == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("加载中…", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.crash_logs_text_1), style = MaterialTheme.typography.bodyLarge)
             }
             else -> LazyColumn(
                 Modifier.fillMaxSize().statusBarsPadding()
@@ -111,7 +113,7 @@ private fun PdfPage(renderer: PdfRenderer, lock: Any, page: Int) {
     if (bmp != null) {
         Image(
             bmp.asImageBitmap(),
-            contentDescription = "第 ${page + 1} 页",
+            contentDescription = stringResource(R.string.pdf_viewer_bmp_1, page + 1),
             modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height),
             contentScale = ContentScale.FillWidth,
         )

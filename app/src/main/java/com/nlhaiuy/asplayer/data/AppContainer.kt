@@ -38,18 +38,18 @@ class AppContainer(context: Context) {
     val store: Store by lazy { Store(app) }
     val onlineDb: OnlineDb by lazy { OnlineDb.build(app) }
     val http: Http by lazy { Http(app) }
-    val onlineClient: OnlineClient by lazy { OnlineClient(http) }
+    val onlineClient: OnlineClient by lazy { OnlineClient(app, http) }
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
-    val emoeClient: EmoeClient by lazy { EmoeClient(http) }
-    val sites: Sites by lazy { Sites(japaneseClient, http, emoeClient) }
-    val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(http, onlineDb) }
+    val emoeClient: EmoeClient by lazy { EmoeClient(app, http) }
+    val sites: Sites by lazy { Sites(app, japaneseClient, http, emoeClient) }
+    val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(app, http, onlineDb) }
     val scanner: Scanner by lazy { Scanner() }
     val audioCache: AudioCache by lazy { AudioCache() }
-    val releaseClient: ReleaseClient by lazy { ReleaseClient(http) }
+    val releaseClient: ReleaseClient by lazy { ReleaseClient(app, http) }
 
     val settings: SettingsRepository by lazy { SettingsRepository(store) }
-    val account: AccountRepository by lazy { AccountRepository(store, onlineClient) }
-    val emoeAccount: EmoeAccountRepository by lazy { EmoeAccountRepository(store, emoeClient) }
+    val account: AccountRepository by lazy { AccountRepository(app, store, onlineClient) }
+    val emoeAccount: EmoeAccountRepository by lazy { EmoeAccountRepository(app, store, emoeClient) }
     val favorites: FavoritesRepository by lazy {
         FavoritesRepository(app, store, onlineClient, account, settings, appScope)
     }

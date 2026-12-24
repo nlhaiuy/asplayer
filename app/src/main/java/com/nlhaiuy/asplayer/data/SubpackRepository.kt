@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import com.nlhaiuy.asplayer.R
 
 /** 已导入的一个字幕包。[bytes] 为该包字幕文件占用（与他包共享的文件在各包都计）。 */
 data class SubpackInfo(
@@ -232,7 +233,7 @@ class SubpackRepository(
     private val startupCleanup = CompletableDeferred<Unit>()
 
     /** 清在线缓存后旧代次下载的中止信号：不记失败、不冷却，下次照常下载。 */
-    private class CacheClearedException : Exception("在线缓存已清除")
+    private class CacheClearedException : Exception(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
 
     private val onlineEnabled: Boolean get() = settings.current.onlineSubtitles
 
@@ -624,7 +625,7 @@ class SubpackRepository(
         val diagnosis = SubpackRules.diagnose(track.fileName, sources)
         val candidates = diagnosis.candidates.mapNotNull { (source, name) -> choice(source, name, false) }
         return candidates to
-            "字幕包里有这部作品（${sources.size} 个来源），但没有与当前音轨「${track.fileName}」匹配的字幕，可手动选一份，选后会记住"
+            app.getString(R.string.subpack_repository_candidates_1, sources.size, track.fileName)
     }
 
     /**
@@ -648,7 +649,7 @@ class SubpackRepository(
                         val uri = File(row.third).toURI().toString()
                         listOf(
                             SubpackChoice(
-                                kind.label, matchedName,
+                                app.getString(kind.labelRes), matchedName,
                                 uri, matched = true,
                                 onlineKind = kind,
                                 selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
@@ -658,7 +659,7 @@ class SubpackRepository(
                         rows.map { row ->
                             val uri = File(row.third).toURI().toString()
                             SubpackChoice(
-                                kind.label, row.second,
+                                app.getString(kind.labelRes), row.second,
                                 uri, matched = false,
                                 onlineKind = kind,
                                 selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
@@ -668,8 +669,8 @@ class SubpackRepository(
                 }
                 index?.has(kind, code) == true -> listOf(
                     SubpackChoice(
-                        packName = kind.label,
-                        fileName = kind.label,
+                        packName = app.getString(kind.labelRes),
+                        fileName = app.getString(kind.labelRes),
                         uri = "",
                         matched = false,
                         onlineKind = kind,
@@ -796,7 +797,7 @@ class SubpackRepository(
                 messages += if (files.size > 1) {
                     "${file.name}：${result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }}"
                 } else {
-                    result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }
+                    result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }
                 }
                 refresh()
             }
@@ -1021,7 +1022,7 @@ class SubpackRepository(
         val siblings = file.parentFile?.list()?.toList().orEmpty()
         val (volumes, missing) = SubpackRules.collectVolumes(file.name, siblings)
         if (missing.isNotEmpty()) {
-            return "缺分卷：第 ${missing.joinToString("、")} 卷，请把全部分卷放在同一文件夹"
+            return app.getString(R.string.subpack_repository_siblings_1, missing.joinToString("、"))
         }
         val paths = volumes.map { File(file.parentFile, it).absolutePath }
         // 先导入暂存区（临时负 packId，包列表/徽标/查找都看不见），
@@ -1032,11 +1033,11 @@ class SubpackRepository(
         publishLocalPack(session, file.name)
         val stats = session.stats
         return buildString {
-            append("已导入 ${stats.works.size} 部、${stats.files.get()} 个字幕文件")
-            if (stats.dropped.get() > 0) append("，无编号丢弃 ${stats.dropped.get()} 个")
-            if (stats.encrypted.get() > 0) append("，加密跳过 ${stats.encrypted.get()} 个")
-            if (stats.failed.get() > 0) append("，读取失败 ${stats.failed.get()} 个")
-            if (stats.unchanged.get() > 0) append("，未变跳过 ${stats.unchanged.get()} 个")
+            append(app.getString(R.string.subpack_repository_stats_1, stats.works.size, stats.files.get()))
+            if (stats.dropped.get() > 0) append(app.getString(R.string.subpack_repository_stats_2, stats.dropped.get()))
+            if (stats.encrypted.get() > 0) append(app.getString(R.string.subpack_repository_stats_3, stats.encrypted.get()))
+            if (stats.failed.get() > 0) append(app.getString(R.string.subpack_repository_stats_4, stats.failed.get()))
+            if (stats.unchanged.get() > 0) append(app.getString(R.string.subpack_repository_stats_5, stats.unchanged.get()))
         }
     }
 
@@ -1065,7 +1066,7 @@ class SubpackRepository(
                             put("kind", "local")
                         },
                     )
-                    check(packId > 0) { "字幕包发布失败" }
+                    check(packId > 0) { app.getString(R.string.subpack_repository_pack_id_1) }
                     db.execSQL(
                         "UPDATE subs SET packId = ? WHERE packId = ?",
                         arrayOf<Any>(packId, session.packId),
@@ -1132,7 +1133,7 @@ class SubpackRepository(
                     // 条目头加密时读不出任何条目，整包值此时才可信
                     SubpackRules.isEncryptedArchive(encryptedRaw) ->
                         stats.encrypted.incrementAndGet()
-                    depth == 0 -> error("无法读取压缩包：$error")
+                    depth == 0 -> error(app.getString(R.string.subpack_repository_src_1, error))
                     else -> stats.failed.incrementAndGet()
                 }
             }
@@ -1166,7 +1167,7 @@ class SubpackRepository(
     ) {
         val stats = session.stats
         val handle = ArchiveNative.nativeOpen(paths.toTypedArray())
-        check(handle != 0L) { "解压引擎初始化失败" }
+        check(handle != 0L) { app.getString(R.string.subpack_repository_handle_1) }
         try {
             // 不做整包加密预判：读条目前 libarchive 只能回答「不知道」，
             // 加密按条目逐个判定（entry.encrypted），未加密条目照常导入。
@@ -1389,14 +1390,14 @@ class SubpackRepository(
      * 引用，启动回收清掉。
      */
     private fun writeAtomically(target: File, bytes: ByteArray) {
-        val dir = target.parentFile ?: error("字幕落盘路径无父目录")
+        val dir = target.parentFile ?: error(app.getString(R.string.subpack_repository_dir_1))
         dir.mkdirs()
         val temp = File.createTempFile(".sub-", ".tmp", dir)
         try {
             temp.writeBytes(bytes)
             if (!temp.renameTo(target)) {
                 // 改名失败但目标已在（同内容并发写先落）：内容寻址保证同内容
-                check(target.isFile) { "字幕文件落盘失败" }
+                check(target.isFile) { app.getString(R.string.subpack_repository_temp_1) }
                 temp.delete()
             }
         } catch (e: Exception) {
@@ -1540,9 +1541,9 @@ class SubpackRepository(
                 }
                 check(response.isSuccessful) { "HTTP ${response.code}" }
                 val bytes = response.body?.byteStream()?.readCapped(MAX_INDEX_BYTES)
-                    ?: error("响应为空")
+                    ?: error(app.getString(R.string.subpack_repository_bytes_1))
                 val text = bytes.toString(Charsets.UTF_8)
-                val index = OnlineSubRules.parseIndex(text) ?: error("索引解析失败")
+                val index = OnlineSubRules.parseIndex(text) ?: error(app.getString(R.string.subpack_repository_index_1))
                 // 原文整份替换落盘（临时文件改名，进程被杀不留半份）
                 val temp = File(app.filesDir, "online-subs-index.json.tmp")
                 temp.writeText(text, Charsets.UTF_8)
@@ -1560,7 +1561,7 @@ class SubpackRepository(
             }
         } catch (e: Exception) {
             _onlineState.update {
-                it.copy(lastError = "刷新失败：${e.message ?: e.javaClass.simpleName}")
+                it.copy(lastError = app.getString(R.string.subpack_repository_temp_2, e.message ?: e.javaClass.simpleName))
             }
             return false
         } finally {
@@ -1577,7 +1578,7 @@ class SubpackRepository(
         while (true) {
             val read = read(buffer)
             if (read < 0) break
-            check(out.size() + read <= cap) { "响应超过上限" }
+            check(out.size() + read <= cap) { app.getString(R.string.subpack_repository_read_1) }
             out.write(buffer, 0, read)
         }
         return out.toByteArray()
@@ -1592,7 +1593,7 @@ class SubpackRepository(
         db.insert(
             "packs", null,
             ContentValues().apply {
-                put("name", kind.label)
+                put("name", app.getString(kind.labelRes))
                 put("works", 0)
                 put("importedAt", System.currentTimeMillis())
                 put("bytes", 0L)
@@ -1652,10 +1653,10 @@ class SubpackRepository(
         val key = downloadKey(code, kind)
         val dirs = onlineIndex?.dirsFor(kind, code).orEmpty()
         if (dirs.isEmpty()) {
-            downloadFailures[key] = System.currentTimeMillis() to "索引里没有这部"
+            downloadFailures[key] = System.currentTimeMillis() to app.getString(R.string.subpack_repository_dirs_1)
             return false
         }
-        var lastError = "下载失败"
+        var lastError = app.getString(R.string.subpack_repository_last_error_1)
         for (dir in dirs) {
             val temp = File.createTempFile("online-sub", ".zip", app.cacheDir)
             try {
@@ -1665,11 +1666,11 @@ class SubpackRepository(
                 onlineClient().newCall(request).execute().use { response ->
                     check(response.isSuccessful) { "HTTP ${response.code}" }
                     val bytes = response.body?.byteStream()?.readCapped(MAX_ZIP_BYTES)
-                        ?: error("响应为空")
+                        ?: error(app.getString(R.string.subpack_repository_bytes_1))
                     check(
                         SubpackRules.archiveKind(bytes.copyOf(minOf(8, bytes.size))) ==
                             SubpackRules.ArchiveKind.ZIP,
-                    ) { "不是 zip 文件" }
+                    ) { app.getString(R.string.subpack_repository_bytes_2) }
                     temp.writeBytes(bytes)
                 }
                 // 清缓存后旧代次下载到此为止：不建包、不落盘、不记失败
@@ -1687,7 +1688,7 @@ class SubpackRepository(
                 val imported = session.importedNames.filter { it.first == code }
                 if (imported.isEmpty()) {
                     rollbackSession(session)
-                    error("包里没有字幕文件")
+                    error(app.getString(R.string.subpack_repository_imported_1))
                 }
                 publishOnlineWork(session, packId, code, generation)
                 downloadFailures.remove(key)

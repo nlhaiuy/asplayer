@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 作品网格此刻的加载状态，由各分区（本地/在线/站点）从自己的数据层翻译过来。
@@ -168,7 +170,7 @@ internal fun <T : Any> WorksGrid(
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                     when (footer) {
                         GridFooter.Notice -> notice?.invoke()
-                        GridFooter.Error -> ErrorRetry(load.appendError ?: "加载失败", onRetry)
+                        GridFooter.Error -> ErrorRetry(load.appendError ?: stringResource(R.string.online_view_model_merged_1), onRetry)
                         GridFooter.Loading -> AppLoadingIndicator()
                         GridFooter.Total -> Text(
                             endLabel?.invoke(load.total ?: count).orEmpty(),

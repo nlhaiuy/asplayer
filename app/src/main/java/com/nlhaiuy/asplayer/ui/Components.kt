@@ -136,6 +136,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
@@ -381,7 +382,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = under,
-                    description = "作品封面",
+                    description = stringResource(R.string.components_under_1),
                 )
             }
             if (current != null) {
@@ -392,7 +393,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     adjustBounds = true,
                     crossfade = false,
                     cacheKey = current,
-                    description = "作品封面",
+                    description = stringResource(R.string.components_under_1),
                     placeholderKey = shown ?: placeholder,
                     onLoaded = {
                         CoverResolutions.cache.recordSuccess(candidates, current)
@@ -544,12 +545,12 @@ private fun WorkCardContent(
 
 /** 音声库的来源：本地和五个在线站点（六分区）。 */
 internal val SOURCES = listOf(
-    "local" to com.nlhaiuy.asplayer.core.PartitionNames.LOCAL,
-    "asmr" to com.nlhaiuy.asplayer.core.PartitionNames.ASMR,
-    "jp" to com.nlhaiuy.asplayer.core.PartitionNames.JP,
-    "a18" to com.nlhaiuy.asplayer.core.PartitionNames.A18,
-    "jasmr" to com.nlhaiuy.asplayer.core.PartitionNames.JASMR,
-    "emoe" to com.nlhaiuy.asplayer.core.PartitionNames.EMOE,
+    "local" to com.nlhaiuy.asplayer.core.UiText.Res(com.nlhaiuy.asplayer.core.PartitionNames.LOCAL_RES),
+    "asmr" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.ASMR),
+    "jp" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.JP),
+    "a18" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.A18),
+    "jasmr" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.JASMR),
+    "emoe" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.EMOE),
 )
 
 /** 分区图标（24dp 线性矢量，颜色由 Icon 的 tint 决定）：菜单行首使用。 */
@@ -598,7 +599,10 @@ internal fun MenuScrimOverlay(state: MenuScrimState, modifier: Modifier = Modifi
 }
 
 /** 六分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
-internal fun sourceLabel(key: String): String = com.nlhaiuy.asplayer.core.PartitionNames.label(key)
+@Composable
+internal fun sourceLabel(key: String): String =
+    com.nlhaiuy.asplayer.core.PartitionNames.label(key)
+        ?: stringResource(com.nlhaiuy.asplayer.core.PartitionNames.LOCAL_RES)
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
@@ -670,12 +674,13 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
     // 菜单与标题的选中区域（点击区域）同宽、同左缘：量出这块区域的宽度，用在菜单上
     val density = androidx.compose.ui.platform.LocalDensity.current
     var menuWidth by remember { mutableStateOf(Dp.Unspecified) }
+    val menuStateLabel = stringResource(if (menu) R.string.components_menu_width_1 else R.string.components_menu_width_2)
     Box(
         modifier.fillMaxHeight()
             .onSizeChanged { menuWidth = with(density) { it.width.toDp() } }
-            .semantics { stateDescription = if (menu) "已展开" else "已收起" }
+            .semantics { stateDescription = menuStateLabel }
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable(onClickLabel = "切换音声库") { menu = true },
+            .clickable(onClickLabel = stringResource(R.string.components_menu_width_3)) { menu = true },
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -688,7 +693,7 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
             ) { open ->
                 Icon(
                     painterResource(if (open) R.drawable.ic_unfold_less_rounded_fill1 else R.drawable.ic_unfold_more_rounded_fill1),
-                    "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
+                    stringResource(R.string.components_menu_width_3), Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -727,7 +732,7 @@ private fun ColumnScope.SourceMenuItems(
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
     val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
         if (!menuWidth.isSpecified) return@remember defaults
-        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second, labelStyle).size.width }.toDp() }
+        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second.text(), labelStyle).size.width }.toDp() }
         val block = SourceItemIconSize + SourceItemGap + textWidth
         val group = MenuDefaults.DropdownMenuGroupContentPadding
         val rowWidth = menuWidth - group.calculateStartPadding(direction) - group.calculateEndPadding(direction)
@@ -827,10 +832,10 @@ internal fun Header(
                     navigationIcon = {
                         when {
                             searchingMode -> IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
-                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "关闭搜索")
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), stringResource(R.string.components_spec_1))
                             }
                             onBack != null -> IconButton(onBack, IconButtonDefaults.shapes()) {
-                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "返回")
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), stringResource(R.string.components_spec_2))
                             }
                         }
                     },
@@ -914,11 +919,11 @@ internal fun RubberBandPullToRefreshBox(
             override fun onRelease(stretch: Float) {
                 if (stretch >= thresholdPx && !latestRefreshing) {
                     triggered = true
-                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "松手触发刷新 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()}" }
+                    com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { stringResource(R.string.components_on_release_1, stretch.toInt(), thresholdPx.toInt()) }
                     latestOnRefresh()
                 } else {
                     com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") {
-                        "松手未触发 stretch=${stretch.toInt()} 阈值=${thresholdPx.toInt()} 刷新中=$latestRefreshing"
+                        stringResource(R.string.components_on_release_2, stretch.toInt(), thresholdPx.toInt(), latestRefreshing)
                     }
                 }
             }
@@ -1100,7 +1105,7 @@ internal fun <T> PickRow(
     label: String,
     options: List<T>,
     selected: T,
-    text: (T) -> String,
+    text: @Composable (T) -> String,
     padding: Dp = 16.dp,
     onSelect: (T) -> Unit,
 ) {
@@ -1123,7 +1128,7 @@ internal fun <T> Choices(
     label: String,
     options: List<T>,
     selected: T,
-    text: (T) -> String,
+    text: @Composable (T) -> String,
     padding: Dp = 16.dp,
     onSelect: (T) -> Unit,
 ) {
@@ -1432,7 +1437,7 @@ fun rememberCopier(): (String) -> Unit {
             runCatching {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
-                android.widget.Toast.makeText(context, "已复制：" + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, stringResource(R.string.components_cm_1) + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
             }
             Unit
         }
@@ -1633,7 +1638,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                     val loggedIn = if (partitionKey == "emoe") state.emoeAccount != null else state.account != null
                     Icon(
                         painterResource(R.drawable.ic_account_circle_rounded_fill0),
-                        if (!loggedIn) "登录" else "账号",
+                        if (!loggedIn) stringResource(R.string.components_logged_in_1) else stringResource(R.string.components_logged_in_2),
                         tint = if (!loggedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1661,9 +1666,9 @@ internal fun HeaderActions(
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
     androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
         iconItem(onSearch) {
-            if (searching) Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭搜索") else Icon(painterResource(R.drawable.ic_search_rounded_fill0), "搜索")
+            if (searching) Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.components_spec_1)) else Icon(painterResource(R.drawable.ic_search_rounded_fill0), stringResource(R.string.components_header_actions_1))
         }
-        iconItem(onSettings) { Icon(painterResource(R.drawable.ic_settings_rounded_fill0), "设置") }
+        iconItem(onSettings) { Icon(painterResource(R.drawable.ic_settings_rounded_fill0), stringResource(R.string.components_header_actions_2)) }
         accountItem(online, navigator, partitionKey, onAccount)
     }
 }
@@ -1913,17 +1918,17 @@ internal fun EmptyContent(
 }
 
 /** 收藏切换文案单一来源。 */
-internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) "取消收藏" else "收藏"
+internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2)
 
 /** 重试按钮单一来源（实心与弹窗文字版）。 */
 @Composable
 internal fun RetryButton(onRetry: () -> Unit) {
-    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(UiStrings.RETRY) }
+    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(stringResource(R.string.common_retry)) }
 }
 
 @Composable
 internal fun RetryTextButton(onRetry: () -> Unit) {
-    androidx.compose.material3.TextButton(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(UiStrings.RETRY) }
+    androidx.compose.material3.TextButton(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(stringResource(R.string.common_retry)) }
 }
 
 /** 加载失败 + 重试（覆盖层与网格页脚共用一套）。 */

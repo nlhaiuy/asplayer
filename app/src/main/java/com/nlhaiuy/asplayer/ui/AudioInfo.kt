@@ -34,33 +34,38 @@ import com.nlhaiuy.asplayer.core.Files
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.playback.PlaybackBus
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 private fun bitrate(track: Track): String? =
     if (track.durationMs > 0 && track.size > 0) "${track.size * 8 / track.durationMs} kbps" else null
 
+@Composable
 private fun channels(count: Int) = when (count) {
-    1 -> "单声道"
-    2 -> "立体声"
-    else -> "$count 声道"
+    1 -> stringResource(R.string.audio_info_channels_1)
+    2 -> stringResource(R.string.audio_info_channels_2)
+    else -> stringResource(R.string.audio_info_channels_3, count)
 }
 
+@Composable
 private fun encodingName(encoding: Int): String? = when (encoding) {
     C.ENCODING_PCM_16BIT -> "PCM 16 bit"
     C.ENCODING_PCM_24BIT -> "PCM 24 bit"
     C.ENCODING_PCM_32BIT -> "PCM 32 bit"
-    C.ENCODING_PCM_FLOAT -> "PCM 32 bit 浮点"
+    C.ENCODING_PCM_FLOAT -> stringResource(R.string.audio_info_encoding_name_1)
     0 -> null
-    else -> "编码 $encoding"
+    else -> stringResource(R.string.audio_info_encoding_name_2, encoding)
 }
 
+@Composable
 private fun deviceType(type: Int) = when (type) {
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "内置扬声器"
-    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "有线耳机"
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "蓝牙"
-    AudioDeviceInfo.TYPE_BLE_HEADSET -> "蓝牙 LE"
-    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB 音频"
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> stringResource(R.string.audio_info_device_type_1)
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> stringResource(R.string.audio_info_device_type_2)
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> stringResource(R.string.audio_info_device_type_3)
+    AudioDeviceInfo.TYPE_BLE_HEADSET -> stringResource(R.string.audio_info_device_type_4)
+    AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> stringResource(R.string.audio_info_device_type_5)
     AudioDeviceInfo.TYPE_HDMI -> "HDMI"
-    else -> "其他设备"
+    else -> stringResource(R.string.audio_info_device_type_6)
 }
 
 private fun outputDevice(manager: AudioManager): AudioDeviceInfo? {
@@ -113,33 +118,33 @@ internal fun AudioInfoSheet(playback: PlaybackViewModel, library: LibraryViewMod
     }
     deviceTick
 
-    Sheet("音频信息", onDismiss) {
+    Sheet(stringResource(R.string.audio_info_on_audio_devices_removed_1), onDismiss) {
         SelectionContainer {
             Column {
                 FileSection(track, header, path.sampleRate, path.channels)
                 TagSection(library, track)
-                Section("解码与输出") {
-                    InfoRow("编码格式", path.codecs ?: path.mimeType)
-                    InfoRow("解码器", if (path.mimeType == "audio/raw") "无需解码（PCM）" else path.decoder)
-                    InfoRow("输出格式", encodingName(path.outputEncoding))
-                    InfoRow("输出采样率", path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
-                    InfoRow("缓冲区", path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
-                    InfoRow("高解析度", if (libraryState.settings.hiRes) "已开启" else "已关闭（16 bit 输出）")
-                    InfoRow("声场处理", if (dsp.bypass) "无（原样送出）" else "已启用")
-                    InfoRow("倍速", if (playbackState.playerState.speed == 1f) "原速" else "${playbackState.playerState.speed}×")
+                Section(stringResource(R.string.audio_info_on_audio_devices_removed_2)) {
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_3), path.codecs ?: path.mimeType)
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_4), if (path.mimeType == "audio/raw") stringResource(R.string.audio_info_on_audio_devices_removed_5) else path.decoder)
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_6), encodingName(path.outputEncoding))
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_7), path.outputSampleRate.takeIf { it > 0 }?.let(TextRules::kHz))
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_8), path.bufferBytes.takeIf { it > 0 }?.let { TextRules.size(it.toLong()) })
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_9), if (libraryState.settings.hiRes) stringResource(R.string.audio_info_on_audio_devices_removed_10) else stringResource(R.string.audio_info_on_audio_devices_removed_11))
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_12), if (dsp.bypass) stringResource(R.string.audio_info_on_audio_devices_removed_13) else stringResource(R.string.audio_info_on_audio_devices_removed_10))
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_14), if (playbackState.playerState.speed == 1f) stringResource(R.string.audio_info_on_audio_devices_removed_15) else "${playbackState.playerState.speed}×")
                 }
-                Section("播放设备") {
-                    InfoRow("类型", device?.let { deviceType(it.type) })
-                    InfoRow("名称", device?.productName?.toString())
-                    InfoRow("支持采样率", device?.sampleRates?.takeIf { it.isNotEmpty() }
+                Section(stringResource(R.string.audio_info_on_audio_devices_removed_16)) {
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_17), device?.let { deviceType(it.type) })
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_18), device?.productName?.toString())
+                    InfoRow(stringResource(R.string.audio_info_on_audio_devices_removed_19), device?.sampleRates?.takeIf { it.isNotEmpty() }
                         ?.joinToString("、") { TextRules.kHz(it) })
                     InfoRow(
-                        "系统主输出",
+                        stringResource(R.string.audio_info_on_audio_devices_removed_20),
                         manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let(TextRules::kHz),
                     )
                 }
                 Text(
-                    "“输出格式”是应用交给系统的数据。系统混音器、蓝牙编码仍可能重采样或压缩。",
+                    stringResource(R.string.audio_info_on_audio_devices_removed_21),
                     Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -151,36 +156,36 @@ internal fun AudioInfoSheet(playback: PlaybackViewModel, library: LibraryViewMod
 
 @Composable
 private fun FileSection(track: Track, header: AudioHeader?, sampleRate: Int = 0, channelCount: Int = 0) {
-    Section("源文件") {
-        InfoRow("文件名", track.fileName)
-        InfoRow("位置", track.folderPath)
-        InfoRow("大小", track.size.takeIf { it > 0 }?.let(TextRules::size))
-        InfoRow("时长", track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
-        InfoRow("容器", header?.container ?: Files.ext(track.fileName).uppercase())
-        InfoRow("采样率", (header?.sampleRate ?: sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
+    Section(stringResource(R.string.audio_info_file_section_1)) {
+        InfoRow(stringResource(R.string.audio_info_file_section_2), track.fileName)
+        InfoRow(stringResource(R.string.audio_info_file_section_3), track.folderPath)
+        InfoRow(stringResource(R.string.audio_info_file_section_4), track.size.takeIf { it > 0 }?.let(TextRules::size))
+        InfoRow(stringResource(R.string.audio_info_file_section_5), track.durationMs.takeIf { it > 0 }?.let(TextRules::time))
+        InfoRow(stringResource(R.string.audio_info_file_section_6), header?.container ?: Files.ext(track.fileName).uppercase())
+        InfoRow(stringResource(R.string.audio_info_file_section_7), (header?.sampleRate ?: sampleRate).takeIf { it > 0 }?.let(TextRules::kHz))
         InfoRow(
-            "位深",
+            stringResource(R.string.audio_info_file_section_8),
             header?.bitsPerSample?.takeIf { it > 0 }?.let { "$it bit${if (header?.isFloat == true) " 浮点" else ""}" },
         )
-        InfoRow("声道", (header?.channels ?: channelCount).takeIf { it > 0 }?.let(::channels))
-        InfoRow("平均码率", bitrate(track))
-        InfoRow("字幕", track.subtitleName)
+        InfoRow(stringResource(R.string.audio_info_file_section_9), (header?.channels ?: channelCount).takeIf { it > 0 }?.let(::channels))
+        InfoRow(stringResource(R.string.audio_info_file_section_10), bitrate(track))
+        InfoRow(stringResource(R.string.audio_info_file_section_11), track.subtitleName)
     }
 }
 
 @Composable
 private fun TagSection(library: LibraryViewModel?, track: Track, code: String? = null) {
-    Section("歌曲标签") {
-        InfoRow("标题", track.title)
-        InfoRow("艺术家", track.artist)
-        InfoRow("专辑", track.album)
-        InfoRow("专辑艺术家", track.albumArtist)
-        InfoRow("曲目号", track.trackNo.takeIf { it > 0 }?.toString())
-        InfoRow("碟号", track.discNo.takeIf { it > 0 }?.toString())
-        InfoRow("年份", track.year)
-        InfoRow("流派", track.genre)
-        InfoRow("作曲", track.composer)
-        InfoRow("RJ 号", code ?: library?.workOf(track.uri)?.code)
+    Section(stringResource(R.string.audio_info_tag_section_1)) {
+        InfoRow(stringResource(R.string.audio_info_tag_section_2), track.title)
+        InfoRow(stringResource(R.string.audio_info_tag_section_3), track.artist)
+        InfoRow(stringResource(R.string.audio_info_tag_section_4), track.album)
+        InfoRow(stringResource(R.string.audio_info_tag_section_5), track.albumArtist)
+        InfoRow(stringResource(R.string.audio_info_tag_section_6), track.trackNo.takeIf { it > 0 }?.toString())
+        InfoRow(stringResource(R.string.audio_info_tag_section_7), track.discNo.takeIf { it > 0 }?.toString())
+        InfoRow(stringResource(R.string.audio_info_tag_section_8), track.year)
+        InfoRow(stringResource(R.string.audio_info_tag_section_9), track.genre)
+        InfoRow(stringResource(R.string.audio_info_tag_section_10), track.composer)
+        InfoRow(stringResource(R.string.audio_info_tag_section_11), code ?: library?.workOf(track.uri)?.code)
     }
 }
 
@@ -190,7 +195,7 @@ internal fun TrackInfoSheet(library: LibraryViewModel, track: Track, onDismiss: 
     val header by produceState<AudioHeader?>(null, track.uri) {
         value = library.header(track.uri)
     }
-    Sheet("歌曲信息", onDismiss) {
+    Sheet(stringResource(R.string.audio_info_header_1), onDismiss) {
         SelectionContainer {
             Column {
                 TagSection(library, track)
@@ -203,7 +208,7 @@ internal fun TrackInfoSheet(library: LibraryViewModel, track: Track, onDismiss: 
 /** 在线/站点曲目的歌曲信息：没有本地文件头，只显示曲目自带标签与文件字段。 */
 @Composable
 internal fun TrackInfoSheet(track: Track, code: String?, onDismiss: () -> Unit) {
-    Sheet("歌曲信息", onDismiss) {
+    Sheet(stringResource(R.string.audio_info_header_1), onDismiss) {
         SelectionContainer {
             Column {
                 TagSection(null, track, code)

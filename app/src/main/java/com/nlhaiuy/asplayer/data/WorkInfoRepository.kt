@@ -13,9 +13,10 @@ import com.nlhaiuy.asplayer.core.WorkInfo
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
+import com.nlhaiuy.asplayer.R
 
 /** DLsite 作品资料与封面的获取和缓存。资料/系列缓存存 Room（work_info、series_cache 表），封面是图片文件。全部方法须在后台线程调用。 */
-class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
+class WorkInfoRepository(private val context: android.content.Context, private val http: Http, private val db: OnlineDb) {
     enum class Result { OK, NOT_FOUND, FAILED }
 
     private val RETRY_MISSING_MS = 7 * 24 * 60 * 60 * 1000L
@@ -294,7 +295,7 @@ class WorkInfoRepository(private val http: Http, private val db: OnlineDb) {
                 if (attempt == 0) Thread.sleep(400)
             }
         }
-        throw failure ?: java.io.IOException("请求失败")
+        throw failure ?: java.io.IOException(context.getString(R.string.work_info_repository_request_1))
     }
 
 }

@@ -69,6 +69,7 @@ import com.nlhaiuy.asplayer.core.Extra
 import com.nlhaiuy.asplayer.core.PartitionNames
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
+import androidx.compose.ui.res.stringResource
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -113,6 +114,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     }
     // 目录默认折叠
     val opened = remember(entry.key) { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val ifResumed = rememberIfResumed()
     val cardOrigins = LocalCardOrigins.current
@@ -120,7 +122,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
     fun search(text: String) = ifResumed { navigator.openLibrarySearch(text) }
 
     WorkDetailPage(
-        topTitle = entry.code ?: "作品",
+        topTitle = entry.code ?: stringResource(R.string.library_label_1),
         partitionKey = "local",
         onOpenPartition = { key ->
             selectSource(online, navigator, key)
@@ -131,17 +133,17 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         coverKey = localCoverKey(entry.key),
         title = entry.title,
         onPlay = { playback.resumeWork(entry) },
-        link = entry.code?.let { DetailLink(UiStrings.OPEN_DLSITE, WorkCode.pageUrl(it)) },
+        link = entry.code?.let { DetailLink(stringResource(R.string.common_open_dlsite), WorkCode.pageUrl(it)) },
         meta = DetailMeta(
             durationSec = entry.durationMs / 1000,
-            age = info?.ageRating,
+            age = info?.ageRating?.let { code -> when (code) { "general", "全年龄" -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_general); "r15", "R15" -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r15); "r18", "R18" -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r18); else -> com.nlhaiuy.asplayer.core.UiText.Raw(code) } },
             release = info?.releaseDate,
         ),
         actions = {
             val fav = entry.key in libraryState.localFavorites
             ActionPill(
                 if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
-                "收藏",
+                stringResource(R.string.playback_service_lyrics_enabled_2),
                 fav,
             ) { library.toggleLocalFavorite(entry.key) }
         },
@@ -151,26 +153,26 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                 AppDropdownMenu(menu, { menu = false }) {
                     entry.code?.let { code ->
                         AppMenuItem(
-                            "在 ${PartitionNames.ASMR} 打开",
+                            stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR),
                             { menu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            UiStrings.OPEN_DLSITE,
+                            stringResource(R.string.common_open_dlsite),
                             { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                             icon = R.drawable.ic_public_rounded_fill0,
                         )
                         AppMenuItem(
-                            UiStrings.ALL_SITES_SEARCH,
+                            stringResource(R.string.common_all_sites_search),
                             { menu = false; navigator.pushAllSitesSearch(code) },
                             icon = R.drawable.ic_search_rounded_fill0,
                         )
                     }
-                    AppMenuItem("更换封面", { menu = false; pickingCover = true }, icon = R.drawable.ic_image_rounded_fill1)
+                    AppMenuItem(stringResource(R.string.work_screen_fav_1), { menu = false; pickingCover = true }, icon = R.drawable.ic_image_rounded_fill1)
                     if (entry.customCover) {
-                        AppMenuItem("恢复默认封面", { menu = false; library.setCover(entry, null) }, icon = R.drawable.ic_restart_alt_rounded_fill1)
+                        AppMenuItem(stringResource(R.string.work_screen_fav_2), { menu = false; library.setCover(entry, null) }, icon = R.drawable.ic_restart_alt_rounded_fill1)
                     }
-                    AppMenuItem("指定 RJ 号", { menu = false; binding = true }, icon = R.drawable.ic_tag_rounded_fill1)
+                    AppMenuItem(stringResource(R.string.work_screen_fav_3), { menu = false; binding = true }, icon = R.drawable.ic_tag_rounded_fill1)
                 }
             }
         },
@@ -178,7 +180,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
             entry.circle?.let { c -> add(DetailChip(c, "circle", actions = online.pillActions("circle", c)) { search(c) }) }
             entry.voices.forEach { v -> add(DetailChip(v, "va", actions = online.pillActions("va", v)) { search(v) }) }
             info?.series?.takeIf { onlineState.seriesWorks[info.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                add(DetailChip("系列 $s", "series", actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+                add(DetailChip(stringResource(R.string.online_base_1, s), "series", actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { search(s) })
             }
         },
         series = {
@@ -215,12 +217,13 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         if (entry.work.images.isNotEmpty()) {
             item(key = "images", contentType = "images") {
                 Column {
-                    SectionTitle("图片 ${entry.work.images.size}")
+                    SectionTitle(stringResource(R.string.work_screen_owned_1, entry.work.images.size))
                     ImageGroupsSection(localImageGroups, thumbSize = 96.dp)
                 }
             }
         }
         textsGroup(
+            context,
             entry.work.texts.map { it.copy(folderPath = relative(it.folderPath)) },
             opened,
             localSections.map { it.label }.toSet(),
@@ -235,10 +238,10 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                         rel, sectionLabel,
                         allPaths = folders.map { if (localDuplicateRel) it.first else relative(it.first) },
                     )
-                    listOf(label, formatsOf(tracks.map { it.fileName }), tracks.size.toString())
+                    listOf(context.text(label), formatsOf(tracks.map { it.fileName }), tracks.size.toString())
                         .filter { it.isNotEmpty() }.joinToString(" · ")
                 } else {
-                    trackGroupTitle(path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName)
+                    trackGroupTitle(context, path, tracks.size, formats = formatsOf(tracks.map { it.fileName }), base = entry.work.folderName)
                 }
                 rel to TrackGroup(key = path, title = title) {
                     val strip = groupTitlesStripNumbers(tracks.map { it.title })
@@ -258,14 +261,14 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
         fun confirm() { library.bindCode(entry, input.text.toString()); binding = false }
         AlertDialog(
             onDismissRequest = { binding = false },
-            title = { Text("指定 RJ 号") },
+            title = { Text(stringResource(R.string.work_screen_fav_3)) },
             text = {
                 // 放在对话框内容里：对话框是独立窗口，外层请求聚焦时输入框还没挂上
                 LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
                 TextField(
                     state = input,
                     modifier = Modifier.focusRequester(requester),
-                    lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text("例如 RJ299717") },
+                    lineLimits = TextFieldLineLimits.SingleLine, placeholder = { Text(stringResource(R.string.work_screen_confirm_1)) },
                     // 编号是大写字母+数字：给大写、不联想；回车直接确定
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
@@ -276,8 +279,8 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
                     onKeyboardAction = { confirm() },
                 )
             },
-            confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text("确定") } },
-            dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
+            confirmButton = { TextButton({ confirm() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.work_screen_confirm_2)) } },
+            dismissButton = { TextButton({ binding = false }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     // 封面应用内选择（与文件夹/字幕统一）：全屏覆盖，无权限时系统选择器兜底
@@ -303,6 +306,7 @@ fun WorkScreen(library: LibraryViewModel, online: OnlineViewModel, playback: Pla
  * 只有一组时与旧版一致。没有 txt/pdf 时整节不显示。
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
+    context: android.content.Context,
     texts: List<Extra>,
     opened: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
     sectionLabels: Set<String> = emptySet(),
@@ -320,21 +324,21 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.textsGroup(
     }
     if (docGroups.size <= 1) {
         trackGroups(
-            listOf(TrackGroup(key = "texts", title = "台本与说明 · ${texts.size}", rows = rows(texts))),
+            listOf(TrackGroup(key = "texts", title = stringResource(R.string.work_screen_rows_1, texts.size), rows = rows(texts))),
             opened,
         )
         return
     }
     val open = opened["texts"] == true
     item(key = "group:texts", contentType = "group-header") {
-        DirectoryGroupHeader("台本与说明 · ${texts.size}", open, { opened["texts"] = !open })
+        DirectoryGroupHeader(stringResource(R.string.work_screen_rows_1, texts.size), open, { opened["texts"] = !open })
     }
     if (open) {
         trackGroups(
             docGroups.map { group ->
                 TrackGroup(
                     key = "texts:${group.label}",
-                    title = "${group.label} · ${group.docs.size}",
+                    title = "${context.text(group.label)} · ${group.docs.size}",
                     rows = rows(group.docs),
                 )
             },
@@ -356,7 +360,8 @@ internal fun DocumentViewer(
         return
     }
     var lines by remember(extra.uri) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(extra.uri) { lines = load()?.lines() ?: listOf("无法读取此文件") }
+    val loadFailed = stringResource(R.string.pdf_viewer_pages_2)
+    LaunchedEffect(extra.uri) { lines = load()?.lines() ?: listOf(loadFailed) }
     FullscreenDialog(onClose = onClose, title = extra.name) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 16.dp),
@@ -390,7 +395,7 @@ internal fun SeriesSection(
         val uriHandler = LocalUriHandler.current
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("系列", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.work_screen_uri_handler_1), style = MaterialTheme.typography.titleSmall)
                 info.series?.let { name ->
                     Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
                 }
@@ -419,7 +424,7 @@ internal fun SeriesSection(
             title = if (dialog is com.nlhaiuy.asplayer.SeriesDialog.NotFound) {
                 null
             } else {
-                { Text("查询未完成") }
+                { Text(stringResource(R.string.work_screen_unsure_1)) }
             },
             text = {
                 Text(
@@ -427,9 +432,9 @@ internal fun SeriesSection(
                         is com.nlhaiuy.asplayer.SeriesDialog.Unsure ->
                             com.nlhaiuy.asplayer.data.seriesUnsureMessage(dialog.result)
                         is com.nlhaiuy.asplayer.SeriesDialog.Offline ->
-                            "当前无网络，${dialog.code} 还没查准，请检查网络后重试。"
+                            stringResource(R.string.work_screen_unsure_2, dialog.code)
                         is com.nlhaiuy.asplayer.SeriesDialog.NotFound ->
-                            "没有站点收录 ${dialog.code}，可以在 DLsite 打开"
+                            stringResource(R.string.work_screen_unsure_3, dialog.code)
                     },
                 )
             },
@@ -448,20 +453,20 @@ internal fun SeriesSection(
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesDialog()
                         navigator.pushAllSitesSearch(dialog.code)
-                    }, ButtonDefaults.shapes()) { Text(UiStrings.ALL_SITES_SEARCH) }
+                    }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_all_sites_search)) }
                     androidx.compose.material3.TextButton({
                         online.dismissSeriesDialog()
                         runCatching { uriHandler.openUri(com.nlhaiuy.asplayer.core.WorkCode.pageUrl(dialog.code)) }
-                    }, ButtonDefaults.shapes()) { Text(UiStrings.OPEN_DLSITE) }
+                    }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_open_dlsite)) }
                 }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesDialog() }, ButtonDefaults.shapes()) { Text(UiStrings.CANCEL) } },
+            dismissButton = { androidx.compose.material3.TextButton({ online.dismissSeriesDialog() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // 标题行：“系列 · n 部”后面跟系列标签：点一下搜索，长按在 DLsite 打开系列页面
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("系列 · ${works.size}", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.work_screen_unsure_4, works.size), style = MaterialTheme.typography.titleSmall)
             info.series?.let { name ->
                 Pill(name, kindContainer("series"), icon = kindIcon("series"), actions = seriesActions(info) { runCatching { uriHandler.openUri(it) } }) { onSearch(name) }
             }
@@ -509,7 +514,7 @@ internal fun SeriesSection(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 // 当前部只留「当前」标记，不显示 RJ 号
-                                if (current) CoverTag("当前") else CoverTag(work.code)
+                                if (current) CoverTag(stringResource(R.string.work_screen_target_cover_key_1)) else CoverTag(work.code)
                             }
                             // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
                             Box(
@@ -558,7 +563,7 @@ internal fun SeriesSection(
                         }
                     }
                     AppDropdownMenu(menu, { menu = false }) {
-                        AppMenuItem(UiStrings.ALL_SITES_SEARCH, { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill0)
+                        AppMenuItem(stringResource(R.string.common_all_sites_search), { menu = false; navigator.pushAllSitesSearch(work.code) }, icon = R.drawable.ic_search_rounded_fill0)
                     }
                     }
                 }
@@ -577,7 +582,7 @@ internal fun SeriesSection(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         AppLoadingIndicator(Modifier.size(14.dp))
-                        Text("正在查找 ${searching.code} …", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.work_screen_target_cover_key_2, searching.code), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -591,6 +596,6 @@ internal fun seriesActions(info: com.nlhaiuy.asplayer.core.WorkInfo, open: (Stri
     val id = info.seriesId ?: return emptyList()
     if (info.series == null) return emptyList()
     return listOf(
-        "DLsite 系列页" to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
+        stringResource(R.string.work_screen_id_1) to { open("https://www.dlsite.com/maniax/fsr/=/title_id/$id/order/release_d/ana_flg/all/from/work.series/") },
     )
 }

@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nlhaiuy.asplayer.core.FileTree
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /** 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。 */
 @Composable
@@ -58,7 +60,7 @@ internal fun ImageStrip(urls: List<String>, thumbSize: androidx.compose.ui.unit.
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { onOpen(index) },
             ) {
-                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = "插图 ${index + 1}")
+                RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
             }
         }
     }
@@ -110,7 +112,7 @@ private fun ZoomableImage(url: String) {
         // （ASMRONE 封面查看器此前无缓存键、要重取，取不到就空白）
         cacheKey = url,
         crossfade = false,
-        description = "插图",
+        description = stringResource(R.string.gallery_max_y_1),
     )
 }
 
@@ -148,7 +150,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
                         }
                     }
                     Text(
-                        "${group.label} · ${group.urls.size}",
+                        "${group.label.text()} · ${group.urls.size}",
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -158,7 +160,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
         }
     }
     gridGroup?.let { group ->
-        FullscreenDialog(onClose = { gridGroup = null }, title = "${group.label} · ${group.urls.size}") {
+        FullscreenDialog(onClose = { gridGroup = null }, title = "${group.label.text()} · ${group.urls.size}") {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 modifier = Modifier.fillMaxSize().statusBarsPadding()
@@ -172,7 +174,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: an
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             .clickable { viewer = group.urls to index },
                     ) {
-                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = "插图 ${index + 1}")
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, description = stringResource(R.string.gallery_image_strip_1, index + 1))
                     }
                 }
             }

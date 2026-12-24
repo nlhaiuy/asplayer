@@ -56,13 +56,13 @@ data class JpDetail(
     val url: String get() = "${Japanese.BASE}/$id/"
 }
 
-enum class JpSort(val label: String, val params: String) {
-    Newest("最新", ""),
-    PopularWeek("周热门", "orderby=post_views&order=desc&date=week"),
-    PopularMonth("月热门", "orderby=post_views&order=desc&date=month"),
-    PopularYear("年热门", "orderby=post_views&order=desc&date=year"),
-    PopularAll("总热门", "orderby=post_views&order=desc"),
-    Oldest("最旧", "orderby=date&order=asc"),
+enum class JpSort(@androidx.annotation.StringRes val labelRes: Int, val params: String) {
+    Newest(com.nlhaiuy.asplayer.R.string.sort_latest, ""),
+    PopularWeek(com.nlhaiuy.asplayer.R.string.jp_sort_week, "orderby=post_views&order=desc&date=week"),
+    PopularMonth(com.nlhaiuy.asplayer.R.string.jp_sort_month, "orderby=post_views&order=desc&date=month"),
+    PopularYear(com.nlhaiuy.asplayer.R.string.jp_sort_year, "orderby=post_views&order=desc&date=year"),
+    PopularAll(com.nlhaiuy.asplayer.R.string.jp_sort_total, "orderby=post_views&order=desc"),
+    Oldest(com.nlhaiuy.asplayer.R.string.jp_sort_oldest, "orderby=date&order=asc"),
 }
 
 sealed interface JpQuery {

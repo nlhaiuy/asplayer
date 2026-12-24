@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
+import com.nlhaiuy.asplayer.R
 
 /**
  * 一个网页站点的浏览状态：分区根列表（发现/收藏/历史小分区）、搜索下钻各自的列表、打开的作品。
@@ -36,6 +37,7 @@ import androidx.room3.useWriterConnection
  * 滚动状态放在列表状态里，离开页面再回来位置还在。
  */
 class SiteBrowse(
+    private val context: android.content.Context,
     val site: Site,
     private val scope: CoroutineScope,
     private val store: Store,
@@ -332,7 +334,7 @@ class SiteBrowse(
             scope.launch {
                 try {
                     // 推送途中切账号：不把旧账号的改动推到新账号令牌下
-                    if (account.current != userAtEdit) throw IllegalStateException("EMOE 账号已切换")
+                    if (account.current != userAtEdit) throw IllegalStateException(context.getString(R.string.emoe_account_check_same_account_1))
                     account.pushProgress(p, progress)
                 } catch (e: CancellationException) {
                     throw e
@@ -342,7 +344,7 @@ class SiteBrowse(
                     if (shelfScope == scopeAtEdit) {
                         marked.clear(); marked.addAll(prevMarked)
                         if (shelf == "marked") rootList.updateLocal(markedShown())
-                        syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                        syncError = context.getString(R.string.site_browse_user_at_edit_2, e.message ?: context.getString(R.string.site_browse_user_at_edit_1))
                     }
                 }
             }
@@ -444,7 +446,7 @@ class SiteBrowse(
         } catch (e: Exception) {
             // 切账号中止的同步不报错给新空间
             if (stillSameSpace()) {
-                syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                syncError = context.getString(R.string.site_browse_user_at_edit_2, e.message ?: context.getString(R.string.site_browse_user_at_edit_1))
             }
         } finally {
             syncing = false
@@ -567,14 +569,14 @@ class SiteBrowse(
                 val d = fetchDetail(p)
                 // 目的地已移除时不复活条目，结果已进 detailCache
                 details[p.key]?.let {
-                    details[p.key] = if (d == null) it.copy(error = "网站上没有这部作品") else it.copy(detail = d, error = null)
+                    details[p.key] = if (d == null) it.copy(error = context.getString(R.string.site_browse_d_1)) else it.copy(detail = d, error = null)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JapaneseChallenge) {
                 challenge = e.url
             } catch (e: Exception) {
-                details[p.key]?.let { details[p.key] = it.copy(error = e.message ?: "加载失败") }
+                details[p.key]?.let { details[p.key] = it.copy(error = e.message ?: context.getString(R.string.online_view_model_merged_1)) }
             }
         }
     }
@@ -845,7 +847,7 @@ class SiteListState(
                 }
             } catch (e: Exception) {
                 // 失败保留已有/缓存列表，只在页脚显示错误与重试
-                if (generation == pageState.generation) pageState.error = e.message ?: "加载失败"
+                if (generation == pageState.generation) pageState.error = e.message ?: context.getString(R.string.online_view_model_merged_1)
             } finally {
                 pageState.loading = false
                 pageState.refreshing = false

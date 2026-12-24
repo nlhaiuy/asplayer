@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import com.nlhaiuy.asplayer.R
 
 /**
  * 同步本地条目准备判定（纯逻辑，审计 13）：账号隔离的核心分支。
@@ -77,6 +78,7 @@ data class SyncStatus(
  * 账号隔离：换账号不合并上一账号条目；退出清 owner，未登录改动只回源账号。
  */
 class FavoriteSync(
+    private val context: android.content.Context,
     private val client: OnlineClient,
     private val store: Store,
     private val scope: CoroutineScope,
@@ -297,10 +299,10 @@ class FavoriteSync(
             _status.value = _status.value.copy(
                 syncing = false,
                 lastError = when {
-                    unknown -> "云端同步数据是更新的格式，已停止同步以免覆盖，请更新应用"
+                    unknown -> context.getString(R.string.favorite_sync_unknown_1)
                     e.message?.startsWith("sync shards") == true ->
-                        "云端同步分片损坏，可在设置里修复"
-                    else -> e.message ?: "同步失败"
+                        context.getString(R.string.favorite_sync_unknown_2)
+                    else -> e.message ?: context.getString(R.string.favorite_sync_unknown_3)
                 },
                 needsRepair = !unknown && e.message?.startsWith("sync shards") == true,
             )

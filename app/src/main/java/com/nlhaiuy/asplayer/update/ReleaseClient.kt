@@ -16,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
+import com.nlhaiuy.asplayer.R
 
 data class Release(
     val versionCode: Int,
@@ -107,7 +108,7 @@ internal fun channelVersionCode(fileName: String, isBeta: Boolean): Int? =
     }
 
 /** 阻塞式网络操作，须在后台线程调用。 */
-class ReleaseClient(private val http: Http) {
+class ReleaseClient(private val context: android.content.Context, private val http: Http) {
     private val SITE = "https://github.com/nlhaiuy/asplayer"
     private val LATEST = "https://api.github.com/repos/nlhaiuy/asplayer/releases/latest"
     private val RELEASES = "https://api.github.com/repos/nlhaiuy/asplayer/releases?per_page=30"
@@ -132,7 +133,7 @@ class ReleaseClient(private val http: Http) {
         open(url).use { response ->
             val code = response.code
             if (code == 404) return null
-            if (code != 200) throw IOException(if (code == 403 || code == 429) "请求过于频繁（$code）" else "HTTP $code")
+            if (code != 200) throw IOException(if (code == 403 || code == 429) context.getString(R.string.release_client_code_1, code) else "HTTP $code")
             val body = response.body?.string().orEmpty()
             val releases = if (BuildConfig.IS_BETA) {
                 runCatching { AppJson.decodeFromString<List<GithubReleaseDto>>(body) }.getOrNull()
@@ -215,7 +216,7 @@ class ReleaseClient(private val http: Http) {
 
     /** 断点续传：数据写在 .part 里，旁边的 .tag 记录服务器给的校验值，续传时用 If-Range 确认文件没变。 */
     fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File {
-        if (!isAllowedUpdateUrl(release.url)) throw IOException("更新包来源校验失败，未下载")
+        if (!isAllowedUpdateUrl(release.url)) throw IOException(context.getString(R.string.release_client_download_1))
         val dir = updatesDir(context).apply { mkdirs() }
         val target = File(dir, channelApkName(release.versionCode))
         if (target.exists() && isValid(context, target, release)) return target
@@ -246,7 +247,7 @@ class ReleaseClient(private val http: Http) {
             }
             // 重定向落点也须在白名单内（审计 54）
             if (!isAllowedUpdateUrl(connection.request.url.toString())) {
-                throw IOException("更新包来源校验失败，未下载")
+                throw IOException(context.getString(R.string.release_client_download_1))
             }
             val status = connection.code
             if (status != 200 && status != 206) throw IOException("HTTP $status")
@@ -256,7 +257,7 @@ class ReleaseClient(private val http: Http) {
                 val range = Regex("""bytes (\d+)-(\d+)/(\d+)""").find(connection.header("Content-Range").orEmpty())
                 if (range == null || range.groupValues[1].toLong() != offset) {
                     part.delete(); tag.delete()
-                    throw IOException("服务器返回了不匹配的下载范围，请重试")
+                    throw IOException(context.getString(R.string.release_client_range_1))
                 }
                 total = range.groupValues[3].toLong()
             }
@@ -282,14 +283,14 @@ class ReleaseClient(private val http: Http) {
                     }
                 }
             }
-            if (total > 0 && part.length() != total) throw IOException("下载不完整，请重试")
+            if (total > 0 && part.length() != total) throw IOException(context.getString(R.string.release_client_percent_1))
         } finally {
             connection.close()
         }
         tag.delete()
         if (!part.renameTo(target) || !isValid(context, target, release)) {
             target.delete()
-            throw IOException("安装包校验失败")
+            throw IOException(context.getString(R.string.release_client_percent_2))
         }
         return target
     }

@@ -143,6 +143,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.res.stringResource
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
 
@@ -227,8 +228,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                 ) {
                     val header: @Composable (Modifier) -> Unit = { modifier ->
                         Header(
-                            title = (work?.title ?: track.album)?.takeIf { it.isNotBlank() } ?: "正在播放",
-                            subtitle = "${playbackState.queue.size.coerceAtLeast(1)} 首",
+                            title = (work?.title ?: track.album)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.library_is_playing_work_3),
+                            subtitle = stringResource(R.string.library_view_model_subtitle_1, playbackState.queue.size.coerceAtLeast(1)),
                             onCollapse = onClose,
                             onEqualizer = { panel = Panel.SOUND },
                             onTitle = if (work != null || isOnline) {
@@ -274,7 +275,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             Box(Modifier.weight(1f)) { LyricsPreview(playback) { lyrics = true } }
                             BarButton(
                                 R.drawable.ic_subtitles_rounded_fill1,
-                                "更换字幕",
+                                stringResource(R.string.now_playing_seek_and_transport_1),
                                 MaterialTheme.colorScheme.onBackground,
                             ) { panel = Panel.SUBTITLE }
                         }
@@ -420,7 +421,7 @@ private fun Header(
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "收起", content, onClick = onCollapse)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, stringResource(R.string.now_playing_content_1), content, onClick = onCollapse)
         Column(
             Modifier.weight(1f).padding(start = 4.dp)
                 .clickable(enabled = onTitle != null) { onTitle?.invoke() },
@@ -443,7 +444,7 @@ private fun Header(
             )
         }
         // Sona 顶栏右上同款：equalizer 图标（三条竖滑杆），原为 GraphicEq（声波条）
-        BarButton(R.drawable.ic_equalizer_rounded_fill1, "声场与音量", content, onClick = onEqualizer)
+        BarButton(R.drawable.ic_equalizer_rounded_fill1, stringResource(R.string.now_playing_content_2), content, onClick = onEqualizer)
     }
 }
 
@@ -579,7 +580,7 @@ private fun CoverArea(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClickLabel = "显示歌词",
+                                onClickLabel = stringResource(R.string.now_playing_r_1),
                                 onClick = onTap,
                             ),
                         corner = ArtworkCorner,
@@ -624,10 +625,10 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onSubtitle: (() ->
         Spacer(Modifier.width(12.dp))
         // 横屏无歌词预览行，更换字幕图标放标题行更多钮左侧（竖屏在歌词预览右方）
         if (onSubtitle != null) {
-            BarButton(R.drawable.ic_subtitles_rounded_fill1, "更换字幕", content, onClick = onSubtitle)
+            BarButton(R.drawable.ic_subtitles_rounded_fill1, stringResource(R.string.now_playing_seek_and_transport_1), content, onClick = onSubtitle)
         }
         // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多
-        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, stringResource(R.string.detail_components_more_pill_1), content, onClick = onMore)
     }
 }
 
@@ -765,7 +766,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
-                onClickLabel = "显示歌词",
+                onClickLabel = stringResource(R.string.now_playing_r_1),
                 onClick = onOpen,
             ),
     ) {
@@ -773,7 +774,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
             // 读取中空白：槽位固定高不移位，读完直接出歌词/暂无歌词，不闪微光占位
             SubtitleState.LOADING -> Unit
             SubtitleState.NONE -> Text(
-                "暂无歌词",
+                stringResource(R.string.lyrics_cues_1),
                 style = MaterialTheme.typography.bodyLarge,
                 color = content.copy(alpha = PREVIEW_ALPHA),
                 maxLines = 1,
@@ -996,7 +997,7 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
     Box(Modifier.fillMaxWidth()) {
         ValueSlider(
             fraction,
-            "播放进度",
+            stringResource(R.string.now_playing_time_style_1),
             Modifier.fillMaxWidth().padding(horizontal = Keyline).height(SeekBarHeight),
             wavy = state.playing && dragging == null,
             sona = true,
@@ -1045,7 +1046,7 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
                         }
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(
-                            onClickLabel = if (showsTotal) "显示剩余时间" else "显示总时长",
+                            onClickLabel = if (showsTotal) stringResource(R.string.now_playing_placeable_1) else stringResource(R.string.now_playing_placeable_2),
                         ) { library.updateSettings { it.copy(showsTotalDuration = !showsTotal) } }
                         .padding(6.dp),
                 )
@@ -1077,10 +1078,10 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            groupButton(R.drawable.ic_replay_5_rounded_fill1, "后退 $SKIP_BACK 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_replay_5_rounded_fill1, stringResource(R.string.now_playing_gap_1, SKIP_BACK), BarButtonSize, BarIconSize) {
                 playback.skip(-SKIP_BACK)
             }
-            groupButton(R.drawable.ic_skip_previous_rounded_fill1, "上一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_previous_rounded_fill1, stringResource(R.string.floating_lyrics_window_buttons_1), SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.previous()
             }
@@ -1121,9 +1122,9 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                                     else -> R.drawable.ic_play_arrow_rounded_fill1
                                 }),
                                 when {
-                                    state.ended -> "重播"
-                                    state.playing -> "暂停"
-                                    else -> "播放"
+                                    state.ended -> stringResource(R.string.now_playing_content_3)
+                                    state.playing -> stringResource(R.string.floating_lyrics_window_buttons_2)
+                                    else -> stringResource(R.string.app_root_source_1)
                                 },
                                 Modifier.size(PlayIconSize),
                             )
@@ -1132,11 +1133,11 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                 },
                 menuContent = {},
             )
-            groupButton(R.drawable.ic_skip_next_rounded_fill1, "下一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_next_rounded_fill1, stringResource(R.string.floating_lyrics_window_buttons_3), SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.next()
             }
-            groupButton(R.drawable.ic_forward_30_rounded_fill1, "前进 $SKIP_FORWARD 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_forward_30_rounded_fill1, stringResource(R.string.now_playing_content_4, SKIP_FORWARD), BarButtonSize, BarIconSize) {
                 playback.skip(SKIP_FORWARD)
             }
         }
@@ -1233,6 +1234,7 @@ private fun BottomBar(
         val current = sleep
         if (current is SleepMode.After) {
             val source = remember { MutableInteractionSource() }
+            val sleepLabel = stringResource(R.string.now_playing_scheme_1)
             val scheme = MaterialTheme.colorScheme
             ToggleButton(
                 checked = true,
@@ -1253,7 +1255,7 @@ private fun BottomBar(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                 interactionSource = source,
                 modifier = Modifier.height(BarButtonSize)
-                    .semantics { contentDescription = "定时关闭" },
+                    .semantics { contentDescription = sleepLabel },
             ) {
                 Text(
                     TextRules.time(current.deadlineElapsedMs - nowMs),
@@ -1286,7 +1288,7 @@ private fun BottomBar(
                 ),
                 interactionSource = source,
                 modifier = Modifier.size(BarButtonSize),
-            ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), "定时关闭", Modifier.size(BarIconSize)) }
+            ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), stringResource(R.string.now_playing_scheme_1), Modifier.size(BarIconSize)) }
         }
         Spacer(Modifier.weight(1f))
         ButtonGroup(
@@ -1302,13 +1304,13 @@ private fun BottomBar(
                 checked = loop.startMs != null,
                 text = if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
                 label = when {
-                    loop.startMs == null -> "A-B 循环：设置起点"
-                    loop.endMs == null -> "A-B 循环：设置终点"
-                    else -> "A-B 循环：清除"
+                    loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
+                    loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
+                    else -> stringResource(R.string.now_playing_scheme_4)
                 },
                 size = BarButtonSize,
             ) { playback.cycleAbLoop() }
-            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, "播放列表", BarButtonSize, BarIconSize, onQueue)
+            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, stringResource(R.string.now_playing_scheme_5), BarButtonSize, BarIconSize, onQueue)
         }
     }
 }
@@ -1326,7 +1328,7 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "关闭歌词", content, onClick = onClose)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, stringResource(R.string.now_playing_content_5), content, onClick = onClose)
         Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp)
         Column(
             Modifier.weight(1f).padding(start = 12.dp),
@@ -1348,6 +1350,6 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, stringResource(R.string.detail_components_more_pill_1), content, onClick = onMore)
     }
 }

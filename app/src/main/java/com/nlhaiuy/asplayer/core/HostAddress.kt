@@ -15,27 +15,27 @@ object HostAddress {
         data class Valid(val address: String) : Result
         /** 空输入：恢复默认镜像。 */
         data object Default : Result
-        data class Invalid(val reason: String) : Result
+        data class Invalid(@androidx.annotation.StringRes val reasonRes: Int) : Result
     }
 
     fun parse(raw: String): Result {
         val value = raw.trim()
         if (value.isEmpty()) return Result.Default
-        if (value.any { it.isWhitespace() }) return Result.Invalid("地址不能含空格")
+        if (value.any { it.isWhitespace() }) return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_space)
         val uri = runCatching { URI(value) }.getOrNull()
-            ?: return Result.Invalid("地址格式不正确")
+            ?: return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_format)
         if (!uri.scheme.equals("https", ignoreCase = true)) {
-            return Result.Invalid("地址须以 https:// 开头（http 明文会泄露密码与令牌）")
+            return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_https)
         }
-        if (uri.userInfo != null) return Result.Invalid("地址不能带用户名密码")
+        if (uri.userInfo != null) return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_userinfo)
         if (uri.query != null || uri.fragment != null) {
-            return Result.Invalid("地址不能带参数或锚点")
+            return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_query)
         }
         val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() }
-            ?: return Result.Invalid("地址缺少主机名")
-        if (uri.port == 0 || uri.port > 65535) return Result.Invalid("端口不正确")
+            ?: return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_host)
+        if (uri.port == 0 || uri.port > 65535) return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_port)
         val path = (uri.path ?: "").trimEnd('/')
-        if (path.contains("//")) return Result.Invalid("地址路径不正确")
+        if (path.contains("//")) return Result.Invalid(com.nlhaiuy.asplayer.R.string.host_err_path)
         val port = if (uri.port > 0 && uri.port != 443) ":${uri.port}" else ""
         return Result.Valid("https://$host$port$path")
     }

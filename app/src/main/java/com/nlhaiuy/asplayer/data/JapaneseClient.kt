@@ -22,9 +22,10 @@ import kotlinx.coroutines.withTimeout
 import com.nlhaiuy.asplayer.core.AppJson
 import okhttp3.Request
 import kotlin.coroutines.resume
+import com.nlhaiuy.asplayer.R
 
 /** 需要人通过 Cloudflare 的验证（验证码）才能继续。 */
-class JapaneseChallenge(val url: String) : Exception("需要先通过网站的验证")
+class JapaneseChallenge(val url: String, message: String) : Exception(message)
 
 class JapaneseException(message: String) : Exception(message)
 
@@ -66,7 +67,7 @@ class JapaneseClient(context: Context, private val http: Http) {
         return try {
             withTimeout(25_000) { browser(url) }
         } catch (e: TimeoutCancellationException) {
-            throw JapaneseChallenge(url)
+            throw JapaneseChallenge(url, context.getString(R.string.japanese_client_url_1))
         }
     }
 
@@ -86,7 +87,7 @@ class JapaneseClient(context: Context, private val http: Http) {
                 response.code == 404 -> Plain.NotFound
                 response.code == 403 && response.header("cf-mitigated") == "challenge" -> Plain.Challenged
                 response.code in 200..299 -> Plain.Page(response.body?.bytes()?.toString(Charsets.UTF_8).orEmpty())
-                else -> throw JapaneseException("网站返回 ${response.code}")
+                else -> throw JapaneseException(context.getString(R.string.emoe_client_root_3, response.code))
             }
         }
     }

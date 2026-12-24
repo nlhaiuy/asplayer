@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.nlhaiuy.asplayer.R
 
 /** 决定悬浮歌词何时显示、显示什么。仅在主线程调用。 */
 class FloatingLyricsController(
@@ -45,7 +46,7 @@ class FloatingLyricsController(
 
         override fun lock() {
             updateFloating { it.copy(locked = true) }
-            Toast.makeText(context, "歌词已锁定，可在应用的设置页解锁", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(R.string.floating_lyrics_controller_lock_1), Toast.LENGTH_LONG).show()
         }
 
         override fun close() = updateFloating { it.copy(enabled = false) }

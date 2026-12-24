@@ -30,6 +30,7 @@ import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.Storage
 import com.nlhaiuy.asplayer.data.WorkInfoRepository
 import com.nlhaiuy.asplayer.data.scanWarningMessage
+import com.nlhaiuy.asplayer.ui.text
 import com.nlhaiuy.asplayer.playback.AudioCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +65,7 @@ data class WorkItem(
         get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
             .distinct()
             .joinToString(" · ")
-            .ifEmpty { "${work.tracks.size} 首" }
+            .ifEmpty { app.getString(R.string.library_view_model_subtitle_1, work.tracks.size) }
     val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
 
     /** 支持多个词条（空格分隔），语法见 [SearchSyntax]。 */
@@ -313,7 +314,7 @@ class LibraryViewModel(
                     val warning = scanWarningMessage(scan.problems, result.tracks.size)
                     if (warning != null) {
                         scanOk = false
-                        setMessage(warning)
+                        setMessage(warning.joinToString("；") { app.text(it) })
                         continue
                     }
                     if (result != library.snapshot.value) {
@@ -325,7 +326,7 @@ class LibraryViewModel(
                 throw e
             } catch (e: Exception) {
                 scanOk = false
-                setMessage("扫描失败：${e.message ?: e.javaClass.simpleName}，请重试或重新选择文件夹")
+                setMessage(app.getString(R.string.library_view_model_warning_1, e.message ?: e.javaClass.simpleName))
             } finally {
                 update { it.copy(scanning = false) }
             }
@@ -370,7 +371,7 @@ class LibraryViewModel(
                 delay(300)
             }
             if (fetched > 0) rebuild()
-            if (failures >= 3) setMessage("无法连接 DLsite，请检查网络或代理后在设置中重新扫描")
+            if (failures >= 3) setMessage(app.getString(R.string.library_view_model_now_1))
             update { it.copy(fetching = false) }
         }
     }
@@ -389,8 +390,8 @@ class LibraryViewModel(
             setMessage(
                 when (result) {
                     WorkInfoRepository.Result.OK -> null
-                    WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
-                    WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
+                    WorkInfoRepository.Result.NOT_FOUND -> app.getString(R.string.library_view_model_result_1, code)
+                    WorkInfoRepository.Result.FAILED -> app.getString(R.string.library_view_model_result_2)
                 }
             )
         }
@@ -400,7 +401,7 @@ class LibraryViewModel(
     fun bindCode(item: WorkItem, input: String) {
         val code = if (input.isBlank()) null else WorkCode.fromInput(input)
         if (input.isNotBlank() && code == null) {
-            setMessage("请输入 RJ / VJ / BJ 编号")
+            setMessage(app.getString(R.string.library_view_model_code_1))
             return
         }
         library.saveBoundCode(item.key, code)

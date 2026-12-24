@@ -188,7 +188,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     val enabled = PlaybackBus.floating.value.enabled
                     if (!enabled && !Settings.canDrawOverlays(this@PlaybackService)) {
-                        Toast.makeText(this@PlaybackService, "未获得悬浮窗权限，请在应用内开启", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@PlaybackService, this.getString(R.string.playback_service_enabled_1), Toast.LENGTH_LONG).show()
                     } else {
                         container.settings.updateFloating {
                             it.copy(enabled = !enabled, locked = if (enabled) it.locked else false)
@@ -360,14 +360,14 @@ class PlaybackService : MediaSessionService() {
                         if (favorited) R.drawable.ic_favorite_rounded_fill1
                         else R.drawable.ic_favorite_rounded_fill0
                     )
-                    .setDisplayName(if (favorited) "取消收藏" else "收藏")
+                    .setDisplayName(if (favorited) this.getString(R.string.playback_service_lyrics_enabled_1) else this.getString(R.string.playback_service_lyrics_enabled_2))
                     .setSessionCommand(favoriteCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .setEnabled(enabled)
                     .build(),
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setCustomIconResId(if (lyricsEnabled) R.drawable.ic_lyrics_on else R.drawable.ic_lyrics_off)
-                    .setDisplayName(if (lyricsEnabled) "关闭悬浮歌词" else "开启悬浮歌词")
+                    .setDisplayName(if (lyricsEnabled) this.getString(R.string.floating_lyrics_window_buttons_5) else this.getString(R.string.playback_service_lyrics_enabled_3))
                     .setSessionCommand(lyricsCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
@@ -411,7 +411,7 @@ class PlaybackService : MediaSessionService() {
                     } catch (e: Exception) {
                         Toast.makeText(
                             this@PlaybackService,
-                            e.message ?: "收藏失败",
+                            e.message ?: this.getString(R.string.playback_service_has_1),
                             Toast.LENGTH_LONG,
                         ).show()
                     }
@@ -461,7 +461,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun notifySpeaker() {
-        Toast.makeText(this, "当前是外放，已暂停播放。连接耳机后再播放", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, this.getString(R.string.playback_service_notify_speaker_1), Toast.LENGTH_LONG).show()
     }
 
     private val deviceCallback = object : AudioDeviceCallback() {

@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.core.FileTree
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /** 文件名里的格式（扩展名大写、去重）用 “/” 连起来，如 “MP3/WAV”；没有扩展名的不算。 */
 internal fun formatsOf(fileNames: List<String>): String =
@@ -16,11 +18,11 @@ internal fun formatsOf(fileNames: List<String>): String =
  *
  * @param base 作品所在的目录名：路径里它之前的部分都去掉，只显示作品目录以下（如 “mp3 / SEなし”）
  */
-internal fun trackGroupTitle(path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null): String {
+internal fun trackGroupTitle(context: android.content.Context, path: String, count: Int, video: Boolean = false, formats: String = "", base: String? = null): String {
     // 拆组后缀（ · WAV）不是文件夹名，标题里的格式由 formats 写，不重复
     val clean = FileTree.stripGroupSuffix(path)
     val relative = if (base != null) clean.substringAfter(base, clean).trim('/') else clean
-    val name = relative.ifEmpty { if (video) "视频" else "音频" }.replace("/", " / ")
+    val name = relative.ifEmpty { context.getString(if (video) R.string.file_video else R.string.file_audio) }.replace("/", " / ")
     return name + (if (formats.isNotEmpty()) " · $formats" else "") + " · $count"
 }
 
@@ -91,7 +93,7 @@ internal fun LazyListScope.trackSections(
             val open = opened[key] == true
             item(key = key, contentType = "section-header") {
                 DirectoryGroupHeader(
-                    "${section.label.ifEmpty { "音频" }} · ${members.size}组 · ${section.trackCount}个",
+                    stringResource(R.string.track_groups_open_1, section.label.ifEmpty { stringResource(R.string.track_groups_name_2) }, members.size, section.trackCount),
                     open,
                     { opened[key] = !open },
                 )

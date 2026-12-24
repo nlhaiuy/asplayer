@@ -72,9 +72,9 @@ data class WorkInfo(
                 tags = names(genres),
                 releaseDate = item.str("regist_date")?.take(10),
                 ageRating = when (item.long("age_category")) {
-                    1L -> "全年龄"
-                    2L -> "R15"
-                    3L -> "R18"
+                    1L -> "general"
+                    2L -> "r15"
+                    3L -> "r18"
                     else -> null
                 },
                 series = item.str("title_name"),

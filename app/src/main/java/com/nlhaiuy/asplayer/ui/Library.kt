@@ -86,13 +86,14 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.Track
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
-private enum class LibraryView(val label: String) {
-    WORKS("作品"), TRACKS("曲目"), VOICES("声优"), CIRCLES("社团"), TAGS("标签")
+private enum class LibraryView(@androidx.annotation.StringRes val labelRes: Int) {
+    WORKS(R.string.library_label_1), TRACKS(R.string.library_label_2), VOICES(R.string.library_label_3), CIRCLES(R.string.library_label_4), TAGS(R.string.detail_components_tag_1)
 }
 
-private enum class SortMode(val label: String) {
-    ADDED("最近添加"), PLAYED("最近播放"), NAME("名称"), RELEASED("发售日期")
+private enum class SortMode(@androidx.annotation.StringRes val labelRes: Int) {
+    ADDED(R.string.library_label_5), PLAYED(R.string.library_label_6), NAME(R.string.audio_info_on_audio_devices_removed_18), RELEASED(R.string.library_label_7)
 }
 
 private fun sorted(list: List<WorkItem>, mode: SortMode, played: Map<String, Long>): List<WorkItem> = when (mode) {
@@ -159,7 +160,7 @@ fun LibraryScreen(
     val onPull = {
         pulled = true
         pullBaseline = state.works.flatMap { w -> w.work.tracks.map { it.uri } }.toSet()
-        com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { "本地下拉重新扫描 作品=${state.works.size} 曲目=${pullBaseline?.size}" }
+        com.nlhaiuy.asplayer.diagnostics.DebugLog.log("pull") { stringResource(R.string.library_on_pull_1, state.works.size, pullBaseline?.size) }
         library.rescan()
     }
 
@@ -196,7 +197,7 @@ fun LibraryScreen(
             SearchField(
                 query, focus = query.isEmpty(),
                 trailing = {
-                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), "我的标签收藏") }
+                    IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) }
                 },
             ) { query = it }
         },
@@ -220,7 +221,7 @@ fun LibraryScreen(
             }
         },
         tiles = listOf(
-            PartitionTile({ discoverTile("发现", it) }) { library.setShelf("all") },
+            PartitionTile({ discoverTile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_suggestions_1), it) }) { library.setShelf("all") },
             PartitionTile({ favoritesTile(it) }) { library.setShelf("favorites") },
             PartitionTile({ historyTile(it) }) { library.setShelf("history") },
         ),
@@ -229,16 +230,16 @@ fun LibraryScreen(
             when (shelf) {
                 "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                 "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                    item(key = "clear-history", contentType = "tab") { SonaTab(UiStrings.CLEAR_HISTORY, false) { library.clearHistory() } }
+                    item(key = "clear-history", contentType = "tab") { SonaTab(stringResource(R.string.common_clear_history), false) { library.clearHistory() } }
                 }
-                else -> SonaTabsRow(LibraryView.entries.map { it.label }, pagerState, onReselect = scrollTop) {
+                else -> SonaTabsRow(LibraryView.entries.map { stringResource(it.labelRes) }, pagerState, onReselect = scrollTop) {
                 Box(Modifier.padding(end = 4.dp)) {
                     IconButton({ sortMenu = true }, androidx.compose.material3.IconButtonDefaults.shapes()) {
-                        Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), "排序")
+                        Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), stringResource(R.string.library_suggestions_2))
                     }
                     AppDropdownMenu(sortMenu, { sortMenu = false }) {
                         SortMode.entries.forEach { mode ->
-                            AppMenuItem(mode.label, { sort = mode; sortMenu = false }, checked = mode == sort)
+                            AppMenuItem(stringResource(mode.labelRes), { sort = mode; sortMenu = false }, checked = mode == sort)
                         }
                     }
                 }
@@ -280,13 +281,13 @@ fun LibraryScreen(
                                 localFavorites = state.localFavorites,
                                 empty = {
                                     when {
-                                        works.isNotEmpty() -> Hint("没有匹配的作品")
-                                        shelf == "favorites" -> EmptyContent("还没有收藏，在作品页点爱心就会出现在这里")
-                                        shelf == "history" -> EmptyContent("还没有播放过的作品")
+                                        works.isNotEmpty() -> Hint(stringResource(R.string.library_recent_1))
+                                        shelf == "favorites" -> EmptyContent(stringResource(R.string.library_recent_2))
+                                        shelf == "history" -> EmptyContent(stringResource(R.string.library_recent_3))
                                         else -> EmptyContent(
-                                            if (state.scanning) "正在扫描…"
-                                            else "添加存放音声的文件夹。\n文件夹名带 RJ 号会自动获取封面和作品资料，同名字幕自动匹配。",
-                                            actionLabel = "选择文件夹",
+                                            if (state.scanning) stringResource(R.string.library_recent_4)
+                                            else stringResource(R.string.library_recent_5),
+                                            actionLabel = stringResource(R.string.library_recent_6),
                                             onAction = onAddFolder,
                                         )
                                     }
@@ -305,7 +306,7 @@ fun LibraryScreen(
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
                 PullListPage(
                     list, collapse, refreshing, onPull, listPadding,
-                    emptyContent = if (matched.isEmpty()) ({ Hint("没有匹配的曲目") }) else null,
+                    emptyContent = if (matched.isEmpty()) ({ Hint(stringResource(R.string.library_list_1)) }) else null,
                 ) { tracks(library, playback, matched, playbackState.playerState.track?.uri, state.finished) }
             }
             else -> {
@@ -313,7 +314,7 @@ fun LibraryScreen(
                 val list = rememberSaveable(pageView, saver = LazyListState.Saver) { LazyListState() }.also { listStates[pageView] = it }
                 PullListPage(
                     list, collapse, refreshing, onPull, listPadding,
-                    emptyContent = if (groups.isEmpty()) ({ Hint("获取到作品资料后在这里分类") }) else null,
+                    emptyContent = if (groups.isEmpty()) ({ Hint(stringResource(R.string.library_list_2)) }) else null,
                 ) {
                     items(groups, key = { it.first }, contentType = { "facet" }) { (name, count) ->
                         SettingRow(
@@ -337,7 +338,7 @@ fun LibraryScreen(
 
 /** 搜索框：带类型的词条（`$tag:名称$` 等）以芯片的形式放在输入框里，点芯片或在空输入框里按退格删掉，普通文字接在后面。 */
 @Composable
-internal fun SearchField(query: String, focus: Boolean, hint: String = "标题、RJ 号、社团、声优、标签", trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, focus: Boolean, hint: String = stringResource(R.string.library_search_field_1), trailing: (@Composable () -> Unit)? = null, onSubmit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (focus) requester.requestFocus() }
@@ -413,7 +414,7 @@ internal fun SearchField(query: String, focus: Boolean, hint: String = "标题�
 @Composable
 private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Unit) {
     val kind = term.kind.orEmpty()
-    val label = OnlineKinds.label(kind)
+    val label = kindLabel(kind)
     androidx.compose.material3.Surface(
         onClick = onRemove,
         shape = CircleShape,
@@ -426,11 +427,11 @@ private fun SearchChip(term: com.nlhaiuy.asplayer.core.Term, onRemove: () -> Uni
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                (if (term.exclude) "排除 " else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
+                (if (term.exclude) stringResource(R.string.library_label_8) else "") + (if (label.isEmpty()) "" else "$label · ") + term.value,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
             )
-            Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除 ${term.value}", Modifier.size(14.dp))
+            Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.library_label_9, term.value), Modifier.size(14.dp))
         }
     }
 }
@@ -440,13 +441,13 @@ internal fun scanSummary(workCount: Int, before: Set<String>, now: Set<String>):
     val added = (now - before).size
     val removed = (before - now).size
     val change = when {
-        added == 0 && removed == 0 -> "没有变化"
+        added == 0 && removed == 0 -> stringResource(R.string.library_change_1)
         else -> listOfNotNull(
-            "新增 $added 首".takeIf { added > 0 },
-            "移除 $removed 首".takeIf { removed > 0 },
+            stringResource(R.string.library_change_2, added).takeIf { added > 0 },
+            stringResource(R.string.library_change_3, removed).takeIf { removed > 0 },
         ).joinToString("，")
     }
-    return "已重新扫描：$workCount 部作品、${now.size} 首曲目，$change"
+    return stringResource(R.string.library_change_4, workCount, now.size, change)
 }
 
 private fun facets(works: List<WorkItem>, view: LibraryView, query: String): List<Pair<String, Int>> =
@@ -505,7 +506,7 @@ private fun WorkGrid(
                     Column {
                         if (recent.isNotEmpty()) {
                             // 下距 16 与「全部作品」标题到网格卡（bottom 0 + 网格纵距 16）一致
-                            SectionTitle("继续收听", top = 0.dp, bottom = 16.dp, start = 0.dp)
+                            SectionTitle(stringResource(R.string.library_grid_state_1), top = 0.dp, bottom = 16.dp, start = 0.dp)
                             val rowState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
                             val ifResumed = rememberIfResumed()
                             LazyRow(
@@ -531,11 +532,11 @@ private fun WorkGrid(
                                             .clip(RoundedCornerShape(24.dp))
                                             .clickable(
                                                 role = androidx.compose.ui.semantics.Role.Button,
-                                                onClickLabel = "继续收听 ${item.title}",
+                                                onClickLabel = stringResource(R.string.library_is_playing_work_1, item.title),
                                             ) { ifResumed { playback.resumeWork(item) } }
                                             .semantics {
-                                                contentDescription = "继续收听 ${item.title}" +
-                                                    (resumeTrack?.let { "，从 ${it.title} 续播" } ?: "")
+                                                contentDescription = stringResource(R.string.library_is_playing_work_1, item.title) +
+                                                    (resumeTrack?.let { stringResource(R.string.library_is_playing_work_2, it.title) } ?: "")
                                             },
                                     ) {
                                         Box(Modifier.size(120.dp)) {
@@ -586,7 +587,7 @@ private fun WorkGrid(
                                             if (isPlayingWork) {
                                                 Icon(
                                                     painterResource(R.drawable.ic_graphic_eq_rounded_fill1),
-                                                    "正在播放",
+                                                    stringResource(R.string.library_is_playing_work_3),
                                                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                                                         .size(20.dp)
                                                         .clip(CircleShape)
@@ -600,7 +601,7 @@ private fun WorkGrid(
                                 }
                             }
                         }
-                        if (showAllTitle) SectionTitle("全部作品", top = if (recent.isNotEmpty()) 16.dp else 0.dp, bottom = 0.dp, start = 0.dp)
+                        if (showAllTitle) SectionTitle(stringResource(R.string.library_is_playing_work_4), top = if (recent.isNotEmpty()) 16.dp else 0.dp, bottom = 0.dp, start = 0.dp)
                     }
                 }
             }
@@ -616,7 +617,7 @@ private fun WorkGrid(
                     coverKey = localCoverKey(item.key),
                     cover = item.cover,
                     title = item.title,
-                    subtitle = item.circle ?: if (item.voices.isEmpty()) "${item.work.tracks.size} 首" else "",
+                    subtitle = item.circle ?: if (item.voices.isEmpty()) stringResource(R.string.library_view_model_subtitle_1, item.work.tracks.size) else "",
                     trailingSubtitle = item.voices.joinToString("、").takeIf { it.isNotEmpty() },
                     code = item.code,
                     onLongClick = { cardMenu = true },
@@ -627,23 +628,23 @@ private fun WorkGrid(
             AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 val fav = item.key in localFavorites
                 AppMenuItem(
-                    if (fav) "取消收藏" else "收藏",
+                    if (fav) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2),
                     { cardMenu = false; library.toggleLocalFavorite(item.key) },
                     icon = if (fav) R.drawable.ic_favorite_rounded_fill1 else R.drawable.ic_favorite_rounded_fill0,
                 )
                 item.code?.let { code ->
                     AppMenuItem(
-                        UiStrings.ALL_SITES_SEARCH,
+                        stringResource(R.string.common_all_sites_search),
                         { cardMenu = false; navigator.pushAllSitesSearch(code) },
                         icon = R.drawable.ic_search_rounded_fill0,
                     )
                     AppMenuItem(
-                        "在 ${PartitionNames.ASMR} 打开",
+                        stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR),
                         { cardMenu = false; runCatching { uriHandler.openUri("https://asmr.one/work/$code") } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        UiStrings.OPEN_DLSITE,
+                        stringResource(R.string.common_open_dlsite),
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
@@ -667,7 +668,7 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         else track.fileName.substringAfterLast('.', "").uppercase().ifEmpty { null },
         track.durationMs.takeIf { it > 0 }?.let(TextRules::time),
         // 作品页内已听用左侧打勾表示；跨作品的列表左侧是封面，已听写在文字里
-        if (showCover && state == TrackState.Finished) "已听" else null,
+        if (showCover && state == TrackState.Finished) stringResource(R.string.library_details_1) else null,
     ).joinToString(" · ")
     // 与 ASMRONE、站点的曲目行同一个 TrackRow；操作统一长按菜单，不放三点按钮
     Box {
@@ -686,7 +687,7 @@ internal fun TrackItem(library: LibraryViewModel, playback: PlaybackViewModel, l
         ) { playback.play(list, index) }
         AppDropdownMenu(menu, { menu = false }) {
             TrackQueueMenuItems(playback, track) { menu = false }
-            AppMenuItem("歌曲信息", { info = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
+            AppMenuItem(stringResource(R.string.audio_info_header_1), { info = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
         }
     }
     if (info) TrackInfoSheet(library, track) { info = false }

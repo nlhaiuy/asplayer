@@ -30,17 +30,17 @@ object CrashLog {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 // 记录本身出任何问题都不能影响原有的崩溃处理
-                runCatching { write(appContext, report(thread, error)) }
+                runCatching { write(appContext, report(appContext, thread, error)) }
                 previous?.uncaughtException(thread, error)
             }
         }
     }
 
-    private fun report(thread: Thread, error: Throwable): String = buildString {
-        appendLine("时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}")
+    private fun report(context: Context, thread: Thread, error: Throwable): String = buildString {
+        appendLine(context.getString(com.nlhaiuy.asplayer.R.string.crash_time, SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())))
         appendLine("asplayer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
-        appendLine("线程：${thread.name} (${thread.id})")
+        appendLine(context.getString(com.nlhaiuy.asplayer.R.string.crash_thread, thread.name, thread.id.toString()))
         appendLine()
         append(error.stackTraceToString())
     }

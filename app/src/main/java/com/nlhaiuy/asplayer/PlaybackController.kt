@@ -154,9 +154,9 @@ class PlaybackController(
                 override fun onPlayerError(error: PlaybackException) {
                     setMessage(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION) {
-                            "没有访问这个文件的权限，请到设置里重新授权"
+                            app.getString(R.string.playback_controller_on_player_error_1)
                         } else {
-                            "无法播放：${error.errorCodeName}"
+                            app.getString(R.string.playback_controller_on_player_error_2, error.errorCodeName)
                         }
                     )
                 }
@@ -627,7 +627,7 @@ class PlaybackController(
                 null
             }
             if (found == null) {
-                setMessage("${kind.label}下载失败，可在字幕菜单重试")
+                setMessage(app.getString(R.string.playback_controller_found_1, app.getString(kind.labelRes)))
                 loadSubtitleChoices()
                 return@launch
             }

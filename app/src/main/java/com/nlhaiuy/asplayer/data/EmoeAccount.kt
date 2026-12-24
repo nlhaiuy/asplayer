@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.nlhaiuy.asplayer.R
 
 /**
  * EMOE 账号的单一数据源：登录状态、令牌存取、云端标记/历史的拉取与推送。
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * EMOE 没有 ASMRONE 的系统播放列表，收藏与想听是同一状态，界面两处同步显示。
  */
 class EmoeAccountRepository(
+    private val context: android.content.Context,
     private val store: Store,
     private val client: EmoeClient,
 ) {
@@ -39,7 +41,7 @@ class EmoeAccountRepository(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        e.message ?: "登录失败"
+        e.message ?: context.getString(R.string.account_repository_result_1)
     }
 
     /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
@@ -72,7 +74,7 @@ class EmoeAccountRepository(
     /** 异步请求途中账号切换的守卫：令牌或账号变了就抛错，旧结果不写进新空间。 */
     private fun checkSameAccount(user: String?, token: String?) {
         if (_account.value != user || client.token != token) {
-            throw IllegalStateException("EMOE 账号已切换")
+            throw IllegalStateException(context.getString(R.string.emoe_account_check_same_account_1))
         }
     }
 

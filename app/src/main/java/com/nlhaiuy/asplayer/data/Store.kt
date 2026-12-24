@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.SearchSyntax
+import com.nlhaiuy.asplayer.R
 
 /** 悬浮歌词设置；y 为 -1 表示使用默认位置。 */
 data class FloatingConfig(
@@ -45,11 +46,11 @@ data class FloatingConfig(
     val alpha: Int = 100,
 )
 
-enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
+enum class ThemeMode(@androidx.annotation.StringRes val labelRes: Int) { SYSTEM(R.string.store_label_1), LIGHT(R.string.store_label_2), DARK(R.string.store_label_3) }
 
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
-enum class FontScale(val label: String, val factor: Float) {
-    SMALL("小", 0.9f), STANDARD("标准", 1.0f), LARGE("大", 1.15f)
+enum class FontScale(@androidx.annotation.StringRes val labelRes: Int, val factor: Float) {
+    SMALL(R.string.store_factor_1, 0.9f), STANDARD(R.string.store_factor_2, 1.0f), LARGE(R.string.store_factor_3, 1.15f)
 }
 
 data class Settings(

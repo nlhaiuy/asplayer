@@ -301,6 +301,7 @@ class OnlineSearchStates {
  * 系列跨站跳转归这里；导航本身由界面层 Navigator 操作，这里只准备状态并回调目标。
  */
 class OnlineViewModel(
+    private val app: android.app.Application,
     private val onlineRepo: OnlineRepository,
     private val accountRepo: AccountRepository,
     private val emoeAccountRepo: EmoeAccountRepository,
@@ -576,7 +577,7 @@ class OnlineViewModel(
                                     scope, work?.copy(progress = progress ?: work?.progress), workId,
                                     changes, confirmed = true,
                                 )
-                            }.onFailure { setMessage(it.message ?: "操作失败") }
+                            }.onFailure { setMessage(it.message ?: app.getString(R.string.online_view_model_work_1)) }
                         }
                     }
                 }
@@ -677,7 +678,7 @@ class OnlineViewModel(
                 it.kind == kind && it.name.equals(name, true) && it.id.isNotBlank()
             }?.id
             if (resolved == null) {
-                onlineRepo.toast("未找到 $name，未屏蔽")
+                onlineRepo.toast(app.getString(R.string.online_view_model_resolved_1, name))
                 return
             }
             settingsRepo.update {
@@ -692,7 +693,7 @@ class OnlineViewModel(
             }
         }
         favoritesRepo.rulesChanged()
-        onlineRepo.toast(if (blocked) "已取消屏蔽 $name" else "已屏蔽 $name，可在设置里修改")
+        onlineRepo.toast(if (blocked) app.getString(R.string.online_view_model_resolved_2, name) else app.getString(R.string.online_view_model_resolved_3, name))
     }
 
     /**
@@ -964,8 +965,8 @@ class OnlineViewModel(
                 throw e
             } catch (e: Exception) {
                 updateMemberSync(scoped) {
-                    if (refresh) it.copy(refreshing = false, refreshError = e.message ?: "加载失败")
-                    else it.copy(appending = false, appendError = e.message ?: "加载失败")
+                    if (refresh) it.copy(refreshing = false, refreshError = e.message ?: app.getString(R.string.online_view_model_merged_1))
+                    else it.copy(appending = false, appendError = e.message ?: app.getString(R.string.online_view_model_merged_1))
                 }
             } finally {
                 memberJobs.remove(scoped)
@@ -1101,7 +1102,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(playlistsError = e.message ?: "加载失败") }
+                update { it.copy(playlistsError = e.message ?: app.getString(R.string.online_view_model_merged_1)) }
             } finally {
                 update { it.copy(playlistsRefreshing = false) }
             }
@@ -1113,7 +1114,7 @@ class OnlineViewModel(
         ?: state.playlists?.firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
         ?: onlineRepo.client.playlists()
         .firstOrNull { it.name == "__SYS_PLAYLIST_MARKED" }?.id?.also { favoriteId = it }
-        ?: throw OnlineException("找不到收藏夹")
+        ?: throw OnlineException(app.getString(R.string.online_view_model_favorite_list_1))
 
     private fun showHistory() {
         val list = onlineRepo.historyWorks()
@@ -1221,7 +1222,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                updateDetail(work.id) { it.copy(error = e.message ?: "加载失败") }
+                updateDetail(work.id) { it.copy(error = e.message ?: app.getString(R.string.online_view_model_merged_1)) }
             } finally {
                 tracksInFlight.remove(work.id)
             }
@@ -1249,7 +1250,7 @@ class OnlineViewModel(
                     // 已离开作品页就只留缓存，不把页面重新打开
                     if (pendingWorkId == id) openOnlineWork(work)
                 } else if (pendingWorkId == id) {
-                    setMessage("站内没有这个版本")
+                    setMessage(app.getString(R.string.online_view_model_work_2))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1395,7 +1396,7 @@ class OnlineViewModel(
     /** 播放网页站点的作品；一个音频带章节时，[startSeconds] 跳到该章节。 */
     fun playSite(siteKey: String, post: SitePost, detail: SiteDetail, startSeconds: Int = 0, chinese: Boolean = false, startIndex: Int = 0) {
         if (!playbackRepo.playSite(siteKey, post, detail, startSeconds, chinese, startIndex)) {
-            setMessage("这部作品没有可播放的音频")
+            setMessage(app.getString(R.string.online_view_model_play_site_1))
         } else {
             // EMOE 登录后把这次播放上报云端历史（其他站点 browse 无 cloud，内部直接返回）
             browse(siteKey)?.reportPlayed(post, detail.streams.map { it.label }, startIndex, startSeconds)
@@ -1471,7 +1472,7 @@ class OnlineViewModel(
                 putMarks(work.id, before)
                 PlaybackBus.noteAsmrFavorite(work.id, before.favorite, scopeAtStart)
             }
-            setMessage(e.message ?: "操作失败")
+            setMessage(e.message ?: app.getString(R.string.online_view_model_work_1))
             return
         }
         try {
@@ -1483,7 +1484,7 @@ class OnlineViewModel(
                     work.copy(progress = before?.progress ?: work.progress),
                     work.id, memberChanges,
                 )
-                setMessage("账号已切换，操作已取消")
+                setMessage(app.getString(R.string.online_view_model_after_progress_1))
                 return
             }
             withContext(Dispatchers.IO) { request() }
@@ -1502,7 +1503,7 @@ class OnlineViewModel(
                 work.copy(progress = before?.progress ?: work.progress),
                 work.id, memberChanges,
             )
-            setMessage(e.message ?: "操作失败")
+            setMessage(e.message ?: app.getString(R.string.online_view_model_work_1))
         }
     }
 
@@ -1577,7 +1578,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: "创建失败")
+                setMessage(e.message ?: app.getString(R.string.online_view_model_created_1))
             }
         }
     }
@@ -1594,7 +1595,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: "编辑失败")
+                setMessage(e.message ?: app.getString(R.string.online_view_model_edit_playlist_1))
             }
         }
     }
@@ -1610,7 +1611,7 @@ class OnlineViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setMessage(e.message ?: "删除失败")
+                setMessage(e.message ?: app.getString(R.string.online_view_model_scope_at_start_1))
             }
         }
     }
@@ -1681,6 +1682,7 @@ class OnlineViewModel(
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 OnlineViewModel(
+                    container.application,
                     container.online,
                     container.account,
                     container.emoeAccount,

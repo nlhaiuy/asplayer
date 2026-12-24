@@ -7,12 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import com.nlhaiuy.asplayer.R
 
 /**
  * ASMRONE 账号的单一数据源：登录状态、令牌与站点地址。
  * 登录/退出引发的列表清理、收藏同步等副作用由 OnlineViewModel 在事件里编排。
  */
 class AccountRepository(
+    private val context: android.content.Context,
     private val store: Store,
     private val client: OnlineClient,
 ) {
@@ -45,7 +47,7 @@ class AccountRepository(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        e.message ?: "登录失败"
+        e.message ?: context.getString(R.string.account_repository_result_1)
     }
 
     /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
@@ -71,7 +73,7 @@ class AccountRepository(
      */
     suspend fun setHost(address: String): HostChange {
         val target = when (val parsed = HostAddress.parse(address)) {
-            is HostAddress.Result.Invalid -> return HostChange(host, error = parsed.reason)
+            is HostAddress.Result.Invalid -> return HostChange(host, error = context.getString(parsed.reasonRes))
             is HostAddress.Result.Default -> null
             is HostAddress.Result.Valid -> parsed.address
         }

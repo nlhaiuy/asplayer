@@ -22,15 +22,18 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.nlhaiuy.asplayer.R
 
 /** 请求失败的原因，可直接显示给用户。 */
-class OnlineException(message: String, val httpCode: Int? = null) : Exception(message)
+class OnlineException(message: String, val httpCode: Int? = null, val kind: Kind = Kind.OTHER) : Exception(message) {
+    enum class Kind { OTHER, PARSE, SERVER_UNAVAILABLE }
+}
 
 /**
  * ASMRONE 的接口客户端。几个镜像域名返回相同内容，请求失败时依次尝试，
  * 成功的那个记作首选。须在后台线程调用。请求/响应均为 @Serializable 类型化模型。
  */
-class OnlineClient(private val http: Http) {
+class OnlineClient(private val context: android.content.Context, private val http: Http) {
     val defaults = listOf(
         "https://api.asmr-200.com/api",
         "https://api.asmr.one/api",
@@ -56,7 +59,7 @@ class OnlineClient(private val http: Http) {
     fun cover(id: Long): String = "${bases().first()}/cover/$id.jpg?type=main"
 
     private fun call(path: String, method: String = "GET", body: String? = null): String {
-        var failure: Exception = OnlineException("无法连接服务器")
+        var failure: Exception = OnlineException(context.getString(R.string.online_client_failure_1))
         for (base in bases()) {
             try {
                 val request = Request.Builder().url(base + path)
@@ -68,20 +71,20 @@ class OnlineClient(private val http: Http) {
                 http.client(8, 20).newCall(request).execute().use { response ->
                     val code = response.code
                     if (code >= 500) {
-                        failure = OnlineException("服务器暂时不可用（$code）", code)
+                        failure = OnlineException(context.getString(R.string.online_client_code_1, code), code, OnlineException.Kind.SERVER_UNAVAILABLE)
                         continue
                     }
                     val text = response.body?.string().orEmpty()
                     preferred = base
-                    if (code == 401) throw OnlineException("登录状态已失效，请重新登录", code)
-                    if (code !in 200..299) throw OnlineException(errorMessage(text) ?: "请求失败（$code）", code)
+                    if (code == 401) throw OnlineException(context.getString(R.string.emoe_client_root_2), code)
+                    if (code !in 200..299) throw OnlineException(errorMessage(text) ?: context.getString(R.string.online_client_text_1, code), code)
                     return text
                 }
             } catch (e: OnlineException) {
-                if (e.message?.startsWith("服务器暂时") == true) continue
+                if (e.kind == OnlineException.Kind.SERVER_UNAVAILABLE) continue
                 throw e
             } catch (e: IOException) {
-                failure = OnlineException("无法连接服务器，请检查网络或代理")
+                failure = OnlineException(context.getString(R.string.online_client_text_3))
             }
         }
         throw failure
@@ -100,7 +103,7 @@ class OnlineClient(private val http: Http) {
         val dto = runCatching { AppJson.decodeFromString<ErrorDto>(text) }.getOrNull() ?: return null
         val error = dto.error?.takeIf { it.isNotBlank() }
         if (error != null && (error.contains("jwt", true) || error.contains("authorization", true) || error.contains("unauthorized", true))) {
-            return "登录状态已失效，请重新登录"
+            return context.getString(R.string.emoe_client_root_2)
         }
         return error ?: dto.errors.firstNotNullOfOrNull { it.msg?.takeIf { m -> m.isNotBlank() } }
     }
@@ -117,7 +120,7 @@ class OnlineClient(private val http: Http) {
 
     private fun page(text: String): OnlinePage {
         val dto = runCatching { AppJson.decodeFromString<WorksPageDto>(text) }.getOrNull()
-            ?: throw OnlineException("返回内容无法识别")
+            ?: throw OnlineException(context.getString(R.string.emoe_client_root_1), kind = OnlineException.Kind.PARSE)
         val works = dto.works.mapNotNull { element ->
             runCatching { AppJson.decodeFromJsonElement(OnlineWorkDto.serializer(), element) }
                 .getOrNull()?.toWork()
@@ -170,7 +173,7 @@ class OnlineClient(private val http: Http) {
                 AppJson.decodeFromString<PlaylistsDto>(
                     call("/playlist/get-playlists?page=$page&pageSize=100&filterBy=all")
                 )
-            }.getOrElse { throw OnlineException("播放列表拉取失败") }
+            }.getOrElse { throw OnlineException(context.getString(R.string.online_client_dto_1)) }
             result += dto.playlists.mapNotNull { element ->
                 runCatching { AppJson.decodeFromJsonElement(PlaylistDto.serializer(), element) }
                     .getOrNull()?.toPlaylist()
@@ -238,7 +241,7 @@ class OnlineClient(private val http: Http) {
     fun createPlaylist(name: String, description: String = "", privacy: Int = 0): OnlinePlaylist {
         val body = AppJson.encodeToString(CreatePlaylistRequest(name, description, privacy))
         return runCatching { AppJson.decodeFromString<PlaylistDto>(call("/playlist/create-playlist", "POST", body)) }
-            .getOrNull()?.toPlaylist() ?: throw OnlineException("创建失败")
+            .getOrNull()?.toPlaylist() ?: throw OnlineException(context.getString(R.string.online_view_model_created_1))
     }
 
     @Serializable
@@ -341,8 +344,8 @@ class OnlineClient(private val http: Http) {
     fun login(name: String, password: String): Login {
         val body = AppJson.encodeToString(LoginRequest(name, password))
         val dto = runCatching { AppJson.decodeFromString<LoginDto>(call("/auth/me", "POST", body)) }
-            .getOrNull() ?: throw OnlineException("返回内容无法识别")
-        val token = dto.token?.takeIf { it.isNotBlank() } ?: throw OnlineException("登录失败")
+            .getOrNull() ?: throw OnlineException(context.getString(R.string.emoe_client_root_1), kind = OnlineException.Kind.PARSE)
+        val token = dto.token?.takeIf { it.isNotBlank() } ?: throw OnlineException(context.getString(R.string.account_repository_result_1))
         return Login(token, dto.user?.name?.takeIf { it.isNotBlank() } ?: name)
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 快捷卡片行里的一张卡片：[tile] 用给定的点击动作造出卡片，[onSelect] 是选中它要做的事。
@@ -170,7 +171,7 @@ internal fun ScrollTopArrowStrip(
             IconButton(onArrowClick, Modifier.align(Alignment.Center)) {
                 Icon(
                     painterResource(R.drawable.ic_expand_less_rounded_fill1),
-                    "回到顶部",
+                    stringResource(R.string.partition_page_scroll_top_arrow_strip_1),
                     Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

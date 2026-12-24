@@ -69,6 +69,7 @@ import com.nlhaiuy.asplayer.update.ShizukuState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.ui.res.stringResource
 
 internal class StorageAccess(val granted: Boolean, val request: () -> Unit)
 
@@ -154,7 +155,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), UiStrings.CLOSE) } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.common_close)) } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -191,9 +192,9 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                 val current = listing?.takeIf { it.first == path }?.second
                 Text(
                     when {
-                        coveredBy == path -> "这个文件夹已在资料库中"
-                        coveredBy != null -> "已包含在“${File(coveredBy).name}”里"
-                        atVolumeRoot -> "请进入存放音声的文件夹"
+                        coveredBy == path -> stringResource(R.string.folder_picker_current_1)
+                        coveredBy != null -> stringResource(R.string.folder_picker_current_2, File(coveredBy).name)
+                        atVolumeRoot -> stringResource(R.string.folder_picker_current_3)
                         current == null -> " "
                         else -> summary(current.audio.size, current.folders.size)
                     },
@@ -214,18 +215,19 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                     modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
                     Spacer(Modifier.width(8.dp))
-                    Text("添加此文件夹", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.folder_picker_current_4), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
     }
 }
 
+@Composable
 private fun summary(audio: Int, folders: Int) = when {
-    audio > 0 && folders > 0 -> "本层 $audio 个音频，$folders 个子文件夹会一起扫描"
-    audio > 0 -> "本层 $audio 个音频"
-    folders > 0 -> "$folders 个子文件夹会一起扫描"
-    else -> "文件夹还是空的，之后放入的音频会自动收录"
+    audio > 0 && folders > 0 -> stringResource(R.string.folder_picker_summary_1, audio, folders)
+    audio > 0 -> stringResource(R.string.folder_picker_summary_2, audio)
+    folders > 0 -> stringResource(R.string.folder_picker_summary_3, folders)
+    else -> stringResource(R.string.folder_picker_summary_4)
 }
 
 @Composable
@@ -266,9 +268,9 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
 private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_1)) }
         } else if (listing.folders.isEmpty() && listing.audio.isEmpty()) {
-            item(key = "hint", contentType = "hint") { Hint("这里没有文件夹或音频") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_2)) }
         }
         items(listing.folders, key = { it.dir.path }, contentType = { "folder" }) { folder ->
             val work = WorkCode.find(folder.dir.name) != null
@@ -295,9 +297,9 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val parts = listOfNotNull(
-                        folder.audio.takeIf { it > 0 }?.let { "$it 个音频" },
-                        folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
-                        "已添加".takeIf { folder.dir.path in added },
+                        folder.audio.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_1, it) },
+                        folder.folders.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_2, it) },
+                        stringResource(R.string.folder_picker_parts_3).takeIf { folder.dir.path in added },
                     )
                     if (parts.isNotEmpty()) {
                         Text(
@@ -381,9 +383,9 @@ internal fun SubtitleFilePicker(
     onPick: (File) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择字幕文件",
-    message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
-    systemMime = "*/*", emptyHint = "这里没有文件夹或字幕文件", countNoun = "字幕",
+    title = stringResource(R.string.folder_picker_subtitle_file_picker_1),
+    message = stringResource(R.string.folder_picker_subtitle_file_picker_2),
+    systemMime = "*/*", emptyHint = stringResource(R.string.folder_picker_subtitle_file_picker_3), countNoun = stringResource(R.string.audio_info_file_section_11),
     fileIcon = R.drawable.ic_subtitles_rounded_fill1, isFile = Files::isSubtitle,
     onPick = onPick,
     onPickUri = { uri -> playback.loadManualSubtitle(uri); onClose() },
@@ -401,9 +403,9 @@ internal fun CoverFilePicker(
     onPick: (android.net.Uri) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择封面图片",
-    message = "授权后直接在应用里选择封面图片。\n只读取你选中的图片，不会改动任何文件。",
-    systemMime = "image/*", emptyHint = "这里没有文件夹或图片文件", countNoun = "图片",
+    title = stringResource(R.string.folder_picker_cover_file_picker_1),
+    message = stringResource(R.string.folder_picker_cover_file_picker_2),
+    systemMime = "image/*", emptyHint = stringResource(R.string.folder_picker_cover_file_picker_3), countNoun = stringResource(R.string.folder_picker_cover_file_picker_4),
     fileIcon = R.drawable.ic_image_rounded_fill1, isFile = Files::isImage,
     onPick = { file -> onPick(android.net.Uri.fromFile(file)) },
     onPickUri = { uri -> onPick(uri); onClose() },
@@ -422,9 +424,9 @@ internal fun SubpackFilePicker(
     onPickUris: (List<android.net.Uri>) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择字幕包",
-    message = "授权后直接在应用里选择字幕包，可多选。\n只读取你选中的压缩包，不会改动任何文件。",
-    systemMime = "*/*", emptyHint = "这里没有文件夹或压缩包", countNoun = "压缩包",
+    title = stringResource(R.string.folder_picker_subpack_file_picker_1),
+    message = stringResource(R.string.folder_picker_subpack_file_picker_2),
+    systemMime = "*/*", emptyHint = stringResource(R.string.folder_picker_subpack_file_picker_3), countNoun = stringResource(R.string.folder_picker_subpack_file_picker_4),
     fileIcon = R.drawable.ic_folder_open_rounded_fill0,
     isFile = com.nlhaiuy.asplayer.core.SubpackRules::isImportableName,
     onPick = { onPickFiles(listOf(it)) },
@@ -501,7 +503,7 @@ private fun AppFilePicker(
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), UiStrings.CLOSE) } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.common_close)) } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -552,7 +554,7 @@ private fun AppFilePicker(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (selected.isEmpty()) "勾选要导入的压缩包，可多选" else "已选 ${selected.size} 个",
+                            if (selected.isEmpty()) stringResource(R.string.folder_picker_all_selected_1) else stringResource(R.string.folder_picker_all_selected_2, selected.size),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -564,7 +566,7 @@ private fun AppFilePicker(
                             },
                             enabled = currentFiles.isNotEmpty(),
                             shapes = ButtonDefaults.shapes(),
-                        ) { Text(if (allSelected) "取消全选" else "全选") }
+                        ) { Text(if (allSelected) stringResource(R.string.folder_picker_all_selected_3) else stringResource(R.string.folder_picker_all_selected_4)) }
                     }
                     Button(
                         onClick = { onPickFiles?.invoke(selected.map(::File)) },
@@ -573,12 +575,12 @@ private fun AppFilePicker(
                     ) {
                         Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
                         Spacer(Modifier.width(8.dp))
-                        Text("导入所选", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.folder_picker_all_selected_5), style = MaterialTheme.typography.titleMedium)
                     }
                     TextButton(
                         launchSystem, ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("改用系统文件选择器") }
+                    ) { Text(stringResource(R.string.folder_picker_all_selected_6)) }
                 }
             }
         }
@@ -600,7 +602,7 @@ private fun AppFileList(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_1)) }
         } else if (listing.folders.isEmpty() && listing.files.isEmpty()) {
             item(key = "hint", contentType = "hint") { Hint(emptyHint) }
         }
@@ -628,8 +630,8 @@ private fun AppFileList(
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val parts = listOfNotNull(
-                        folder.audio.takeIf { it > 0 }?.let { "$it 个$countNoun" },
-                        folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
+                        folder.audio.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_4, it, countNoun) },
+                        folder.folders.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_2, it) },
                     )
                     if (parts.isNotEmpty()) {
                         Text(
@@ -677,8 +679,8 @@ private fun AccessRequest(
     access: StorageAccess,
     onClose: () -> Unit,
     onSystemPicker: (() -> Unit)?,
-    title: String = "添加文件夹",
-    message: String = "授权后直接在应用里选择音声文件夹。\n只扫描你添加的文件夹，不会改动任何文件。",
+    title: String = stringResource(R.string.folder_picker_access_request_1),
+    message: String = stringResource(R.string.folder_picker_access_request_2),
 ) {
     val updates = playback.updates
     var waiting by remember { mutableStateOf(false) }
@@ -689,7 +691,7 @@ private fun AccessRequest(
             updates.grantPermissions()
         }
     }
-    val name = if (Build.VERSION.SDK_INT >= 30) "所有文件访问权限" else "读取存储权限"
+    val name = if (Build.VERSION.SDK_INT >= 30) stringResource(R.string.folder_picker_name_1) else stringResource(R.string.folder_picker_name_2)
     Column(Modifier.fillMaxSize()) {
         Header(title, onClose)
         Column(
@@ -706,7 +708,7 @@ private fun AccessRequest(
                 Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Spacer(Modifier.height(28.dp))
-            Text("需要$name", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.folder_picker_name_3, name), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Text(
                 message,
@@ -726,18 +728,18 @@ private fun AccessRequest(
                             updates.requestShizuku()
                         }
                     },
-                    modifier = button, shapes = ButtonDefaults.shapes()) { Text("用 Shizuku 一键授权", style = MaterialTheme.typography.titleMedium) }
+                    modifier = button, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_button_1), style = MaterialTheme.typography.titleMedium) }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(access.request, ButtonDefaults.shapes(), button) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
+                OutlinedButton(access.request, ButtonDefaults.shapes(), button) { Text(stringResource(R.string.folder_picker_button_2), style = MaterialTheme.typography.titleMedium) }
             } else {
-                Button(access.request, ButtonDefaults.shapes(), button) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
+                Button(access.request, ButtonDefaults.shapes(), button) { Text(stringResource(R.string.folder_picker_button_3), style = MaterialTheme.typography.titleMedium) }
             }
-            updates.grantResult?.takeIf { it != "已授权" }?.let {
+            updates.grantResult?.takeIf { it != stringResource(R.string.folder_picker_button_4) }?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
             if (onSystemPicker != null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
+                TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_all_selected_6)) }
             }
         }
     }

@@ -33,6 +33,8 @@ import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /** 设置诊断二级页的行：崩溃日志列表/详情、复制、分享、清空。 */
 @Composable
@@ -50,9 +52,9 @@ internal fun CrashLogSection(
     var detail by remember { mutableStateOf<File?>(null) }
 
     SettingRow(
-        "崩溃日志",
+        stringResource(R.string.crash_logs_detail_1),
         // 位置明示（审计 64）：应用内一份完整版，下载目录一份脱敏副本
-        detail = if (logs.isEmpty()) "暂无" else "${logs.size} 次 · 脱敏副本在下载/asplayer",
+        detail = if (logs.isEmpty()) stringResource(R.string.crash_logs_detail_2) else stringResource(R.string.crash_logs_detail_3, logs.size),
         onClick = { showList = true },
     )
     DebugLogRows(debugEnabled, onDebugEnabledChange)
@@ -60,11 +62,11 @@ internal fun CrashLogSection(
     if (showList) {
         AlertDialog(
             onDismissRequest = { showList = false },
-            title = { Text("崩溃日志") },
+            title = { Text(stringResource(R.string.crash_logs_detail_1)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (logs.isEmpty()) {
-                        Text("暂无崩溃记录", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.crash_logs_detail_4), style = MaterialTheme.typography.bodyMedium)
                     }
                     logs.forEach { file ->
                         Text(
@@ -83,19 +85,19 @@ internal fun CrashLogSection(
                         CrashLog.clear(context)
                         tick++
                         showList = false
-                    }, ButtonDefaults.shapes()) { Text("清空") }
+                    }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_detail_5)) }
                 }
             },
             dismissButton = {
-                TextButton({ showList = false }, ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) }
+                TextButton({ showList = false }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_close)) }
             },
         )
     }
 
     detail?.let { file ->
-        val text by produceState("加载中…", file) {
+        val text by produceState(stringResource(R.string.crash_logs_text_1), file) {
             value = withContext(Dispatchers.IO) {
-                runCatching { file.readText() }.getOrDefault("日志读取失败")
+                runCatching { file.readText() }.getOrDefault(stringResource(R.string.crash_logs_text_2))
             }
         }
         AlertDialog(
@@ -109,13 +111,13 @@ internal fun CrashLogSection(
                 )
             },
             confirmButton = {
-                TextButton({ shareCrashLog(context, text) }, ButtonDefaults.shapes()) { Text("分享") }
+                TextButton({ shareCrashLog(context, text) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
             },
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("崩溃日志", text))
-                }, ButtonDefaults.shapes()) { Text("复制") }
+                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResource(R.string.crash_logs_detail_1), text))
+                }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
             },
         )
     }
@@ -136,20 +138,20 @@ internal fun CrashLogPrompt(onView: () -> Unit) {
             CrashLog.markSeen(context)
             show = false
         },
-        title = { Text("上次崩溃了") },
-        text = { Text("已记录崩溃日志，可查看、复制或分享。") },
+        title = { Text(stringResource(R.string.crash_logs_show_1)) },
+        text = { Text(stringResource(R.string.crash_logs_show_2)) },
         confirmButton = {
             TextButton({
                 CrashLog.markSeen(context)
                 show = false
                 onView()
-            }, ButtonDefaults.shapes()) { Text("查看日志") }
+            }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_show_3)) }
         },
         dismissButton = {
             TextButton({
                 CrashLog.markSeen(context)
                 show = false
-            }, ButtonDefaults.shapes()) { Text("知道了") }
+            }, ButtonDefaults.shapes()) { Text(stringResource(R.string.app_root_delta_1)) }
         },
     )
 }
@@ -161,9 +163,9 @@ private const val SHARE_HEAD = 4_000
 /** 过长时保留开头的摘要和最新的事件。 */
 internal fun clipForShare(text: String): String =
     if (text.length <= SHARE_LIMIT) text
-    else text.take(SHARE_HEAD) + "\n……（中间省略，完整内容见下载目录）\n" + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
+    else text.take(SHARE_HEAD) + stringResource(R.string.crash_logs_clip_for_share_1) + text.takeLast(SHARE_LIMIT - SHARE_HEAD)
 
-private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, "崩溃日志")
+private fun shareCrashLog(context: Context, text: String) = shareLog(context, text, stringResource(R.string.crash_logs_detail_1))
 
 private fun shareLog(context: Context, text: String, kind: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -172,7 +174,7 @@ private fun shareLog(context: Context, text: String, kind: String) {
         // 所有日志分享统一裁剪（审计 3）：原文可超 Binder 事务上限
         putExtra(Intent.EXTRA_TEXT, clipForShare(text))
     }
-    context.startActivity(Intent.createChooser(intent, "分享$kind"))
+    context.startActivity(Intent.createChooser(intent, stringResource(R.string.crash_logs_intent_1, kind)))
 }
 
 /**
@@ -185,28 +187,28 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
     var tick by remember { mutableIntStateOf(0) }
     var show by remember { mutableStateOf(false) }
     SwitchRow(
-        "调试日志",
+        stringResource(R.string.crash_logs_show_4),
         enabled,
-        detail = "排查问题时开启",
+        detail = stringResource(R.string.crash_logs_show_5),
     ) { v ->
         onEnabledChange(v)
         tick++
     }
     SettingRow(
-        "查看调试日志",
-        detail = produceState("暂无", tick, show) {
+        stringResource(R.string.crash_logs_show_6),
+        detail = produceState(stringResource(R.string.crash_logs_detail_2), tick, show) {
             val size = withContext(Dispatchers.IO) { DebugLog.sizeBytes() }
-            value = if (size == 0L) "暂无" else "约 ${size / 1024} KB"
+            value = if (size == 0L) stringResource(R.string.crash_logs_detail_2) else stringResource(R.string.crash_logs_size_1, size / 1024)
         }.value,
         onClick = { show = true },
     )
     if (show) {
-        val text by produceState("加载中…", tick) {
-            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { "暂无记录" } }
+        val text by produceState(stringResource(R.string.crash_logs_text_1), tick) {
+            value = withContext(Dispatchers.IO) { DebugLog.read().ifBlank { stringResource(R.string.crash_logs_text_4) } }
         }
         AlertDialog(
             onDismissRequest = { show = false },
-            title = { Text("调试日志") },
+            title = { Text(stringResource(R.string.crash_logs_show_4)) },
             text = {
                 Text(
                     text,
@@ -215,19 +217,19 @@ internal fun DebugLogRows(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) 
                 )
             },
             confirmButton = {
-                TextButton({ shareLog(context, text, "调试日志") }, ButtonDefaults.shapes()) { Text("分享") }
+                TextButton({ shareLog(context, text, stringResource(R.string.crash_logs_show_4)) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_text_3)) }
             },
             dismissButton = {
                 TextButton({
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("调试日志", text))
-                }, ButtonDefaults.shapes()) { Text("复制") }
+                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResource(R.string.crash_logs_show_4), text))
+                }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_clipboard_1)) }
                 TextButton({
                     DebugLog.clear()
                     tick++
                     show = false
-                }, ButtonDefaults.shapes()) { Text("清空") }
-                TextButton({ show = false }, ButtonDefaults.shapes()) { Text(UiStrings.CLOSE) }
+                }, ButtonDefaults.shapes()) { Text(stringResource(R.string.crash_logs_detail_5)) }
+                TextButton({ show = false }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_close)) }
             },
         )
     }

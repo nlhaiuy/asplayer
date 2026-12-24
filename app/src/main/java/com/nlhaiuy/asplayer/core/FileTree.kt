@@ -6,6 +6,7 @@ package com.nlhaiuy.asplayer.core
  * 普通作品（几个版本夹、少量图片）整理结果与旧平铺一致。
  */
 object FileTree {
+    private const val ROOT_SENTINEL = "\u0000root"
     /** 音质序（林原定）：flac > wav > mp3 > opus > m4a > aac，其余最低。 */
     fun qualityOf(fileName: String): Int =
         when (fileName.substringAfterLast('.', "").lowercase()) {
@@ -216,19 +217,29 @@ object FileTree {
         sections(groups).flatMap { it.groupPaths }
 
     /** 组在节内的显示名：路径剥共同前缀与节名后剩下的部分；剥完为空用节名，根目录用音频/视频。 */
-    fun groupLabel(path: String, sectionLabel: String, video: Boolean = false, allPaths: List<String> = emptyList()): String {
+    fun groupLabel(path: String, sectionLabel: String, video: Boolean = false, allPaths: List<String> = emptyList()): UiText {
         val strip = if (allPaths.isEmpty()) 0 else commonPrefix(allPaths.map { segments(it) })
         var rel = segments(path).drop(strip)
         if (rel.firstOrNull() == sectionLabel && rel.size > 1) rel = rel.drop(1)
         val name = rel.joinToString(" / ")
-        return name.ifEmpty { sectionLabel.ifEmpty { if (video) "视频" else "音频" } }
+        return when {
+            // 在线视频组的合成路径尾段是内部标记，显示时换成资源文案
+            name == "视频" -> UiText.Res(com.nlhaiuy.asplayer.R.string.file_video)
+            name.endsWith(" · 视频") -> UiText.Res(
+                com.nlhaiuy.asplayer.R.string.file_group_video, listOf(name.removeSuffix(" · 视频")),
+            )
+            name.isNotEmpty() -> UiText.Raw(name)
+            sectionLabel.isNotEmpty() -> UiText.Raw(sectionLabel)
+            video -> UiText.Res(com.nlhaiuy.asplayer.R.string.file_video)
+            else -> UiText.Res(com.nlhaiuy.asplayer.R.string.file_audio)
+        }
     }
 
     /** 一张图片及其所在文件夹。 */
     data class ImageItem(val folder: String, val name: String, val url: String)
 
     /** 同一文件夹的一组图片。 */
-    data class ImageGroup(val folder: String, val label: String, val urls: List<String>)
+    data class ImageGroup(val folder: String, val label: UiText, val urls: List<String>)
 
     /**
      * 图片按文件夹分组：组按文件夹自然序，组内按文件名自然序。
@@ -238,7 +249,8 @@ object FileTree {
     fun imageGroups(items: List<ImageItem>): List<ImageGroup> =
         items.groupBy { it.folder }
             .map { (folder, list) ->
-                val label = segments(folder).takeLast(2).joinToString(" / ").ifEmpty { "根目录" }
+                val raw = segments(folder).takeLast(2).joinToString(" / ")
+                val label = if (raw.isEmpty()) UiText.Res(com.nlhaiuy.asplayer.R.string.file_root) else UiText.Raw(raw)
                 ImageGroup(
                     folder = folder,
                     label = label,
@@ -248,7 +260,7 @@ object FileTree {
             .sortedWith { x, y -> Text.naturalOrder.compare(x.folder, y.folder) }
 
     /** 同一节/文件夹的一组台本与说明。 */
-    data class DocGroup(val label: String, val docs: List<Extra>)
+    data class DocGroup(val label: UiText, val docs: List<Extra>)
 
     /**
      * 台本按节分组：文档路径里出现某个音频节名（如子作品名）就归到那一节，
@@ -261,13 +273,20 @@ object FileTree {
             val segs = segments(doc.folderPath)
             segs.firstOrNull { it in sectionLabels }
                 ?: segs.lastOrNull()
-                ?: "根目录"
+                ?: ROOT_SENTINEL
         }
         return grouped.map { (label, list) ->
-            DocGroup(label, list.sortedWith { x, y -> Text.naturalOrder.compare(x.name, y.name) })
+            DocGroup(
+                if (label == ROOT_SENTINEL) UiText.Res(com.nlhaiuy.asplayer.R.string.file_root) else UiText.Raw(label),
+                list.sortedWith { x, y -> Text.naturalOrder.compare(x.name, y.name) },
+            )
         }.sortedWith(
-            compareBy<DocGroup> { isBonusSection(it.label) }
-                .thenComparator { x, y -> Text.naturalOrder.compare(x.label, y.label) },
+            compareBy<DocGroup> { isBonusSection((it.label as? UiText.Raw)?.text.orEmpty()) }
+                .thenComparator { x, y ->
+                    Text.naturalOrder.compare(
+                        (x.label as? UiText.Raw)?.text.orEmpty(), (y.label as? UiText.Raw)?.text.orEmpty(),
+                    )
+                },
         )
     }
 }

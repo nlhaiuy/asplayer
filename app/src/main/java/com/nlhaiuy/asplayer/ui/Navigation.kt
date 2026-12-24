@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 页内回退（目录上级/歌词关闭等真覆盖层）用的返回拦截，仅确需拦截时才注册，
@@ -180,7 +182,7 @@ class Navigator(
     val atRoot: Boolean get() = backStack.size <= 1
 
     private fun logNav(action: String) =
-        DebugLog.log("nav") { "$action 分区=$topLevel 栈=${backStack.map { describeKey(it) }}" }
+        DebugLog.log("nav") { stringResource(R.string.navigation_log_nav_1, action, topLevel, backStack.map { describeKey(it) }) }
 
     private fun NavBackStack<NavKey>.popKey(key: NavKey) { removeAll { it == key } }
 
@@ -236,7 +238,7 @@ class Navigator(
     /** 弹掉当前栈顶，返回被弹掉的目的地（分区根不弹，系统返回直接退出）。 */
     fun popTop(): NavKey? {
         val popped = if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) else null
-        logNav("返回 popTop=${describeKey(popped)}")
+        logNav(stringResource(R.string.navigation_popped_1, describeKey(popped)))
         return popped
     }
 
@@ -354,8 +356,8 @@ class Navigator(
 
 /** 日志里的目的地简称；搜索词等内容不写进日志。 */
 internal fun describeKey(key: NavKey?): String = when (key) {
-    null -> "无"
-    is OnlineKey -> "Online旧(source=${key.source},search=${key.search})"
+    null -> stringResource(R.string.navigation_describe_key_1)
+    is OnlineKey -> stringResource(R.string.navigation_describe_key_2, key.source, key.search)
     is OnlineSearchKey -> "OnlineSearch"
     is OnlinePlaylistKey -> "OnlinePlaylist"
     is OnlineWorkKey -> "OnlineWork(id=${key.id})"

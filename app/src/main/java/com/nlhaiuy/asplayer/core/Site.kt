@@ -11,7 +11,7 @@ sealed interface SiteQuery {
     data class Term(val path: String, val label: String) : SiteQuery
 }
 
-data class SiteTab(val key: String, val label: String)
+data class SiteTab(val key: String, @androidx.annotation.StringRes val labelRes: Int)
 
 data class SiteTerm(val name: String, val query: SiteQuery)
 

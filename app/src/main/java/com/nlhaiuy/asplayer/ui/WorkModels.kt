@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /**
  * 作品卡片的统一模型：本地、ASMRONE、站点各自把自己的数据翻译成它，卡片只画这一份。
@@ -22,7 +23,7 @@ internal class WorkCardModel(
     val title: String,
     val subtitle: String,
     val trailingSubtitle: String? = null,
-    val ageTag: String? = null,
+    val ageTag: com.nlhaiuy.asplayer.core.UiText? = null,
     val hasSubtitle: Boolean = false,
     /** 本地字幕包有这部：右上显示「本地」徽标（优先于在线徽标与站内字幕图标）。 */
     val localSubtitle: Boolean = false,
@@ -30,7 +31,7 @@ internal class WorkCardModel(
     val onlineSubtitle: Boolean = false,
     val code: String? = null,
     /** 来源标（EMOE 本地/ASMRONE/ASMR18/质量筛出），右下角。 */
-    val sourceTag: String? = null,
+    val sourceTag: com.nlhaiuy.asplayer.core.UiText? = null,
     val coverFallbacks: List<String> = emptyList(),
     val onLongClick: (() -> Unit)? = null,
     val onClick: () -> Unit,
@@ -50,17 +51,17 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
         modifier = modifier,
         onClick = model.onClick,
     ) {
-        model.ageTag?.let { CoverTag(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+        model.ageTag?.let { CoverTag(it.text(), Modifier.align(Alignment.TopStart).padding(8.dp)) }
         // 字幕图标在右上角，与左上角年龄分级分开；编号在左下，销量和评分不在封面上显示
         val badge = com.nlhaiuy.asplayer.core.OnlineSubRules.badge(
             model.localSubtitle, model.onlineSubtitle,
         )
         if (badge != null) {
-            CoverTag(badge, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = "${badge}字幕")
+            CoverTag(stringResource(badge), Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.work_models_badge_1, stringResource(badge)))
         } else if (model.hasSubtitle) {
-            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = "有字幕")
+            CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.track_row_colors_1))
         }
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-        model.sourceTag?.let { CoverTag(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
+        model.sourceTag?.let { CoverTag(it.text(), Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
     }
 }

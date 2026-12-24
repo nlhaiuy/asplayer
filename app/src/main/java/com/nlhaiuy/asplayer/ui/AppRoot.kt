@@ -120,6 +120,7 @@ import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 
 /** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
 internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
@@ -551,7 +552,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         AlertDialog(
             onDismissRequest = { playback.clearMessage(); online.clearMessage(); library.clearMessage() },
             confirmButton = {
-                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text("好") }
+                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.app_root_delta_1)) }
             },
             text = { Text(message) },
         )
@@ -816,7 +817,7 @@ private fun MiniPlayer(
                         ) {
                             Icon(
                                 painterResource(if (state.playing) R.drawable.ic_pause_rounded_fill1 else R.drawable.ic_play_arrow_rounded_fill1),
-                                if (state.playing) "暂停" else "播放",
+                                if (state.playing) stringResource(R.string.floating_lyrics_window_buttons_2) else stringResource(R.string.app_root_source_1),
                                 Modifier.size(24.dp),
                             )
                         }
@@ -841,7 +842,7 @@ private fun MiniPlayer(
                             ),
                             interactionSource = source,
                             modifier = Modifier.animateWidth(source).size(48.dp),
-                        ) { Icon(painterResource(R.drawable.ic_skip_next_rounded_fill1), "下一曲", Modifier.size(20.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_skip_next_rounded_fill1), stringResource(R.string.floating_lyrics_window_buttons_3), Modifier.size(20.dp)) }
                     }
                 }
             }

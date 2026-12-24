@@ -11,6 +11,7 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import java.io.File
+import com.nlhaiuy.asplayer.R
 
 /** 直接读取存储所需的权限、存储卷和路径换算。 */
 object Storage {
@@ -47,18 +48,18 @@ object Storage {
                 .sortedByDescending { it.isPrimary }
                 .mapNotNull { volume ->
                     val dir = volume.directory ?: return@mapNotNull null
-                    Volume(if (volume.isPrimary) "内部存储" else volume.getDescription(context), dir)
+                    Volume(if (volume.isPrimary) context.getString(R.string.storage_dir_1) else volume.getDescription(context), dir)
                 }
         } else {
             context.getExternalFilesDirs(null).filterNotNull().mapIndexed { index, files ->
                 val dir = File(files.path.substringBefore("/Android/data"))
-                Volume(if (index == 0) "内部存储" else dir.name, dir)
+                Volume(if (index == 0) context.getString(R.string.storage_dir_1) else dir.name, dir)
             }
         }
         // 兜底只在卷枚举全空时（审计 63：getExternalStorageDirectory 已 deprecated，
         // 现行系统走上面 StorageManager 分支，这里仅作最后手段）
         @Suppress("DEPRECATION")
-        val fallback = listOf(Volume("内部存储", Environment.getExternalStorageDirectory()))
+        val fallback = listOf(Volume(context.getString(R.string.storage_dir_1), Environment.getExternalStorageDirectory()))
         return found.ifEmpty { fallback }
     }
 

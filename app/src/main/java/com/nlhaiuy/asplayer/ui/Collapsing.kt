@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 /**
  * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
@@ -179,7 +180,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
 
 /** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
-    val label: String,
+    val label: com.nlhaiuy.asplayer.core.UiText,
     val icon: Int,
     val shape: androidx.graphics.shapes.RoundedPolygon,
     val onClick: () -> Unit,
@@ -272,7 +273,7 @@ private fun ButtonGroupScope.tileItem(
                     Icon(painterResource(tile.icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    tile.label,
+                    tile.label.text(),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -488,11 +489,11 @@ internal object ShortcutShapes {
 }
 
 /** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
-internal fun discoverTile(label: String, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
-internal fun progressTile(onClick: () -> Unit) = Tile("进度", R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun listTile(onClick: () -> Unit) = Tile("列表", R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
-internal fun historyTile(onClick: () -> Unit) = Tile("历史", R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
+internal fun discoverTile(label: com.nlhaiuy.asplayer.core.UiText, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
+internal fun progressTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_progress_tile_1), R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun listTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_list_tile_1), R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
+internal fun historyTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_history_tile_1), R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
 
 /** 当前折叠头状态，测试工具算总位移（收卡片 + 橡皮筋）用。 */
 internal val LocalCollapsingHeader = compositionLocalOf<CollapsingHeaderState?> { null }

@@ -64,6 +64,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.stringResource
 
 @Composable
 private fun Chips(content: @Composable () -> Unit) {
@@ -89,27 +90,27 @@ internal fun OptionsSheet(
         val current = playbackState.playerState.track?.uri
         if (trackUri != null && current != null && current != trackUri) onDismiss()
     }
-    Sheet("更多", onDismiss) {
-        if (onOpenWork != null) SettingRow("查看作品", padding = 0.dp, onClick = onOpenWork)
+    Sheet(stringResource(R.string.detail_components_more_pill_1), onDismiss) {
+        if (onOpenWork != null) SettingRow(stringResource(R.string.sheets_current_1), padding = 0.dp, onClick = onOpenWork)
         Choices(
-            "播放速度",
+            stringResource(R.string.sheets_current_2),
             listOf(0.8f, 1f, 1.25f, 1.5f),
             playbackState.playerState.speed,
-            { if (it == 1f) "原速" else "$it×" },
+            { if (it == 1f) stringResource(R.string.audio_info_on_audio_devices_removed_15) else "$it×" },
             padding = 0.dp,
         ) { playback.setSpeed(it) }
         // 音频信息两版都进菜单（正式版进度条已无格式摘要入口）
-        SettingRow("音频信息", padding = 0.dp, onClick = onInfo)
+        SettingRow(stringResource(R.string.audio_info_on_audio_devices_removed_1), padding = 0.dp, onClick = onInfo)
         SettingRow(
-            "歌词偏移",
+            stringResource(R.string.sheets_current_3),
             padding = 0.dp,
-            detail = "${if (playbackState.lyricOffset >= 0) "+" else ""}${playbackState.lyricOffset / 1000f} 秒",
+            detail = stringResource(R.string.sheets_current_4, if (playbackState.lyricOffset >= 0) "+" else "", playbackState.lyricOffset / 1000f),
         ) {
             IconButton({ playback.adjustLyricOffset(-500) }, IconButtonDefaults.shapes()) {
-                Icon(painterResource(R.drawable.ic_remove_rounded_fill1), "歌词延后 0.5 秒")
+                Icon(painterResource(R.drawable.ic_remove_rounded_fill1), stringResource(R.string.sheets_current_5))
             }
             IconButton({ playback.adjustLyricOffset(500) }, IconButtonDefaults.shapes()) {
-                Icon(painterResource(R.drawable.ic_add_rounded_fill1), "歌词提前 0.5 秒")
+                Icon(painterResource(R.drawable.ic_add_rounded_fill1), stringResource(R.string.sheets_current_6))
             }
         }
     }
@@ -138,7 +139,7 @@ private fun VolumeBar() {
         Icon(painterResource(R.drawable.ic_volume_down_rounded_fill1_automirrored), null)
         ValueSlider(
             volume,
-            "音量",
+            stringResource(R.string.sheets_on_change_1),
             Modifier.weight(1f).padding(horizontal = 8.dp),
             onChange = {
                 dragging = true
@@ -154,33 +155,33 @@ private fun VolumeBar() {
 @Composable
 internal fun SoundSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val dsp by PlaybackBus.dsp.collectAsStateWithLifecycle()
-    Sheet("声场与音量", onDismiss) {
+    Sheet(stringResource(R.string.now_playing_content_2), onDismiss) {
         VolumeBar()
-        SwitchRow("左右声道互换", dsp.swap, padding = 0.dp) { v -> playback.updateDsp { it.copy(swap = v) } }
-        SwitchRow("单声道混合（单耳收听）", dsp.mono, padding = 0.dp) { v -> playback.updateDsp { it.copy(mono = v) } }
+        SwitchRow(stringResource(R.string.sheets_dsp_1), dsp.swap, padding = 0.dp) { v -> playback.updateDsp { it.copy(swap = v) } }
+        SwitchRow(stringResource(R.string.sheets_dsp_2), dsp.mono, padding = 0.dp) { v -> playback.updateDsp { it.copy(mono = v) } }
         val balance = dsp.balance
         SectionTitle(
             when {
-                balance == 0f -> "左右平衡：居中"
-                balance < 0 -> "左右平衡：偏左 ${(-balance * 100).roundToInt()}%"
-                else -> "左右平衡：偏右 ${(balance * 100).roundToInt()}%"
+                balance == 0f -> stringResource(R.string.sheets_balance_1)
+                balance < 0 -> stringResource(R.string.sheets_balance_2, (-balance * 100).roundToInt())
+                else -> stringResource(R.string.sheets_balance_3, (balance * 100).roundToInt())
             }
         )
-        ValueSlider((balance + 1) / 2, "左右平衡", onChange = { v ->
+        ValueSlider((balance + 1) / 2, stringResource(R.string.sheets_balance_4), onChange = { v ->
             val value = v * 2 - 1
             // 靠近中点时吸附居中
             playback.updateDsp { it.copy(balance = if (abs(value) < 0.06f) 0f else value) }
         })
-        SectionTitle("音量增强 +${dsp.boostDb.roundToInt()} dB")
-        ValueSlider(dsp.boostDb / 12f, "音量增强", onChange = { v ->
+        SectionTitle(stringResource(R.string.sheets_value_1, dsp.boostDb.roundToInt()))
+        ValueSlider(dsp.boostDb / 12f, stringResource(R.string.sheets_value_2), onChange = { v ->
             playback.updateDsp { it.copy(boostDb = (v * 12).roundToInt().toFloat()) }
         })
         Text(
-            "用于音量过小的耳语作品，峰值会自动限幅。全部归零时音频原样输出。",
+            stringResource(R.string.sheets_value_3),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton({ playback.updateDsp { DspSettings() } }, ButtonDefaults.shapes(), enabled = !dsp.bypass) { Text("全部复位") }
+        TextButton({ playback.updateDsp { DspSettings() } }, ButtonDefaults.shapes(), enabled = !dsp.bypass) { Text(stringResource(R.string.sheets_value_4)) }
     }
 }
 
@@ -188,32 +189,32 @@ internal fun SoundSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
 internal fun SleepSheet(playback: PlaybackViewModel, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    Sheet("定时关闭", onDismiss) {
+    Sheet(stringResource(R.string.now_playing_scheme_1), onDismiss) {
         // 秒级倒计时：睡到整秒边界再刷新（审计 44，两处共用 rememberCountdownNowMs）
         val nowMs by rememberCountdownNowMs((sleep as? SleepMode.After)?.deadlineElapsedMs)
         val current = sleep
         Text(
             when (current) {
-                SleepMode.Off -> "结束前 30 秒淡出"
-                SleepMode.EndOfTrack -> "播完当前曲目后停止"
+                SleepMode.Off -> stringResource(R.string.sheets_current_7)
+                SleepMode.EndOfTrack -> stringResource(R.string.sheets_current_8)
                 is SleepMode.After ->
-                    "剩余 ${TextRules.time(current.deadlineElapsedMs - nowMs)}"
+                    stringResource(R.string.sheets_current_9, TextRules.time(current.deadlineElapsedMs - nowMs))
             },
             style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.primary,
         )
         Chips {
             listOf(15, 30, 60, 90).forEach {
-                SonaTab("$it 分钟", current is SleepMode.After && current.durationMs == it * 60_000L) {
+                SonaTab(stringResource(R.string.sheets_current_10, it), current is SleepMode.After && current.durationMs == it * 60_000L) {
                     playback.setSleepMinutes(it)
                 }
             }
-            SonaTab("播完当前", current == SleepMode.EndOfTrack) {
+            SonaTab(stringResource(R.string.sheets_current_11), current == SleepMode.EndOfTrack) {
                 playback.setSleep(SleepMode.EndOfTrack)
             }
         }
         // 按钮常驻：点完就移除会丢失焦点，返回键要多按一次
-        TextButton({ playback.setSleep(SleepMode.Off) }, ButtonDefaults.shapes(), enabled = current != SleepMode.Off) { Text("取消定时") }
+        TextButton({ playback.setSleep(SleepMode.Off) }, ButtonDefaults.shapes(), enabled = current != SleepMode.Off) { Text(stringResource(R.string.sheets_current_12)) }
     }
 }
 
@@ -316,7 +317,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
     // 圆角 16、无封面、标题 15/20、副行 13/18、当前行 primaryContainer 底 + onPrimaryContainer 标题（审计 49 选中底色统一）。
     // 长按整行拖起排序（Sona longPressDraggableHandle，无常显手柄），拖起震动一下。
     Sheet(
-        title = "播放队列 · ${queue.size}首",
+        title = stringResource(R.string.sheets_work_1, queue.size),
         onDismiss = onDismiss,
         scrollable = false,
         // 限高半屏 + 跳过半展开：半展开时列表视口是整屏、只露上半截，
@@ -328,15 +329,15 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
             val state = playbackState.playerState
             // 随机、循环放进标准按钮组（和顶栏搜索、设置同一种）：按下变宽、邻居让位，开启时整块底色
             ButtonGroup(overflowIndicator = {}) {
-                toggleIconItem(state.shuffle, if (state.shuffle) "关闭随机播放" else "随机播放", playback::toggleShuffle) {
+                toggleIconItem(state.shuffle, if (state.shuffle) stringResource(R.string.sheets_state_1) else stringResource(R.string.sheets_state_2), playback::toggleShuffle) {
                     Icon(painterResource(R.drawable.ic_shuffle_rounded_fill1), null)
                 }
                 toggleIconItem(
                     state.repeatMode != Player.REPEAT_MODE_OFF,
                     when (state.repeatMode) {
-                        Player.REPEAT_MODE_ONE -> "单曲循环"
-                        Player.REPEAT_MODE_ALL -> "列表循环"
-                        else -> "循环关闭"
+                        Player.REPEAT_MODE_ONE -> stringResource(R.string.sheets_state_3)
+                        Player.REPEAT_MODE_ALL -> stringResource(R.string.sheets_state_4)
+                        else -> stringResource(R.string.sheets_state_5)
                     },
                     playback::cycleRepeat,
                 ) {
@@ -380,7 +381,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
                             if (current) {
                                 Icon(
-                                    painterResource(R.drawable.ic_graphic_eq_rounded_fill1), "正在播放",
+                                    painterResource(R.drawable.ic_graphic_eq_rounded_fill1), stringResource(R.string.library_is_playing_work_3),
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             } else {
@@ -396,7 +397,7 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                         Column(Modifier.weight(1f).padding(start = 8.dp, end = 12.dp)) {
                             Text(
                                 track?.title?.let { if (stripNumbers) stripLeadingTrackNumber(it) else it }
-                                    ?: "未知曲目",
+                                    ?: stringResource(R.string.sheets_work_2),
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -422,17 +423,17 @@ internal fun QueueSheet(playback: PlaybackViewModel, library: LibraryViewModel, 
                         var info by remember(key) { mutableStateOf(false) }
                         Box {
                             IconButton({ menu = true }, IconButtonDefaults.shapes()) {
-                                Icon(painterResource(R.drawable.ic_more_vert_rounded_fill1), "更多")
+                                Icon(painterResource(R.drawable.ic_more_vert_rounded_fill1), stringResource(R.string.detail_components_more_pill_1))
                             }
                             AppDropdownMenu(menu, { menu = false }) {
                                 AppMenuItem(
-                                    "查看信息",
+                                    stringResource(R.string.audio_info_header_1),
                                     { info = true; menu = false },
                                     icon = R.drawable.ic_info_rounded_fill0,
                                     enabled = track != null,
                                 )
                                 AppMenuItem(
-                                    "从队列移除",
+                                    stringResource(R.string.sheets_info_1),
                                     {
                                         if (queueIndex >= 0) playback.removeQueueItem(queueIndex)
                                         menu = false
