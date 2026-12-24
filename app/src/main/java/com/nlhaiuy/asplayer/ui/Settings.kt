@@ -223,20 +223,16 @@ private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             seeds.forEach { (argb, nameRes) ->
                 val name = stringResource(nameRes)
+                val circle = androidx.compose.foundation.shape.CircleShape
                 Box(
                     Modifier.size(36.dp)
-                        .androidx.compose.foundation.shape.CircleShape.let { shape ->
-                            Modifier.then(
-                                if (argb == selected) {
-                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
-                                        .padding(3.dp)
-                                } else Modifier
-                            )
-                        }
-                        .background(
-                            androidx.compose.ui.graphics.Color(argb),
-                            androidx.compose.foundation.shape.CircleShape,
+                        .then(
+                            if (argb == selected) {
+                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, circle)
+                                    .padding(3.dp)
+                            } else Modifier
                         )
+                        .background(androidx.compose.ui.graphics.Color(argb), circle)
                         .clickable { onSelect(argb) }
                         .semantics { contentDescription = name },
                     contentAlignment = androidx.compose.ui.Alignment.Center,
