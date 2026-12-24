@@ -78,9 +78,6 @@ fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
     if (state is UpdateState.Failed) SettingRow(state.message)
 }
 
-private fun Modifier.fillMaxWidth(): Modifier =
-    this.then(androidx.compose.foundation.layout.fillMaxWidthModifier())
-
 /** 行尾的文字按钮：抵消按钮内边距，让文字与“已授权”和开关右缘对齐。 */
 @Composable
 private fun RowButton(text: String, onClick: () -> Unit) {
@@ -147,12 +144,12 @@ fun UpdateBanner(
             else -> stringResource(R.string.update_text_2)
         }
         androidx.compose.material3.Surface(
-            Modifier.androidx_statusBarsPadding().padding(top = 8.dp),
+            onClick = onOpenSettings,
+            modifier = Modifier.androidx_statusBarsPadding().padding(top = 8.dp),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             shadowElevation = 4.dp,
-            onClick = onOpenSettings,
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
