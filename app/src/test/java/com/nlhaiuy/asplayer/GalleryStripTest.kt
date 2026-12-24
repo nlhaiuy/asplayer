@@ -3,9 +3,7 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.centerScrollOffset
 import com.nlhaiuy.asplayer.ui.galleryPageSharedEnabled
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
-import androidx.compose.animation.EnterExitState
 import com.nlhaiuy.asplayer.ui.isItemFullyVisible
-import com.nlhaiuy.asplayer.ui.overlayTransitionActive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -63,25 +61,11 @@ class GalleryStripTest {
     }
 
     @Test
-    fun overlayActiveFromFirstEnterFrame() {
-        // 点开首帧 isRunning 未翻真，但 PreEnter->Visible 已不同：启用配对
-        assertTrue(overlayTransitionActive(false, EnterExitState.PreEnter, EnterExitState.Visible))
-        // 返回首帧 Visible->PostExit：启用
-        assertTrue(overlayTransitionActive(false, EnterExitState.Visible, EnterExitState.PostExit))
-        // 转场运行中：启用
-        assertTrue(overlayTransitionActive(true, EnterExitState.Visible, EnterExitState.Visible))
-        // 稳态打开/关闭：禁用，翻页不误飞行
-        assertFalse(overlayTransitionActive(false, EnterExitState.Visible, EnterExitState.Visible))
-        assertFalse(overlayTransitionActive(false, EnterExitState.PostExit, EnterExitState.PostExit))
-    }
-
-    @Test
-    fun onlyCurrentPageEnabledDuringTransition() {
-        // 转场中当前页启用
-        assertTrue(galleryPageSharedEnabled(transitionRunning = true, page = 2, currentPage = 2))
+    fun onlyCurrentPageAlwaysEnabled() {
+        // 当前页常开配对：稳态打开也启用，点开/返回显隐变化立即接管
+        assertTrue(galleryPageSharedEnabled(page = 2, currentPage = 2))
         // 相邻页禁用防串扰
-        assertFalse(galleryPageSharedEnabled(transitionRunning = true, page = 3, currentPage = 2))
-        // 稳态打开禁用：翻页时源缩略图切换不误触发飞行
-        assertFalse(galleryPageSharedEnabled(transitionRunning = false, page = 2, currentPage = 2))
+        assertFalse(galleryPageSharedEnabled(page = 3, currentPage = 2))
+        assertFalse(galleryPageSharedEnabled(page = 1, currentPage = 2))
     }
 }

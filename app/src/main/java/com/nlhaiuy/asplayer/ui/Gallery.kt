@@ -86,9 +86,9 @@ import me.saket.telephoto.zoomable.rememberZoomableState
  * 图片查看器与详情缩略图的共享元素转场（官方 AnimatedVisibility 覆盖层形态，
  * 同 SnackEditDetails 示例）：查看器不再走 Dialog 独立窗口（官方明确 Dialog
  * 不支持共享元素互通），而是注册到 AppRoot 的同窗口覆盖层宿主，详情留在
- * 下面不退出组合，滚动位置与缩略图条跟随状态都不丢。源缩略图在查看器打开
- * 期间隐藏（AnimatedVisibility 退出），与查看器当前页同键 sharedBounds 配对：
- * 点开从缩略图位置放大，翻页后关掉缩回当前张缩略图位置。
+ * 下面不退出组合，滚动位置与缩略图条跟随状态都不丢。源端（封面/整条
+ * 缩略图/整网格）在查看器打开期间隐藏（AnimatedVisibility 退出），与查看器
+ * 当前页同键 sharedBounds 常开配对：点开从源位置放大，翻页后关掉缩回当前张。
  * sharedBounds 而非 sharedElement：缩略图方形 Crop、查看器 Fit，视觉内容不同，
  * 靠 enter/exit 交叉淡变 + scaleToBounds(Crop) 做裁剪插值（官方对 ContentScale
  * 不自动动画的推荐替代）。时长/曲线与卡片↔详情共用 250ms emphasized decelerate。
@@ -100,24 +100,14 @@ internal data class GallerySharedKey(val owner: String, val index: Int)
 internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owner, index)
 
 /**
- * 查看器页是否启用共享：只有覆盖层进出转场期间、且是当前页才启用。
- * 稳态打开时禁用，翻页时源缩略图隐藏/显示的切换不会误触发一次飞行；
+ * 查看器页是否启用共享：当前页常开配对，稳态打开也保持启用，
+ * 点开/返回的显隐变化一发生就由共享系统接管，不先露最终尺寸。
  * 相邻页禁用防与源端同键串扰（与卡片页签 isEnabled 策略一致）。
+ * 翻页不误飞行靠源端整条/整网格在打开期间保持隐藏（见 ImageStrip
+ * 与分组网格），不在这里按转场状态动态开关。
  */
-internal fun galleryPageSharedEnabled(transitionRunning: Boolean, page: Int, currentPage: Int): Boolean =
-    transitionRunning && page == currentPage
-
-/**
- * 覆盖层转场是否进行中：点开首帧 transition.isRunning 可能还没翻真
- * （子动画刚注册），但 currentState(PreEnter) 与 targetState(Visible)
- * 已不同，此时就启用共享配对，飞行不比背景淡变晚起步；稳态打开
- * current==target==Visible 且无动画运行，禁用，翻页不误飞行。
- */
-internal fun overlayTransitionActive(
-    isRunning: Boolean,
-    currentState: EnterExitState,
-    targetState: EnterExitState,
-): Boolean = isRunning || currentState != targetState
+internal fun galleryPageSharedEnabled(page: Int, currentPage: Int): Boolean =
+    page == currentPage
 
 /** animateScrollToItem 居中偏移：负值把条目从视口起始边推向居中，首尾由框架钳制。 */
 internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
@@ -150,7 +140,7 @@ private val GalleryResizeMode =
  * 露出详情、缩回尾段慢，反而看得清。背景/顶栏淡变改线性 250ms
  * （时长不变，只换曲线：50ms 时 20%、125ms 时 50%），随飞行渐显
  * 不盖住落点。子项 animateEnterExit 动画同样计入 transition，
- * isRunning/退出移除时机不变。源端不用官方示例的 scaleIn/scaleOut：
+ * 退出移除等子动画结束。源端不用官方示例的 scaleIn/scaleOut：
  * 照片飞行本身就是运动，缩放源缩略图会与飞行重影。
  */
 internal val GalleryEnterTransition = fadeIn(tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd))
@@ -162,7 +152,8 @@ internal val GalleryShellEnterTransition =
 internal val GalleryShellExitTransition =
     fadeOut(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
 
-/** 源缩略图/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。 */
+/** 源端/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。
+ * placeholderSize 用官方默认 ContentSize：父布局不逐帧按动画尺寸重测。 */
 @Composable
 internal fun Modifier.gallerySharedBounds(
     owner: String?,
@@ -185,7 +176,6 @@ internal fun Modifier.gallerySharedBounds(
             exit = fadeOut(detailFadeSpec()),
             boundsTransform = GalleryBoundsTransform,
             resizeMode = GalleryResizeMode,
-            placeholderSize = SharedTransitionScope.PlaceholderSize.AnimatedSize,
             // 飞行全程在共享覆盖层最上层渲染（与卡片↔详情顶栏同层级
             // 2f）：不受父级淡变/裁剪，点开返回都一眼可见
             renderInOverlayDuringTransition = true,
@@ -195,9 +185,9 @@ internal fun Modifier.gallerySharedBounds(
     }
 }
 
-/** 覆盖层内容：[sharedEnabled] 为覆盖层转场进行中，[visible] 为目标显隐。 */
+/** 覆盖层内容：[visible] 为目标显隐。共享配对常开，不随转场状态传参。 */
 internal typealias GalleryOverlayContent =
-    @Composable AnimatedVisibilityScope.(sharedEnabled: Boolean, visible: Boolean) -> Unit
+    @Composable AnimatedVisibilityScope.(visible: Boolean) -> Unit
 
 internal class GalleryOverlayEntry(val id: String) {
     var visible by mutableStateOf(false)
@@ -229,10 +219,7 @@ internal fun GalleryOverlay(
     if (holder == null) {
         // 无宿主（预览/测试）：就地 AnimatedVisibility，共享配对仍成立但不覆盖全屏
         AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
-            content(
-                overlayTransitionActive(transition.isRunning, transition.currentState, transition.targetState),
-                visible,
-            )
+            content(visible)
         }
         return
     }
@@ -251,7 +238,7 @@ internal fun GalleryOverlay(
 }
 
 /** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，父级不淡变，
- * 背景/顶栏由子项 animateEnterExit 淡变并驱动 transition 与共享配对。 */
+ * 背景/顶栏由子项 animateEnterExit 单独淡变；共享配对常开。 */
 @Composable
 internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
     holder.entries.forEach { entry ->
@@ -263,14 +250,7 @@ internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
             ) {
                 val content = entry.content
                 if (content != null) {
-                    content(
-                        overlayTransitionActive(
-                            transition.isRunning,
-                            transition.currentState,
-                            transition.targetState,
-                        ),
-                        entry.visible,
-                    )
+                    content(entry.visible)
                 }
                 LaunchedEffect(transition.currentState) {
                     if (transition.currentState == EnterExitState.PostExit) entry.onExited()
@@ -341,7 +321,8 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
  * LazyRow 懒加载（张数无界只组合可见项），[selectedIndex] 是查看器当前页
  * （单一来源在调用方）：条用官方 animateScrollToItem 动画滚到那张居中
  * （不描边高亮），关掉查看器回到详情时已停在当前图位置，也是共享转场落点。
- * 查看器打开期间当前张源缩略图隐藏，与查看器页共享配对。
+ * 查看器打开期间整条隐藏（背景盖住）：翻页时源端不逐张切换显隐，
+ * 查看器当前页常开配对也不会误飞行；关闭时整条淡入、当前张飞行落点。
  */
 @Composable
 internal fun ImageStrip(
@@ -376,7 +357,7 @@ internal fun ImageStrip(
             val selected = index == selectedIndex
             Box(Modifier.size(thumbSize)) {
                 AnimatedVisibility(
-                    visible = !(viewerOpen && selected),
+                    visible = !viewerOpen,
                     enter = GalleryEnterTransition,
                     exit = GalleryExitTransition,
                     modifier = Modifier.fillMaxSize(),
@@ -421,11 +402,11 @@ internal fun ImageViewer(
     onClose: () -> Unit,
     onExited: () -> Unit = {},
 ) {
-    GalleryOverlay(id = "$sharedOwner-viewer", visible = visible, onExited = onExited) { sharedEnabled, overlayVisible ->
+    GalleryOverlay(id = "$sharedOwner-viewer", visible = visible, onExited = onExited) { overlayVisible ->
         val scope = this
         val pager = rememberPagerState(start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))) { urls.size }
         // 当前页单一来源在调用方：翻页落定后回传，详情缩略图条/网格据此
-        // 跟随滚动+高亮，源缩略图隐藏切换也跟它走
+        // 跟随滚动，关闭时当前张是共享缩回落点
         LaunchedEffect(pager) {
             snapshotFlow { pager.settledPage }.collect { onPageChange(it) }
         }
@@ -471,7 +452,7 @@ internal fun ImageViewer(
                             sharedOwner,
                             page,
                             scope,
-                            enabled = galleryPageSharedEnabled(sharedEnabled, page, pager.settledPage),
+                            enabled = galleryPageSharedEnabled(page, pager.settledPage),
                             corner = 0.dp,
                         ),
                         externalResetting = closingReset && page == pager.settledPage,
@@ -658,7 +639,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
     var gridVisible by remember(groups) { mutableStateOf(false) }
     // 查看器当前页单一来源：(正在看的那组 urls, 当前下标)。打开时写入
     // 起始张，翻页由 ImageViewer 回传更新；缩略图条/网格只读它跟随
-    // 滚动+高亮，关掉查看器后仍保留，条停在当前图位置。
+    // 滚动，关掉查看器后仍保留，条停在当前图位置。
     var selected by remember(groups) { mutableStateOf<Pair<List<String>, Int>?>(null) }
     if (total <= IMAGE_STRIP_LIMIT) {
         val urls = groups.flatMap { it.urls }
@@ -711,7 +692,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
         id = "$sharedOwner-grid",
         visible = gridVisible && gridGroup != null,
         onExited = { if (!gridVisible) gridGroup = null },
-    ) { _, overlayVisible ->
+    ) { overlayVisible ->
         val group = gridGroup
         if (group != null) {
             val gridSelectedIndex = selected?.takeIf { it.first == group.urls }?.second
@@ -741,8 +722,8 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(3),
-                    // 网格内容随壳层线性淡变；查看器打开时网格转场不运行，
-                    // 源缩略图共享飞行不受影响
+                    // 网格内容随壳层线性淡变；查看器打开期间整网格源端隐藏，
+                    // 翻页不逐张切换显隐，常开配对不误飞行
                     modifier = with(overlayScope) {
                         Modifier.animateEnterExit(
                             enter = GalleryShellEnterTransition,
@@ -758,7 +739,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                         val isSelected = index == gridSelectedIndex
                         Box(Modifier.aspectRatio(1f)) {
                             AnimatedVisibility(
-                                visible = !(viewerVisible && isSelected),
+                                visible = !viewerVisible,
                                 enter = GalleryEnterTransition,
                                 exit = GalleryExitTransition,
                                 modifier = Modifier.fillMaxSize(),
