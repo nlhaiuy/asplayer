@@ -500,6 +500,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                             entry<NowPlayingKey> { key ->
                                 Page(key) {
+                                  PlayerTheme {
                                     NowPlaying(playback,
                                         library,
                                         onClose = { navigator.closeNowPlaying() },
@@ -513,6 +514,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                             }
                                         },
                                     )
+                                  }
                                 }
                             }
                         },
@@ -567,6 +569,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                             }
                             .navigationBarsPadding().padding(bottom = 4.dp),
                     ) {
+                      PlayerTheme {
                         MiniPlayer(
                             playback, library, lastTrack!!,
                             interactive = navigator.top != NowPlayingKey,
@@ -594,6 +597,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 }
                             },
                         )
+                      }
                     }
                 }
 

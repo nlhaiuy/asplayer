@@ -68,15 +68,18 @@ class MainActivity : ComponentActivity() {
             // 与播放器/迷你栏同一封面来源（coverOf），取色封面与显示封面一致
             val coverUri = track?.let { library.coverOf(it.uri) }
             val context = LocalContext.current
+            // 全局或播放器任一选封面取色才需要种子
+            val coverNeeded = settings.globalTheme == com.nlhaiuy.asplayer.data.GlobalThemeSource.COVER ||
+                settings.playerTheme == com.nlhaiuy.asplayer.data.PlayerThemeSource.COVER
             LaunchedEffect(
-                coverUri, settings.coverColor, playbackSlice.resolved,
+                coverUri, coverNeeded, playbackSlice.resolved,
                 playbackSlice.restoreSettled, playbackSlice.hasVideo, track == null,
             ) {
                 // 恢复未落定时曲目/封面暂空只是未知：保留持久化种子，不发布中间
                 // 壁纸主题色（冷启动封面色→主题色→封面色闪变的根源）；落定后
                 // 确认无曲目/视频/无封面才回退，并清持久化种子防下次冷启动闪旧色
                 when (CoverSeedDecision.decide(
-                    coverColorEnabled = settings.coverColor,
+                    coverColorEnabled = coverNeeded,
                     resolved = playbackSlice.resolved,
                     restoreSettled = playbackSlice.restoreSettled,
                     hasTrack = track != null,
@@ -101,7 +104,9 @@ class MainActivity : ComponentActivity() {
                 settings.theme,
                 settings.fontScale.factor,
                 coverSeed = coverSeed,
-                coverColorEnabled = settings.coverColor,
+                globalSource = settings.globalTheme,
+                seedColor = settings.seedColor,
+                playerSource = settings.playerTheme,
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalUriHandler provides androidx.compose.runtime.remember { com.nlhaiuy.asplayer.ui.InAppBrowser(this@MainActivity) },
