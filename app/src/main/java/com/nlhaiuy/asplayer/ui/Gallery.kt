@@ -4,11 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.SnapSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,9 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -118,6 +114,20 @@ private val GalleryBoundsTransform = BoundsTransform { _, _ ->
 }
 private val GalleryResizeMode =
     SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center)
+
+/*
+ * 覆盖层与源缩略图的 AnimatedVisibility 必须有真实 enter/exit 转场（官方
+ * AnimatedVisibility 共享示例源端 fadeIn/fadeOut）：转场为 None 时
+ * transition.isRunning 恒假，查看器页 sharedBounds 的 isEnabled 从一开始
+ * 就是禁用、源端又瞬间移除，两端配不上对，飞行不发生（v2.0.904 真机
+ * 「元素共享转场没有看到」根源）。时长/曲线与 boundsTransform 一致
+ * 250ms emphasized。淡变只作用于非共享部分（背景/顶栏/占位），飞行
+ * 图片在共享覆盖层渲染不受父级淡变影响，本身不淡；壳层因此不再做
+ * alpha 淡变，避免双重淡变。源端不用官方示例的 scaleIn/scaleOut：
+ * 照片飞行本身就是运动，缩放源缩略图会与飞行重影。
+ */
+internal val GalleryEnterTransition = fadeIn(tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd))
+internal val GalleryExitTransition = fadeOut(tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd))
 
 /** 源缩略图/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。 */
 @Composable
@@ -181,7 +191,7 @@ internal fun GalleryOverlay(
     val holder = LocalGalleryOverlay.current
     if (holder == null) {
         // 无宿主（预览/测试）：就地 AnimatedVisibility，共享配对仍成立但不覆盖全屏
-        AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
+        AnimatedVisibility(visible, enter = GalleryEnterTransition, exit = GalleryExitTransition) {
             content(transition.isRunning, visible)
         }
         return
@@ -200,15 +210,15 @@ internal fun GalleryOverlay(
     }
 }
 
-/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，背景/顶栏淡变由内容自己做。 */
+/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，真实淡变转场驱动共享配对与背景/顶栏淡变。 */
 @Composable
 internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
     holder.entries.forEach { entry ->
         key(entry.id) {
             AnimatedVisibility(
                 visible = entry.visible,
-                enter = EnterTransition.None,
-                exit = ExitTransition.None,
+                enter = GalleryEnterTransition,
+                exit = GalleryExitTransition,
             ) {
                 val content = entry.content
                 if (content != null) {
@@ -224,32 +234,27 @@ internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
 
 /**
  * 全屏覆盖层壳：与旧 FullscreenDialog 同外观（surface 背景、居中标题、右上关闭、
- * statusBarsPadding），但在主窗口内。背景与顶栏随显隐淡变，图片本身走共享
- * 飞行不淡。返回键由内容自己接（Nav3Back），壳只管关闭按钮。
+ * statusBarsPadding），但在主窗口内。背景与顶栏随覆盖层转场淡变，图片本身
+ * 走共享飞行不淡。返回键由内容自己接（Nav3Back），壳只管关闭按钮。
  */
 @Composable
 private fun FullscreenOverlayShell(
     title: String,
-    visible: Boolean,
     onClose: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd),
-        label = "galleryOverlayAlpha",
-    )
+    // 背景/顶栏淡变由覆盖层 AnimatedVisibility 的 enter/exit 统一做，
+    // 壳层不再叠 alpha（双重淡变）；飞行图片在共享覆盖层渲染不淡。
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = alpha)),
+                .background(MaterialTheme.colorScheme.surface),
         )
         content()
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 4.dp)
-                .graphicsLayer { this.alpha = alpha },
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.size(48.dp))
@@ -307,8 +312,8 @@ internal fun ImageStrip(
             Box(Modifier.size(thumbSize)) {
                 AnimatedVisibility(
                     visible = !(viewerOpen && selected),
-                    enter = EnterTransition.None,
-                    exit = ExitTransition.None,
+                    enter = GalleryEnterTransition,
+                    exit = GalleryExitTransition,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(
@@ -384,7 +389,6 @@ internal fun ImageViewer(
         Nav3Back(enabled = overlayVisible) { requestClose() }
         FullscreenOverlayShell(
             title = "${pager.currentPage + 1} / ${urls.size}",
-            visible = overlayVisible,
             onClose = ::requestClose,
         ) {
             // beyondViewportPageCount = 1 与 Telephoto 官方示例一致：相邻页保持
@@ -661,7 +665,6 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
             Nav3Back(enabled = overlayVisible && !viewerVisible) { gridVisible = false }
             FullscreenOverlayShell(
                 title = "${group.label.text()} · ${group.urls.size}",
-                visible = overlayVisible,
                 onClose = { gridVisible = false },
             ) {
                 LazyVerticalGrid(
@@ -677,8 +680,8 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                         Box(Modifier.aspectRatio(1f)) {
                             AnimatedVisibility(
                                 visible = !(viewerVisible && isSelected),
-                                enter = EnterTransition.None,
-                                exit = ExitTransition.None,
+                                enter = GalleryEnterTransition,
+                                exit = GalleryExitTransition,
                                 modifier = Modifier.fillMaxSize(),
                             ) {
                                 Box(

@@ -10,8 +10,6 @@ import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -421,8 +419,8 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
       ) {
         AnimatedVisibility(
             visible = !viewerOpen,
-            enter = EnterTransition.None,
-            exit = ExitTransition.None,
+            enter = GalleryEnterTransition,
+            exit = GalleryExitTransition,
             modifier = Modifier.fillMaxWidth(),
         ) {
         Box(
