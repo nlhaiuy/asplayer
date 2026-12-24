@@ -84,6 +84,7 @@ import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -644,7 +645,20 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                 state = dismissState,
                 backgroundContent = {},
             ) {
-                androidx.compose.material3.Snackbar(snackbarData = data)
+                // 局内通知统一样式（与更新横幅同套）：surfaceContainerHigh 底、onSurface 字、
+                // 动作 primary、关闭叉 onSurfaceVariant、阴影 4dp 与横幅一致；
+                // 官方 inverse 黑底不再用。后台 Toast 是系统样式，不在此列。
+                androidx.compose.material3.Snackbar(
+                    snackbarData = data,
+                    modifier = Modifier.shadow(
+                        4.dp,
+                        androidx.compose.material3.SnackbarDefaults.shape,
+                    ),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    actionColor = MaterialTheme.colorScheme.primary,
+                    dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
