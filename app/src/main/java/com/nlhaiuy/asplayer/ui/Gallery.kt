@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,7 +110,7 @@ internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
 
 /**
  * 条目是否已完整在视口内：完整可见就不滚动（点开已可见的图、翻页落点
- * 已在视野内时条不动，只高亮）；部分可见或屏外才动画滚到居中。
+ * 已在视野内时条不动）；部分可见或屏外才动画滚到居中。
  * offset 是条目相对视口起始边的偏移（layoutInfo 可见项给出）。
  */
 internal fun isItemFullyVisible(offsetPx: Int, sizePx: Int, viewportPx: Int): Boolean =
@@ -289,8 +288,8 @@ private fun FullscreenOverlayShell(
 /**
  * 作品里的插图：一排可横向滚动的缩略图，点一张进入全屏查看。
  * LazyRow 懒加载（张数无界只组合可见项），[selectedIndex] 是查看器当前页
- * （单一来源在调用方）：条用官方 animateScrollToItem 动画滚到那张居中并
- * 描边高亮，关掉查看器回到详情时已停在当前图位置，也是共享转场的落点。
+ * （单一来源在调用方）：条用官方 animateScrollToItem 动画滚到那张居中
+ * （不描边高亮），关掉查看器回到详情时已停在当前图位置，也是共享转场落点。
  * 查看器打开期间当前张源缩略图隐藏，与查看器页共享配对。
  */
 @Composable
@@ -308,7 +307,7 @@ internal fun ImageStrip(
         val index = selectedIndex ?: return@LaunchedEffect
         if (index !in urls.indices) return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportSize.width
-        // 已完整可见不滚动：点开视野内的图、不翻页关掉，条保持原位只高亮
+        // 已完整可见不滚动：点开视野内的图、不翻页关掉，条保持原位
         val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
         if (visibleItem != null &&
             isItemFullyVisible(visibleItem.offset, visibleItem.size, viewport)
@@ -336,13 +335,10 @@ internal fun ImageStrip(
                             .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, enabled = true, corner = 12.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.secondaryContainer)
+                            // 当前张不描边高亮（林原要求），只留无障碍 selected 语义
                             .then(
                                 if (selected) {
-                                    Modifier.border(
-                                        2.dp,
-                                        MaterialTheme.colorScheme.primary,
-                                        RoundedCornerShape(12.dp),
-                                    ).semantics { this.selected = true }
+                                    Modifier.semantics { this.selected = true }
                                 } else {
                                     Modifier
                                 },
@@ -669,7 +665,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
         if (group != null) {
             val gridSelectedIndex = selected?.takeIf { it.first == group.urls }?.second
             val gridState = rememberLazyGridState()
-            // 网格跟随查看器当前页：动画滚到当前张（尽量居中）+ 高亮，
+            // 网格跟随查看器当前页：动画滚到当前张（尽量居中，不高亮），
             // 与缩略图条同一 selected 来源，也是共享缩回的落点。
             LaunchedEffect(gridSelectedIndex) {
                 val index = gridSelectedIndex ?: return@LaunchedEffect
@@ -714,11 +710,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                                         .background(MaterialTheme.colorScheme.secondaryContainer)
                                         .then(
                                             if (isSelected) {
-                                                Modifier.border(
-                                                    2.dp,
-                                                    MaterialTheme.colorScheme.primary,
-                                                    RoundedCornerShape(8.dp),
-                                                ).semantics { this.selected = true }
+                                                Modifier.semantics { this.selected = true }
                                             } else {
                                                 Modifier
                                             },
