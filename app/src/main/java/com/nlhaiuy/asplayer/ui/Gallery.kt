@@ -96,6 +96,8 @@ private fun ZoomableImage(url: String) {
             (offset.y + pan.y).coerceIn(-maxY, maxY),
         )
     }
+    // 与详情封面同一解码框：从详情点开直接命中已解码的同一张，不按全屏尺寸重解
+    val decodeSize = rememberLargeImageDecodeSize()
     RemoteImage(
         url,
         Modifier.fillMaxSize()
@@ -112,6 +114,7 @@ private fun ZoomableImage(url: String) {
         // 与卡片/详情同一缓存键：直接命中已缓存的那张，不重新联网取
         // （ASMRONE 封面查看器此前无缓存键、要重取，取不到就空白）
         cacheKey = url,
+        decodeSize = decodeSize,
         crossfade = false,
         description = stringResource(R.string.gallery_max_y_1),
     )

@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.animation.togetherWith
@@ -111,6 +113,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
@@ -298,6 +301,32 @@ internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradie
 )
 
 /**
+ * 大图（详情封面/全屏看图）统一解码框（像素）：宽 = 屏宽×密度，
+ * 高 = max（屏高， 屏宽×3/4）×密度。详情封面显示框宽 ≤ 屏宽、高 ≤ 屏宽×3/4，
+ * 看图显示框 = 全屏，两处显示尺寸都不超过此框，清晰度不低于各自按约束解码时；
+ * 横屏时高取屏宽×3/4 也是为详情封面（横屏详情封面高上限同为屏宽×3/4）。
+ * Coil 3 内存缓存键不含尺寸，靠 Precision.INEXACT（AsyncImage 默认）判定
+ * 已缓存图够不够大：两处请求尺寸不同时，先解的小图对大请求不合格、要再解一遍，
+ * 并发时同图两尺寸并行解码（Perfetto 实证 389+489ms）。统一请求尺寸后
+ * 同键同尺寸只解一遍、共享同一缓存条目。纯逻辑，可测。
+ */
+internal fun largeImageDecodePx(screenWidthDp: Int, screenHeightDp: Int, density: Float): Pair<Int, Int> {
+    val widthPx = ceil(screenWidthDp * density).toInt().coerceAtLeast(1)
+    val heightDp = maxOf(screenHeightDp.toFloat(), screenWidthDp * 3f / 4f)
+    val heightPx = ceil(heightDp * density).toInt().coerceAtLeast(1)
+    return widthPx to heightPx
+}
+
+/** 当前窗口的大图解码框，详情封面与看图共用同一尺寸（见 [largeImageDecodePx]）。 */
+@Composable
+internal fun rememberLargeImageDecodeSize(): androidx.compose.ui.unit.IntSize {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val (widthPx, heightPx) = largeImageDecodePx(config.screenWidthDp, config.screenHeightDp, density)
+    return androidx.compose.ui.unit.IntSize(widthPx, heightPx)
+}
+
+/**
  * Coil 加载图片（本地文件、content 地址、网络封面都行），官方推荐的 Compose 图片方案。
  * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。
  */
@@ -311,6 +340,8 @@ internal fun RemoteImage(
     placeholderKey: String? = cacheKey,
     /** 解码尺寸上限（像素，方形）；缩略图传小值，避免原图整张解码进内存。 */
     decodePx: Int? = null,
+    /** 解码尺寸上限（像素，矩形）；大图传统一解码框，优先于 [decodePx]。 */
+    decodeSize: androidx.compose.ui.unit.IntSize? = null,
     /** 无障碍描述（审计 51）：卡片封面旁有标题文字、属装饰性，默认 null；
      * 详情封面/看图等图片本身是内容时由调用方给描述。 */
     description: String? = null,
@@ -320,10 +351,13 @@ internal fun RemoteImage(
     // 请求只随参数变化重建：逐卡重组不再新建 ImageRequest（审计 15），
     // AsyncImage 也不会因 model 换实例重走一遍请求比对
     val context = LocalContext.current
-    val request = remember(context, uri, decodePx, crossfade, cacheKey, placeholderKey) {
+    val request = remember(context, uri, decodePx, decodeSize, crossfade, cacheKey, placeholderKey) {
         ImageRequest.Builder(context)
             .data(uri)
-            .apply { if (decodePx != null) size(decodePx, decodePx) }
+            .apply {
+                if (decodeSize != null) size(decodeSize.width, decodeSize.height)
+                else if (decodePx != null) size(decodePx, decodePx)
+            }
             .crossfade(crossfade)
             .memoryCacheKey(cacheKey)
             .placeholderMemoryCacheKey(placeholderKey)
@@ -364,6 +398,8 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
     }
     val current = candidates.getOrNull(attempt)
+    // 与看图同一解码框：点开看图直接命中已解码的同一张，不再按全屏尺寸重解
+    val decodeSize = rememberLargeImageDecodeSize()
     SharedCover(coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
@@ -391,6 +427,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     contentScale = ContentScale.Fit,
                     crossfade = false,
                     cacheKey = under,
+                    decodeSize = decodeSize,
                     description = stringResource(R.string.components_under_1),
                 )
             }
@@ -401,6 +438,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     contentScale = ContentScale.Fit,
                     crossfade = false,
                     cacheKey = current,
+                    decodeSize = decodeSize,
                     description = stringResource(R.string.components_under_1),
                     placeholderKey = shown ?: placeholder,
                     onLoaded = {
@@ -1194,9 +1232,25 @@ internal fun ValueSlider(
 }
 
 /**
+ * 滑块值向下量化到 [step] 的整数倍（step≤0 不量化）：M3 Slider 的无障碍
+ * progressBarRangeInfo 直接读 SliderState.value，逐帧同步会逐帧失效 semantics、
+ * 触发整树结构事件检查（Perfetto 实证播放空闲 256ms/s）。量化后 SliderState
+ * 只在跨步时变化，无障碍读数按步更新（SeekBar 传整秒步长）。纯逻辑，可测。
+ */
+internal fun quantizeSliderValue(value: Float, step: Float): Float {
+    if (step <= 0f || value.isNaN()) return value
+    val clamped = value.coerceIn(0f, 1f)
+    if (clamped >= 1f) return 1f
+    return (floor(clamped / step) * step).coerceIn(0f, 1f)
+}
+
+/**
  * 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。
  * 值以 provider 传入（审计 3）：逐帧变化的值（播放位置）只在 draw 阶段读轨道、
  * 经 snapshotFlow 同步 SliderState 供拇指 layout 读，调用方与本组件都不逐帧重组。
+ * [semanticsStep] >0 时 SliderState 只同步量化值（见 [quantizeSliderValue]），
+ * 拇指的逐帧位置由 draw 阶段平移补偿量化差，可见位置与拖动跟手不变；
+ * 按压/拖动期间同步精确值，无障碍与手势读数不滞后。
  * 拖动接法不变：手势仍走官方 Slider 的 onValueChange/onValueChangeFinished。
  */
 @Composable
@@ -1208,22 +1262,45 @@ internal fun ValueSlider(
     // 测试版 Sona 规格开关：正式版保持原滑块形态与动画
     sona: Boolean = false,
     activeColor: androidx.compose.ui.graphics.Color? = null,
+    semanticsStep: Float = 0f,
     onChange: (Float) -> Unit,
     onFinished: () -> Unit = {},
 ) {
     val slider = rememberSliderState()
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val dragged by interaction.collectIsDraggedAsState()
+    val pressedState = interaction.collectIsPressedAsState()
+    val draggedState = interaction.collectIsDraggedAsState()
+    val pressed by pressedState
+    val dragged by draggedState
     val thumbWidthState = animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
+    // 同步进 SliderState 的值：按压/拖动时精确，其余量化到 semanticsStep，
+    // 使 M3 的 progressBarRangeInfo 只在跨步时失效 semantics（见 quantizeSliderValue）。
+    fun syncedValue(): Float {
+        val value = valueProvider()
+        return if (pressedState.value || draggedState.value) value
+        else quantizeSliderValue(value, semanticsStep)
+    }
     // 首帧/偶发重组时同步一次，拇指首帧不落 0；SideEffect 内读不登记组合期依赖。
-    // 持续变化（播放逐帧、拖动）由 snapshotFlow 同步，只失效拇指 layout，不重组。
-    SideEffect { slider.value = valueProvider() }
-    LaunchedEffect(valueProvider) {
-        snapshotFlow { valueProvider() }.collect { value ->
+    // 持续变化由 snapshotFlow 同步：量化后只在跨步/拖动时发射，不逐帧失效 semantics。
+    SideEffect { slider.value = syncedValue() }
+    LaunchedEffect(valueProvider, semanticsStep) {
+        snapshotFlow { syncedValue() }.collect { value ->
             if (slider.value != value) slider.value = value
         }
     }
+    // 轨道宽只供拇指补偿在 draw 阶段读：普通持有者，onSizeChanged 写它不触发重组
+    val trackWidthPx = remember { intArrayOf(0) }
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    // 拇指补偿：M3 按 SliderState（量化值）放拇指，draw 阶段按逐帧精确值与量化值
+    // 之差平移补回，拇指中心与轨道绘制的精确位置逐帧对齐（行程 = 轨道宽 − 拇指宽 4dp，
+    // 与 track 内 inset=2dp 的中心公式同一几何；RTL 镜像取反）。
+    val thumbCompensation = if (semanticsStep > 0f) Modifier.graphicsLayer {
+        val travel = (trackWidthPx[0] - 4.dp.toPx()).coerceAtLeast(0f)
+        val delta = (valueProvider().coerceIn(0f, 1f) - slider.value)
+            .coerceIn(-semanticsStep, semanticsStep)
+        translationX = travel * delta *
+            if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    } else Modifier
     // Sona PlayerSliderColors：激活色为播放器 button 色，未播放段同色 alpha 0.22
     val active = activeColor ?: MaterialTheme.colorScheme.primary
     val inactive = if (sona) active.copy(alpha = 0.22f) else MaterialTheme.colorScheme.secondaryContainer
@@ -1260,9 +1337,9 @@ internal fun ValueSlider(
         thumb = {
             if (sona) {
                 // Sona 拇指 4x20 竖条（PlayerSeekThumbSize）
-                Box(Modifier.size(width = 4.dp, height = 20.dp).background(active, CircleShape))
+                Box(Modifier.size(width = 4.dp, height = 20.dp).then(thumbCompensation).background(active, CircleShape))
             } else {
-                Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
+                Box(Modifier.size(width = 4.dp, height = 22.dp).then(thumbCompensation), Alignment.Center) {
                     Box(
                         Modifier.layout { measurable, constraints ->
                             // 宽度动画值在 layout 阶段读，不逐帧重组拇指
@@ -1279,7 +1356,9 @@ internal fun ValueSlider(
         },
         track = {
             Box(
-                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp).drawBehind {
+                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp)
+                    .onSizeChanged { trackWidthPx[0] = it.width }
+                    .drawBehind {
                 val amplitude = amplitudeState.value
                 val stroke = strokePx
                 val middle = size.height / 2

@@ -1066,6 +1066,9 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
             Modifier.fillMaxWidth().padding(horizontal = Keyline).height(SeekBarHeight),
             wavy = state.playing && notDragging,
             sona = true,
+            // 无障碍进度整秒更新：SliderState 量化到整秒，逐帧位置只驱动轨道/拇指绘制，
+            // 不再逐帧失效 semantics 整树检查（Perfetto 实证播放空闲 256ms/s）
+            semanticsStep = if (state.durationMs > 0) 1000f / state.durationMs else 1f,
             activeColor = MaterialTheme.colorScheme.secondary,
             onChange = { draggingState.value = it; settlingState.value = null; onDragging(true) },
             onFinished = {

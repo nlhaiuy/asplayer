@@ -627,6 +627,17 @@ private fun MiniPlayer(
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val livePositionMs by rememberPlaybackPosition(state, active)
+    // 进度环值千分量化：M3 指示器的 progressBarRangeInfo 读 progress()，
+    // 逐帧位置直传会逐帧失效 semantics 整树检查（同 SeekBar，Perfetto 实证）。
+    // computedStateOf 只在千分位跨步时失效，环弧步进 0.36° 不可见；
+    // 整秒量化在短曲目上弧步进约 2° 可见，故环用千分、SeekBar 用整秒。
+    val ringProgressState = remember(state.durationMs) {
+        computedStateOf {
+            if (state.durationMs > 0) {
+                quantizeSliderValue(livePositionMs.toFloat() / state.durationMs, 0.001f)
+            } else 0f
+        }
+    }
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     // 指示盘显隐只看是否偏离 0：布尔化后横滑/回弹逐帧不再重组整栏，位移仍在 layout 阶段读
@@ -771,11 +782,7 @@ private fun MiniPlayer(
                 // 封面 + 波浪进度环
                 Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                     CircularWavyProgressIndicator(
-                        progress = {
-                            if (state.durationMs > 0) {
-                                (livePositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-                            } else 0f
-                        },
+                        progress = { ringProgressState.value },
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),

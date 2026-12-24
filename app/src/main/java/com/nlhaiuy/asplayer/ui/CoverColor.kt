@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.core.graphics.scale
 import coil3.BitmapImage
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -123,6 +124,9 @@ internal suspend fun loadCoverSeed(context: Context, coverUri: String): Int? {
                 .data(coverUri)
                 .size(COVER_SAMPLE_SIZE, COVER_SAMPLE_SIZE)
                 .allowHardware(false)
+                // 只读内存缓存：128px 软件位图不写回同键条目，
+                // 不顶掉界面正在用的大图、免得显示端再解一遍（同详情/看图双解码一类）
+                .memoryCachePolicy(CachePolicy.READ_ONLY)
                 .build()
             val image = SingletonImageLoader.get(context).execute(request).image
             val bitmap = (image as? BitmapImage)?.bitmap ?: return@runCatching null
