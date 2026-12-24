@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.nlhaiuy.asplayer.core.CoverSeedAction
+import com.nlhaiuy.asplayer.core.CoverSeedDecision
 import com.nlhaiuy.asplayer.ui.loadCoverSeed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,11 +44,16 @@ class MainActivity : ComponentActivity() {
         // 冷启动（审计 16）：DataStore 异步灌入，主线程不再 runBlocking 等磁盘；
         // 启动屏保持到灌入完成，首帧主题/字号/封面色就是真值，不闪默认值。
         // 灌入在 IO 线程并行跑六份文件，墙钟不长于旧的串行同步读。
-        splash.setKeepOnScreenCondition { !container.store.ready.value }
+        // 设置仓库可能已被播放服务在灌入前构造（初值是默认值）：首帧门控同时等
+        // Store 灌入与设置换成磁盘真值，主题/字号/封面取色不闪默认值
+        splash.setKeepOnScreenCondition {
+            !container.store.ready.value || !container.settings.loaded.value
+        }
         setContent {
             val ready by container.store.ready.collectAsState()
-            // ready 前不组合内容、不构造 ViewModel/仓库：它们会把空镜像缓存成真值
-            if (!ready) return@setContent
+            val settingsLoaded by container.settings.loaded.collectAsState()
+            // ready 前不组合内容、不构造 ViewModel：它们会把空镜像缓存成真值
+            if (!ready || !settingsLoaded) return@setContent
             // 根部只收集切片（审计 18），整份 UiState 变化不让根部整树重组
             val librarySlice by library.rootSlice.collectAsStateWithLifecycle()
             val playbackSlice by playback.rootSlice.collectAsStateWithLifecycle()
@@ -61,19 +68,34 @@ class MainActivity : ComponentActivity() {
             // 与播放器/迷你栏同一封面来源（coverOf），取色封面与显示封面一致
             val coverUri = track?.let { library.coverOf(it.uri) }
             val context = LocalContext.current
-            LaunchedEffect(coverUri, settings.coverColor, playbackSlice.resolved, playbackSlice.hasVideo, track == null) {
-                if (!settings.coverColor) return@LaunchedEffect
-                // 播放状态未恢复前保留持久化种子作首帧，不闪壁纸色
-                if (!playbackSlice.resolved) return@LaunchedEffect
-                if (track == null || playbackSlice.hasVideo || coverUri == null) {
-                    coverSeed = null
-                    return@LaunchedEffect
+            LaunchedEffect(
+                coverUri, settings.coverColor, playbackSlice.resolved,
+                playbackSlice.restoreSettled, playbackSlice.hasVideo, track == null,
+            ) {
+                // 恢复未落定时曲目/封面暂空只是未知：保留持久化种子，不发布中间
+                // 壁纸主题色（冷启动封面色→主题色→封面色闪变的根源）；落定后
+                // 确认无曲目/视频/无封面才回退，并清持久化种子防下次冷启动闪旧色
+                when (CoverSeedDecision.decide(
+                    coverColorEnabled = settings.coverColor,
+                    resolved = playbackSlice.resolved,
+                    restoreSettled = playbackSlice.restoreSettled,
+                    hasTrack = track != null,
+                    hasVideo = playbackSlice.hasVideo,
+                    coverUri = coverUri,
+                )) {
+                    CoverSeedAction.RETAIN -> return@LaunchedEffect
+                    CoverSeedAction.CLEAR -> {
+                        coverSeed = null
+                        store.lastCoverSeed = 0
+                        return@LaunchedEffect
+                    }
+                    CoverSeedAction.LOAD -> Unit
                 }
                 // 延迟到封面切换动画（300ms）之后再应用，避开抢帧（Sona slide+100ms 的做法）
                 delay(400)
-                val seed = loadCoverSeed(context, coverUri)
+                val seed = loadCoverSeed(context, coverUri!!)
                 coverSeed = seed
-                if (seed != null) store.lastCoverSeed = seed
+                store.lastCoverSeed = seed ?: 0
             }
             AppTheme(
                 settings.theme,

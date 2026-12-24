@@ -27,6 +27,14 @@ class SettingsRepository(private val store: Store) {
     private val _settings = MutableStateFlow(store.settings)
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
+    /**
+     * [settings] 已是磁盘真值。仓库若在 Store 灌入完成前被构造（播放服务先起），
+     * 初值是默认值，灌入后整份换真值时才置真；界面首帧门控据此等真值，
+     * 主题/字号/封面取色开关不闪默认值。构造时已灌入则直接为真。
+     */
+    private val _loaded = MutableStateFlow(store.ready.value)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     val current: Settings get() = _settings.value
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -39,6 +47,7 @@ class SettingsRepository(private val store: Store) {
             scope.launch {
                 store.awaitReady()
                 _settings.value = store.settings
+                _loaded.value = true
                 DebugLog.enabled = _settings.value.debugLog
                 PlaybackBus.hiRes.value = _settings.value.hiRes
                 PlaybackBus.floating.value = store.floating

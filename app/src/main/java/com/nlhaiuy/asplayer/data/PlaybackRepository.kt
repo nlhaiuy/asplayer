@@ -192,28 +192,46 @@ class PlaybackRepository(
     /** 启动后恢复上次队列：本地文件直接接上，在线作品重新取目录。 */
     fun restoreQueue() {
         val c = controller.controller ?: return
-        if (c.mediaItemCount > 0 || library.loading.value) return
+        if (c.mediaItemCount > 0) {
+            controller.markRestoreSettled()
+            return
+        }
+        // 本地库还没载入：队列是否可恢复未知，不落定，等载入后再次调用
+        if (library.loading.value) return
         val list = store.queue.mapNotNull { library.snapshot.value.byUri[it] }
         if (list.isEmpty()) {
             restoreOnline()
             return
         }
-        // 权限被收回时先不恢复队列，否则一启动就报错
-        if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(app)) return
+        // 权限被收回时先不恢复队列，否则一启动就报错；本进程确认无恢复队列，落定
+        if (list.any { it.uri.startsWith("file:") } && !Storage.hasAccess(app)) {
+            controller.markRestoreSettled()
+            return
+        }
         val found = list.indexOfFirst { it.uri == store.lastTrack }
         val index = found.coerceAtLeast(0)
         // 上次曲目已删：从第一首开头播，不带它的旧进度
         c.setMediaItems(list.map(::mediaItem), index, if (found >= 0) startPosition(list[index].uri) else 0L)
         c.setPlaybackSpeed(store.speed)
         c.prepare()
+        controller.markRestoreSettled()
     }
 
     private var restoreJob: Job? = null
 
     /** 上次听的是在线作品：重新取一次目录，把队列接回上次的曲目与位置。 */
     private fun restoreOnline() {
-        if (restoreJob?.isActive == true || !online.hasOnlineQueue()) return
-        val (work, path) = online.resume() ?: return
+        if (restoreJob?.isActive == true) return
+        if (!online.hasOnlineQueue()) {
+            controller.markRestoreSettled()
+            return
+        }
+        val resume = online.resume()
+        if (resume == null) {
+            controller.markRestoreSettled()
+            return
+        }
+        val (work, path) = resume
         restoreJob = scope.launch {
             try {
                 val groups = withContext(Dispatchers.IO) {
@@ -232,6 +250,10 @@ class PlaybackRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+            } finally {
+                // 在线恢复成功/无此组/失败都落定：曲目仍空即确认无播放，
+                // 冷启动持久化封面色此时才允许回退壁纸色
+                controller.markRestoreSettled()
             }
         }
     }
