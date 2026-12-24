@@ -108,6 +108,7 @@ fun UpdateDialog(playback: PlaybackViewModel) {
 
 /**
  * 下载、安装更新时在顶部给一个不挡内容的提示（自写药丸，官方无持续进度横幅组件）。
+ * 配色 surfaceContainerHigh 底、onSurface 字，指示器与全应用统一；
  * 进出用 Expressive 动效规格滑入滑出；点横幅跳设置更新页，关闭叉只藏横幅
  * 不取消下载，下次下载重新出现，藏的状态不跨启动保留。
  */
@@ -147,30 +148,20 @@ fun UpdateBanner(
             onClick = onOpenSettings,
             modifier = Modifier.androidx_statusBarsPadding().padding(top = 8.dp),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.inverseSurface,
-            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 4.dp,
         ) {
             androidx.compose.foundation.layout.Row(
                 Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-                if (state is UpdateState.Downloading) {
-                    // 横幅是 inverseSurface 底：容器 inversePrimary、中心 inverseSurface，
-                    // 与 AppLoadingIndicator 的 primaryContainer 配色区分，不走共用件。
-                    androidx.compose.material3.ContainedLoadingIndicator(
-                        progress = { state.progress },
-                        modifier = Modifier.size(16.dp),
-                        containerColor = MaterialTheme.colorScheme.inversePrimary,
-                        indicatorColor = MaterialTheme.colorScheme.inverseSurface,
-                    )
-                } else {
-                    androidx.compose.material3.ContainedLoadingIndicator(
-                        modifier = Modifier.size(16.dp),
-                        containerColor = MaterialTheme.colorScheme.inversePrimary,
-                        indicatorColor = MaterialTheme.colorScheme.inverseSurface,
-                    )
-                }
+                // 指示器与全应用统一走共用件（primaryContainer 容器、onPrimaryContainer 中心），
+                // 下载确定进度、安装不定进度。
+                AppLoadingIndicator(
+                    Modifier.size(16.dp),
+                    progress = (state as? UpdateState.Downloading)?.let { s -> { s.progress } },
+                )
                 Text(
                     text,
                     Modifier.padding(start = 10.dp),
