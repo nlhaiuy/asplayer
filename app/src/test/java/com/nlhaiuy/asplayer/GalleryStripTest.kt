@@ -3,6 +3,7 @@ package com.nlhaiuy.asplayer
 import com.nlhaiuy.asplayer.ui.centerScrollOffset
 import com.nlhaiuy.asplayer.ui.galleryPageSharedEnabled
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
+import com.nlhaiuy.asplayer.ui.isItemFullyVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -27,6 +28,29 @@ class GalleryStripTest {
     fun invalidInputsNoOffset() {
         assertEquals(0, centerScrollOffset(viewportPx = 0, itemPx = 312))
         assertEquals(0, centerScrollOffset(viewportPx = 1080, itemPx = 0))
+    }
+
+    @Test
+    fun fullyVisibleItemDoesNotScroll() {
+        // 视口 1080、条目 312：中间完整可见
+        assertTrue(isItemFullyVisible(offsetPx = 384, sizePx = 312, viewportPx = 1080))
+        // 首张贴起始边、末张贴结束边都算完整可见
+        assertTrue(isItemFullyVisible(offsetPx = 0, sizePx = 312, viewportPx = 1080))
+        assertTrue(isItemFullyVisible(offsetPx = 768, sizePx = 312, viewportPx = 1080))
+    }
+
+    @Test
+    fun partiallyVisibleOrOffscreenScrolls() {
+        // 左侧被切掉一部分
+        assertFalse(isItemFullyVisible(offsetPx = -100, sizePx = 312, viewportPx = 1080))
+        // 右侧超出视口
+        assertFalse(isItemFullyVisible(offsetPx = 900, sizePx = 312, viewportPx = 1080))
+        // 完全屏外
+        assertFalse(isItemFullyVisible(offsetPx = 2000, sizePx = 312, viewportPx = 1080))
+        assertFalse(isItemFullyVisible(offsetPx = -500, sizePx = 312, viewportPx = 1080))
+        // 尺寸/视口未就绪不算可见，照常滚动
+        assertFalse(isItemFullyVisible(offsetPx = 0, sizePx = 0, viewportPx = 1080))
+        assertFalse(isItemFullyVisible(offsetPx = 0, sizePx = 312, viewportPx = 0))
     }
 
     @Test

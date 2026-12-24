@@ -109,6 +109,14 @@ internal fun galleryPageSharedEnabled(transitionRunning: Boolean, page: Int, cur
 internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
     if (viewportPx <= 0 || itemPx <= 0) 0 else -((viewportPx - itemPx) / 2)
 
+/**
+ * 条目是否已完整在视口内：完整可见就不滚动（点开已可见的图、翻页落点
+ * 已在视野内时条不动，只高亮）；部分可见或屏外才动画滚到居中。
+ * offset 是条目相对视口起始边的偏移（layoutInfo 可见项给出）。
+ */
+internal fun isItemFullyVisible(offsetPx: Int, sizePx: Int, viewportPx: Int): Boolean =
+    sizePx > 0 && viewportPx > 0 && offsetPx >= 0 && offsetPx + sizePx <= viewportPx
+
 private val GalleryBoundsTransform = BoundsTransform { _, _ ->
     tween<Rect>(SHARED_BOUNDS_MS, easing = EmphasizedEnd)
 }
@@ -300,6 +308,13 @@ internal fun ImageStrip(
         val index = selectedIndex ?: return@LaunchedEffect
         if (index !in urls.indices) return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportSize.width
+        // 已完整可见不滚动：点开视野内的图、不翻页关掉，条保持原位只高亮
+        val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (visibleItem != null &&
+            isItemFullyVisible(visibleItem.offset, visibleItem.size, viewport)
+        ) {
+            return@LaunchedEffect
+        }
         val thumbPx = with(density) { thumbSize.roundToPx() }
         listState.animateScrollToItem(index, centerScrollOffset(viewport, thumbPx))
     }
@@ -659,6 +674,14 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
             LaunchedEffect(gridSelectedIndex) {
                 val index = gridSelectedIndex ?: return@LaunchedEffect
                 val viewport = gridState.layoutInfo.viewportSize.height
+                // 已完整可见不滚动，与缩略图条同规则
+                val visibleItem = gridState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == index }
+                if (visibleItem != null &&
+                    isItemFullyVisible(visibleItem.offset.y, visibleItem.size.height, viewport)
+                ) {
+                    return@LaunchedEffect
+                }
                 val itemHeight = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
                 gridState.animateScrollToItem(index, centerScrollOffset(viewport, itemHeight))
             }
