@@ -30,6 +30,8 @@ class WorkCodeSearchTest {
             WorkCode.fromSearchText("https://www.dlsite.com/maniax/work/=/product_id/RJ01528043.html"),
         )
         assertEquals("RJ01528043", WorkCode.fromSearchText("RJ01528043 "))
+        // RJ 与数字分开打：纯数字词按 RJ 识别，同样触发
+        assertEquals("RJ123456", WorkCode.fromSearchText("RJ 123456"))
     }
 
     @Test
@@ -49,7 +51,6 @@ class WorkCodeSearchTest {
         assertNull(WorkCode.fromSearchText("标题"))
         assertNull(WorkCode.fromSearchText("RJ12345"))
         assertNull(WorkCode.fromSearchText("RJ1234567"))
-        assertNull(WorkCode.fromSearchText("RJ 123456"))
         assertNull(WorkCode.fromSearchText("12345"))
         assertNull(WorkCode.fromSearchText("1234567"))
         assertNull(WorkCode.fromSearchText("-RJ01528043"))
