@@ -12,7 +12,6 @@ import com.nlhaiuy.asplayer.ui.SOURCES
 import com.nlhaiuy.asplayer.ui.ageToneOf
 import com.nlhaiuy.asplayer.ui.downloadsLabel
 import com.nlhaiuy.asplayer.ui.sourceIcon
-import com.nlhaiuy.asplayer.ui.sourceLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,7 +34,7 @@ class WorkDetailTest {
 
     @Test fun emptyMetaShowsNothing() {
         assertTrue(DetailMeta().isEmpty)
-        assertTrue(DetailMeta(age = "", release = "").isEmpty)
+        assertTrue(DetailMeta(age = null, release = "").isEmpty)
         assertFalse(DetailMeta(release = "2024-01-01").isEmpty)
         assertFalse(DetailMeta(durationSec = 60).isEmpty)
     }
@@ -55,8 +54,9 @@ class WorkDetailTest {
         // 详情顶栏右上图标+名：六分区 key/名/图标齐全且互不重复，名与单一来源一致
         assertEquals(listOf("local", "asmr", "jp", "a18", "jasmr", "emoe"), SOURCES.map { it.first })
         SOURCES.forEach { (key, label) ->
-            assertEquals(PartitionNames.label(key), label)
-            assertEquals(label, sourceLabel(key))
+            val expected = PartitionNames.label(key)?.let { com.nlhaiuy.asplayer.core.UiText.Raw(it) }
+                ?: com.nlhaiuy.asplayer.core.UiText.Res(PartitionNames.LOCAL_RES)
+            assertEquals(expected, label)
             assertTrue(sourceIcon(key) != 0)
         }
         assertEquals(SOURCES.size, SOURCES.map { sourceIcon(it.first) }.distinct().size)

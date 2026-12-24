@@ -2,8 +2,23 @@
 # 源码由 CI 按钉死版本+sha256 校验后解到 third_party/（不进仓库）。
 # zip 的 deflate 用 NDK 系统 zlib；rar/rar5/7z 由 libarchive 自带读者，
 # 7z 的 LZMA/LZMA2 靠 liblzma，7z/zip 的 BZip2 方法靠 bzip2。
-cmake_minimum_required(VERSION 3.22.1)
+# NDK/CMake 版本单源在 gradle/libs.versions.toml（审计 27）：此处解析引用，
+# 不再硬编码。cmake_minimum_required 取单源版本，即只接受钉死的 CMake；
+# NDK 实际版本与单源不符直接配置失败，防工具链悄悄漂移。
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../../../../gradle/libs.versions.toml" _versions_toml)
+string(REGEX MATCH "cmake = \"([0-9.]+)\"" _cmake_match "${_versions_toml}")
+set(_pinned_cmake "${CMAKE_MATCH_1}")
+string(REGEX MATCH "ndk = \"([0-9.]+)\"" _ndk_match "${_versions_toml}")
+set(_pinned_ndk "${CMAKE_MATCH_1}")
+if(NOT _pinned_cmake OR NOT _pinned_ndk)
+    message(FATAL_ERROR "未能从 gradle/libs.versions.toml 解析 ndk/cmake 版本")
+endif()
+cmake_minimum_required(VERSION ${_pinned_cmake})
 project(asarchive C)
+if(DEFINED ANDROID_NDK_REVISION AND NOT ANDROID_NDK_REVISION STREQUAL _pinned_ndk)
+    message(FATAL_ERROR "NDK 版本 ${ANDROID_NDK_REVISION} 与单源钉版 ${_pinned_ndk} 不符")
+endif()
+message(STATUS "asarchive toolchain: NDK ${ANDROID_NDK_REVISION} CMake ${CMAKE_VERSION}")
 
 set(THIRD_PARTY ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 
@@ -87,5 +102,6 @@ endforeach()
 add_library(asarchive SHARED archive_jni.c)
 target_include_directories(asarchive PRIVATE ${THIRD_PARTY}/libarchive/libarchive)
 target_link_libraries(asarchive archive_static)
-# 16KB 页对齐（Android 15+ 设备要求）
+# 16KB 页对齐（Android 15+ 设备要求）：NDK r28+ 默认 16KB 对齐，
+# 显式选项保留作双保险，CI 另断言 LOAD 段对齐（审计 27）
 target_link_options(asarchive PRIVATE -Wl,-z,max-page-size=16384)

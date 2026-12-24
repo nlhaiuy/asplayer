@@ -19,10 +19,20 @@ Java_com_nlhaiuy_asplayer_data_ArchiveNative_nativeOpen(
     (void) thiz;
     struct archive *a = archive_read_new();
     if (!a) return 0;
-    /* 不限制格式：libarchive 按内容魔数嗅探，扩展名伪装（rar5/7z 改名
-     * .zip 等）也能读；上层 Kotlin 再按魔数决定是否递归。 */
-    archive_read_support_format_all(a);
-    archive_read_support_filter_all(a);
+    /* 只注册字幕包实际需要的格式（审计 65）：zip/rar/rar5/7z，
+     * libarchive 按内容魔数嗅探，扩展名伪装（rar5/7z 改名 .zip 等）
+     * 照样能读；上层 Kotlin 再按魔数决定是否递归。
+     * tar/cpio/iso 等格式不注册，解析面不大于需要。
+     * 过滤器保留 gzip/bzip2/xz：外层再压一层的 zip/rar/7z 仍可读；
+     * zip/7z 条目内的 deflate/bzip2/LZMA 方法由格式读者内部处理，
+     * 不走过滤器链。lzma 过滤器（.lzma 裸流）无实际需要，不注册。 */
+    archive_read_support_format_zip(a);
+    archive_read_support_format_rar(a);
+    archive_read_support_format_rar5(a);
+    archive_read_support_format_7zip(a);
+    archive_read_support_filter_gzip(a);
+    archive_read_support_filter_bzip2(a);
+    archive_read_support_filter_xz(a);
 
     jsize count = (*env)->GetArrayLength(env, paths);
     const char **names = calloc((size_t) count + 1, sizeof(char *));

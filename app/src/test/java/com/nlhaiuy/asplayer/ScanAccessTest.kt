@@ -11,7 +11,7 @@ class ScanAccessTest {
     @Test
     fun noPermissionWarnsWithName() {
         assertEquals(
-            "「音声」没有访问权限，请重新授权",
+            listOf(com.nlhaiuy.asplayer.core.UiText.Res(R.string.scan_no_permission, listOf("音声"))),
             scanWarningMessage(listOf("音声" to ScanProblem.NO_PERMISSION), trackCount = 0),
         )
     }
@@ -19,7 +19,7 @@ class ScanAccessTest {
     @Test
     fun notFoundWarnsWithName() {
         assertEquals(
-            "「音声」不存在，请重新选择",
+            listOf(com.nlhaiuy.asplayer.core.UiText.Res(R.string.scan_not_found, listOf("音声"))),
             scanWarningMessage(listOf("音声" to ScanProblem.NOT_FOUND), trackCount = 0),
         )
     }
@@ -27,7 +27,10 @@ class ScanAccessTest {
     @Test
     fun bothProblemsListEachFolder() {
         assertEquals(
-            "「甲」没有访问权限，请重新授权；「乙」不存在，请重新选择",
+            listOf(
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.scan_no_permission, listOf("甲")),
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.scan_not_found, listOf("乙")),
+            ),
             scanWarningMessage(
                 listOf("甲" to ScanProblem.NO_PERMISSION, "乙" to ScanProblem.NOT_FOUND),
                 trackCount = 0,

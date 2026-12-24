@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.res.painterResource
 import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import com.nlhaiuy.asplayer.data.AllSiteResult
 import com.nlhaiuy.asplayer.data.SeriesFailKind
 import com.nlhaiuy.asplayer.data.SeriesHit
 import kotlinx.coroutines.Job
+import androidx.compose.ui.res.stringResource
 
 /**
  * 全站搜索汇总行文案（纯函数，单测覆盖）：找到的站不置顶、站序固定，结果到达不重排跳动，
@@ -46,28 +48,28 @@ internal fun allSitesSummary(
     totalSites: Int,
     offline: Boolean,
     hasCached: Boolean,
-): String = when {
+): com.nlhaiuy.asplayer.core.UiText = when {
     offline && foundSites == 0 && unsureSites == 0 && searchingSites == totalSites ->
-        "当前无网络，未能查询"
-    offline -> buildString {
-        append("当前无网络 · ")
-        append(if (hasCached) "以下含缓存结果" else "以下为已保存结果")
-        append(" · $foundSites 站收录")
-        if (unsureSites > 0) append(" · $unsureSites 站未查准")
-    }
+        com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_1)
+    offline -> com.nlhaiuy.asplayer.core.UiText.Join(buildList {
+        add(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_2))
+        add(if (hasCached) com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_3) else com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_4))
+        add(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_5, listOf(foundSites)))
+        if (unsureSites > 0) add(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_6, listOf(unsureSites)))
+    })
     searchingSites > 0 ->
-        if (foundSites > 0) "搜索中… 已找到 $foundSites 站收录" else "搜索中…"
-    unsureSites > 0 -> "$foundSites 站收录 · $unsureSites 站未查准"
-    foundSites == 0 -> "$totalSites 站均未收录"
-    else -> "$foundSites 站收录"
+        if (foundSites > 0) com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_7, listOf(foundSites)) else com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_8)
+    unsureSites > 0 -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_9, listOf(foundSites, unsureSites))
+    foundSites == 0 -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_10, listOf(totalSites))
+    else -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_11, listOf(foundSites))
 }
 
 /** 没查准原因文案，与系列弹窗的失败分级（超时/网络/HTTP/解析）同一套。 */
-internal fun allSiteUnsureText(kind: SeriesFailKind): String = when (kind) {
-    SeriesFailKind.TIMEOUT -> "未查准（超时）"
-    SeriesFailKind.NETWORK -> "未查准（网络错误）"
-    SeriesFailKind.HTTP -> "未查准（站点返回错误）"
-    SeriesFailKind.PARSE -> "未查准（返回内容无法识别）"
+internal fun allSiteUnsureText(kind: SeriesFailKind): com.nlhaiuy.asplayer.core.UiText = when (kind) {
+    SeriesFailKind.TIMEOUT -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_1)
+    SeriesFailKind.NETWORK -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_2)
+    SeriesFailKind.HTTP -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_3)
+    SeriesFailKind.PARSE -> com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_4)
 }
 
 /**
@@ -112,9 +114,15 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
         }
     }
 
-    LaunchedEffect(code) { start() }
-    // 离开页面取消本页会话（停回调）；共享查询任务在数据层继续，不误取消
-    DisposableEffect(code) { onDispose { session?.cancel() } }
+    // 同步触发搜索（数据层自起协程）：keyed SideEffect，不为它分配协程（审计 11）
+    SideEffect(code) { start() }
+    // 离开页面取消本页会话（停回调）；共享查询任务在数据层继续，不误取消。
+    // 捕获本轮 session 再取消：SideEffect 先于 DisposableEffect 执行，
+    // code 变化时 start() 已换新 session，读最新值会误取消新会话
+    DisposableEffect(code) {
+        val current = session
+        onDispose { current?.cancel() }
+    }
 
     val foundSites = results.values.count { it.hits.isNotEmpty() }
     val unsureSites = results.values.count { it.unsure }
@@ -122,7 +130,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
     val done = searching.isEmpty()
 
     Page(
-        title = "全站搜索 $code",
+        title = stringResource(R.string.all_sites_search_done_1, code),
         onBack = { navigator.popTop() },
         // 下拉刷新语义：强制五站全查（绕过缓存预填）；全部重试只查未查准/未知站
         onRefresh = {
@@ -150,7 +158,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             totalSites = sites.size,
                             offline = offline,
                             hasCached = results.values.any { it.fromCache },
-                        ),
+                        ).text(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (offline) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -163,14 +171,14 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                             TextButton(onClick = {
                                 if (offline && retryKeys.isEmpty()) start(forceAll = true)
                                 else start(onlyKeys = retryKeys)
-                            }) { Text(if (offline) "重试" else "全部重试") }
+                            }, shapes = ButtonDefaults.shapes()) { Text(if (offline) stringResource(R.string.common_retry) else stringResource(R.string.all_sites_search_done_2)) }
                         } else if (offline) {
-                            TextButton(onClick = { start(forceAll = true) }) { Text("重试") }
+                            TextButton(onClick = { start(forceAll = true) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_retry)) }
                         }
                         if (foundSites == 0) {
                             TextButton(onClick = {
                                 runCatching { uriHandler.openUri(WorkCode.pageUrl(code)) }
-                            }) { Text("在 DLsite 打开") }
+                            }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.common_open_dlsite)) }
                         }
                     }
                 }
@@ -180,11 +188,11 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
             item(key = siteKey, contentType = "all-sites-site") {
                 Column(Modifier.fillMaxWidth().animateItem()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SectionTitle(PartitionNames.label(siteKey))
+                        SectionTitle(PartitionNames.label(siteKey) ?: siteKey)
                         val result = results[siteKey]
                         if (result?.fromCache == true) {
                             Text(
-                                "缓存",
+                                stringResource(R.string.all_sites_search_result_1),
                                 Modifier.padding(start = 6.dp, top = 16.dp, bottom = 8.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -204,7 +212,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                         ) {
                             AppLoadingIndicator(Modifier.size(18.dp))
                             Text(
-                                "搜索中…",
+                                stringResource(R.string.all_sites_search_all_sites_summary_8),
                                 Modifier.padding(start = 10.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -220,7 +228,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                "未查询（无网络）",
+                                stringResource(R.string.all_sites_search_result_2),
                                 Modifier.padding(start = 6.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -236,15 +244,16 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                                 tint = MaterialTheme.colorScheme.error,
                             )
                             Text(
-                                allSiteUnsureText(result.unsureKind ?: SeriesFailKind.PARSE),
+                                allSiteUnsureText(result.unsureKind ?: SeriesFailKind.PARSE).text(),
                                 Modifier.padding(start = 6.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error,
                             )
                             TextButton(
                                 onClick = { start(onlyKeys = setOf(siteKey)) },
+                                shapes = ButtonDefaults.shapes(),
                                 enabled = siteKey !in searching,
-                            ) { Text("重试") }
+                            ) { Text(stringResource(R.string.common_retry)) }
                         }
                         result.hits.isEmpty() -> Row(
                             Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
@@ -256,7 +265,7 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                "无结果",
+                                stringResource(R.string.all_sites_search_result_3),
                                 Modifier.padding(start = 6.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -276,6 +285,11 @@ internal fun AllSitesSearchScreen(online: OnlineViewModel, navigator: Navigator,
                                             code = code,
                                             hit = hit,
                                             account = onlineState.account,
+                                            // 进度父级已 collect 整份状态，算好传入：
+                                            // 逐卡不再各 collect 一份全量 uiState（审计 19）
+                                            progress = hit.work?.let {
+                                                onlineState.marksByWork[it.id]?.progress ?: it.progress
+                                            },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -303,6 +317,7 @@ private fun AllSiteHitCard(
     code: String,
     hit: SeriesHit,
     account: String?,
+    progress: String?,
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -310,8 +325,7 @@ private fun AllSiteHitCard(
     val post = hit.post
     var cardMenu by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
     var accountSheet by remember(hit.siteKey, work?.id, post?.key) { mutableStateOf(false) }
-    // 进度读标记单一数据源（同列表卡），不本地记覆盖
-    val onlineState by online.uiState.collectAsStateWithLifecycle()
+    // 进度由父级从标记单一数据源算好传入（同列表卡），不本地记覆盖
     val browse = online.browse(hit.siteKey)
 
     Box(modifier) {
@@ -331,10 +345,10 @@ private fun AllSiteHitCard(
                     .ifEmpty { post?.circle ?: post?.date.orEmpty() },
                 trailingSubtitle = work?.voices?.joinToString("、")
                     ?.takeIf { it.isNotEmpty() } ?: post?.cv,
-                ageTag = work?.ageLabel ?: "R18".takeIf { post?.adult == true },
+                ageTag = work?.ageLabel ?: com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r18).takeIf { post?.adult == true },
                 hasSubtitle = work?.hasSubtitle ?: post?.hasSubtitle ?: false,
                 code = work?.code ?: post?.code ?: code,
-                sourceTag = post?.source,
+                sourceTag = post?.source?.let { com.nlhaiuy.asplayer.core.UiText.Raw(it) },
                 onLongClick = { cardMenu = true },
                 onClick = {
                     when {
@@ -352,9 +366,8 @@ private fun AllSiteHitCard(
         )
         AppDropdownMenu(cardMenu, { cardMenu = false }) {
             if (work != null) {
-                val progress = onlineState.marksByWork[work.id]?.progress ?: work.progress
                 AppMenuItem(
-                    if (progress == "marked") "取消想听" else "想听",
+                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     {
                         cardMenu = false
                         if (account == null) accountSheet = true else {
@@ -365,19 +378,19 @@ private fun AllSiteHitCard(
                     icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 AppMenuItem(
-                    "在 ${PartitionNames.ASMR} 打开",
+                    stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR),
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 DLsite 打开",
+                    stringResource(R.string.common_open_dlsite),
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
             } else if (post != null && browse != null) {
                 // EMOE 不要收藏（进度够用），与 EMOE 列表卡一致不放收藏项
                 if (hit.siteKey != "emoe") AppMenuItem(
-                    if (browse.isFavorite(post)) "取消收藏" else "收藏",
+                    if (browse.isFavorite(post)) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2),
                     { cardMenu = false; browse.toggleFavorite(post) },
                     icon = if (browse.isFavorite(post)) R.drawable.ic_favorite_rounded_fill1
                     else R.drawable.ic_favorite_rounded_fill0,
@@ -386,7 +399,7 @@ private fun AllSiteHitCard(
                 if (hit.siteKey == "emoe") {
                     val prog = browse.progressOf(post)
                     AppMenuItem(
-                        if (prog == "marked") "取消想听" else "想听",
+                        if (prog == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                         {
                             cardMenu = false
                             browse.setProgress(post, if (prog == "marked") null else "marked")
@@ -396,13 +409,13 @@ private fun AllSiteHitCard(
                 }
                 (post.code ?: code).let { postCode ->
                     AppMenuItem(
-                        "在 DLsite 打开",
+                        stringResource(R.string.common_open_dlsite),
                         { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(postCode)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                 }
                 if (post.url.isNotEmpty()) AppMenuItem(
-                    "在 ${PartitionNames.label(hit.siteKey)} 打开",
+                    stringResource(R.string.all_sites_search_next_1, (PartitionNames.label(hit.siteKey) ?: hit.siteKey)),
                     { cardMenu = false; runCatching { uriHandler.openUri(post.url) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )

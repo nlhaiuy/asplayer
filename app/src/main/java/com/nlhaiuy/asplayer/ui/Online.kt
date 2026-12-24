@@ -32,7 +32,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.key
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -76,11 +80,11 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -117,6 +121,7 @@ import com.nlhaiuy.asplayer.core.Text as TextRules
 import com.nlhaiuy.asplayer.core.WorkCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 /** ASMRONE 作品页地址前缀：列表卡与全站搜索卡的「在 ASMRONE 打开」共用。 */
 internal const val ASMR_SITE = "https://asmr.one/work/"
@@ -124,10 +129,10 @@ internal const val ASMR_SITE = "https://asmr.one/work/"
 private val TILES = listOf("discover", "marks", "lists", "history")
 
 private val ORDERS = listOf(
-    "release" to "最新",
-    "popular" to "热门",
-    "dl_count" to "销量",
-    "rate_average_2dp" to "评分",
+    "release" to R.string.sort_latest,
+    "popular" to R.string.online_orders_2,
+    "dl_count" to R.string.sort_sales,
+    "rate_average_2dp" to R.string.sort_rating,
 )
 
 /**
@@ -171,11 +176,11 @@ internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key
         key.search -> OnlineScreen(online, navigator, OnlineListMode("discover", -1L, key.query), onSettings)
         key.source == "playlist" -> OnlineScreen(
             online, navigator,
-            OnlineListMode("playlist", playlistId = state.onlinePlaylist?.id, playlistLabel = state.onlinePlaylist?.label.orEmpty()),
+            OnlineListMode("playlist", playlistId = state.onlinePlaylist?.id, playlistLabel = state.onlinePlaylist?.label?.text().orEmpty()),
             onSettings,
         )
         else -> {
-            LaunchedEffect(key) { if (key.source != state.onlineSource) online.onlineShow(key.source) }
+            SideEffect(key) { if (key.source != state.onlineSource) online.onlineShow(key.source) }
             OnlineScreen(online, navigator, OnlineListMode(), onSettings)
         }
     }
@@ -185,22 +190,18 @@ internal fun OnlineLegacyHost(online: OnlineViewModel, navigator: Navigator, key
 @Composable
 internal fun OnlineWorkHost(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, id: Long) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(id) { online.ensureOnlineWork(id) }
+    SideEffect(id) { online.ensureOnlineWork(id) }
     val work = state.onlineDetails[id]?.work
     if (work != null) OnlineWorkScreen(online, playback, navigator, work)
     else Box(Modifier.fillMaxSize())
 }
 
 /** 长按芯片的菜单：收藏/取消收藏、屏蔽/取消屏蔽，文案按当前状态区分。 */
+@Composable
 internal fun OnlineViewModel.pillActions(kind: String, name: String, id: String = ""): List<Pair<String, () -> Unit>> = listOf(
     favoriteActionLabel(isFavorite(kind, name, id)) to { toggleFavorite(kind, name, id) },
-    (if (isBlocked(kind, name, id)) "取消屏蔽" else "屏蔽") to { toggleBlockWord(kind, name, id) },
+    (if (isBlocked(kind, name, id)) stringResource(R.string.detail_components_menu_1) else stringResource(R.string.detail_components_menu_2)) to { toggleBlockWord(kind, name, id) },
 )
-
-private fun formatsOf(tracks: List<com.nlhaiuy.asplayer.core.Track>): String =
-    tracks.map { it.fileName.substringAfterLast('.', "").uppercase() }.filter { it.isNotEmpty() }.distinct().joinToString("/").ifEmpty { "音频" }
-
-private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
 
 /**
  * 搜索框下面的联想：没输入（或刚输完一个词）时是收藏，输入时按正在输的最后一个词联想标签、声优、社团。
@@ -209,16 +210,19 @@ private fun searchToken(kind: String, name: String) = "\$$kind:$name\$"
 @Composable
 private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String) -> Unit) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(state.account) { online.loadCatalog() }
+    SideEffect(state.account) { online.loadCatalog() }
     val last = if (text.endsWith(" ")) "" else text.substringAfterLast(' ')
-    val items: List<Triple<String, String, String>> = if (last.isBlank()) emptyList() else {
-        state.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty().map { Triple(it.kind, it.name, it.id) }
+    // 联想全目录扫描只在目录/输入变化时跑，整份 uiState 其他字段变化不重扫
+    val items: List<Triple<String, String, String>> = remember(state.onlineCatalog, last) {
+        if (last.isBlank()) emptyList()
+        else state.onlineCatalog?.let { OnlineKinds.suggest(it, last, 4) }.orEmpty()
+            .map { Triple(it.kind, it.name, it.id) }
     }
     if (items.isEmpty()) {
         val hint = when {
             last.isBlank() -> null
-            state.account == null -> "登录后输入时会联想标签、声优、社团"
-            state.onlineCatalog == null -> "正在加载联想…"
+            state.account == null -> stringResource(R.string.online_hint_1)
+            state.onlineCatalog == null -> stringResource(R.string.online_hint_2)
             else -> null
         }
         if (hint != null) Text(hint, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -238,19 +242,28 @@ private fun SearchAssist(online: OnlineViewModel, text: String, onText: (String)
 internal fun SuggestChipsRow(
     items: List<Triple<String, String, String>>,
     contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-    actionsFor: (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
+    actionsFor: @Composable (kind: String, name: String, id: String) -> List<Pair<String, () -> Unit>> = { _, _, _ -> emptyList() },
     onPick: (kind: String, name: String, id: String) -> Unit,
 ) {
-    LazyRow(
-        contentPadding = contentPadding,
+    // 联想至多 12 项（每类 4）：Row + horizontalScroll 代替 LazyRow（审计 22），
+    // 边距取 contentPadding 的左右下（上边距调用方均为 0），间距不变。
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(
+            start = contentPadding.calculateStartPadding(layoutDirection),
+            end = contentPadding.calculateEndPadding(layoutDirection),
+            bottom = contentPadding.calculateBottomPadding(),
+        ),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(items, key = { "${it.first}:${it.third}:${it.second}" }, contentType = { "suggest" }) { (kind, name, id) ->
-            Pill(
-                "${OnlineKinds.label(kind)} · $name",
-                kindContainer(kind),
-                actions = actionsFor(kind, name, id),
-            ) { onPick(kind, name, id) }
+        items.forEach { (kind, name, id) ->
+            key("$kind:$id:$name") {
+                Pill(
+                    "${kindLabel(kind)} · $name",
+                    kindContainer(kind),
+                    actions = actionsFor(kind, name, id),
+                ) { onPick(kind, name, id) }
+            }
         }
     }
 }
@@ -302,7 +315,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     // 已经交给列表的关键字。根部外部改了关键字时输入框跟着变，
     // 否则下面的防抖会把外部设置的关键字又改回输入框里的旧内容
     var sent by remember { mutableStateOf(state.onlineQuery) }
-    LaunchedEffect(state.onlineQuery) {
+    SideEffect(state.onlineQuery) {
         if (mode.searchId == null && state.onlineQuery != sent) {
             sent = state.onlineQuery
             text = state.onlineQuery
@@ -356,7 +369,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     val scrollTop = rememberScrollTop(collapse) { listRef }
     // 只在小分区真正切换时展开头部；从作品页返回时 effect 重启不能重置折叠状态
     var lastSource by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(source) {
+    SideEffect(source) {
         if (lastSource != null && lastSource != source) collapse.open()
         lastSource = source
     }
@@ -388,8 +401,8 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             if (discover) SearchField(
                 text,
                 focus = text.isEmpty(),
-                hint = "标题、RJ 号、社团、声优、标签",
-                trailing = { IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), "我的标签收藏") } },
+                hint = stringResource(R.string.search_hint_full),
+                trailing = { IconButton({ favSheet = true }) { Icon(painterResource(R.drawable.ic_bookmark_rounded_fill0), stringResource(R.string.library_list_padding_1)) } },
             ) { text = it }
         },
         searchArea = {
@@ -399,7 +412,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             PartitionTile(
                 tile = { onClick ->
                     when (source) {
-                        "discover" -> discoverTile("发现", onClick)
+                        "discover" -> discoverTile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_suggestions_1), onClick)
                         "marks" -> progressTile(onClick)
                         "lists" -> listTile(onClick)
                         else -> historyTile(onClick)
@@ -410,48 +423,44 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
         },
         tabs = {
             if (source == "lists") ScrollTopArrowStrip(collapse, scrollTop) {
-                item(key = "new-playlist", contentType = "tab") { SonaTab("＋ 新建列表", false) { createListSheet = true } }
+                SonaTab(stringResource(R.string.online_toggle_search_1), false) { createListSheet = true }
             } else when (source) {
-                    "discover" -> SonaTabsRow(ORDERS.map { it.second }, pagerState, onReselect = scrollTop) {
+                    "discover" -> SonaTabsRow(ORDERS.map { stringResource(it.second) }, pagerState, onReselect = scrollTop) {
                     // 只看有字幕、筛选：固定在最右
                     val on = effectiveSubtitle
                     val toggle = {
                         if (mode.searchId != null) updateSearch { s -> s.copy(subtitleOnly = !on) }
                         else online.onlineFilter(subtitleOnly = !on)
                     }
-                    if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), "只看有字幕（已开启）") }
-                    else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_subtitles_rounded_fill0), "只看有字幕") }
+                    if (on) FilledTonalIconButton(toggle, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), stringResource(R.string.online_toggle_1)) }
+                    else IconButton(toggle, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_subtitles_rounded_fill0), stringResource(R.string.online_toggle_2)) }
                     val n = effectiveFilters.count
                     IconButton({ filterSheet = true }, IconButtonDefaults.shapes(), Modifier.padding(end = 4.dp)) {
                         BadgedBox(badge = { if (n > 0) Badge { Text("$n") } }) {
                             Icon(
                                 painterResource(R.drawable.ic_filter_list_rounded_fill0),
-                                "筛选",
+                                stringResource(R.string.online_n_1),
                                 tint = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                     }
                     "marks" -> SonaTabsRow(
-                        PROGRESS.map { (key, label) -> state.progressCounts[key]?.let { "$label $it" } ?: label },
+                        PROGRESS.map { (key, labelRes) -> state.progressCounts[key]?.let { "${stringResource(labelRes)} $it" } ?: stringResource(labelRes) },
                         marksPagerState,
                         onReselect = scrollTop,
                     )
                     "playlist" -> SonaTabStrip {
-                    item(key = "all-playlists", contentType = "tab") {
-                        SonaTab("‹ 全部列表", false) {
+                        SonaTab(stringResource(R.string.online_n_2), false) {
                             if (mode.sourceOverride != null) navigator.popTop() else openPlaylistId = null
                         }
-                    }
-                    item(key = "playlist-name", contentType = "tab") {
                         SonaTab(
-                            mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label.orEmpty() },
+                            mode.playlistLabel.ifEmpty { openPlaylistLabel.ifEmpty { null } ?: state.onlinePlaylist?.label?.text().orEmpty() },
                             true,
                         ) { scrollTop() }
                     }
-                    }
                     "history" -> ScrollTopArrowStrip(collapse, scrollTop) {
-                        item(key = "clear-history", contentType = "tab") { SonaTab("清空历史", false) { online.clearOnlineHistory() } }
+                        SonaTab(stringResource(R.string.common_clear_history), false) { online.clearOnlineHistory() }
                     }
                     "favorites" -> ScrollTopArrowStrip(collapse, scrollTop)
                     else -> Unit
@@ -468,14 +477,14 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 }
                     .collectAsLazyPagingItems()
-                PagingWorkGrid(online, navigator, pageKey, pagePaging, collapse, "没有找到作品", active = page == pagerState.currentPage) { listRef = it }
+                PagingWorkGrid(online, navigator, pageKey, pagePaging, collapse, stringResource(R.string.online_page_paging_1), active = page == pagerState.currentPage) { listRef = it }
             }
         } else if (source == "marks") {
             TabPager(marksPagerState) { page ->
                 val progress = PROGRESS[page].first
                 MemberWorkGrid(
                     online, navigator, "marks|$progress", "marks", null, collapse,
-                    "这个状态下还没有作品", active = page == marksPagerState.currentPage,
+                    stringResource(R.string.online_progress_1), active = page == marksPagerState.currentPage,
                 ) { listRef = it }
             }
         } else when {
@@ -484,9 +493,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             else -> MemberWorkGrid(
                 online, navigator, listKey ?: "fav", source, mode.playlistId ?: openPlaylistId, collapse,
                 when (source) {
-                    "favorites" -> "还没有标记的作品"
-                    "playlist" -> "这个列表还是空的"
-                    else -> "没有找到作品"
+                    "favorites" -> stringResource(R.string.online_progress_2)
+                    "playlist" -> stringResource(R.string.online_progress_3)
+                    else -> stringResource(R.string.online_page_paging_1)
                 },
             ) { listRef = it }
         }
@@ -510,14 +519,14 @@ internal fun FavoritesSheet(
     onPick: ((String) -> Unit)? = null,
 ) {
     val state by online.uiState.collectAsStateWithLifecycle()
-    Sheet("我的标签收藏", onDismiss) {
+    Sheet(stringResource(R.string.library_list_padding_1), onDismiss) {
         val named = state.favorites.filter { it.name.isNotBlank() }
         if (named.isEmpty()) {
-            Hint("还没有收藏。长按作品页里的标签、声优、社团，选“收藏”就会出现在这里")
+            Hint(stringResource(R.string.online_named_1))
             return@Sheet
         }
         Text(
-            "点一下按它搜索，长按可取消收藏或屏蔽",
+            stringResource(R.string.online_named_2),
             Modifier.padding(bottom = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -526,7 +535,7 @@ internal fun FavoritesSheet(
             val items = named.filter { it.kind == kind }
             if (items.isEmpty()) return@forEach
             Text(
-                "${OnlineKinds.label(kind)} · ${items.size}",
+                "${kindLabel(kind)} · ${items.size}",
                 Modifier.padding(top = 14.dp, bottom = 6.dp),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
@@ -553,45 +562,46 @@ internal fun FavoritesSheet(
 private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters) -> Unit, onDismiss: () -> Unit) {
     // 筛选值由调用方按目的地传入：根部是共享状态，搜索下钻是目的地自己那份
     val f = filters
-    Sheet("筛选", onDismiss) {
+    Sheet(stringResource(R.string.online_n_1), onDismiss) {
         FilterGroup(
-            "评分",
-            OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: "不限") },
+            stringResource(R.string.sort_rating),
+            OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: stringResource(R.string.filter_unlimited)) },
             f.rate,
-            custom = CustomInput("评分 0-5", decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
+            custom = CustomInput(stringResource(R.string.online_f_2), decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
         ) { onFiltersChange(f.copy(rate = it)) }
         FilterGroup(
-            "销量",
-            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: "不限") },
+            stringResource(R.string.sort_sales),
+            OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: stringResource(R.string.filter_unlimited)) },
             f.sell,
-            custom = CustomInput("销量", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
+            custom = CustomInput(stringResource(R.string.sort_sales), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
         ) { onFiltersChange(f.copy(sell = it)) }
         FilterGroup(
-            "时长",
-            OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: "不限") },
+            stringResource(R.string.audio_info_file_section_5),
+            OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: stringResource(R.string.filter_unlimited)) },
             f.durationMin,
-            custom = CustomInput("时长（分钟）", parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
+            custom = CustomInput(stringResource(R.string.online_f_3), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { durationLabel(it) }),
         ) { onFiltersChange(f.copy(durationMin = it)) }
-        FilterGroup("分级", OnlineFilters.AGES, f.age) { onFiltersChange(f.copy(age = it)) }
+        FilterGroup(stringResource(R.string.online_f_4), OnlineFilters.AGES.map { (k, res) -> k to stringResource(res) }, f.age) { onFiltersChange(f.copy(age = it)) }
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             androidx.compose.material3.OutlinedButton(
                 { onFiltersChange(OnlineFilters()) }, ButtonDefaults.shapes(),
                 Modifier.weight(1f),
-                enabled = f.count > 0) { Text("重置") }
-            Button(onDismiss, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text("完成") }
+                enabled = f.count > 0) { Text(stringResource(R.string.online_f_5)) }
+            Button(onDismiss, ButtonDefaults.shapes(), Modifier.weight(1f)) { Text(stringResource(R.string.online_f_6)) }
         }
     }
 }
 
 /** 作品页信息行里的一项：图标和文字间距、字号统一。 */
-private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) "≥${minutes}分" else "≥${minutes / 60}小时"
+@Composable
+private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) stringResource(R.string.online_duration_label_1, minutes) else stringResource(R.string.online_duration_label_2, minutes / 60)
 
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
 private class CustomInput<T : Any>(
     val label: String,
     val decimal: Boolean = false,
     val parse: (String) -> T?,
-    val show: (T) -> String,
+    val show: @Composable (T) -> String,
 )
 
 /** 筛选的一组：标题加一行连接式按钮组（预设值、当前自定义值、“自定义”），点“自定义”才出现输入框。 */
@@ -610,7 +620,7 @@ private fun <T : Any> FilterGroup(
     val parsed = custom.parse(input.text.toString().trim())
     // 键：0 起是预设项，-2 是当前的自定义值，-1 是“自定义”开关
     val keys = options.mapIndexed { i, o -> i to o.second } +
-        listOfNotNull(extra?.let { -2 to custom.show(it) }) + (-1 to "自定义")
+        listOfNotNull(extra?.let { -2 to custom.show(it) }) + (-1 to stringResource(R.string.online_keys_1))
     Column(Modifier.padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.width(40.dp), style = MaterialTheme.typography.titleSmall)
@@ -649,7 +659,7 @@ private fun <T : Any> FilterGroup(
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp),
                         Alignment.CenterStart,
                     ) {
-                        if (input.text.isEmpty()) Text("输入${custom.label}，回车确定", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (input.text.isEmpty()) Text(stringResource(R.string.online_requester_1, custom.label), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         inner()
                     }
                 },
@@ -687,7 +697,8 @@ private fun PagingWorkGrid(
     // 滚动状态按目的地保存（Navigation 3 entry saved state）：rememberSaveable + LazyGridState.Saver，
     // 叠上作品页/搜索页再弹栈回来，SaveableStateHolder 恢复原位置；key 区分排序/搜索列表。
     val grid = rememberSaveable(key, saver = LazyGridState.Saver) { online.gridState(key) }
-    val total by remember(key) { online.onlineTotalFlow(key) }.collectAsState(null)
+    val total by remember(key) { online.onlineTotalFlow(key) }
+        .collectAsStateWithLifecycle(null)
     val loadState = paging.loadState
     // 网格索引必须与分页索引同一坐标系：条数用 itemCount（含未加载占位），
     // 取项用 paging[index]（顺带按 prefetchDistance 触发追加/回填）。
@@ -700,8 +711,8 @@ private fun PagingWorkGrid(
         load = WorksGridLoad(
             refreshing = loadState.refresh is LoadState.Loading,
             appending = loadState.append is LoadState.Loading,
-            refreshError = (loadState.refresh as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
-            appendError = (loadState.append as? LoadState.Error)?.let { it.error.message ?: "加载失败" },
+            refreshError = (loadState.refresh as? LoadState.Error)?.let { it.error.message ?: stringResource(R.string.online_view_model_merged_1) },
+            appendError = (loadState.append as? LoadState.Error)?.let { it.error.message ?: stringResource(R.string.online_view_model_merged_1) },
             endReached = loadState.append.endOfPaginationReached,
             total = total,
         ),
@@ -743,7 +754,7 @@ private fun MemberWorkGrid(
         .collectAsStateWithLifecycle()
     val sync = online.memberSync(key)
     // 进列表确保同步过站内成员；账号空间切换（pagerEpoch）后按新空间重新确保
-    LaunchedEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
+    SideEffect(key, state.pagerEpoch) { online.ensureMemberList(key, source, playlistId) }
     // 滚近已同步末尾时追加下一页站内成员进库
     LaunchedEffect(key, works?.size, sync.end) {
         snapshotFlow { grid.firstVisibleItemIndex }.collect { first ->
@@ -781,15 +792,16 @@ private fun HistoryWorkGrid(
     val state by online.uiState.collectAsStateWithLifecycle()
     val grid = rememberSaveable(saver = LazyGridState.Saver) { online.gridState(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     WorkGridContent(
         online, navigator, grid, null, state.onlineWorks.size, { state.onlineWorks.getOrNull(it) },
         state.onlineWorks.map { it.id }, collapse,
-        "还没有看过的作品，打开过的作品会记在这里", active = true, onList = onList,
+        stringResource(R.string.online_context_1), active = true, onList = onList,
         anchorByIdentity = true,
         load = WorksGridLoad(endReached = true, total = state.onlineWorks.size),
         onRefresh = {
             val count = online.refreshHistory()
-            android.widget.Toast.makeText(context, "历史已刷新，共 $count 部", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, resources.getString(R.string.online_count_1, count), android.widget.Toast.LENGTH_SHORT).show()
         },
         onRetry = {},
     )
@@ -819,7 +831,7 @@ private fun WorkGridContent(
     val state by online.uiState.collectAsStateWithLifecycle()
     val subpackCodes by online.subpackCodes.collectAsStateWithLifecycle()
     val onlineSubCodes by online.onlineSubCodes.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { online.ensureOnlineSubsFresh() }
+    SideEffect(Unit) { online.ensureOnlineSubsFresh() }
     // 身份锚定：记上一份条目 id，增删让锚点（首个可见作品）下标变了就按新下标对齐，
     // 插入/移除在视口上方时画面不动；锚点本身被移除则下一张自然顶上，不做位置恢复
     var prevIds by remember(key) { mutableStateOf<List<Long?>>(emptyList()) }
@@ -845,7 +857,7 @@ private fun WorkGridContent(
         active = active,
         onList = onList,
         onRetry = onRetry,
-        endLabel = { "共 $it 部" },
+        endLabel = { stringResource(R.string.online_new_index_1, it) },
         // 空状态下手动下拉的刷新中：留空（指示器在顶端），其余显示提示
         empty = { if (!load.refreshing) Hint(emptyText) },
     ) { work ->
@@ -875,7 +887,7 @@ private fun WorkGridContent(
             )
             AppDropdownMenu(cardMenu, { cardMenu = false }) {
                 AppMenuItem(
-                    if (progress == "marked") "取消想听" else "想听",
+                    if (progress == "marked") stringResource(R.string.all_sites_search_progress_1) else stringResource(R.string.progress_marked),
                     {
                         cardMenu = false
                         if (state.account == null) account = true else {
@@ -886,17 +898,17 @@ private fun WorkGridContent(
                     icon = R.drawable.ic_headphones_rounded_fill1,
                 )
                 AppMenuItem(
-                    "全站搜索",
+                    stringResource(R.string.common_all_sites_search),
                     { cardMenu = false; navigator.pushAllSitesSearch(work.code) },
                     icon = R.drawable.ic_search_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 ${PartitionNames.ASMR} 打开",
+                    stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR),
                     { cardMenu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
                 AppMenuItem(
-                    "在 DLsite 打开",
+                    stringResource(R.string.common_open_dlsite),
                     { cardMenu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                     icon = R.drawable.ic_public_rounded_fill0,
                 )
@@ -909,6 +921,8 @@ private fun WorkGridContent(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewModel, navigator: Navigator, work: OnlineWork) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state by online.uiState.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
@@ -924,7 +938,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
     }
     val current = playbackState.playerState.track?.uri
     // 打开详情预下载需要的在线字幕（有在线人工且站内无字幕，或本地包没有且有在线AI），后台进行
-    LaunchedEffect(work.code) {
+    SideEffect(work.code) {
         playback.ensureOnlineSubsFresh()
         playback.prefetchOnlineSub(work.code, work.hasSubtitle)
     }
@@ -949,8 +963,9 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 
     // 点标签/社团/声优/系列搜索：叠搜索下钻目的地，基准词取栈里最近一层搜索的当前词
     val ifResumed = rememberIfResumed()
-    val cardOrigins = LocalCardOrigins.current
-    val pageId = LocalPageId.current
+    val sharedLocals = LocalSharedLocals.current
+    val cardOrigins = sharedLocals?.origins
+    val pageId = sharedLocals?.pageIdState?.value
     fun search(token: String) = ifResumed {
         val base = navigator.onlineSearchBase(state.onlineSource, state.onlineQuery, online::searchQueryOf)
         navigator.pushOnlineSearch(online.onlineSearchQuery(token, base))
@@ -970,7 +985,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         onPlay = { groups?.firstOrNull()?.let { online.playOnline(work, it, 0) } },
         playEnabled = !groups.isNullOrEmpty(),
         listState = listState,
-        link = DetailLink("在 ${PartitionNames.ASMR} 打开", ASMR_SITE + work.code),
+        link = DetailLink(stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR), ASMR_SITE + work.code),
         meta = DetailMeta(
             rating = work.rating,
             ratingCount = work.ratingCount,
@@ -987,17 +1002,17 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                 MorePill { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
                     AppMenuItem(
-                        "在 ${PartitionNames.ASMR} 打开",
+                        stringResource(R.string.all_sites_search_next_1, PartitionNames.ASMR),
                         { menu = false; runCatching { uriHandler.openUri(ASMR_SITE + work.code) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        "在 DLsite 打开",
+                        stringResource(R.string.common_open_dlsite),
                         { menu = false; runCatching { uriHandler.openUri(WorkCode.pageUrl(work.code)) } },
                         icon = R.drawable.ic_public_rounded_fill0,
                     )
                     AppMenuItem(
-                        "全站搜索",
+                        stringResource(R.string.common_all_sites_search),
                         { menu = false; navigator.pushAllSitesSearch(work.code) },
                         icon = R.drawable.ic_search_rounded_fill0,
                     )
@@ -1014,7 +1029,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             }
             detail?.info?.let { i ->
                 i.series?.takeIf { state.seriesWorks[i.seriesId]?.let { w -> w.size < 2 } == true }?.let { s ->
-                    add(DetailChip("系列 $s", "series", actions = seriesActions(i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
+                    add(DetailChip(stringResource(R.string.online_base_1, s), "series", actions = seriesActions(i) { runCatching { uriHandler.openUri(it) } }) { search(s) })
                 }
             }
         },
@@ -1040,13 +1055,13 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
         ),
     ) {
         // 台本与说明：与本地详情同一节，默认折叠，在音频目录上方；按子作品节分组
-        textsGroup(detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
+        textsGroup(resources, detail?.texts.orEmpty(), opened, sections.map { it.label }.toSet()) { document = it }
         when {
             detail?.error != null -> item(key = "error", contentType = "error") {
                 DetailErrorRetry(detail.error.orEmpty()) { online.openOnlineWork(work) }
             }
             groups == null -> Unit
-            groups.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint("这部作品没有可播放的音频") }
+            groups.isEmpty() -> item(key = "empty", contentType = "empty") { DetailEmptyHint(stringResource(R.string.online_view_model_play_site_1)) }
             else -> trackSections(
                 sections,
                 groups.associate { group ->
@@ -1055,10 +1070,10 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                         val label = com.nlhaiuy.asplayer.core.FileTree.groupLabel(
                             group.path, sectionLabel, group.video, groups.map { it.path },
                         )
-                        listOf(label, formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
+                        listOf(resources.text(label), formatsOf(group.tracks.map { it.fileName }), group.tracks.size.toString())
                             .filter { it.isNotEmpty() }.joinToString(" · ")
                     } else {
-                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }))
+                        trackGroupTitle(group.path, group.tracks.size, group.video, formatsOf(group.tracks.map { it.fileName }), audioLabel = resources.getString(R.string.file_audio), videoLabel = resources.getString(R.string.file_video))
                     }
                     group.path to TrackGroup(key = group.path, title = title) {
                         val strip = groupTitlesStripNumbers(group.tracks.map { it.title })
@@ -1087,7 +1102,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
                             var trackInfo by remember(track.uri) { mutableStateOf(false) }
                             AppDropdownMenu(menu, { menu = false }) {
                                 TrackQueueMenuItems(playback, track) { menu = false }
-                                AppMenuItem("歌曲信息", { trackInfo = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
+                                AppMenuItem(stringResource(R.string.audio_info_header_1), { trackInfo = true; menu = false }, icon = R.drawable.ic_info_rounded_fill0)
                             }
                             if (trackInfo) TrackInfoSheet(track, work.code) { trackInfo = false }
                         }
@@ -1112,6 +1127,8 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val state by online.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // 用 remember 而非 rememberTextFieldState：后者 saveable，账号弹窗重开会恢复用户名/密码/旧接口地址，改变原行为（密码尤其不能恢复）
@@ -1144,22 +1161,39 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         }
     }
 
-    // 地址必须以 http 开头，否则 setHost 会静默当成“恢复默认”，这里先提示
+    // 接口地址校验（审计 23）：只接受 https，密码与令牌会发往这个地址；
+    // 换到不同主机将退出登录（旧令牌不发往新主机），先弹窗确认
+    var pendingHost by remember { mutableStateOf<String?>(null) }
+    fun applyHostValue(value: String) {
+        scope.launch {
+            val result = online.setOnlineHost(value)
+            if (result.error != null) {
+                hostError = result.error
+            } else {
+                hostError = null
+                host.setTextAndPlaceCursorAtEnd(result.effective)
+            }
+        }
+    }
     fun applyHost() {
         val value = host.text.toString().trim()
-        if (value.isNotEmpty() && !value.startsWith("http")) {
-            hostError = "地址需以 http:// 或 https:// 开头"
-            return
+        when (val parsed = com.nlhaiuy.asplayer.core.HostAddress.parse(value)) {
+            is com.nlhaiuy.asplayer.core.HostAddress.Result.Invalid -> {
+                hostError = resources.getString(parsed.reasonRes)
+                return
+            }
+            else -> Unit
         }
         hostError = null
         keyboard?.hide()
         focus.clearFocus()
-        host.setTextAndPlaceCursorAtEnd(online.setOnlineHost(value))
+        if (online.hostChangeClearsLogin(value)) pendingHost = value
+        else applyHostValue(value)
     }
 
     val uriHandler = LocalUriHandler.current
     Sheet(
-        if (state.account == null) "登录 ${PartitionNames.ASMR}" else "账号",
+        if (state.account == null) stringResource(R.string.online_uri_handler_1, PartitionNames.ASMR) else stringResource(R.string.components_logged_in_2),
         onDismiss,
         // 含输入框：不要半展开。半展开时表单只露出下半屏，键盘一弹，输入框落在键盘后面
         skipPartiallyExpanded = true,
@@ -1173,18 +1207,18 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                     else -> ASMR_SITE.removeSuffix("work/")
                 }
                 IconButton({ runCatching { uriHandler.openUri(webUrl) } }, IconButtonDefaults.shapes()) {
-                    Icon(painterResource(R.drawable.ic_public_rounded_fill0), "在浏览器打开 ${PartitionNames.label(partitionKey)} 网页")
+                    Icon(painterResource(R.drawable.ic_public_rounded_fill0), stringResource(R.string.online_web_url_1, PartitionNames.label(partitionKey) ?: partitionKey))
                 }
             }
         },
     ) {
         val user = state.account
         if (user != null) {
-            Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
-            OutlinedButton({ online.logout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
+            Text(stringResource(R.string.online_user_1, user), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+            OutlinedButton({ online.logout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.online_user_2)) }
         } else {
             Text(
-                "登录后可使用账号功能；不登录也能浏览和收听。",
+                stringResource(R.string.online_user_3),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp),
@@ -1193,7 +1227,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 state = name,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 enabled = !busy,
-                label = { Text("用户名") },
+                label = { Text(stringResource(R.string.online_user_4)) },
                 lineLimits = TextFieldLineLimits.SingleLine,
                 // 账号名不要自动更正/联想；回车跳到密码框
                 keyboardOptions = KeyboardOptions(
@@ -1210,13 +1244,13 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
                 state = password,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
                 enabled = !busy,
-                label = { Text("密码") },
+                label = { Text(stringResource(R.string.online_user_5)) },
                 textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = {
                     IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
                         Icon(
                             painterResource(if (showPassword) R.drawable.ic_visibility_off_rounded_fill1 else R.drawable.ic_visibility_rounded_fill1),
-                            if (showPassword) "隐藏密码" else "显示密码",
+                            if (showPassword) stringResource(R.string.online_user_6) else stringResource(R.string.online_user_7),
                         )
                     }
                 },
@@ -1228,10 +1262,10 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
             Button(
                 { login() }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                enabled = canLogin) { Text(if (busy) "登录中…" else "登录") }
+                enabled = canLogin) { Text(if (busy) stringResource(R.string.online_user_8) else stringResource(R.string.components_logged_in_1)) }
         }
         Text(
-            "接口地址",
+            stringResource(R.string.online_user_9),
             Modifier.padding(top = 24.dp, bottom = 8.dp),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
@@ -1240,7 +1274,7 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
             state = host, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
             isError = hostError != null,
-            supportingText = { Text(hostError ?: "默认自动选用可用的镜像；无法连接时可手动填写") },
+            supportingText = { Text(hostError ?: stringResource(R.string.online_user_10)) },
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
@@ -1252,9 +1286,28 @@ internal fun AccountSheet(online: OnlineViewModel, partitionKey: String, onDismi
         )
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
             // 先设置、再用返回的实际地址回显：state 要等下一次重组才更新，直接读会拿到旧地址
-            TextButton({ hostError = null; host.setTextAndPlaceCursorAtEnd(online.setOnlineHost("")) }, ButtonDefaults.shapes()) { Text("恢复默认") }
-            TextButton({ applyHost() }, ButtonDefaults.shapes()) { Text("应用") }
+            TextButton({
+                hostError = null
+                if (online.hostChangeClearsLogin("")) pendingHost = "" else applyHostValue("")
+            }, ButtonDefaults.shapes()) { Text(stringResource(R.string.online_user_11)) }
+            TextButton({ applyHost() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.online_user_12)) }
         }
+    }
+    pendingHost?.let { value ->
+        AlertDialog(
+            onDismissRequest = { pendingHost = null },
+            title = { Text(stringResource(R.string.online_user_13)) },
+            text = { Text(stringResource(R.string.online_user_14)) },
+            confirmButton = {
+                TextButton({
+                    pendingHost = null
+                    applyHostValue(value)
+                }, ButtonDefaults.shapes()) { Text(stringResource(R.string.online_user_15)) }
+            },
+            dismissButton = {
+                TextButton({ pendingHost = null }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
     }
 }
 
@@ -1296,7 +1349,7 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
     }
 
     Sheet(
-        if (state.emoeAccount == null) "登录 ${PartitionNames.EMOE}" else "账号",
+        if (state.emoeAccount == null) stringResource(R.string.online_uri_handler_1, PartitionNames.EMOE) else stringResource(R.string.components_logged_in_2),
         onDismiss,
         skipPartiallyExpanded = true,
         headerActions = {
@@ -1304,23 +1357,23 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
                 { runCatching { uriHandler.openUri("https://asmr.emoe.top") } },
                 IconButtonDefaults.shapes(),
             ) {
-                Icon(painterResource(R.drawable.ic_public_rounded_fill0), "在浏览器打开 ${PartitionNames.EMOE} 网页")
+                Icon(painterResource(R.drawable.ic_public_rounded_fill0), stringResource(R.string.online_web_url_1, PartitionNames.EMOE))
             }
         },
     ) {
         val user = state.emoeAccount
         if (user != null) {
-            Text("已登录为 $user", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.online_user_1, user), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 8.dp))
             Text(
-                "收藏、进度与历史已与云端同步；收藏就是想听标记。退出后本地保留最后同步的内容。",
+                stringResource(R.string.online_user_16),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
-            OutlinedButton({ online.emoeLogout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text("退出登录") }
+            OutlinedButton({ online.emoeLogout() }, ButtonDefaults.shapes(), Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.online_user_2)) }
         } else {
             Text(
-                "登录后收藏、进度与历史与云端同步；不登录也能浏览和收听，收藏与进度只存在本机。账号由站长创建，站内没有自助注册。",
+                stringResource(R.string.online_user_17),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp),
@@ -1329,7 +1382,7 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
                 state = name,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
                 enabled = !busy,
-                label = { Text("用户名") },
+                label = { Text(stringResource(R.string.online_user_4)) },
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
@@ -1345,13 +1398,13 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
                 state = password,
                 modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Password },
                 enabled = !busy,
-                label = { Text("密码") },
+                label = { Text(stringResource(R.string.online_user_5)) },
                 textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = {
                     IconButton({ showPassword = !showPassword }, IconButtonDefaults.shapes()) {
                         Icon(
                             painterResource(if (showPassword) R.drawable.ic_visibility_off_rounded_fill1 else R.drawable.ic_visibility_rounded_fill1),
-                            if (showPassword) "隐藏密码" else "显示密码",
+                            if (showPassword) stringResource(R.string.online_user_6) else stringResource(R.string.online_user_7),
                         )
                     }
                 },
@@ -1363,7 +1416,7 @@ internal fun EmoeAccountSheet(online: OnlineViewModel, onDismiss: () -> Unit) {
             Button(
                 { login() }, ButtonDefaults.shapes(),
                 Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                enabled = canLogin) { Text(if (busy) "登录中…" else "登录") }
+                enabled = canLogin) { Text(if (busy) stringResource(R.string.online_user_8) else stringResource(R.string.components_logged_in_1)) }
         }
     }
 }
@@ -1378,37 +1431,37 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
     val marks = state.marksByWork[work.id]
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.account == null) {
-            ActionPill(R.drawable.ic_account_circle_rounded_fill1, "登录后可标记、记录进度", false) { account = true }
+            ActionPill(R.drawable.ic_account_circle_rounded_fill1, stringResource(R.string.online_marks_1), false) { account = true }
         } else if (marks == null) {
             // 状态还在加载：先摆出占位，免得这一行突然冒出来
             Box(Modifier.alpha(0.5f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionPill(R.drawable.ic_headphones_rounded_fill0, "想听", false) {}
-                    ActionPill(R.drawable.ic_flag_rounded_fill0, "进度", false) {}
-                    ActionPill(R.drawable.ic_playlist_add_rounded_fill1, "加入列表", false) {}
+                    ActionPill(R.drawable.ic_headphones_rounded_fill0, stringResource(R.string.progress_marked), false) {}
+                    ActionPill(R.drawable.ic_flag_rounded_fill0, stringResource(R.string.collapsing_progress_tile_1), false) {}
+                    ActionPill(R.drawable.ic_playlist_add_rounded_fill1, stringResource(R.string.online_marks_2), false) {}
                 }
             }
         } else {
             val want = marks.progress == "marked"
             ActionPill(
                 if (want) R.drawable.ic_headphones_rounded_fill1 else R.drawable.ic_headphones_rounded_fill0,
-                "想听",
+                stringResource(R.string.progress_marked),
                 want,
             ) { online.setProgress(work, if (want) null else "marked") }
             Box {
                 ActionPill(
                     if (marks.progress != null) R.drawable.ic_flag_rounded_fill1 else R.drawable.ic_flag_rounded_fill0,
                     // 想听已有独立按钮，进度按钮不再重复显示「想听」
-                    if (want) "进度" else PROGRESS.firstOrNull { it.first == marks.progress }?.second ?: "进度",
+                    if (want) stringResource(R.string.collapsing_progress_tile_1) else PROGRESS.firstOrNull { it.first == marks.progress }?.second?.let { stringResource(it) } ?: stringResource(R.string.collapsing_progress_tile_1),
                     marks.progress != null,
                 ) { menu = true }
                 AppDropdownMenu(menu, { menu = false }) {
-                    PROGRESS.forEach { (key, label) ->
-                        AppMenuItem(label, { menu = false; online.setProgress(work, key) }, checked = marks.progress == key)
+                    PROGRESS.forEach { (key, labelRes) ->
+                        AppMenuItem(stringResource(labelRes), { menu = false; online.setProgress(work, key) }, checked = marks.progress == key)
                     }
                     if (marks.progress != null) {
                         AppMenuItem(
-                            "清除进度",
+                            stringResource(R.string.online_want_1),
                             { menu = false; online.setProgress(work, null) },
                             checked = false,
                         )
@@ -1416,7 +1469,7 @@ private fun AccountActions(online: OnlineViewModel, work: OnlineWork) {
                 }
             }
             val inList = marks.lists.any { it.second }
-            ActionPill(if (inList) R.drawable.ic_playlist_add_check_rounded_fill1_automirrored else R.drawable.ic_playlist_add_rounded_fill1, "加入列表", inList) { lists = true }
+            ActionPill(if (inList) R.drawable.ic_playlist_add_check_rounded_fill1_automirrored else R.drawable.ic_playlist_add_rounded_fill1, stringResource(R.string.online_marks_2), inList) { lists = true }
         }
     }
     if (account) AccountSheet(online, "asmr") { account = false }
@@ -1437,7 +1490,7 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
         name.clearText()
     }
     // 含输入框：不要半展开（半展开时键盘会盖住输入框）
-    Sheet("加入播放列表", onDismiss, skipPartiallyExpanded = true) {
+    Sheet(stringResource(R.string.online_text_1), onDismiss, skipPartiallyExpanded = true) {
         state.marksByWork[work.id]?.lists.orEmpty().forEach { (list, exist) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { online.toggleList(work, list) }
@@ -1445,20 +1498,20 @@ private fun ListsSheet(online: OnlineViewModel, work: OnlineWork, onDismiss: () 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(exist, { online.toggleList(work, list) })
-                Text(list.label, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge)
+                Text(list.label.text(), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.bodyLarge)
                 Text("${list.count}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         OutlinedTextField(
             state = name, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             lineLimits = TextFieldLineLimits.SingleLine,
-            label = { Text("新建播放列表") },
+            label = { Text(stringResource(R.string.online_text_2)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，create 内自己收键盘
             onKeyboardAction = { create() },
             trailingIcon = {
                 IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.text.isNotBlank()) {
-                    Icon(painterResource(R.drawable.ic_add_rounded_fill1), "创建并加入")
+                    Icon(painterResource(R.drawable.ic_add_rounded_fill1), stringResource(R.string.online_text_3))
                 }
             },
         )
@@ -1477,43 +1530,49 @@ private fun PlaylistList(
     var delete by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var edit by remember { mutableStateOf<OnlinePlaylist?>(null) }
     var menuFor by remember { mutableStateOf<OnlinePlaylist?>(null) }
-    LaunchedEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
-    // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序
-    val lists = state.playlists?.sortedBy {
-        when (it.name) {
-            "__SYS_PLAYLIST_MARKED" -> 0
-            "__SYS_PLAYLIST_LIKED" -> 1
-            else -> 2
+    SideEffect(state.account) { if (state.playlists == null && state.account != null) online.loadPlaylists() }
+    // 我标记的、我喜欢的置顶（标记在前），其余保持站内顺序；只在列表变化时重排（审计 23）
+    val lists = remember(state.playlists) {
+        state.playlists?.sortedBy {
+            when (it.name) {
+                "__SYS_PLAYLIST_MARKED" -> 0
+                "__SYS_PLAYLIST_LIKED" -> 1
+                else -> 2
+            }
         }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    LaunchedEffect(listState) { onListRef(listState) }
+    SideEffect(listState) { onListRef(listState) }
     // 与本地单列列表页同一套：橡皮筋下拉刷新（先展开折叠头）、短内容补白、
     // 空/错误/加载占满整页也能下拉；下拉 force 绕过 5 分钟缓存真拉一次
+    // 底部让位在叶子读：迷你栏动画逐帧不重组整个播放列表页（审计 21）
+    BottomInsetPadding(start = 16.dp, end = 16.dp, top = 4.dp, bottomExtra = 16.dp) { listPadding ->
     PullListPage(
         listState, collapse, state.playlistsRefreshing,
         onRefresh = { online.loadPlaylists(force = true) },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp),
+        contentPadding = listPadding,
         emptyContent = when {
             lists == null && state.playlistsError != null -> ({
                 Hint(state.playlistsError.orEmpty())
                 RetryButton { online.loadPlaylists(force = true) }
             })
-            lists == null -> ({ Hint("正在加载…") })
-            lists.isEmpty() -> ({ Hint("还没有播放列表，点上方“新建列表”创建一个") })
+            lists == null -> ({ Hint(stringResource(R.string.crash_logs_text_1)) })
+            lists.isEmpty() -> ({ Hint(stringResource(R.string.online_list_state_1)) })
             else -> null
         },
     ) {
         items(lists.orEmpty(), key = { it.id }, contentType = { "playlist" }) { list ->
+            val listLabel = list.label.text()
             Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                     .combinedClickable(
-                        onClick = { online.selectPlaylist(list); onOpen(list.id to list.label) },
+                        onClick = { online.selectPlaylist(list); onOpen(list.id to listLabel) },
                         onLongClick = {
                             if (list.system) {
-                                android.widget.Toast.makeText(context, "系统列表无法编辑", android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, resources.getString(R.string.online_list_state_2), android.widget.Toast.LENGTH_SHORT).show()
                             } else menuFor = list
                         },
                     )
@@ -1538,24 +1597,25 @@ private fun PlaylistList(
                     )
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    Text(list.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${list.count} 部作品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(listLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.online_cover_id_1, list.count), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             AppDropdownMenu(menuFor?.id == list.id, { menuFor = null }) {
-                AppMenuItem("编辑", { menuFor = null; edit = list }, icon = R.drawable.ic_edit_rounded_fill1)
-                AppMenuItem("删除", { menuFor = null; delete = list }, icon = R.drawable.ic_delete_rounded_fill1)
+                AppMenuItem(stringResource(R.string.online_cover_id_2), { menuFor = null; edit = list }, icon = R.drawable.ic_edit_rounded_fill1)
+                AppMenuItem(stringResource(R.string.common_delete), { menuFor = null; delete = list }, icon = R.drawable.ic_delete_rounded_fill1)
             }
             }
         }
     }
+    }
     delete?.let { list ->
         AlertDialog(
             onDismissRequest = { delete = null },
-            title = { Text("删除“${list.name}”？") },
-            text = { Text("列表里的作品不会被删除。") },
-            confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text("删除") } },
-            dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text("取消") } },
+            title = { Text(stringResource(R.string.online_cover_id_3, list.name)) },
+            text = { Text(stringResource(R.string.online_cover_id_4)) },
+            confirmButton = { TextButton({ online.deletePlaylist(list); delete = null }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_delete)) } },
+            dismissButton = { TextButton({ delete = null }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     edit?.let { list -> EditPlaylistSheet(online, list) { edit = null } }
@@ -1574,11 +1634,11 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
         online.editPlaylist(list, text, description.text.toString())
         onDismiss()
     }
-    Sheet("编辑列表", onDismiss, skipPartiallyExpanded = true) {
+    Sheet(stringResource(R.string.online_text_4), onDismiss, skipPartiallyExpanded = true) {
         OutlinedTextField(
             state = name, modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
-            label = { Text("列表名") },
+            label = { Text(stringResource(R.string.online_text_5)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         )
         Spacer(Modifier.height(8.dp))
@@ -1586,7 +1646,7 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
             state = description, modifier = Modifier.fillMaxWidth(),
             // 旧版无 singleLine/maxLines：多行不限高
             lineLimits = TextFieldLineLimits.MultiLine(),
-            label = { Text("简介") },
+            label = { Text(stringResource(R.string.online_text_6)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，save 内自己收键盘
             onKeyboardAction = { save() },
@@ -1595,7 +1655,7 @@ private fun EditPlaylistSheet(online: OnlineViewModel, list: OnlinePlaylist, onD
             { save() }, ButtonDefaults.shapes(),
             Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
             enabled = name.text.isNotBlank(),
-        ) { Text("保存") }
+        ) { Text(stringResource(R.string.online_text_7)) }
     }
 }
 
@@ -1614,19 +1674,19 @@ private fun CreatePlaylistSheet(online: OnlineViewModel, onDismiss: () -> Unit) 
         onDismiss()
     }
     // 只有一个输入框：打开就聚焦弹键盘；且不要半展开（半展开时键盘会盖住输入框）
-    Sheet("新建播放列表", onDismiss, skipPartiallyExpanded = true) {
+    Sheet(stringResource(R.string.online_text_2), onDismiss, skipPartiallyExpanded = true) {
         // 必须放在弹窗内容里：弹窗是独立窗口，内容晚于外层组合，外面请求聚焦时输入框还没挂上
         LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
         OutlinedTextField(
             state = name, modifier = Modifier.fillMaxWidth().focusRequester(requester),
             lineLimits = TextFieldLineLimits.SingleLine,
-            label = { Text("列表名") },
+            label = { Text(stringResource(R.string.online_text_5)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认，create 内自己收键盘
             onKeyboardAction = { create() },
             trailingIcon = {
                 IconButton({ create() }, IconButtonDefaults.shapes(), enabled = name.text.isNotBlank()) {
-                    Icon(painterResource(R.drawable.ic_add_rounded_fill1), "创建")
+                    Icon(painterResource(R.drawable.ic_add_rounded_fill1), stringResource(R.string.online_text_8))
                 }
             },
         )

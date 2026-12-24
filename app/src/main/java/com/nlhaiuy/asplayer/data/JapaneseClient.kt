@@ -22,9 +22,10 @@ import kotlinx.coroutines.withTimeout
 import com.nlhaiuy.asplayer.core.AppJson
 import okhttp3.Request
 import kotlin.coroutines.resume
+import com.nlhaiuy.asplayer.R
 
 /** 需要人通过 Cloudflare 的验证（验证码）才能继续。 */
-class JapaneseChallenge(val url: String) : Exception("需要先通过网站的验证")
+class JapaneseChallenge(val url: String, message: String) : Exception(message)
 
 class JapaneseException(message: String) : Exception(message)
 
@@ -66,7 +67,7 @@ class JapaneseClient(context: Context, private val http: Http) {
         return try {
             withTimeout(25_000) { browser(url) }
         } catch (e: TimeoutCancellationException) {
-            throw JapaneseChallenge(url)
+            throw JapaneseChallenge(url, context.getString(R.string.japanese_client_url_1))
         }
     }
 
@@ -86,7 +87,7 @@ class JapaneseClient(context: Context, private val http: Http) {
                 response.code == 404 -> Plain.NotFound
                 response.code == 403 && response.header("cf-mitigated") == "challenge" -> Plain.Challenged
                 response.code in 200..299 -> Plain.Page(response.body?.bytes()?.toString(Charsets.UTF_8).orEmpty())
-                else -> throw JapaneseException("网站返回 ${response.code}")
+                else -> throw JapaneseException(context.getString(R.string.emoe_client_root_3, response.code))
             }
         }
     }
@@ -95,10 +96,17 @@ class JapaneseClient(context: Context, private val http: Http) {
     private suspend fun browser(url: String): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
             val web = WebView(context)
+            // JS 只为 Cloudflare 验证脚本开（审计 57）：文件/content 访问关死，
+            // 主框架导航只许本站与 Cloudflare 验证域名
             web.settings.javaScriptEnabled = true
+            web.settings.allowFileAccess = false
+            web.settings.allowContentAccess = false
             web.settings.userAgentString = userAgent()
             var notFound = false
             web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    request.isForMainFrame &&
+                        !com.nlhaiuy.asplayer.core.HttpIdentity.webViewHostAllowed(request.url.host)
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                     if (request.isForMainFrame && response.statusCode == 404) notFound = true
                 }

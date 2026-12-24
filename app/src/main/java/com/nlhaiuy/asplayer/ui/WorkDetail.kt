@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.core.Text as TextRules
+import androidx.compose.ui.res.stringResource
 
 /**
  * 详情页“插画”一栏的内容：画师名字（点一下去搜）加作品里的插画缩略图（点开全屏看图）。
@@ -69,17 +70,17 @@ internal class DetailMeta(
     val ratingCount: Long = 0,
     val durationSec: Long = 0,
     val downloads: Long = 0,
-    val age: String? = null,
+    val age: com.nlhaiuy.asplayer.core.UiText? = null,
     val release: String? = null,
 ) {
-    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && age.isNullOrEmpty() && release.isNullOrEmpty()
+    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && age == null && release.isNullOrEmpty()
 }
 
 /** 下载量显示：过万用“万”。 */
-internal fun downloadsLabel(value: Long): String =
-    if (value >= 10_000) "%.1f万".format(value / 10_000.0) else value.toString()
+internal fun downloadsLabel(value: Long, wanFormat: String = "%.1f万"): String =
+    if (value >= 10_000) wanFormat.format(value / 10_000.0) else value.toString()
 
-/** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用默认色。 */
+/** 年龄分级的颜色类别：全年龄/R15/R18/其他，颜色取主题角色（审计 50，深色与封面取色下自适应）。 */
 internal enum class AgeTone { All, R15, R18, Other }
 
 internal fun ageToneOf(label: String): AgeTone {
@@ -100,15 +101,18 @@ private fun DetailMetaRow(meta: DetailMeta) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
-        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
-        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads))
-        meta.age?.takeIf { it.isNotEmpty() }?.let { label ->
+        // 元信息颜色全取主题角色（审计 50）：评分 tertiary、时长 primary、
+        // 下载量 secondary，层级与原硬编码色一一对应，深色/取色主题自动适配
+        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, MaterialTheme.colorScheme.tertiary, "%.1f".format(meta.rating), "(${meta.ratingCount})")
+        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, MaterialTheme.colorScheme.primary, TextRules.time(meta.durationSec * 1000))
+        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, MaterialTheme.colorScheme.secondary, downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
+        meta.age?.let { ageText ->
+            val label = ageText.text()
             val color = when (ageToneOf(label)) {
-                AgeTone.All -> Color(0xFF2E9E5B)
-                AgeTone.R15 -> Color(0xFFF08C00)
-                AgeTone.R18 -> Color(0xFFE53935)
-                AgeTone.Other -> MaterialTheme.colorScheme.tertiary
+                AgeTone.All -> MaterialTheme.colorScheme.primary
+                AgeTone.R15 -> MaterialTheme.colorScheme.tertiary
+                AgeTone.R18 -> MaterialTheme.colorScheme.error
+                AgeTone.Other -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Text(
                 label,
@@ -234,13 +238,13 @@ internal fun WorkDetailPage(
                     ) { actions() }
                     moreAction?.invoke()
                 }
-                DetailChipsSection("社团 | 声优", people)
+                DetailChipsSection(stringResource(R.string.work_detail_covers_1), people)
                 series()
-                DetailChipsSection("其他语言", editions)
-                DetailChipsSection(DetailTitles.TAG, tags)
+                DetailChipsSection(stringResource(R.string.work_detail_covers_2), editions)
+                DetailChipsSection(stringResource(DetailTitles.TAG_RES), tags)
                 if (illust != null && (illust.names.isNotEmpty() || illust.imageCount > 0)) {
                     var viewer by remember(coverKey) { mutableStateOf<Int?>(null) }
-                    IllustSection(DetailTitles.illust(illust.imageCount), illust.names, illust.onName) {
+                    IllustSection(stringResource(DetailTitles.ILLUST_RES).let { if (illust.imageCount == 0) it else "$it · ${illust.imageCount}" }, illust.names, illust.onName) {
                         if (illust.imageGroups.isNotEmpty()) {
                             ImageGroupsSection(illust.imageGroups)
                         } else if (illust.images.isNotEmpty()) {
@@ -264,12 +268,13 @@ internal fun WorkDetailPage(
 @Composable
 private fun PartitionBadge(partitionKey: String, onClick: () -> Unit) {
     val label = sourceLabel(partitionKey)
+    val badgeDescription = stringResource(R.string.work_detail_label_2, label)
     Row(
         Modifier.heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClickLabel = "跳到${label}分区") { onClick() }
+            .clickable(onClickLabel = stringResource(R.string.work_detail_label_1, label)) { onClick() }
             .semantics(mergeDescendants = true) {
-                contentDescription = "当前分区：$label"
+                contentDescription = badgeDescription
                 role = Role.Button
             }
             .padding(start = 8.dp, end = 8.dp),

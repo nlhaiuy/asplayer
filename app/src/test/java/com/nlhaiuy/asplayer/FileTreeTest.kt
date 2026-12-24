@@ -109,7 +109,7 @@ class FileTreeTest {
         // 台本：翻译树合并进对应子作品节
         val docs = OnlineTracks.documents(nodes)
         val docGroups = FileTree.documentGroups(docs, sections.map { it.label }.toSet())
-        val sub1 = docGroups.first { it.label == "子作品1" }
+        val sub1 = docGroups.first { (it.label as? com.nlhaiuy.asplayer.core.UiText.Raw)?.text == "子作品1" }
         assertEquals(26 + 1, sub1.docs.size)
     }
 
@@ -163,7 +163,7 @@ class FileTreeTest {
         val imageGroups = OnlineTracks.imageGroups(nodes)
         assertEquals(729, imageGroups.sumOf { it.urls.size })
         assertEquals(listOf(196, 196, 196, 140, 1), imageGroups.map { it.urls.size }.sortedDescending())
-        assertTrue(imageGroups.any { it.label.contains("android_1440x3216") })
+        assertTrue(imageGroups.any { (it.label as? com.nlhaiuy.asplayer.core.UiText.Raw)?.text?.contains("android_1440x3216") == true })
         // pdf 进文档节
         val docs = OnlineTracks.documents(nodes)
         assertEquals(4, docs.count { it.name.endsWith(".pdf") })
@@ -241,7 +241,7 @@ class FileTreeTest {
         assertEquals("说明书.pdf", d.documents.single().name)
         assertEquals(1, d.imageGroups.size)
         assertEquals(2, d.imageGroups.single().urls.size)
-        assertTrue(d.imageGroups.single().label.contains("壁纸"))
+        assertTrue((d.imageGroups.single().label as? com.nlhaiuy.asplayer.core.UiText.Raw)?.text?.contains("壁纸") == true)
     }
 
     /** RJ01446665 型：mp3/wav 两夹内部镜像（SEあり/なし+単独），おまけ靠后。 */

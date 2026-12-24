@@ -8,7 +8,6 @@ package com.nlhaiuy.asplayer.ui
 import androidx.compose.ui.res.painterResource
 import com.nlhaiuy.asplayer.R
 import android.content.res.Configuration
-import android.os.SystemClock
 import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -30,7 +29,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,27 +77,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -104,11 +110,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -122,14 +127,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
@@ -146,6 +149,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.res.stringResource
 
 internal enum class Panel { NONE, OPTIONS, SOUND, SLEEP, QUEUE, INFO, SUBTITLE }
 
@@ -198,7 +202,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
     // 状态不丢；切纯音频或离开播放页时重置，方向锁随 VideoFrame 销毁恢复
     val videoFull = rememberSaveable { mutableStateOf(false) }
     val videoLandscape = rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(playbackState.hasVideo) {
+    SideEffect(playbackState.hasVideo) {
         if (!playbackState.hasVideo) { videoFull.value = false; videoLandscape.value = false }
     }
     DisposableEffect(Unit) {
@@ -230,8 +234,8 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                 ) {
                     val header: @Composable (Modifier) -> Unit = { modifier ->
                         Header(
-                            title = (work?.title ?: track.album)?.takeIf { it.isNotBlank() } ?: "正在播放",
-                            subtitle = "${playbackState.queue.size.coerceAtLeast(1)} 首",
+                            title = (work?.title ?: track.album)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.library_is_playing_work_3),
+                            subtitle = stringResource(R.string.library_view_model_subtitle_1, playbackState.queue.size.coerceAtLeast(1)),
                             onCollapse = onClose,
                             onEqualizer = { panel = Panel.SOUND },
                             onTitle = if (work != null || isOnline) {
@@ -277,7 +281,7 @@ fun NowPlaying(playback: PlaybackViewModel, library: LibraryViewModel, onClose: 
                             Box(Modifier.weight(1f)) { LyricsPreview(playback) { lyrics = true } }
                             BarButton(
                                 R.drawable.ic_subtitles_rounded_fill1,
-                                "更换字幕",
+                                stringResource(R.string.now_playing_seek_and_transport_1),
                                 MaterialTheme.colorScheme.onBackground,
                             ) { panel = Panel.SUBTITLE }
                         }
@@ -377,23 +381,25 @@ private val LyricsSheetFootMargin = 24.dp
  */
 @Composable
 private fun LyricsSheetTransition(isOpen: Boolean, content: @Composable () -> Unit) {
-    val progress by animateFloatAsState(
+    val progressState = animateFloatAsState(
         targetValue = if (isOpen) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "lyricsSheetTransition",
     )
-    if (!isOpen && progress <= 0.001f) return
+    // 组合守卫布尔化：动画逐帧只在 draw 阶段读进度，不再逐帧重组并重调用 content()
+    val composed by remember(isOpen) { computedStateOf { isOpen || progressState.value > 0.001f } }
+    if (!composed) return
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progress.coerceIn(0f, 1f))) }
+            .graphicsLayer { alpha = progressState.value.coerceIn(0f, 1f) }
+            .drawBehind { drawRect(Color.Black.copy(alpha = 0.24f * progressState.value.coerceIn(0f, 1f))) }
             // 不让点按穿透到下层播放器
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val shown = progress.coerceIn(0f, 1f)
+                    val shown = progressState.value.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     scaleX = 0.92f + 0.08f * shown
                     scaleY = 0.78f + 0.22f * shown
@@ -423,7 +429,7 @@ private fun Header(
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "收起", content, onClick = onCollapse)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, stringResource(R.string.now_playing_content_1), content, onClick = onCollapse)
         Column(
             Modifier.weight(1f).padding(start = 4.dp)
                 .clickable(enabled = onTitle != null) { onTitle?.invoke() },
@@ -446,7 +452,7 @@ private fun Header(
             )
         }
         // Sona 顶栏右上同款：equalizer 图标（三条竖滑杆），原为 GraphicEq（声波条）
-        BarButton(R.drawable.ic_equalizer_rounded_fill1, "声场与音量", content, onClick = onEqualizer)
+        BarButton(R.drawable.ic_equalizer_rounded_fill1, stringResource(R.string.now_playing_content_2), content, onClick = onEqualizer)
     }
 }
 
@@ -515,10 +521,27 @@ private fun CoverArea(
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val queue = playbackState.queue
     val index = playbackState.playerState.queueIndex
-    BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
-        val size = min(maxWidth - Keyline * 2, maxHeight - ArtworkMinGap * 2).coerceAtLeast(0.dp)
+    // 封面方形边长在 layout 阶段由约束算出（审计 20 代替 BoxWithConstraints）：
+    // 子项以边长为上限测量并居中，边长写普通持有者供 draw 阶段遮罩读，
+    // 组合期不读尺寸、不子组合。公式与旧 min(宽-48, 高-32) 逐项一致。
+    val coverDensity = LocalDensity.current
+    val coverSizePx = remember { floatArrayOf(0f) }
+    Box(
+        modifier.fillMaxWidth().layout { measurable, constraints ->
+            val maxW = constraints.maxWidth
+            val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else maxW
+            val sizePx = with(coverDensity) {
+                minOf(maxW - (Keyline * 2).roundToPx(), maxH - (ArtworkMinGap * 2).roundToPx())
+            }.coerceAtLeast(0)
+            coverSizePx[0] = sizePx.toFloat()
+            val placeable = measurable.measure(Constraints(maxWidth = sizePx, maxHeight = sizePx))
+            layout(constraints.constrainWidth(maxW), constraints.constrainHeight(maxH)) {
+                placeable.place((maxW - placeable.width) / 2, (maxH - placeable.height) / 2)
+            }
+        },
+    ) {
         if (playbackState.hasVideo) {
-            VideoFrame(playbackState.player, videoFull, videoLandscape, Modifier.width(size).aspectRatio(16f / 9f))
+            VideoFrame(playbackState.player, videoFull, videoLandscape, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         } else {
             val pageCount = queue.size.coerceAtLeast(1)
             val pagerState = rememberPagerState(
@@ -547,42 +570,44 @@ private fun CoverArea(
                     }
                 }
             }
+            val cornerPx = with(coverDensity) { ArtworkCorner.toPx() }
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                modifier = Modifier.size(size),
+                modifier = Modifier.fillMaxSize(),
             ) { page ->
                 // carousel 遮罩模拟：页钉在原地，靠裁切让旧封面收缩、新封面长出，
-                // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）
-                val offset = pagerState.getOffsetDistanceInPages(page)
-                val density = LocalDensity.current
-                val sizePx = with(density) { size.toPx() }
-                val cornerPx = with(density) { ArtworkCorner.toPx() }
-                val mask = carouselMask(offset, sizePx)
+                // 中间张开缝，内容带视差漂移（数值同 Sona/Auxio 的做法）。
+                // 页偏移/遮罩在 graphicsLayer（draw 阶段）读，滑动逐帧不再重组当前±1 页
+                // 遮罩裁剪 Path 按页 remember 复用（rewind 不释放缓冲）：滑动
+                // 逐帧在 draw 阶段重算裁剪，不新建 GenericShape（审计 24）；
+                // 几何与旧写法逐项一致（四角封面圆角，中间相邻边也是圆角）
+                val maskPath = remember { Path() }
                 Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        translationX = -offset * sizePx
-                        clip = true
-                        shape = GenericShape { _, _ ->
-                            // 遮罩四角都带封面圆角，中间相邻边也是圆角（非方角）
-                            val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
-                            addRoundRect(
-                                RoundRect(
-                                    Rect(mask.left, 0f, mask.right, sizePx),
-                                    CornerRadius(r),
-                                ),
-                            )
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            translationX = -pagerState.getOffsetDistanceInPages(page) * coverSizePx[0]
                         }
-                    },
+                        .drawWithContent {
+                            val mask = carouselMask(pagerState.getOffsetDistanceInPages(page), coverSizePx[0])
+                            val r = minOf(cornerPx, (mask.right - mask.left) / 2f)
+                            maskPath.rewind()
+                            maskPath.addRoundRect(
+                                RoundRect(Rect(mask.left, 0f, mask.right, coverSizePx[0]), CornerRadius(r)),
+                            )
+                            clipPath(maskPath) { this@drawWithContent.drawContent() }
+                        },
                 ) {
                     Cover(
                         library.coverOf(queue.getOrNull(page) ?: track.uri),
                         Modifier.fillMaxSize()
-                            .graphicsLayer { translationX = mask.parallax }
+                            .graphicsLayer {
+                                translationX = carouselMask(pagerState.getOffsetDistanceInPages(page), coverSizePx[0]).parallax
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClickLabel = "显示歌词",
+                                onClickLabel = stringResource(R.string.now_playing_r_1),
                                 onClick = onTap,
                             ),
                         corner = ArtworkCorner,
@@ -627,10 +652,10 @@ private fun TitleRow(library: LibraryViewModel, track: Track, onSubtitle: (() ->
         Spacer(Modifier.width(12.dp))
         // 横屏无歌词预览行，更换字幕图标放标题行更多钮左侧（竖屏在歌词预览右方）
         if (onSubtitle != null) {
-            BarButton(R.drawable.ic_subtitles_rounded_fill1, "更换字幕", content, onClick = onSubtitle)
+            BarButton(R.drawable.ic_subtitles_rounded_fill1, stringResource(R.string.now_playing_seek_and_transport_1), content, onClick = onSubtitle)
         }
         // 截图此处是爱心与更多；asplayer 无曲目收藏，只留更多
-        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, stringResource(R.string.detail_components_more_pill_1), content, onClick = onMore)
     }
 }
 
@@ -649,14 +674,16 @@ private fun FadingMarquee(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.clipToBounds()) {
+    // 容器宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在
+    // 尺寸变化时失效重组，首帧宽未定 distance=0 静态显示一帧，布局高不变。
+    var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    Box(modifier.clipToBounds().onSizeChanged { if (it.width != widthPx) widthPx = it.width }) {
         val endGapPx = with(density) { endGap.roundToPx() }
         val textWidthPx = remember(text, style, density) {
             measurer.measure(text, style, maxLines = 1, softWrap = false).size.width
         }
         val contentWidthPx = textWidthPx + endGapPx
-        val widthPx = constraints.maxWidth
-        val distance = if (contentWidthPx > widthPx) {
+        val distance = if (widthPx > 0 && contentWidthPx > widthPx) {
             contentWidthPx + with(density) { MarqueeDefaults.Spacing.run { calculateSpacing(contentWidthPx, widthPx) } }
         } else 0
         val offset = remember { Animatable(0f) }
@@ -687,20 +714,33 @@ private fun FadingMarquee(
                     compositingStrategy =
                         if (distance > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }
-                .drawWithContent {
-                    drawContent()
-                    if (distance == 0 || size.width <= 0f) return@drawWithContent
+                // 渐隐分解为两个只随尺寸变的缓存 Brush（审计 15）：右端 DstIn 渐隐 +
+                // 左端 DstOut 擦除（alpha=leaving 时左缘 alpha 恰为 1-leaving、fade 处为 1，
+                // 与旧四档渐变逐点等价），跑马灯逐帧绘制不再新建 Brush/Pair
+                .drawWithCache {
                     val fade = fadePx.coerceAtMost(size.width / 2)
-                    val leaving = (minOf(offset.value, distance - offset.value) / fade).coerceIn(0f, 1f)
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 1f - leaving),
-                            fade / size.width to Color.Black,
-                            1f - fade / size.width to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
+                    val mainBrush = if (size.width > 0f) Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f - fade / size.width to Color.Black,
+                        1f to Color.Transparent,
+                    ) else null
+                    val leftBrush = Brush.horizontalGradient(
+                        listOf(Color.Black, Color.Transparent), 0f, fade,
                     )
+                    onDrawWithContent {
+                        drawContent()
+                        if (distance == 0 || size.width <= 0f || mainBrush == null) return@onDrawWithContent
+                        val leaving = (minOf(offset.value, distance - offset.value) / fade).coerceIn(0f, 1f)
+                        drawRect(brush = mainBrush, blendMode = BlendMode.DstIn)
+                        if (leaving > 0f) {
+                            drawRect(
+                                brush = leftBrush,
+                                size = Size(fade, size.height),
+                                alpha = leaving,
+                                blendMode = BlendMode.DstOut,
+                            )
+                        }
+                    }
                 },
         ) {
             val line: @Composable (Int) -> Unit = { shift ->
@@ -768,7 +808,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
-                onClickLabel = "显示歌词",
+                onClickLabel = stringResource(R.string.now_playing_r_1),
                 onClick = onOpen,
             ),
     ) {
@@ -776,7 +816,7 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
             // 读取中空白：槽位固定高不移位，读完直接出歌词/暂无歌词，不闪微光占位
             SubtitleState.LOADING -> Unit
             SubtitleState.NONE -> Text(
-                "暂无歌词",
+                stringResource(R.string.lyrics_cues_1),
                 style = MaterialTheme.typography.bodyLarge,
                 color = content.copy(alpha = PREVIEW_ALPHA),
                 maxLines = 1,
@@ -792,13 +832,16 @@ private fun LyricsPreview(playback: PlaybackViewModel, onOpen: () -> Unit) {
 @Composable
 private fun Modifier.pressMorphingClip(interaction: MutableInteractionSource): Modifier {
     val pressed by interaction.collectIsPressedAsState()
-    val fraction by animateFloatAsState(if (pressed) 1f else 0f, label = "pressMorph")
-    return clip(object : Shape {
-        override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-            val radius = lerp(size.minDimension / 2f, with(density) { PressedCornerRadius.toPx() }, fraction)
-            return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(radius)))
-        }
-    })
+    // 形变进度只在 draw 阶段读：按压动画逐帧不重组歌词预览，裁剪 Path
+    // remember 复用（rewind），不再逐帧新建 Shape（审计 24）
+    val fractionState = animateFloatAsState(if (pressed) 1f else 0f, label = "pressMorph")
+    val path = remember { Path() }
+    return drawWithContent {
+        val radius = lerp(size.minDimension / 2f, PressedCornerRadius.toPx(), fractionState.value)
+        path.rewind()
+        path.addRoundRect(RoundRect(size.toRect(), CornerRadius(radius)))
+        clipPath(path) { this@drawWithContent.drawContent() }
+    }
 }
 
 /** 预览行三行窗口：当前步与前后步，700ms 滑动、alpha 随距离衰减、上下半行渐隐。 */
@@ -808,18 +851,18 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
     val state = playbackState.playerState
     val steps = remember(playbackState.cues) { previewSteps(playbackState.cues) }
     if (steps.isEmpty()) return
-    // 帧时钟推算位置（事件锚点 + 倍速），长句横滑不跳步
-    val positionMs by rememberPlaybackPosition(state)
-    val syncMs = positionMs + state.clipStartMs + playbackState.lyricOffset
-    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步
-    val syncProvider = { positionMs + state.clipStartMs + playbackState.lyricOffset }
-    val stepIndex = steps.indexOfLast { it.startMs <= syncMs }.coerceAtLeast(0)
+    // 帧时钟推算位置（事件锚点 + 倍速），长句横滑不跳步。位置只经 provider 在
+    // draw 阶段读（审计 4），组合期不读逐帧位置，三行窗口不逐帧重组。
+    val positionState = rememberPlaybackPosition(state)
+    val offsetState = rememberUpdatedState(state.clipStartMs + playbackState.lyricOffset)
+    // 给手写组件的位置提供者：直接读逐帧位置状态，点亮不跳步；身份恒定
+    val syncProvider = remember(positionState) { { positionState.value + offsetState.value } }
+    // 步下标 computedStateOf：逐帧位置只在换步时失效组合（同全屏歌词的失效范围）
+    val stepIndex by remember(steps) { computedStateOf { currentStepIndex(steps, syncProvider()) } }
     val scrolled = remember(steps) { Animatable(stepIndex.toFloat()) }
-    // stepIndex 是普通 Int 不是 State，snapshotFlow 直接读它只会拿到 effect 启动时的旧值，
-    // scrolled 永远停在首步，后面的行 alpha 全算成 0 —— 必须经 rememberUpdatedState 转手
-    val currentStepIndex by rememberUpdatedState(stepIndex)
     LaunchedEffect(scrolled) {
-        snapshotFlow { currentStepIndex }.collectLatest { target ->
+        // stepIndex 已是 computedStateOf 派生状态，snapshotFlow 直接读它只在换步时发射
+        snapshotFlow { stepIndex }.collectLatest { target ->
             val distance = target - scrolled.value
             when {
                 // 跳远了（seek）：先落到目标旁一格，只滑一行（Sona 同做法）
@@ -851,7 +894,7 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
                 when (val step = steps[index]) {
                     // 长停顿步槽位空白，只参与换行滑动
                     is LyricStep.Pause -> Box(rowModifier)
-                    is LyricStep.Line -> PreviewLine(step.line, syncMs, syncProvider, textStyle, content, rowModifier)
+                    is LyricStep.Line -> PreviewLine(step.line, syncProvider, textStyle, content, rowModifier)
                 }
             }
         }
@@ -866,7 +909,6 @@ private fun PreviewLines(playback: PlaybackViewModel, lineHeight: Dp, fadeHeight
 @Composable
 private fun PreviewLine(
     line: LyricLine,
-    syncMs: Long,
     syncProvider: () -> Long,
     style: TextStyle,
     content: Color,
@@ -874,22 +916,35 @@ private fun PreviewLine(
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.CenterStart) {
+    // 行宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在尺寸
+    // 变化时失效；首帧宽未定不画文字（行高由 modifier 固定，不跳布局）。
+    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    Box(
+        modifier.clipToBounds().onSizeChanged { if (it.width != rowWidthPx) rowWidthPx = it.width },
+        contentAlignment = Alignment.CenterStart,
+    ) {
         val textWidthPx = remember(line, style, density) {
             measurer.measure(line.content, style, maxLines = 1, softWrap = false).size.width
         }
-        val rowWidthPx = constraints.maxWidth
         val insetPx = with(density) { LyricsTextInset.roundToPx() }
         val overflowPx = (with(density) { (LyricsTextInset * 2 + 8.dp).roundToPx() } + textWidthPx - rowWidthPx)
             .coerceAtLeast(0)
-        val progress = ((syncMs - line.startMs).toFloat() / (line.endMs - line.startMs).coerceAtLeast(1))
-            .coerceIn(0f, 1f)
-        val slidPx = overflowPx * progress
-        val isOver = syncMs >= line.endMs
+        // 横滑量只在 graphicsLayer/draw 阶段经 provider 读逐帧位置（审计 4），
+        // 组合期不算 progress/slidPx；唱完判定布尔化，只在翻转时失效 Crossfade。
+        val slidPxProvider = {
+            val progress = ((syncProvider() - line.startMs).toFloat() /
+                (line.endMs - line.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+            overflowPx * progress
+        }
+        val isOver by remember(line) { computedStateOf { syncProvider() >= line.endMs } }
+        if (rowWidthPx == 0) return@Box
         Box(
             contentAlignment = Alignment.CenterStart,
             modifier = Modifier.fillMaxSize().padding(horizontal = LyricsTextInset)
-                .then(if (overflowPx > 0) Modifier.withinKeylines(slidPx, overflowPx.toFloat()) else Modifier),
+                .then(
+                    if (overflowPx > 0) Modifier.withinKeylines(slidPxProvider, overflowPx.toFloat())
+                    else Modifier,
+                ),
         ) {
             Crossfade(targetState = isOver, label = "previewLineOver") { over ->
                 LyricLineText(
@@ -902,42 +957,51 @@ private fun PreviewLine(
                         .wrapContentWidth(Alignment.Start, unbounded = true)
                         .requiredWidth(with(density) { (rowWidthPx - insetPx * 2 + overflowPx).toDp() })
                         .wrapContentHeight(unbounded = true)
-                        .graphicsLayer { if (overflowPx > 0) translationX = -slidPx },
+                        .graphicsLayer { if (overflowPx > 0) translationX = -slidPxProvider() },
                 )
             }
         }
     }
 }
 
+// 单位渐隐 Brush（0..1px）：绘制时按渐隐宽缩放坐标复用，逐帧不新建（审计 15）
+private val FadeOutUnitBrush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), 0f, 1f)
+private val FadeInUnitBrush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, 1f)
+
 /** 只在 keyline 内绘制，文本越过哪端哪端渐隐 16（Sona withinKeylines，左到右文本）。 */
-private fun Modifier.withinKeylines(slidPx: Float, overflowPx: Float): Modifier =
+private fun Modifier.withinKeylines(slidPxProvider: () -> Float, overflowPx: Float): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
+            // draw 阶段读横滑量，逐帧位置不进组合期（审计 4）
+            val slidPx = slidPxProvider()
             val width = size.width.coerceAtLeast(1f)
             val fadePx = PreviewEdgeFade.toPx()
-            val before = (minOf(fadePx, slidPx) / width).coerceIn(0f, 0.5f)
-            val after = (minOf(fadePx, overflowPx - slidPx) / width).coerceIn(0f, 0.5f)
+            // 两端渐隐宽（px）：越过哪端哪端在该宽内 alpha 线性 0→1，与旧四档
+            // DstIn 渐变逐点等价，改用 DstOut 擦除 + 单位 Brush 缩放绘制
+            val beforePx = minOf(fadePx, slidPx).coerceIn(0f, width / 2)
+            val afterPx = minOf(fadePx, overflowPx - slidPx).coerceIn(0f, width / 2)
             drawContent()
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to (if (before > 0f) Color.Transparent else Color.Black),
-                    before to Color.Black,
-                    1f - after to Color.Black,
-                    1f to (if (after > 0f) Color.Transparent else Color.Black),
-                    startX = 0f,
-                    endX = size.width,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+            if (beforePx > 0f) {
+                withTransform({ scale(beforePx, 1f, Offset.Zero) }) {
+                    drawRect(FadeOutUnitBrush, size = Size(1f, size.height), blendMode = BlendMode.DstOut)
+                }
+            }
+            if (afterPx > 0f) {
+                withTransform({
+                    translate(left = size.width - afterPx)
+                    scale(afterPx, 1f, Offset.Zero)
+                }) {
+                    drawRect(FadeInUnitBrush, size = Size(1f, size.height), blendMode = BlendMode.DstOut)
+                }
+            }
         }
 
 /** 上下渐隐（Sona smoothFadingEdge）：半行高内六档渐变。 */
 private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
-    graphicsLayer(alpha = 0.99f).drawWithContent {
-        drawContent()
+    graphicsLayer(alpha = 0.99f).drawWithCache {
+        // 六档渐变只随尺寸变：drawWithCache 缓存，逐帧不新建（审计 15）
         val fadePx = vertical.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
+        val topBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Transparent,
                     0.3f to Color.Black.copy(alpha = 0.15f),
@@ -948,11 +1012,8 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
                 ),
                 startY = 0f,
                 endY = fadePx,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
+            )
+        val bottomBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Black,
                     0.15f to Color.Black.copy(alpha = 0.9f),
@@ -963,34 +1024,61 @@ private fun Modifier.smoothFadingEdge(vertical: Dp): Modifier =
                 ),
                 startY = size.height - fadePx,
                 endY = size.height,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
+            )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = topBrush, blendMode = BlendMode.DstIn)
+            drawRect(brush = bottomBrush, blendMode = BlendMode.DstIn)
+        }
     }
 
 /**
  * DefaultSeekBar：滑杆高 48、左右 24；时间在拇指下方 8（距滑杆顶 42），
  * 12/16 Medium tnum，右端 alpha 0.72、点按切换剩余/总时长（− 号），
  * 模式持久化到设置（Sona showsTotalDuration 同为持久化设置）。
+ * 逐帧位置只经 fractionProvider 在 draw/snapshotFlow 读（审计 3），组合期不读，
+ * 播放中整条 SeekBar 不逐帧重组；时间文本整秒失效且隔离在 [SeekTimes] 子组合。
+ * 拖动/落定接法不变：dragging 优先、松手 settling 保持到位置追上（容差 1500ms）。
  */
 @Composable
 private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDragging: (Boolean) -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    val draggingState = remember { mutableStateOf<Float?>(null) }
     // seek 落定保持（Sona 同机制）：松手后保留目标位置，直到播放位置追上（容差 1500ms）
-    var settling by remember { mutableStateOf<Long?>(null) }
-    val livePositionMs by rememberPlaybackPosition(state)
-    LaunchedEffect(settling, livePositionMs) {
-        val target = settling
-        if (target != null && abs(livePositionMs - target) <= 1500L) settling = null
+    val settlingState = remember { mutableStateOf<Long?>(null) }
+    val positionState = rememberPlaybackPosition(state)
+    val durationState = rememberUpdatedState(state.durationMs)
+    // fraction 提供者身份恒定：拖动值 > 落定目标 > 逐帧位置，只在 draw/snapshotFlow 读
+    val fractionProvider = remember(positionState) {
+        {
+            val duration = durationState.value.coerceAtLeast(1)
+            draggingState.value
+                ?: settlingState.value?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
+                ?: (positionState.value.toFloat() / duration).coerceIn(0f, 1f)
+        }
+    }
+    // 落定判定布尔化经 snapshotFlow：位置逐帧变也只在追上翻转时发射，
+    // 不再以逐帧位置为 LaunchedEffect key 每帧取消/重启（审计 3）
+    LaunchedEffect(positionState) {
+        snapshotFlow {
+            val target = settlingState.value
+            target != null && abs(positionState.value - target) <= 1500L
+        }.collect { reached -> if (reached) settlingState.value = null }
+    }
+    // 波浪开关只关心是否在拖，布尔化后拖动逐值变化不重组（审计 3）
+    val notDragging by remember { computedStateOf { draggingState.value == null } }
+    // 时间整秒派生：逐帧位置只在整秒翻转时失效 SeekTimes（time() 本就截断到秒）
+    val shownSecondsState = remember(positionState) {
+        computedStateOf { (fractionProvider() * durationState.value).toLong() / 1000L }
+    }
+    val remainingSecondsState = remember(positionState) {
+        computedStateOf {
+            (durationState.value - (fractionProvider() * durationState.value).toLong()) / 1000L
+        }
     }
     val showsTotal = libraryState.settings.showsTotalDuration
-    val duration = state.durationMs.coerceAtLeast(1)
-    val fraction = dragging ?: settling?.let { (it.toFloat() / duration).coerceIn(0f, 1f) }
-        ?: (livePositionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val shown = (fraction * state.durationMs).toLong()
     val content = MaterialTheme.colorScheme.onBackground
     val timeStyle = MaterialTheme.typography.labelMedium.copy(
         fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
@@ -998,61 +1086,90 @@ private fun SeekBar(playback: PlaybackViewModel, library: LibraryViewModel, onDr
     )
     Box(Modifier.fillMaxWidth()) {
         ValueSlider(
-            fraction,
-            "播放进度",
+            fractionProvider,
+            stringResource(R.string.now_playing_time_style_1),
             Modifier.fillMaxWidth().padding(horizontal = Keyline).height(SeekBarHeight),
-            wavy = state.playing && dragging == null,
+            wavy = state.playing && notDragging,
             sona = true,
+            // 无障碍进度整秒更新：SliderState 量化到整秒，逐帧位置只驱动轨道/拇指绘制，
+            // 不再逐帧失效 semantics 整树检查（Perfetto 实证播放空闲 256ms/s）
+            semanticsStep = if (state.durationMs > 0) 1000f / state.durationMs else 1f,
             activeColor = MaterialTheme.colorScheme.secondary,
-            onChange = { dragging = it; settling = null; onDragging(true) },
+            onChange = { draggingState.value = it; settlingState.value = null; onDragging(true) },
             onFinished = {
                 onDragging(false)
-                dragging?.let {
-                    if (playbackState.playerState.durationMs > 0) {
-                        val target = (it * playbackState.playerState.durationMs).toLong()
-                        settling = target
+                draggingState.value?.let {
+                    if (durationState.value > 0) {
+                        val target = (it * durationState.value).toLong()
+                        settlingState.value = target
                         playback.seekTo(target)
                     }
                 }
-                dragging = null
+                draggingState.value = null
             },
         )
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(top = (SeekBarHeight + SeekThumbHeight) / 2 + 8.dp)
-                .padding(horizontal = Keyline),
-        ) {
-            Text(TextRules.time(shown), style = timeStyle, color = content, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            if (state.durationMs > 0) {
-                // 按压区外扩 6dp 不占位、8dp 圆角裁剪涟漪（Sona PlayerTimes 同规格）
-                Text(
-                    if (showsTotal) TextRules.time(state.durationMs)
-                    else "−" + TextRules.time(state.durationMs - shown),
-                    style = timeStyle,
-                    color = content.copy(alpha = SECONDARY_ALPHA),
-                    maxLines = 1,
-                    modifier = Modifier
-                        .layout { measurable, constraints ->
-                            val outset = 6.dp.roundToPx()
-                            val placeable = measurable.measure(
-                                constraints.copy(
-                                    maxWidth = constraints.maxWidth + outset * 2,
-                                    maxHeight = constraints.maxHeight + outset * 2,
-                                ),
-                            )
-                            layout(
-                                (placeable.width - outset * 2).coerceAtLeast(0),
-                                (placeable.height - outset * 2).coerceAtLeast(0),
-                            ) { placeable.place(-outset, -outset) }
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            onClickLabel = if (showsTotal) "显示剩余时间" else "显示总时长",
-                        ) { library.updateSettings { it.copy(showsTotalDuration = !showsTotal) } }
-                        .padding(6.dp),
-                )
-            }
+        SeekTimes(
+            shownSecondsState = shownSecondsState,
+            remainingSecondsState = remainingSecondsState,
+            durationMs = state.durationMs,
+            showsTotal = showsTotal,
+            content = content,
+            timeStyle = timeStyle,
+            onToggleShowsTotal = {
+                library.updateSettings { it.copy(showsTotalDuration = !showsTotal) }
+            },
+        )
+    }
+}
+
+/** SeekBar 两端时间：整秒状态只在本组合读，逐秒重组不波及滑杆（审计 3）。 */
+@Composable
+private fun SeekTimes(
+    shownSecondsState: State<Long>,
+    remainingSecondsState: State<Long>,
+    durationMs: Long,
+    showsTotal: Boolean,
+    content: Color,
+    timeStyle: TextStyle,
+    onToggleShowsTotal: () -> Unit,
+) {
+    val shownSeconds by shownSecondsState
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(top = (SeekBarHeight + SeekThumbHeight) / 2 + 8.dp)
+            .padding(horizontal = Keyline),
+    ) {
+        Text(TextRules.time(shownSeconds * 1000L), style = timeStyle, color = content, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        if (durationMs > 0) {
+            // 按压区外扩 6dp 不占位、8dp 圆角裁剪涟漪（Sona PlayerTimes 同规格）
+            Text(
+                if (showsTotal) TextRules.time(durationMs)
+                else "−" + TextRules.time(remainingSecondsState.value * 1000L),
+                style = timeStyle,
+                color = content.copy(alpha = SECONDARY_ALPHA),
+                maxLines = 1,
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val outset = 6.dp.roundToPx()
+                        val placeable = measurable.measure(
+                            constraints.copy(
+                                maxWidth = constraints.maxWidth + outset * 2,
+                                maxHeight = constraints.maxHeight + outset * 2,
+                            ),
+                        )
+                        layout(
+                            (placeable.width - outset * 2).coerceAtLeast(0),
+                            (placeable.height - outset * 2).coerceAtLeast(0),
+                        ) { placeable.place(-outset, -outset) }
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        onClickLabel = if (showsTotal) stringResource(R.string.now_playing_placeable_1) else stringResource(R.string.now_playing_placeable_2),
+                        onClick = onToggleShowsTotal,
+                    )
+                    .padding(6.dp),
+            )
         }
     }
 }
@@ -1068,22 +1185,31 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
     val haptic = LocalHapticFeedback.current
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(horizontal = Keyline).height(PlayButtonSize),
+    // 行宽由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：只在尺寸
+    // 变化时失效重组，gap 公式不变；首帧宽未定 gap=0，次帧即正确间距。
+    val transportDensity = LocalDensity.current
+    var rowWidth by remember { mutableStateOf(0.dp) }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = Keyline).height(PlayButtonSize)
+            .onSizeChanged { rowWidth = with(transportDensity) { it.width.toDp() } },
         contentAlignment = Alignment.Center,
     ) {
-        val gap = ((maxWidth - BarButtonSize * 2 - SkipButtonSize * 2 - PlayButtonSize) / 4)
+        val gap = ((rowWidth - BarButtonSize * 2 - SkipButtonSize * 2 - PlayButtonSize) / 4)
             .coerceIn(0.dp, 32.dp)
-        ButtonGroup(
+        val backLabel = stringResource(R.string.now_playing_gap_1, SKIP_BACK)
+        val prevLabel = stringResource(R.string.floating_lyrics_window_buttons_1)
+        val nextLabel = stringResource(R.string.floating_lyrics_window_buttons_3)
+        val forwardLabel = stringResource(R.string.now_playing_content_4, SKIP_FORWARD)
+ButtonGroup(
             overflowIndicator = {},
             expandedRatio = PRESSED_EXPANDED_RATIO,
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            groupButton(R.drawable.ic_replay_5_rounded_fill1, "后退 $SKIP_BACK 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_replay_5_rounded_fill1, backLabel, BarButtonSize, BarIconSize) {
                 playback.skip(-SKIP_BACK)
             }
-            groupButton(R.drawable.ic_skip_previous_rounded_fill1, "上一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_previous_rounded_fill1, prevLabel, SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.previous()
             }
@@ -1124,9 +1250,9 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                                     else -> R.drawable.ic_play_arrow_rounded_fill1
                                 }),
                                 when {
-                                    state.ended -> "重播"
-                                    state.playing -> "暂停"
-                                    else -> "播放"
+                                    state.ended -> stringResource(R.string.now_playing_content_3)
+                                    state.playing -> stringResource(R.string.floating_lyrics_window_buttons_2)
+                                    else -> stringResource(R.string.app_root_source_1)
                                 },
                                 Modifier.size(PlayIconSize),
                             )
@@ -1135,11 +1261,11 @@ private fun Transport(playback: PlaybackViewModel, isLoading: Boolean) {
                 },
                 menuContent = {},
             )
-            groupButton(R.drawable.ic_skip_next_rounded_fill1, "下一曲", SkipButtonSize, SkipIconSize) {
+            groupButton(R.drawable.ic_skip_next_rounded_fill1, nextLabel, SkipButtonSize, SkipIconSize) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 playback.next()
             }
-            groupButton(R.drawable.ic_forward_30_rounded_fill1, "前进 $SKIP_FORWARD 秒", BarButtonSize, BarIconSize) {
+            groupButton(R.drawable.ic_forward_30_rounded_fill1, forwardLabel, BarButtonSize, BarIconSize) {
                 playback.skip(SKIP_FORWARD)
             }
         }
@@ -1224,23 +1350,19 @@ private fun BottomBar(
     onSleep: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val sleep by PlaybackBus.sleep.collectAsStateWithLifecycle()
-    val loop by PlaybackBus.abLoop.collectAsStateWithLifecycle()
+    val sleep by PlaybackBus.sleep.collectAsState()
+    val loop by PlaybackBus.abLoop.collectAsState()
     val content = MaterialTheme.colorScheme.onBackground
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Keyline, vertical = BarEdgeGap).height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 帧时钟驱动剩余时间刷新（不靠播放进度轮询）
-        var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-        LaunchedEffect(sleep) {
-            if (sleep is SleepMode.After) while (true) {
-                withFrameMillis { nowMs = SystemClock.elapsedRealtime() }
-            }
-        }
+        // 秒级倒计时：睡到整秒边界再刷新（审计 44，两处共用 rememberCountdownNowMs）
+        val nowMs by rememberCountdownNowMs((sleep as? SleepMode.After)?.deadlineElapsedMs)
         val current = sleep
         if (current is SleepMode.After) {
             val source = remember { MutableInteractionSource() }
+            val sleepLabel = stringResource(R.string.now_playing_scheme_1)
             val scheme = MaterialTheme.colorScheme
             ToggleButton(
                 checked = true,
@@ -1261,7 +1383,7 @@ private fun BottomBar(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                 interactionSource = source,
                 modifier = Modifier.height(BarButtonSize)
-                    .semantics { contentDescription = "定时关闭" },
+                    .semantics { contentDescription = sleepLabel },
             ) {
                 Text(
                     TextRules.time(current.deadlineElapsedMs - nowMs),
@@ -1294,9 +1416,15 @@ private fun BottomBar(
                 ),
                 interactionSource = source,
                 modifier = Modifier.size(BarButtonSize),
-            ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), "定时关闭", Modifier.size(BarIconSize)) }
+            ) { Icon(painterResource(R.drawable.ic_dark_mode_rounded_fill1), stringResource(R.string.now_playing_scheme_1), Modifier.size(BarIconSize)) }
         }
         Spacer(Modifier.weight(1f))
+        val abLabel = when {
+            loop.startMs == null -> stringResource(R.string.now_playing_scheme_2)
+            loop.endMs == null -> stringResource(R.string.now_playing_scheme_3)
+            else -> stringResource(R.string.now_playing_scheme_4)
+        }
+        val queueLabel = stringResource(R.string.now_playing_scheme_5)
         ButtonGroup(
             overflowIndicator = {},
             expandedRatio = PRESSED_EXPANDED_RATIO,
@@ -1309,14 +1437,10 @@ private fun BottomBar(
             groupTextToggle(
                 checked = loop.startMs != null,
                 text = if (loop.startMs != null && loop.endMs == null) "A–" else "AB",
-                label = when {
-                    loop.startMs == null -> "A-B 循环：设置起点"
-                    loop.endMs == null -> "A-B 循环：设置终点"
-                    else -> "A-B 循环：清除"
-                },
+                label = abLabel,
                 size = BarButtonSize,
             ) { playback.cycleAbLoop() }
-            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, "播放列表", BarButtonSize, BarIconSize, onQueue)
+            groupButton(R.drawable.ic_queue_music_rounded_fill1_automirrored, queueLabel, BarButtonSize, BarIconSize, onQueue)
         }
     }
 }
@@ -1334,7 +1458,7 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
             .height(BarButtonSize),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, "关闭歌词", content, onClick = onClose)
+        BarButton(R.drawable.ic_keyboard_arrow_down_rounded_fill1, stringResource(R.string.now_playing_content_5), content, onClick = onClose)
         Cover(library.coverOf(track.uri), Modifier.padding(start = 4.dp).size(40.dp), corner = 12.dp)
         Column(
             Modifier.weight(1f).padding(start = 12.dp),
@@ -1356,6 +1480,6 @@ private fun LyricsHeader(library: LibraryViewModel, track: Track, onClose: () ->
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BarButton(R.drawable.ic_more_vert_rounded_fill1, "更多", content, onClick = onMore)
+        BarButton(R.drawable.ic_more_vert_rounded_fill1, stringResource(R.string.detail_components_more_pill_1), content, onClick = onMore)
     }
 }

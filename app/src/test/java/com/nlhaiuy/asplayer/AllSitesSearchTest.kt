@@ -131,23 +131,27 @@ class AllSitesSearchTest {
 
     @Test
     fun summaryTexts() {
-        assertEquals("搜索中…", allSitesSummary(0, 0, 5, 5, offline = false, hasCached = false))
-        assertEquals("搜索中… 已找到 2 站收录", allSitesSummary(2, 0, 1, 5, offline = false, hasCached = false))
-        assertEquals("2 站收录", allSitesSummary(2, 0, 0, 5, offline = false, hasCached = false))
-        assertEquals("1 站收录 · 2 站未查准", allSitesSummary(1, 2, 0, 5, offline = false, hasCached = false))
-        assertEquals("5 站均未收录", allSitesSummary(0, 0, 0, 5, offline = false, hasCached = false))
-        assertEquals("当前无网络，未能查询", allSitesSummary(0, 0, 5, 5, offline = true, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_8), allSitesSummary(0, 0, 5, 5, offline = false, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_7, listOf(2)), allSitesSummary(2, 0, 1, 5, offline = false, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_11, listOf(2)), allSitesSummary(2, 0, 0, 5, offline = false, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_9, listOf(1, 2)), allSitesSummary(1, 2, 0, 5, offline = false, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_10, listOf(5)), allSitesSummary(0, 0, 0, 5, offline = false, hasCached = false))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_1), allSitesSummary(0, 0, 5, 5, offline = true, hasCached = false))
         assertEquals(
-            "当前无网络 · 以下含缓存结果 · 1 站收录",
+            com.nlhaiuy.asplayer.core.UiText.Join(listOf(
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_2),
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_3),
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_sites_summary_5, listOf(1)),
+            )),
             allSitesSummary(1, 0, 3, 5, offline = true, hasCached = true),
         )
     }
 
     @Test
     fun unsureTextsNameTheKind() {
-        assertEquals("未查准（超时）", allSiteUnsureText(SeriesFailKind.TIMEOUT))
-        assertEquals("未查准（网络错误）", allSiteUnsureText(SeriesFailKind.NETWORK))
-        assertEquals("未查准（站点返回错误）", allSiteUnsureText(SeriesFailKind.HTTP))
-        assertEquals("未查准（返回内容无法识别）", allSiteUnsureText(SeriesFailKind.PARSE))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_1), allSiteUnsureText(SeriesFailKind.TIMEOUT))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_2), allSiteUnsureText(SeriesFailKind.NETWORK))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_3), allSiteUnsureText(SeriesFailKind.HTTP))
+        assertEquals(com.nlhaiuy.asplayer.core.UiText.Res(R.string.all_sites_search_all_site_unsure_text_4), allSiteUnsureText(SeriesFailKind.PARSE))
     }
 }

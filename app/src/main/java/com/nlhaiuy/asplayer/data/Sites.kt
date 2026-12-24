@@ -22,7 +22,7 @@ interface Site {
     /** 存进设置、站点切换菜单里用的标识。 */
     val key: String
     val name: String
-    val searchHint: String
+    @get:androidx.annotation.StringRes val searchHintRes: Int
 
     /** 首页的分栏（排序或分区）。 */
     val tabs: List<SiteTab>
@@ -57,16 +57,16 @@ interface Site {
     suspend fun catalog(): List<CatalogItem> = emptyList()
 }
 
-class Sites(client: JapaneseClient, http: Http, emoeClient: EmoeClient = EmoeClient(http)) {
-    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(http)), EmoeSite(emoeClient))
+class Sites(context: android.content.Context, client: JapaneseClient, http: Http, emoeClient: EmoeClient = EmoeClient(context, http)) {
+    val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(context, http)), EmoeSite(emoeClient))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }
 
 class JapaneseSite(private val client: JapaneseClient) : Site {
     override val key = "jp"
     override val name = PartitionNames.JP
-    override val searchHint = "标题、RJ 号、社团、声优、标签"
-    override val tabs = JpSort.entries.map { SiteTab(it.name, it.label) }
+    override val searchHintRes = com.nlhaiuy.asplayer.R.string.search_hint_full
+    override val tabs = JpSort.entries.map { SiteTab(it.name, it.labelRes) }
 
     private fun post(p: JpPost) = SitePost(
         key = "jp:${p.id}",
@@ -125,8 +125,8 @@ class JapaneseSite(private val client: JapaneseClient) : Site {
 class Asmr18Site(private val client: JapaneseClient) : Site {
     override val key = "a18"
     override val name = PartitionNames.A18
-    override val searchHint = "标题、RJ 号、社团、声优"
-    override val tabs = Asmr18.tabs.map { SiteTab(it.key, it.label) }
+    override val searchHintRes = com.nlhaiuy.asplayer.R.string.search_hint_no_tag
+    override val tabs = Asmr18.tabs.map { SiteTab(it.key, it.labelRes) }
 
     override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
         val section = Asmr18.tabs.firstOrNull { it.key == tab.key } ?: Asmr18.tabs.first()
@@ -158,11 +158,11 @@ class Asmr18Site(private val client: JapaneseClient) : Site {
 class JasmrSite(private val client: JasmrClient) : Site {
     override val key = "jasmr"
     override val name = PartitionNames.JASMR
-    override val searchHint = "标题、RJ 号、社团、标签（+必含 -排除）"
+    override val searchHintRes = com.nlhaiuy.asplayer.R.string.search_hint_jasmr
     override val tabs = listOf(
-        SiteTab("uploadDateDescending", "最新"),
-        SiteTab("viewsDescending", "播放量"),
-        SiteTab("likesDescending", "点赞"),
+        SiteTab("uploadDateDescending", com.nlhaiuy.asplayer.R.string.sort_latest),
+        SiteTab("viewsDescending", com.nlhaiuy.asplayer.R.string.sort_views),
+        SiteTab("likesDescending", com.nlhaiuy.asplayer.R.string.sort_likes),
     )
 
     override suspend fun list(query: SiteQuery, tab: SiteTab, page: Int): SitePage {
@@ -188,11 +188,11 @@ class JasmrSite(private val client: JasmrClient) : Site {
 class EmoeSite(private val client: EmoeClient) : Site {
     override val key = "emoe"
     override val name = PartitionNames.EMOE
-    override val searchHint = "标题、RJ 号、社团、声优、标签"
+    override val searchHintRes = com.nlhaiuy.asplayer.R.string.search_hint_full
     override val tabs = listOf(
-        SiteTab("release", "最新"),
-        SiteTab("dl_count", "销量"),
-        SiteTab("rate_average_2dp", "评分"),
+        SiteTab("release", com.nlhaiuy.asplayer.R.string.sort_latest),
+        SiteTab("dl_count", com.nlhaiuy.asplayer.R.string.sort_sales),
+        SiteTab("rate_average_2dp", com.nlhaiuy.asplayer.R.string.sort_rating),
     )
 
     override val filters = com.nlhaiuy.asplayer.core.Emoe.sourceFilters

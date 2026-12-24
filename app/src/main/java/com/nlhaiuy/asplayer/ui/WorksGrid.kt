@@ -14,7 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 作品网格此刻的加载状态，由各分区（本地/在线/站点）从自己的数据层翻译过来。
@@ -110,7 +113,7 @@ internal fun <T : Any> WorksGrid(
     active: Boolean = true,
     onList: (LazyGridState?) -> Unit = {},
     onRetry: () -> Unit = {},
-    endLabel: ((Int) -> String)? = null,
+    endLabel: (@Composable (Int) -> String)? = null,
     notice: (@Composable () -> Unit)? = null,
     header: LazyGridScope.() -> Unit = {},
     empty: @Composable ColumnScope.() -> Unit,
@@ -119,7 +122,7 @@ internal fun <T : Any> WorksGrid(
     // 下拉手动触发的刷新：即使列表是空的也属于“刷新”而不是“首次加载”；
     // 网格和刷新壳不能卸载，否则指示器会随之消失
     var pulled by remember(scrollKey) { mutableStateOf(false) }
-    LaunchedEffect(load.refreshing) { if (!load.refreshing) pulled = false }
+    SideEffect(load.refreshing) { if (!load.refreshing) pulled = false }
     val effectiveCount = count
     val kind = listLoadOf(hasItems = effectiveCount > 0, replacing = load.refreshing, appending = load.appending, userPulled = pulled)
     // 首次加载数据还没回来时不组合空网格（避免滚动索引被钳到顶部）：整页居中一个加载指示器
@@ -128,9 +131,28 @@ internal fun <T : Any> WorksGrid(
         return
     }
 
-    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部
-    LaunchedEffect(active, state) { if (active) onList(state) }
-    DisposableEffect(state) { onDispose { if (active) onList(null) } }
+    // Pager 里相邻页也会被预先组合：只有当前页把滚动状态报给折叠头部。
+    // dispose 读最新 active/onList：预组合时 active=false、后来变当前页的网格，
+    // 离开时也要清掉上报，否则折叠头拿着已卸载的网格（审计 12）
+    val activeNow by rememberUpdatedState(active)
+    val onListNow by rememberUpdatedState(onList)
+    // 已上报的网格持有者：state 变化时 SideEffect 先上报新网格、旧 DisposableEffect
+    // 后 dispose，只清自己上报的那份，不误清新上报
+    val reported = remember { arrayOfNulls<LazyGridState>(1) }
+    SideEffect(active, state) {
+        if (active) {
+            reported[0] = state
+            onListNow(state)
+        }
+    }
+    DisposableEffect(state) {
+        onDispose {
+            if (activeNow && reported[0] === state) {
+                reported[0] = null
+                onListNow(null)
+            }
+        }
+    }
 
     WorkLazyGrid(
         state = state,
@@ -168,7 +190,7 @@ internal fun <T : Any> WorksGrid(
                 Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
                     when (footer) {
                         GridFooter.Notice -> notice?.invoke()
-                        GridFooter.Error -> ErrorRetry(load.appendError ?: "加载失败", onRetry)
+                        GridFooter.Error -> ErrorRetry(load.appendError ?: stringResource(R.string.online_view_model_merged_1), onRetry)
                         GridFooter.Loading -> AppLoadingIndicator()
                         GridFooter.Total -> Text(
                             endLabel?.invoke(load.total ?: count).orEmpty(),

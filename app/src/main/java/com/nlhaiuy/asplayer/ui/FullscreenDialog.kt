@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -40,7 +41,7 @@ internal fun FullscreenDialog(
     title: String? = null,
     titleStyle: TextStyle? = null,
     closeIcon: Int = R.drawable.ic_close_rounded_fill0,
-    closeDescription: String = "关闭",
+    closeDescription: String? = null,
     darkCloseButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -76,7 +77,7 @@ internal fun FullscreenDialog(
                 ) {
                     Icon(
                         painterResource(closeIcon),
-                        closeDescription,
+                        closeDescription ?: stringResource(R.string.common_close),
                         tint = if (darkCloseButton) Color.White else MaterialTheme.colorScheme.onSurface,
                     )
                 }

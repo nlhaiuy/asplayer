@@ -272,12 +272,15 @@ class LibraryRepository(
     // ---- 目录合成与联网资料 ----
 
     /** 把本地文件、手动设置和联网资料合成界面目录；须在后台线程调用。 */
-    fun buildCatalog(source: Snapshot, locale: (String) -> String, onlineInfo: Boolean): LibraryCatalog {
+    fun buildCatalog(source: Snapshot, locale: (String) -> String): LibraryCatalog {
         val built = LibraryBuilder.works(source.tracks, source.extras)
-        val codes = built.associate { it.key to (store.boundCode(it.key) ?: it.code) }
+        // 手动绑定/封面一次读出（审计 19）：逐作品查 prefs 是 O(作品×键数) 线性扫描
+        val boundCodes = store.boundCodes()
+        val customCovers = store.customCovers()
+        val codes = built.associate { it.key to (boundCodes[it.key] ?: it.code) }
         val known = codes.values.filterNotNull().distinct()
-        val infos = if (onlineInfo) workInfo.cachedAll(context, known, locale) else emptyMap()
-        val onlineCovers = if (onlineInfo) workInfo.covers(context, known) else emptyMap()
+        val infos = workInfo.cachedAll(context, known, locale)
+        val onlineCovers = workInfo.covers(context, known)
         val images = source.extras.filter { it.kind == ExtraKind.IMAGE }.groupBy { it.folderPath }
         val byTrack = HashMap<String, WorkItem>()
         val covers = HashMap<String, String>()
@@ -287,7 +290,7 @@ class LibraryRepository(
                 // 音频在子目录、图片在上级目录的常见结构
                 images[work.tracks.first().folderPath.substringBeforeLast('/', "")].orEmpty()
             }
-            val custom = store.customCover(work.key)
+            val custom = customCovers[work.key]
             val chosen = custom
                 ?: local.firstOrNull { Files.isNamedCover(it.name) }?.uri
                 ?: code?.let(onlineCovers::get)
@@ -307,6 +310,10 @@ class LibraryRepository(
     }
 
     fun needsFetch(code: String, locale: String): Boolean = workInfo.needsFetch(context, code, locale)
+
+    /** 批量判定待补资料的 code（审计 19，一次 IN 查询 + 一次目录列举）。 */
+    fun needsFetchAll(codes: Collection<String>, localeOf: (String) -> String): List<String> =
+        workInfo.needsFetchAll(context, codes, localeOf)
 
     fun fetchInfo(code: String, locale: String): WorkInfoRepository.Result =
         workInfo.fetch(context, code, locale)

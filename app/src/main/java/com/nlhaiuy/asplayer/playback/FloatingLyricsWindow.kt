@@ -223,20 +223,20 @@ class FloatingLyricsWindow(private val context: Context, private val actions: Ac
 
     private fun buildControls(): LinearLayout {
         val buttons = row().apply {
-            addView(icon(R.drawable.ic_float_prev, "上一曲") { actions.previous() })
-            addView(icon(R.drawable.ic_float_pause, "暂停") { actions.pause() })
-            addView(icon(R.drawable.ic_float_next, "下一曲") { actions.next() })
-            addView(icon(R.drawable.ic_float_lock, "锁定") { actions.lock() })
-            addView(icon(R.drawable.ic_float_close, "关闭悬浮歌词") { actions.close() })
+            addView(icon(R.drawable.ic_float_prev, context.getString(R.string.floating_lyrics_window_buttons_1)) { actions.previous() })
+            addView(icon(R.drawable.ic_float_pause, context.getString(R.string.floating_lyrics_window_buttons_2)) { actions.pause() })
+            addView(icon(R.drawable.ic_float_next, context.getString(R.string.floating_lyrics_window_buttons_3)) { actions.next() })
+            addView(icon(R.drawable.ic_float_lock, context.getString(R.string.floating_lyrics_window_buttons_4)) { actions.lock() })
+            addView(icon(R.drawable.ic_float_close, context.getString(R.string.floating_lyrics_window_buttons_5)) { actions.close() })
         }
         val style = row().apply {
-            addView(label("A−", "缩小字号") { actions.resize(-2) })
+            addView(label("A−", context.getString(R.string.floating_lyrics_window_style_1)) { actions.resize(-2) })
             palette.forEachIndexed { index, color ->
                 val swatch = View(context).apply { background = dot(color, false) }
                 swatches += swatch
-                addView(cell("歌词颜色 ${index + 1}", swatch, dp(22)) { actions.color(index) })
+                addView(cell(context.getString(R.string.floating_lyrics_window_swatch_1, index + 1), swatch, dp(22)) { actions.color(index) })
             }
-            addView(label("A+", "放大字号") { actions.resize(2) })
+            addView(label("A+", context.getString(R.string.floating_lyrics_window_swatch_2)) { actions.resize(2) })
         }
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /** 序号编号文本：两位补零（01、02…），超过 99 自然三位；目录编号列与播放队列共用。 */
 internal fun trackNumberText(number: Int): String = "%02d".format(number)
@@ -96,9 +97,14 @@ internal fun TrackRow(
         subtitle = subtitle,
         titleStyle = MaterialTheme.typography.bodyLarge,
         // 已听标题变灰
-        titleColor = if (state == TrackState.Finished) colors.onSurfaceVariant else colors.onSurface,
+        titleColor = when (state) {
+            TrackState.Playing -> colors.onPrimaryContainer
+            TrackState.Finished -> colors.onSurfaceVariant
+            TrackState.Normal -> colors.onSurface
+        },
         modifier = modifier,
-        containerColor = if (state == TrackState.Playing) colors.secondaryContainer else Color.Transparent,
+        // 当前曲目选中底色与菜单/页签统一 primaryContainer（审计 49）
+        containerColor = if (state == TrackState.Playing) colors.primaryContainer else Color.Transparent,
         contentPadding = contentPadding,
         titlePadding = titlePadding,
         titleMaxLines = titleMaxLines,
@@ -119,15 +125,19 @@ internal fun TrackRow(
                             video -> R.drawable.ic_play_arrow_rounded_fill1
                             else -> R.drawable.ic_music_note_rounded_fill1
                         }),
-                        if (state == TrackState.Finished) "已听" else null,
-                        tint = if (state == TrackState.Normal) colors.onSurfaceVariant else colors.primary,
+                        if (state == TrackState.Finished) stringResource(R.string.library_details_1) else null,
+                        tint = when (state) {
+                            TrackState.Playing -> colors.onPrimaryContainer
+                            TrackState.Finished -> colors.primary
+                            TrackState.Normal -> colors.onSurfaceVariant
+                        },
                     )
                 }
             }
         },
         trailing = {
             if (hasSubtitle) {
-                Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), "有字幕", Modifier.padding(start = 8.dp).size(20.dp), tint = colors.tertiary)
+                Icon(painterResource(R.drawable.ic_subtitles_rounded_fill1), stringResource(R.string.track_row_colors_1), Modifier.padding(start = 8.dp).size(20.dp), tint = colors.tertiary)
             }
             trailing()
         },
@@ -137,11 +147,12 @@ internal fun TrackRow(
 }
 
 /** 长按菜单的共用队列项：本地与 ASMRONE 曲目行同一套。 */
+@Composable
 internal fun AppMenuScope.TrackQueueMenuItems(
     playback: com.nlhaiuy.asplayer.PlaybackViewModel,
     track: com.nlhaiuy.asplayer.core.Track,
     onDone: () -> Unit,
 ) {
-    AppMenuItem("下一首播放", { playback.playNext(track); onDone() }, icon = R.drawable.ic_playlist_play_rounded_fill1_automirrored)
-    AppMenuItem("加入队列", { playback.addToQueue(track); onDone() }, icon = R.drawable.ic_playlist_add_rounded_fill1_automirrored)
+    AppMenuItem(stringResource(R.string.track_row_app_menu_scope_1), { playback.playNext(track); onDone() }, icon = R.drawable.ic_playlist_play_rounded_fill1_automirrored)
+    AppMenuItem(stringResource(R.string.track_row_app_menu_scope_2), { playback.addToQueue(track); onDone() }, icon = R.drawable.ic_playlist_add_rounded_fill1_automirrored)
 }

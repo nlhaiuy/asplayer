@@ -44,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /**
  * 三套详情页（本地 WorkScreen、ASMRONE OnlineWorkHost、站点 SiteWorkHost）
@@ -52,11 +53,13 @@ import androidx.compose.ui.unit.dp
  * 不容器化、无目录进度条。
  */
 
-/** 详情分区标题单一来源：三套详情页共用。 */
+/** 详情分区标题单一来源：三套详情页共用。
+ * 资源 id 不能用 const val：编译期 R 类里是占位值，const 会把占位 0 内联进
+ * 调用点，链接期分配的真实 id 无从改写，运行时 getString(0) 崩溃
+ * （v2.0.854 点作品卡片进详情闪退即此）。普通 val 运行时读 R 字段才是真 id。 */
 internal object DetailTitles {
-    const val TAG = "标签"
-    const val ILLUST = "插画"
-    fun illust(count: Int) = if (count == 0) ILLUST else "$ILLUST · $count"
+    @androidx.annotation.StringRes val TAG_RES: Int = R.string.kind_tag
+    @androidx.annotation.StringRes val ILLUST_RES: Int = R.string.detail_components_illust_1
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -99,7 +102,7 @@ internal fun Pill(
                         if (onClose != null) {
                             Icon(
                                 painterResource(R.drawable.ic_close_rounded_fill0),
-                                "删除",
+                                stringResource(R.string.common_delete),
                                 Modifier.size(16.dp).clickable { onClose() },
                             )
                         }
@@ -107,7 +110,7 @@ internal fun Pill(
                 }
             }
             AppDropdownMenu(menu, { menu = false }) {
-                AppMenuItem("复制", { menu = false; copy(text) }, icon = R.drawable.ic_content_copy_rounded_fill0)
+                AppMenuItem(stringResource(R.string.crash_logs_clipboard_1), { menu = false; copy(text) }, icon = R.drawable.ic_content_copy_rounded_fill0)
                 // 芯片动作按文案配图标；已生效态实心、未生效空心（取消收藏实心心、取消屏蔽 wght600 粗描边，
                 // block 的 fill 轴两态字形相同故用 weight 区分），空心态描边与复制图标一致（80/960）
                 actions.forEach { (label, action) ->
@@ -115,10 +118,10 @@ internal fun Pill(
                         label,
                         { menu = false; action() },
                         icon = when {
-                            label.contains("取消屏蔽") -> R.drawable.ic_block_rounded_wght600
-                            label.contains("屏蔽") -> R.drawable.ic_block_rounded_fill0
-                            label.contains("取消收藏") -> R.drawable.ic_favorite_rounded_fill1
-                            label.contains("收藏") -> R.drawable.ic_favorite_rounded_fill0
+                            label.contains(stringResource(R.string.detail_components_menu_1)) -> R.drawable.ic_block_rounded_wght600
+                            label.contains(stringResource(R.string.detail_components_menu_2)) -> R.drawable.ic_block_rounded_fill0
+                            label.contains(stringResource(R.string.playback_service_lyrics_enabled_1)) -> R.drawable.ic_favorite_rounded_fill1
+                            label.contains(stringResource(R.string.playback_service_lyrics_enabled_2)) -> R.drawable.ic_favorite_rounded_fill0
                             label.startsWith("DLsite") -> R.drawable.ic_public_rounded_fill0
                             else -> null
                         },
@@ -159,7 +162,7 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 @Composable
 internal fun DetailTitleRow(title: String, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
+        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }
@@ -173,7 +176,7 @@ internal fun DetailPlayButton(enabled: Boolean = true, fillWidth: Boolean = true
         enabled = enabled,
     ) {
         Icon(painterResource(R.drawable.ic_play_arrow_rounded_fill1), null, Modifier.size(20.dp))
-        Text("播放", Modifier.padding(start = 6.dp))
+        Text(stringResource(R.string.app_root_source_1), Modifier.padding(start = 6.dp))
     }
 }
 
@@ -320,11 +323,12 @@ internal fun ActionPill(icon: Int, text: String, active: Boolean, onClick: () ->
 /** 操作行最右边的“更多”：40×32dp 纯图标按钮，无底色主色调图标，与操作行同高。 */
 @Composable
 internal fun MorePill(onClick: () -> Unit) {
+    val moreLabel = stringResource(R.string.detail_components_more_pill_1)
     Box(
         Modifier.width(40.dp).height(TabTokens.height)
             .clip(RoundedCornerShape(8.dp))
             .clickable { onClick() }
-            .semantics { contentDescription = "更多"; role = Role.Button },
+            .semantics { contentDescription = moreLabel; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(R.drawable.ic_more_vert_rounded_fill1), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)

@@ -18,23 +18,60 @@ object SubpackRules {
         name.substringAfterLast('.', "").lowercase() in subtitleExts
 
     /**
-     * 落盘存储名：原始音轨名可超文件系统单名 255 字节上限（来春屋长日文名
-     * 实测 ENAMETOOLONG 整包导入失败），且可含路径分隔符等特殊字符。
-     * 存储名与原始名解耦：编号+原始名的 SHA-256 定长哈希，只保留字幕扩展名
-     * 供解析分流；原始名完整存索引（subs.name），音轨匹配不丢信息。
-     * 同一编号+原始名恒得同一存储名，重复导入覆盖同一文件。
+     * 落盘存储名（内容寻址）：原始音轨名可超文件系统单名 255 字节上限
+     * （来春屋长日文名实测 ENAMETOOLONG 整包导入失败），且可含路径分隔符
+     * 等特殊字符。存储名与原始名解耦：编号+原始名+内容哈希的 SHA-256
+     * 定长哈希，只保留字幕扩展名供解析分流；原始名完整存索引
+     * （subs.name），音轨匹配不丢信息。
+     *
+     * 内容进名字是数据安全根源（审计 2）：同一编号+原始名内容变化时
+     * 必然换新路径，永不原地覆写。旧命名按来源包区分，在线包 id 固定，
+     * 在线字幕更新会覆写与本地包共享的同一文件、悄悄污染本地来源；
+     * 内容寻址后同内容同路径（多来源共享去重不变），异内容异路径。
+     * 兼容：已落盘旧文件与 DB 里的旧路径不动、继续可读，增量复用
+     * （byContent 按内容哈希命中旧路径）照常共享；只有新写入的内容
+     * 用新名。删除按路径引用计数，对新旧路径一视同仁。
      */
-    fun storageName(code: String, name: String, source: Long = 0L): String {
+    fun storageName(code: String, name: String, contentHash: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
             .takeIf { it in subtitleExts } ?: "lrc"
-        // 多源并存：同一作品同一音轨名来自不同包时存储名带来源区分，
-        // 不互相覆盖；source=0 是旧单源数据的命名，保持不变兼容已落盘文件。
-        val key = if (source == 0L) "$code\n$name" else "$code\n$source\n$name"
+        val key = "$code\n$name\n$contentHash"
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(key.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
         return "$hash.$ext"
     }
+
+    /**
+     * 候选文件里可删的那些（纯逻辑）：DB 仍有行引用、或正被进行中的
+     * 导入/下载预留（行还没落库）的文件绝不能删，其余可删。
+     * 删包、清在线缓存、导入失败回滚、启动孤儿回收共用这一判定，
+     * 共享文件只在最后一个引用消失后才被删。
+     */
+    fun deletablePaths(
+        candidates: Collection<String>,
+        referenced: Set<String>,
+        reserved: Set<String>,
+    ): List<String> = candidates.distinct().filter { it !in referenced && it !in reserved }
+
+    /**
+     * 本地整包导入的临时包 id（纯逻辑）：导入完成发布前，条目行先挂在
+     * 一个负 id 下——packs 表里没有这一行，包列表/徽标/字幕查找的
+     * JOIN 自然看不见半成品（审计 4），发布时一个事务插入包行并把
+     * 条目改挂到真实 id。负 id 取现有最小 packId 再减一（无行时 -1），
+     * 与上次被杀导入残留的临时行不碰撞，残留行启动回收时清掉。
+     */
+    fun nextTempPackId(minExistingPackId: Long?): Long =
+        minOf(-1L, (minExistingPackId ?: 0L) - 1L).coerceAtLeast(Long.MIN_VALUE + 1)
+
+    /**
+     * 旧版半成品包判定（纯逻辑，启动回收用）：旧导入先插包行
+     * （works=0）、完成才回填部数，中途被杀就留下 works=0 却已有
+     * 条目行的本地包。合法空包（导入了但无字幕）没有条目行，
+     * 不在此列；在线包逐部累积，works 不作完成标记，不判。
+     */
+    fun isHalfImportedPack(kind: String, works: Int, rowCount: Int): Boolean =
+        kind == "local" && works == 0 && rowCount > 0
 
     /** 内容哈希（增量导入判定未变条目/内层包用）。 */
     fun contentHash(bytes: ByteArray): String =
@@ -335,6 +372,34 @@ data class AppliedSubtitleSource(
     val fileName: String,
     val selectionKey: String,
 )
+
+/**
+ * 字幕来源优先级（纯逻辑，审计 13）：手动选 > 站内自带 > 在线人工 >
+ * 本地字幕包 > 在线AI。播放层判手动/站内，仓库判已落盘三档，
+ * 两边共用这一份顺序，不再各写一条链。
+ */
+object SubtitlePriority {
+    enum class Tier { MANUAL, SITE, ONLINE_MANUAL, LOCAL, ONLINE_AI }
+
+    /** 五档齐备性 → 最高优先级一档；全无返回 null。 */
+    fun decide(
+        manual: Boolean,
+        site: Boolean,
+        onlineManual: Boolean,
+        local: Boolean,
+        onlineAi: Boolean,
+    ): Tier? = when {
+        manual -> Tier.MANUAL
+        site -> Tier.SITE
+        onlineManual -> Tier.ONLINE_MANUAL
+        local -> Tier.LOCAL
+        onlineAi -> Tier.ONLINE_AI
+        else -> null
+    }
+
+    /** 已落盘三档的尝试顺序（在线人工 > 本地包 > 在线AI）。 */
+    val cachedOrder: List<Tier> = listOf(Tier.ONLINE_MANUAL, Tier.LOCAL, Tier.ONLINE_AI)
+}
 
 /**
  * 字幕菜单选中态的身份键规则（纯逻辑，单测覆盖）。

@@ -21,39 +21,41 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.update.ShizukuState
 import com.nlhaiuy.asplayer.update.UpdateManager
 import com.nlhaiuy.asplayer.update.UpdateState
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun UpdateSettings(updates: UpdateManager, isPlaying: () -> Boolean) {
-    SwitchRow("自动更新", updates.auto) { updates.updateAuto(it) }
+    SwitchRow(stringResource(R.string.update_update_settings_1), updates.auto) { updates.updateAuto(it) }
     // 授权完成后不再占位
     if (updates.shizuku != ShizukuState.READY) {
-        SettingRow("Shizuku 静默安装") {
+        SettingRow(stringResource(R.string.update_update_settings_2)) {
             when (updates.shizuku) {
-                ShizukuState.NEEDS_PERMISSION -> RowButton("授权", updates::requestShizuku)
-                else -> Note("未运行")
+                ShizukuState.NEEDS_PERMISSION -> RowButton(stringResource(R.string.settings_access_3), updates::requestShizuku)
+                else -> Note(stringResource(R.string.update_update_settings_3))
             }
         }
     }
     if (!updates.allGranted) {
-        SettingRow("应用权限") {
+        SettingRow(stringResource(R.string.update_update_settings_4)) {
             if (updates.shizuku == ShizukuState.READY) {
-                RowButton(updates.grantResult?.takeIf { it != "已授权" } ?: "一键授权", updates::grantPermissions)
+                RowButton(updates.grantResult?.takeIf { it != stringResource(R.string.folder_picker_button_4) } ?: stringResource(R.string.update_update_settings_5), updates::grantPermissions)
             } else {
-                Note("未授权")
+                Note(stringResource(R.string.update_update_settings_6))
             }
         }
     }
     val state = updates.state
-    SettingRow("版本 ${BuildConfig.VERSION_NAME}") {
+    SettingRow(stringResource(R.string.update_state_1, BuildConfig.VERSION_NAME)) {
         when (state) {
-            UpdateState.Checking -> Note("检查中…")
-            is UpdateState.Downloading -> Note("下载中 ${(state.progress * 100).toInt()}%")
-            UpdateState.Installing -> Note("安装中…")
-            is UpdateState.Ready -> RowButton("安装 ${state.name}") {
+            UpdateState.Checking -> Note(stringResource(R.string.update_state_2))
+            is UpdateState.Downloading -> Note(stringResource(R.string.update_state_3, (state.progress * 100).toInt()))
+            UpdateState.Installing -> Note(stringResource(R.string.update_state_4))
+            is UpdateState.Ready -> RowButton(stringResource(R.string.update_state_5, state.name)) {
                 // 正在播放时先确认
                 if (isPlaying()) updates.prompt = true else updates.installNow()
             }
-            else -> RowButton(if (state == UpdateState.UpToDate) "已是最新" else "检查更新") {
+            else -> RowButton(if (state == UpdateState.UpToDate) stringResource(R.string.update_state_6) else stringResource(R.string.update_state_7)) {
                 updates.check(manual = true)
             }
         }
@@ -80,12 +82,12 @@ fun UpdateDialog(playback: PlaybackViewModel) {
     if (!updates.prompt) return
     AlertDialog(
         onDismissRequest = { updates.prompt = false },
-        title = { Text("发现新版本 ${ready.name}") },
+        title = { Text(stringResource(R.string.update_ready_1, ready.name)) },
         text = {
-            Text(if (playbackState.playerState.playing) "安装时应用会关闭，正在播放的音频将停止。" else "安装时应用会关闭。")
+            Text(if (playbackState.playerState.playing) stringResource(R.string.update_ready_2) else stringResource(R.string.update_ready_3))
         },
-        confirmButton = { TextButton(updates::installNow, ButtonDefaults.shapes()) { Text("安装") } },
-        dismissButton = { TextButton({ updates.prompt = false }, ButtonDefaults.shapes()) { Text("稍后") } },
+        confirmButton = { TextButton(updates::installNow, ButtonDefaults.shapes()) { Text(stringResource(R.string.update_ready_4)) } },
+        dismissButton = { TextButton({ updates.prompt = false }, ButtonDefaults.shapes()) { Text(stringResource(R.string.update_ready_5)) } },
     )
 }
 
@@ -95,8 +97,8 @@ fun UpdateBanner(playback: PlaybackViewModel, modifier: Modifier = Modifier) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playback.updates.state
     val text = when (state) {
-        is UpdateState.Downloading -> "正在下载更新 ${(state.progress * 100).toInt()}%"
-        UpdateState.Installing -> "正在安装更新…"
+        is UpdateState.Downloading -> stringResource(R.string.update_text_1, (state.progress * 100).toInt())
+        UpdateState.Installing -> stringResource(R.string.update_text_2)
         else -> return
     }
     androidx.compose.material3.Surface(

@@ -36,12 +36,12 @@ data class OnlineWork(
     val tagIds: Map<String, String> = emptyMap(),
 ) {
     /** 界面上显示的分级。 */
-    val ageLabel: String? get() = when (age?.lowercase()) {
+    val ageLabel: UiText? get() = when (age?.lowercase()) {
         null, "" -> null
-        "general", "all" -> "全年龄"
-        "r15" -> "R15"
-        "adult", "r18" -> "R18"
-        else -> age
+        "general", "all" -> UiText.Res(com.nlhaiuy.asplayer.R.string.age_general)
+        "r15" -> UiText.Res(com.nlhaiuy.asplayer.R.string.age_r15)
+        "adult", "r18" -> UiText.Res(com.nlhaiuy.asplayer.R.string.age_r18)
+        else -> UiText.Raw(age)
     }
 
 }
@@ -55,11 +55,11 @@ data class OnlinePlaylist(val id: String, val name: String, val count: Int, val 
     val system: Boolean get() = name.startsWith("__SYS_")
 
     /** “标记”列表是站内的默认收藏夹。 */
-    val label: String
+    val label: UiText
         get() = when (name) {
-            "__SYS_PLAYLIST_MARKED" -> "我标记的"
-            "__SYS_PLAYLIST_LIKED" -> "我喜欢的"
-            else -> name
+            "__SYS_PLAYLIST_MARKED" -> UiText.Res(com.nlhaiuy.asplayer.R.string.playlist_marked)
+            "__SYS_PLAYLIST_LIKED" -> UiText.Res(com.nlhaiuy.asplayer.R.string.playlist_liked)
+            else -> UiText.Raw(name)
         }
 }
 
@@ -75,11 +75,11 @@ data class OnlineMarks(val progress: String?, val lists: List<Pair<OnlinePlaylis
 }
 
 val PROGRESS = listOf(
-    "marked" to "想听",
-    "listening" to "在听",
-    "listened" to "听过",
-    "replay" to "重听",
-    "postponed" to "搁置",
+    "marked" to com.nlhaiuy.asplayer.R.string.progress_marked,
+    "listening" to com.nlhaiuy.asplayer.R.string.progress_listening,
+    "listened" to com.nlhaiuy.asplayer.R.string.progress_listened,
+    "replay" to com.nlhaiuy.asplayer.R.string.progress_replay,
+    "postponed" to com.nlhaiuy.asplayer.R.string.progress_postponed,
 )
 
 /** 页签指示器插值结果：从 [from] 号标签向 [to] 号标签移动 [fraction]。 */
@@ -434,7 +434,7 @@ data class OnlineFilters(
         val RATES = listOf(null, 4.0, 4.5)
         val SELLS = listOf(null, 1000, 5000)
         val DURATIONS = listOf(null, 30, 60)
-        val AGES = listOf(null to "不限", "general" to "全年龄", "r15" to "R15", "adult" to "R18")
+        val AGES = listOf(null to com.nlhaiuy.asplayer.R.string.filter_unlimited, "general" to com.nlhaiuy.asplayer.R.string.age_general, "r15" to com.nlhaiuy.asplayer.R.string.age_r15, "adult" to com.nlhaiuy.asplayer.R.string.age_r18)
     }
 }
 
@@ -446,28 +446,46 @@ data class Favorite(val kind: String = "", val name: String = "", val id: String
 }
 
 /** 站内的标签、声优、社团目录里的一项，用来做联想。 */
-data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "")
+data class CatalogItem(val kind: String, val name: String, val count: Long, val id: String = "") {
+    /**
+     * 构建目录时预存的小写名（审计 10 根治）：联想扫描不再逐项 lowercase。
+     * 内存代价：每项多一份小写字符串（约 24B 头 + 每字 1–2B；目录量级
+     * 万级、名长个位数时约 1MB 内），换每次按键扫描零分配。
+     * 不进 data class 的 equals/hash（派生值，同名必同小写）。
+     */
+    val lowerName: String = name.lowercase()
+}
 
 object OnlineKinds {
-    fun label(kind: String) = when (kind) {
-        "tag" -> "标签"
-        "va" -> "声优"
-        "circle" -> "社团"
-        "kw" -> "关键词"
-        "code" -> "番号"
-        else -> ""
+    /** 未知类型返回 null（不用 0 哨兵：0 传进 getString 即崩，类型上直接排除）。 */
+    @androidx.annotation.StringRes
+    fun labelRes(kind: String): Int? = when (kind) {
+        "tag" -> com.nlhaiuy.asplayer.R.string.kind_tag
+        "va" -> com.nlhaiuy.asplayer.R.string.kind_va
+        "circle" -> com.nlhaiuy.asplayer.R.string.kind_circle
+        "kw" -> com.nlhaiuy.asplayer.R.string.kind_keyword
+        "code" -> com.nlhaiuy.asplayer.R.string.kind_code
+        else -> null
     }
 
     /** 按输入联想：前缀匹配优先，其次包含；同一类型里作品多的在前，每类最多 limit 项。 */
     fun suggest(items: List<CatalogItem>, text: String, limit: Int = 4): List<CatalogItem> {
         val key = text.trim().lowercase()
         if (key.isEmpty()) return emptyList()
+        // 一遍扫描：小写名目录构建时已预存（lowerName），按类型分桶，前缀标记随匹配一起存。
+        // 分桶保持原序、排序稳定，同键次序与旧三遍扫描一致。
+        val buckets = HashMap<String, MutableList<Pair<CatalogItem, Boolean>>>()
+        for (item in items) {
+            if (item.kind != "tag" && item.kind != "va" && item.kind != "circle") continue
+            val lower = item.lowerName
+            if (key !in lower) continue
+            buckets.getOrPut(item.kind) { mutableListOf() }.add(item to lower.startsWith(key))
+        }
         return listOf("tag", "va", "circle").flatMap { kind ->
-            items.asSequence()
-                .filter { it.kind == kind && it.name.lowercase().contains(key) }
-                .sortedWith(compareBy<CatalogItem> { !it.name.lowercase().startsWith(key) }.thenByDescending { it.count })
+            buckets[kind].orEmpty()
+                .sortedWith(compareBy<Pair<CatalogItem, Boolean>> { !it.second }.thenByDescending { it.first.count })
                 .take(limit)
-                .toList()
+                .map { it.first }
         }
     }
 }

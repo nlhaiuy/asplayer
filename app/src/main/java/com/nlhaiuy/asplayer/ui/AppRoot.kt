@@ -30,7 +30,6 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.WavyProgressIndicatorDefaults
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
@@ -62,7 +61,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -92,10 +91,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,9 +110,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
-import androidx.compose.runtime.snapshotFlow
 import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlhaiuy.asplayer.LibraryViewModel
@@ -122,9 +118,18 @@ import com.nlhaiuy.asplayer.OnlineViewModel
 import com.nlhaiuy.asplayer.PlaybackViewModel
 import com.nlhaiuy.asplayer.core.Track
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
 
-/** 列表底部需要让出的高度（导航条与悬浮播放条）。 */
-internal val LocalBottomInset = compositionLocalOf<Dp> { 0.dp }
+/**
+ * 列表底部需要让出的高度（导航条与悬浮播放条）。
+ * 下发的是稳定 State 持有者而非 Dp 值本身（审计 21 残余）：迷你栏进出
+ * 动画逐帧只改持有者的值，provider 不再逐帧重组、CompositionLocal 值
+ * 不再逐帧变化传播，只有真正读 .value 的叶子（列表内边距）失效。
+ */
+internal val LocalBottomInset =
+    androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Dp>> {
+        androidx.compose.runtime.mutableStateOf(0.dp)
+    }
 
 // Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
 private val MINI_PLAYER_HEIGHT = 86.dp
@@ -183,7 +188,7 @@ internal fun miniSheetFlingTarget(value: Dp, collapsed: Dp, expanded: Dp, veloci
         else -> MiniSheetAnchor.EXPANDED
     }
 
-/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的 derivedStateOf 做法）。 */
+/** 列表底部让位随迷你栏显露比例逐帧涨缩（Sona LocalBottomContentPadding 的派生状态做法）。 */
 @Composable
 private fun BottomInsetProvider(
     sheet: Animatable<Dp, AnimationVector1D>,
@@ -192,12 +197,34 @@ private fun BottomInsetProvider(
     enabled: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val inset by remember(sheet, clearance, navigation, enabled) {
-        derivedStateOf {
+    // 只造派生状态对象、不在组合期读它的值：逐帧变化只失效读值的叶子，
+    // provider 本身与 content 壳不再逐帧重组（审计 21 残余）。
+    val inset = remember(sheet, clearance, navigation, enabled) {
+        computedStateOf {
             navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
         }
     }
     CompositionLocalProvider(LocalBottomInset provides inset, content = content)
+}
+
+/**
+ * 底部让位内边距在叶子处读 [LocalBottomInset]：迷你栏进出动画逐帧只失效
+ * 这一层与列表壳，不重组整屏（审计 21）。数值与各调用方原写法逐项一致。
+ */
+@Composable
+internal fun BottomInsetPadding(
+    start: Dp = 0.dp,
+    end: Dp = 0.dp,
+    top: Dp = 0.dp,
+    bottomExtra: Dp,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    content(
+        PaddingValues(
+            start = start, end = end, top = top,
+            bottom = LocalBottomInset.current.value + bottomExtra,
+        ),
+    )
 }
 
 @Composable
@@ -209,26 +236,30 @@ internal fun Page(key: NavKey, content: @Composable () -> Unit) {
         else -> null
     }
     val detail = coverKey != null
-    CompositionLocalProvider(LocalPageId provides key.toString()) {
+    // 页面层读一次共享 local 造持有者下传（审计 16），卡片不再逐卡读 local
+    val sharedLocals = rememberSharedLocals(key.toString())
+    CompositionLocalProvider(LocalSharedLocals provides sharedLocals) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        val container = if (detail) Modifier.sharedContainer(coverKey, detail = true) else Modifier
+        val container = if (detail) Modifier.sharedContainer(sharedLocals, coverKey, detail = true) else Modifier
         Box(container.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 
 @Composable
 fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: LibraryViewModel) {
-    val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val onlineState by online.uiState.collectAsStateWithLifecycle()
-    val libraryState by library.uiState.collectAsStateWithLifecycle()
+    // 根部只收集切片（审计 18）：整份 UiState 任一字段变化不再让根部整树重组，
+    // 页面内部各自订整份状态。切片内容与旧读法逐项对应（曲目/恢复/消息/分区/设置）。
+    val playbackSlice by playback.rootSlice.collectAsStateWithLifecycle()
+    val onlineSlice by online.rootSlice.collectAsStateWithLifecycle()
+    val librarySlice by library.rootSlice.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { online.flushFavorites() }
 
     // Navigation 3 教科书做法：返回栈由界面层持有，Navigator 显式传给各页面，
     // 导航事件在发生处直接操作返回栈；ViewModel 只准备状态。
-    // 四分区模型：本地音声库、ASMRONE、JPASMR、ASMR18 同级，
+    // 六分区模型：本地音声库、ASMRONE、JPASMR、ASMR18、JASMR、EMOE 同级，
     // 各自独立返回栈；同级切换只换显示的栈、无转场，各栈与页面保存状态保留。
     // 分区内小分区是页内状态；搜索/详情/播放列表是下钻目的地。
-    // 四分区根部与小分区不注册返回拦截，系统返回直接退出。
+    // 六分区根部与小分区不注册返回拦截，系统返回直接退出。
     val localStack = rememberNavBackStack(NavSavedStateConfiguration, LibraryKey as NavKey)
     val asmrStack = rememberNavBackStack(NavSavedStateConfiguration, OnlineRootKey as NavKey)
     val jpStack = rememberNavBackStack(NavSavedStateConfiguration, SiteKey("jp") as NavKey)
@@ -238,7 +269,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val navigator = remember(localStack, asmrStack, jpStack, a18Stack, jasmrStack, emoeStack) {
         Navigator(
             mapOf("local" to localStack, "asmr" to asmrStack, "jp" to jpStack, "a18" to a18Stack, "jasmr" to jasmrStack, "emoe" to emoeStack),
-            initialTop = if (onlineState.online) onlineState.site else "local",
+            initialTop = if (onlineSlice.online) onlineSlice.site else "local",
         )
     }
     val backStack = when (navigator.topLevel) {
@@ -249,9 +280,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         "emoe" -> emoeStack
         else -> localStack
     }
-    // 同级四分区切换/弹回分区根无转场：切换完成后清除标记，
+    // 同级六分区切换/弹回分区根无转场：切换完成后清除标记，
     // 下钻进出（详情/搜索/播放列表）不置标记，保留缩放转场。
     val instantTransition = navigator.instantTransition
+    // 保留 LaunchedEffect：标记必须等这一帧转场规格定下后再清，SideEffect 会在
+    // 布局前清掉、让同级切换的共享元素误走 250ms 动画（审计 11 时序核对）
     LaunchedEffect(navigator.topLevel, navigator.top) {
         if (instantTransition) navigator.clearInstantTransition()
     }
@@ -273,7 +306,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             navigator.closePicker()
         }
     }
-    val hasTrack = playbackState.playerState.track != null
+    val hasTrack = playbackSlice.track != null
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // 迷你停靠高度：导航栏 + 底距 4 + 栏高 70（Sona collapsedBound）。
     val clearance = navigation + 74.dp
@@ -284,14 +317,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     var sheetPlaced by remember { mutableStateOf(false) }
     // 退场滑出期间曲目已清空，保留最后一首的栏内容滑完。
     var lastTrack by remember { mutableStateOf<Track?>(null) }
-    LaunchedEffect(playbackState.playerState.track?.uri) {
-        playbackState.playerState.track?.let { lastTrack = it }
+    SideEffect(playbackSlice.track?.uri) {
+        playbackSlice.track?.let { lastTrack = it }
     }
     // 曲目到来滑入（柔和规格）、消失滑出（快一档）；首次解析直接落位不播
     // （启动恢复已有曲目时迷你栏直接在位，Sona initialAnchor + snap）。
     // 滑出途中新曲到来时 animateTo 反向滑回，不卡住。
-    LaunchedEffect(playbackState.resolved, hasTrack, clearance) {
-        if (!playbackState.resolved) return@LaunchedEffect
+    LaunchedEffect(playbackSlice.resolved, hasTrack, clearance) {
+        if (!playbackSlice.resolved) return@LaunchedEffect
         when {
             !sheetPlaced -> {
                 sheet.snapTo(if (hasTrack) clearance else 0.dp)
@@ -318,7 +351,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             }
         }
     }
-    val sheetVisible by remember(sheet) { derivedStateOf { sheet.value > 0.dp } }
+    val sheetVisible by remember(sheet) { computedStateOf { sheet.value > 0.dp } }
     // 播放器打开期间迷你栏也保持组合（alpha 0、移出屏外、不可交互）：返回时
     // 不必在落底动画途中首次组合栏内容，避免与落底同帧抢主线程。
     val showMini = navigator.top != PickerKey && lastTrack != null &&
@@ -329,11 +362,23 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     // 分区菜单打开时压在整个页面上的遮罩状态（SourceTitle 写，页面根最上层的 MenuScrimOverlay 画）
     val menuScrim = remember { MenuScrimState() }
 
+    // 全屏展开高度（屏高）只供 draw 阶段与手势回调读：普通持有者由 onSizeChanged
+    // 在 layout 阶段写入，不再用根级 BoxWithConstraints 把整棵应用放进子组合
+    // （审计 20）。首次测量前持有者为 0 且不设 sheet 上界，避免启动 snapTo
+    // 迷你停靠点被 0 上界钳住；测量后上界随屏高更新（旋转/resize 同步）。
+    val expandedBoundPx = remember { intArrayOf(0) }
+    fun expandedBound(): Dp = with(density) { expandedBoundPx[0].toDp() }
+
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-                val expandedBound = maxHeight
-                SideEffect { sheet.updateBounds(0.dp, expandedBound) }
+        Box(
+            Modifier.fillMaxSize().onSizeChanged { size ->
+                if (expandedBoundPx[0] != size.height) {
+                    expandedBoundPx[0] = size.height
+                    sheet.updateBounds(0.dp, with(density) { size.height.toDp() })
+                }
+            },
+        ) {
                 BottomInsetProvider(sheet, clearance, navigation, enabled = navigator.top != PickerKey) {
                     SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
@@ -341,36 +386,16 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         LocalCardOrigins provides cardOrigins,
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
-                        LocalSwipeHudEnabled provides libraryState.settings.swipeHud,
                         LocalMenuScrim provides menuScrim,
                     ) {
                     // 页面级返回一律弹栈，不做预测性返回。先于页面内容注册，页内回退优先。
                     // 详情/搜索数据不在这里清：退场动画还没播完，清理延后到 onPop（页面离开组合后）。
-                    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
-                    // 与表单路径对照系统给的进度；只记录、不改行为。
                     val pageBackState = rememberNavigationEventState(NavigationEventInfo.None)
-                    val pageBackLogger = remember { PredictiveBackLogger() }
-                    LaunchedEffect(pageBackState) {
-                        snapshotFlow { pageBackState.transitionState }.collect { state ->
-                            if (state is NavigationEventTransitionState.InProgress) {
-                                val event = state.latestEvent
-                                pageBackLogger.onProgress(
-                                    "页面 ${describeKey(navigator.top)}",
-                                    event.progress, event.touchX, event.touchY, event.swipeEdge,
-                                )
-                            }
-                        }
-                    }
                     NavigationBackHandler(
                         state = pageBackState,
                         isBackEnabled = !navigator.atRoot,
-                        onBackCancelled = {
-                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = false)
-                        },
-                        onBackCompleted = {
-                            pageBackLogger.onFinished("页面 ${describeKey(navigator.top)}", completed = true)
-                            navigator.popTop()
-                        },
+                        onBackCancelled = {},
+                        onBackCompleted = { navigator.popTop() },
                     )
                     // 返回栈、页面状态与 ViewModel 仍由 Navigation 3 管理
                     val entries = rememberDecoratedNavEntries(
@@ -390,7 +415,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                             ck.startsWith("siteWork:") -> {
                                                 val rest = ck.removePrefix("siteWork:")
                                                 val site = rest.substringBefore(":")
-                                                online.browse(site)?.close(rest.substringAfter(":"))
+                                                online.browseIfCreated(site)?.close(rest.substringAfter(":"))
                                             }
                                             ck.startsWith("work:") -> library.closeWork(ck.removePrefix("work:"))
                                             ck.startsWith("onlineSearch:") ->
@@ -398,7 +423,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                             ck.startsWith("siteSearch:") -> {
                                                 val rest = ck.removePrefix("siteSearch:")
                                                 rest.substringAfter(":").toLongOrNull()?.let {
-                                                    online.browse(rest.substringBefore(":"))?.closeSearch(it)
+                                                    online.browseIfCreated(rest.substringBefore(":"))?.closeSearch(it)
                                                 }
                                             }
                                         }
@@ -450,7 +475,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                     val section = SettingsSection.fromId(key.section)
                                     if (section == null) {
                                         // 未知二级页（旧保存状态）：回设置一级页，不停在空白页
-                                        LaunchedEffect(key) { navigator.popTop() }
+                                        SideEffect(key) { navigator.popTop() }
                                     } else {
                                         SettingsSectionScreen(
                                             section, library, playback,
@@ -470,7 +495,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                         onClose = { navigator.closeNowPlaying() },
                                         onOpenWork = { library.openWork(it); navigator.openWork(it) },
                                         onOpenOnline = {
-                                            playbackState.playerState.track?.let { track ->
+                                            playbackSlice.track?.let { track ->
                                                 online.openOnlineFromTrack(track.uri)?.let { target ->
                                                     target.workId?.let { navigator.openOnlineWork(it) }
                                                     target.postKey?.let { navigator.openSiteWork(target.site, it) }
@@ -491,21 +516,24 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     // Sona 栏下渐隐 scrim：高 clearance+32、surface alpha 0→0.85，
                     // 随 presence 与展开交接逐帧（绘制期读取，不重组）。
                     val scrimColor = MaterialTheme.colorScheme.surface
+                    // 渐变形状不变、只有整体 alpha 随 presence 变：Brush 按颜色 remember，
+                    // 逐帧用 drawRect alpha 乘（与旧逐帧新建等价，审计 15）
+                    val scrimBrush = remember(scrimColor) {
+                        Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = 0f),
+                            1f to scrimColor.copy(alpha = 0.85f),
+                        )
+                    }
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(clearance + 32.dp)
                             .drawBehind {
                                 val reveal = maxOf(
                                     revealAnim.value,
-                                    miniReveal(sheet.value, clearance, expandedBound),
+                                    miniReveal(sheet.value, clearance, expandedBound()),
                                 )
                                 val presence = miniPresence(sheet.value, clearance) * (1f - reveal)
                                 if (presence > 0f) {
-                                    drawRect(
-                                        Brush.verticalGradient(
-                                            0f to scrimColor.copy(alpha = 0f),
-                                            1f to scrimColor.copy(alpha = 0.85f * presence),
-                                        ),
-                                    )
+                                    drawRect(brush = scrimBrush, alpha = presence)
                                 }
                             },
                     )
@@ -516,12 +544,12 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 // 前 25% 淡完（Sona collapsedContentAlpha 交接）。
                                 val reveal = maxOf(
                                     revealAnim.value,
-                                    miniReveal(sheet.value, clearance, expandedBound),
+                                    miniReveal(sheet.value, clearance, expandedBound()),
                                 )
                                 val below = (clearance - sheet.value).coerceAtLeast(0.dp)
                                 val above = maxOf(
                                     (sheet.value - clearance).coerceAtLeast(0.dp),
-                                    (expandedBound - clearance) * revealAnim.value,
+                                    (expandedBound() - clearance) * revealAnim.value,
                                 ) + 80.dp * ((reveal - MINI_HAND_OFF) / (1f - MINI_HAND_OFF))
                                     .coerceIn(0f, 1f)
                                 translationY = (below - above).toPx()
@@ -532,17 +560,19 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         MiniPlayer(
                             playback, library, lastTrack!!,
                             interactive = navigator.top != NowPlayingKey,
+                            // 播放器打开期间迷你栏 alpha 0：停帧时钟（审计 44），返回时按锚点恢复位置不跳
+                            active = navigator.top != NowPlayingKey,
                             onOpen = { navigator.openNowPlaying() },
                             onSheetDrag = { deltaPx ->
                                 miniScope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     val delta = with(density) { deltaPx.toDp() }
-                                    sheet.snapTo((sheet.value - delta).coerceIn(0.dp, expandedBound))
+                                    sheet.snapTo((sheet.value - delta).coerceIn(0.dp, expandedBound()))
                                 }
                             },
                             onSheetFling = { velocity ->
-                                when (miniSheetFlingTarget(sheet.value, clearance, expandedBound, velocity)) {
+                                when (miniSheetFlingTarget(sheet.value, clearance, expandedBound(), velocity)) {
                                     MiniSheetAnchor.EXPANDED -> {
-                                        miniScope.launch { sheet.animateTo(expandedBound, MiniSheetSpec) }
+                                        miniScope.launch { sheet.animateTo(expandedBound(), MiniSheetSpec) }
                                         if (navigator.top != NowPlayingKey) navigator.openNowPlaying()
                                     }
                                     MiniSheetAnchor.COLLAPSED ->
@@ -565,11 +595,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     UpdateDialog(playback)
     Box(Modifier.fillMaxSize()) { UpdateBanner(playback, Modifier.align(Alignment.TopCenter)) }
 
-    (playbackState.message ?: onlineState.message ?: libraryState.message)?.let { message ->
+    (playbackSlice.message ?: onlineSlice.message ?: librarySlice.message)?.let { message ->
         AlertDialog(
             onDismissRequest = { playback.clearMessage(); online.clearMessage(); library.clearMessage() },
             confirmButton = {
-                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text("好") }
+                TextButton({ playback.clearMessage(); online.clearMessage(); library.clearMessage() }, ButtonDefaults.shapes()) { Text(stringResource(R.string.app_root_delta_1)) }
             },
             text = { Text(message) },
         )
@@ -600,20 +630,35 @@ private fun MiniPlayer(
     library: LibraryViewModel,
     track: Track,
     interactive: Boolean,
+    active: Boolean,
     onOpen: () -> Unit,
     onSheetDrag: (Float) -> Unit,
     onSheetFling: (Float) -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val state = playbackState.playerState
-    val livePositionMs by rememberPlaybackPosition(state)
+    val livePositionMs by rememberPlaybackPosition(state, active)
+    // 进度环值千分量化：M3 指示器的 progressBarRangeInfo 读 progress()，
+    // 逐帧位置直传会逐帧失效 semantics 整树检查（同 SeekBar，Perfetto 实证）。
+    // computedStateOf 只在千分位跨步时失效，环弧步进 0.36° 不可见；
+    // 整秒量化在短曲目上弧步进约 2° 可见，故环用千分、SeekBar 用整秒。
+    val ringProgressState = remember(state.durationMs) {
+        computedStateOf {
+            if (state.durationMs > 0) {
+                quantizeSliderValue(livePositionMs.toFloat() / state.durationMs, 0.001f)
+            } else 0f
+        }
+    }
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
-    var playerWidth by remember { mutableIntStateOf(0) }
+    // 指示盘显隐只看是否偏离 0：布尔化后横滑/回弹逐帧不再重组整栏，位移仍在 layout 阶段读
+    val offsetNonZero by remember { computedStateOf { offsetX.value != 0f } }
+    // 栏宽只供手势与指示盘在事件/布局/绘制阶段读：普通持有者，onSizeChanged
+    // 写它不触发重组（旧状态写法是反向写，首帧与 resize 都多重组一轮，审计 8）
+    val playerWidthPx = remember { intArrayOf(0) }
     val latestPrevious by rememberUpdatedState(playback::previous)
     val latestNext by rememberUpdatedState(playback::next)
     val settleSpec = tween<Float>(240, easing = Easing(DecelerateInterpolator(1.6f)::getInterpolation))
-    val arm = playerWidth * 0.15f
     val view = LocalView.current
 
     fun rubber(pull: Float, width: Float): Float {
@@ -630,7 +675,7 @@ private fun MiniPlayer(
     Box(
         Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
-            .onSizeChanged { playerWidth = it.width }
+            .onSizeChanged { playerWidthPx[0] = it.width }
             // 纵向拖 sheet（上拖展开、下拖 dismiss）：只认陡峭纵向（纵向分量 ≥ 横向 2 倍，
             // 约 27° 内，Sona awaitSteepDragSlop），浅斜让给横向滑切歌；认领后全程消费，
             // 松手按速度/中点落位（onSheetFling）。横向切歌与震动逻辑不变。
@@ -687,7 +732,7 @@ private fun MiniPlayer(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         dragOffset = offsetX.value
-                        dragPull = if (playerWidth > 0) dragOffset / 0.6f else 0f
+                        dragPull = if (playerWidthPx[0] > 0) dragOffset / 0.6f else 0f
                         armed = false
                         tracker.resetTracking()
                     },
@@ -695,8 +740,8 @@ private fun MiniPlayer(
                     onHorizontalDrag = { change, amount ->
                         tracker.addPosition(change.uptimeMillis, change.position)
                         dragPull += amount
-                        dragOffset = rubber(dragPull, playerWidth.toFloat())
-                        val armPx = playerWidth * 0.15f
+                        dragOffset = rubber(dragPull, playerWidthPx[0].toFloat())
+                        val armPx = playerWidthPx[0] * 0.15f
                         val reachedArm = armPx > 0f && abs(dragOffset) >= armPx
                         // 越过武装阈值双向都震：武装/解除手感不同（API 34+），以下统一 CLOCK_TICK
                         if (reachedArm != armed) {
@@ -730,8 +775,8 @@ private fun MiniPlayer(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (arm > 0f && offsetX.value != 0f) {
-            MiniSkipIndicator(offset = { offsetX.value }, arm = arm)
+        if (offsetNonZero) {
+            MiniSkipIndicator(offset = { offsetX.value }, armPx = { playerWidthPx[0] * 0.15f })
         }
         Surface(
             onClick = onOpen,
@@ -748,11 +793,7 @@ private fun MiniPlayer(
                 // 封面 + 波浪进度环
                 Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                     CircularWavyProgressIndicator(
-                        progress = {
-                            if (state.durationMs > 0) {
-                                (livePositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-                            } else 0f
-                        },
+                        progress = { ringProgressState.value },
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
@@ -833,7 +874,7 @@ private fun MiniPlayer(
                         ) {
                             Icon(
                                 painterResource(if (state.playing) R.drawable.ic_pause_rounded_fill1 else R.drawable.ic_play_arrow_rounded_fill1),
-                                if (state.playing) "暂停" else "播放",
+                                if (state.playing) stringResource(R.string.floating_lyrics_window_buttons_2) else stringResource(R.string.app_root_source_1),
                                 Modifier.size(24.dp),
                             )
                         }
@@ -858,7 +899,7 @@ private fun MiniPlayer(
                             ),
                             interactionSource = source,
                             modifier = Modifier.animateWidth(source).size(48.dp),
-                        ) { Icon(painterResource(R.drawable.ic_skip_next_rounded_fill1), "下一曲", Modifier.size(20.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_skip_next_rounded_fill1), stringResource(R.string.floating_lyrics_window_buttons_3), Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -868,9 +909,10 @@ private fun MiniPlayer(
 
 /** 滑动切歌侧边指示盘：40 盘、20 图标、2.5 环宽，武装时填充 primary 并放大 1.1。 */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, arm: Float) {
-    val toPrevious = offset() > 0f
-    val armed = abs(offset()) >= arm
+private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset: () -> Float, armPx: () -> Float) {
+    // 方向/武装只在翻转时失效：offset 逐帧变化不再逐帧重组指示盘（位置/缩放/环仍在 layout/draw 读）
+    val toPrevious by remember { computedStateOf { offset() > 0f } }
+    val armed by remember { computedStateOf { abs(offset()) >= armPx() } }
     val disc by animateColorAsState(
         if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "skipDisc",
@@ -894,7 +936,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset
                 IntOffset(if (toPrevious) inset else -inset, 0)
             }
             .graphicsLayer {
-                val shown = (abs(offset()) / arm).coerceIn(0f, 1f)
+                val shown = (abs(offset()) / armPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                 alpha = (shown * 2f).coerceAtMost(1f)
                 scaleX = lerp(0.6f, 1f, shown) * armedScale
                 scaleY = scaleX
@@ -905,7 +947,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MiniSkipIndicator(offset
                 drawCircle(disc, radius = size.minDimension / 2f - stroke)
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 val topLeft = Offset(stroke / 2f, stroke / 2f)
-                val nearness = (abs(offset()) / arm).coerceIn(0f, 1f)
+                val nearness = (abs(offset()) / armPx().coerceAtLeast(1f)).coerceIn(0f, 1f)
                 drawArc(ringTrack, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 drawArc(
                     ring, -90f, 360f * nearness, false, topLeft, arcSize,

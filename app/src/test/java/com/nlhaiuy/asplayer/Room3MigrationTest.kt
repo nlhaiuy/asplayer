@@ -4,8 +4,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Room 3 全新建库：林原确认无旧数据要保留，schema version 从 1 起步、不带旧迁移链。
- * 这里守住「迁移对象已删除」，防止旧链被误加回来。
+ * Room 3 现行迁移链只有 1→2（成员列表四表，schema 入库校验见
+ * RoomSchemaMigrationTest）。这里守住旧 Room 2.x 时期的迁移对象
+ * 不被误加回来；升级缺迁移不静默整库重建（审计 5），
+ * 新增版本必须带迁移 + schema 更新一起提交。
  */
 class Room3MigrationTest {
     @Test
@@ -17,5 +19,10 @@ class Room3MigrationTest {
             }.isSuccess
             assertTrue("$name 应已删除", !exists)
         }
+        // 现行 1→2 迁移必须存在
+        val current = runCatching {
+            Class.forName("com.nlhaiuy.asplayer.data.OnlineCacheKt").getDeclaredField("MIGRATION_1_2")
+        }.isSuccess
+        assertTrue("MIGRATION_1_2 应存在", current)
     }
 }

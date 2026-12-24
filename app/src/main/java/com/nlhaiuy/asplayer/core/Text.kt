@@ -15,10 +15,10 @@ object Text {
         if (bytes.size >= 2) {
             val a = bytes[0].toInt() and 0xFF
             val b = bytes[1].toInt() and 0xFF
-            if (a == 0xFF && b == 0xFE) return String(bytes, Charsets.UTF_16LE).removePrefix("﻿")
-            if (a == 0xFE && b == 0xFF) return String(bytes, Charsets.UTF_16BE).removePrefix("﻿")
+            if (a == 0xFF && b == 0xFE) return String(bytes, Charsets.UTF_16LE).removePrefix("\uFEFF")
+            if (a == 0xFE && b == 0xFF) return String(bytes, Charsets.UTF_16BE).removePrefix("\uFEFF")
         }
-        strict(bytes, Charsets.UTF_8)?.let { return it.removePrefix("﻿") }
+        strict(bytes, Charsets.UTF_8)?.let { return it.removePrefix("\uFEFF") }
         // 日文文本几乎必然含大量假名；GBK 文本按 Shift_JIS 解码则很少出现全角假名
         val japanese = strict(bytes, shiftJis)
         if (japanese != null) {

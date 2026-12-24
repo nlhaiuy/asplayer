@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import androidx.room3.immediateTransaction
 import androidx.room3.useWriterConnection
+import com.nlhaiuy.asplayer.R
 
 /**
  * 一个网页站点的浏览状态：分区根列表（发现/收藏/历史小分区）、搜索下钻各自的列表、打开的作品。
@@ -36,6 +37,7 @@ import androidx.room3.useWriterConnection
  * 滚动状态放在列表状态里，离开页面再回来位置还在。
  */
 class SiteBrowse(
+    private val context: android.content.Context,
     val site: Site,
     private val scope: CoroutineScope,
     private val store: Store,
@@ -46,7 +48,7 @@ class SiteBrowse(
     private val cloud: EmoeAccountRepository? = null,
 ) {
     /** 分区根列表状态（发现小分区的查询/页签/滚动）。 */
-    val rootList = SiteListState(site, scope, RoomSiteListCache(db), hide)
+    val rootList = SiteListState({ context.getString(R.string.online_view_model_merged_1) }, site, scope, RoomSiteListCache(db), hide)
 
     // 根列表的便捷转发：界面与 ViewModel 读法不变
     val items get() = rootList.items
@@ -66,7 +68,7 @@ class SiteBrowse(
     fun searchList(id: Long, query: SiteQuery): SiteListState =
         searchLists.getOrPut(id) {
             // 照 ASMRONE：搜索目的地首次打开以发现根部当前字幕开关快照初始化，之后各自独立
-            SiteListState(site, scope, RoomSiteListCache(db), hide)
+            SiteListState({ context.getString(R.string.online_view_model_merged_1) }, site, scope, RoomSiteListCache(db), hide)
                 .also { it.initSubtitleOnly(rootList.subtitleOnly); it.show(query) }
         }
 
@@ -181,8 +183,19 @@ class SiteBrowse(
      */
     private suspend fun migrateLegacyShelves() {
         val key = shelfSiteKey()
+        if (site.key == "emoe") {
+            // EMOE 不要收藏（进度够用，入口已摘，审计 36）：旧收藏 JSON 与
+            // 全部空间的 favorites 行一次性清掉，不观察、不迁移、不恢复功能；
+            // 幂等，每次启动执行也只是删空集
+            runCatching {
+                store.removeSiteShelf(site.key, "favorites")
+                db.siteShelfDao().clearShelfForSite(site.key, "favorites")
+            }
+        }
         if (!store.siteShelfMigrated(site.key)) {
-            for (name in listOf("favorites", "history")) {
+            // EMOE 只迁历史；收藏架已删（见上），不把旧收藏灌进任何空间
+            val names = if (site.key == "emoe") listOf("history") else listOf("favorites", "history")
+            for (name in names) {
                 runCatching {
                     if (db.siteShelfDao().count(key, name) == 0 &&
                         db.siteShelfDao().count(site.key, name) == 0
@@ -205,7 +218,7 @@ class SiteBrowse(
             store.markSiteShelfMigrated(site.key)
         }
         if (site.key == "emoe") {
-            for (name in listOf("favorites", "history", "marked")) {
+            for (name in listOf("history", "marked")) {
                 runCatching {
                     val old = db.siteShelfDao().rows(site.key, name)
                     if (old.isNotEmpty()) {
@@ -234,11 +247,17 @@ class SiteBrowse(
         }
         shelfJobs = listOf(
             scope.launch {
-                db.siteShelfDao().flow(key, "favorites").collect { rows ->
-                    if (shelfScope != scopeKey) return@collect
-                    favorites.clear(); favorites.addAll(rows.map { it.toPost() })
-                    if (shelf == "favorites") rootList.updateLocal(favorites)
+                // EMOE 无收藏架（审计 36）：不观察 favorites，残留行已在迁移时清掉
+                if (site.key == "emoe") {
+                    favorites.clear()
                     markLoaded("favorites")
+                } else {
+                    db.siteShelfDao().flow(key, "favorites").collect { rows ->
+                        if (shelfScope != scopeKey) return@collect
+                        favorites.clear(); favorites.addAll(rows.map { it.toPost() })
+                        if (shelf == "favorites") rootList.updateLocal(favorites)
+                        markLoaded("favorites")
+                    }
                 }
             },
             scope.launch {
@@ -315,7 +334,7 @@ class SiteBrowse(
             scope.launch {
                 try {
                     // 推送途中切账号：不把旧账号的改动推到新账号令牌下
-                    if (account.current != userAtEdit) throw IllegalStateException("EMOE 账号已切换")
+                    if (account.current != userAtEdit) throw IllegalStateException(context.getString(R.string.emoe_account_check_same_account_1))
                     account.pushProgress(p, progress)
                 } catch (e: CancellationException) {
                     throw e
@@ -325,7 +344,7 @@ class SiteBrowse(
                     if (shelfScope == scopeAtEdit) {
                         marked.clear(); marked.addAll(prevMarked)
                         if (shelf == "marked") rootList.updateLocal(markedShown())
-                        syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                        syncError = context.getString(R.string.site_browse_user_at_edit_2, e.message ?: context.getString(R.string.site_browse_user_at_edit_1))
                     }
                 }
             }
@@ -413,10 +432,9 @@ class SiteBrowse(
             val mergedHistory = (cloudHistory + history.filter { it.key !in cloudHistoryKeys })
                 .distinctBy { it.key }.take(100)
             marked.clear(); marked.addAll(mergedMarked)
-            favorites.clear()
             history.clear(); history.addAll(mergedHistory)
             saveShelf("marked", marked, shelfSiteKey(scopeAtSync))
-            saveShelf("favorites", favorites, shelfSiteKey(scopeAtSync))
+            // EMOE 无收藏架（审计 36）：同步不再清/写 favorites 残留行
             saveShelf("history", history, shelfSiteKey(scopeAtSync))
             when (shelf) {
                 "marked" -> rootList.updateLocal(markedShown())
@@ -428,7 +446,7 @@ class SiteBrowse(
         } catch (e: Exception) {
             // 切账号中止的同步不报错给新空间
             if (stillSameSpace()) {
-                syncError = "EMOE 同步失败：${e.message ?: "网络错误"}"
+                syncError = context.getString(R.string.site_browse_user_at_edit_2, e.message ?: context.getString(R.string.site_browse_user_at_edit_1))
             }
         } finally {
             syncing = false
@@ -551,14 +569,14 @@ class SiteBrowse(
                 val d = fetchDetail(p)
                 // 目的地已移除时不复活条目，结果已进 detailCache
                 details[p.key]?.let {
-                    details[p.key] = if (d == null) it.copy(error = "网站上没有这部作品") else it.copy(detail = d, error = null)
+                    details[p.key] = if (d == null) it.copy(error = context.getString(R.string.site_browse_d_1)) else it.copy(detail = d, error = null)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: JapaneseChallenge) {
                 challenge = e.url
             } catch (e: Exception) {
-                details[p.key]?.let { details[p.key] = it.copy(error = e.message ?: "加载失败") }
+                details[p.key]?.let { details[p.key] = it.copy(error = e.message ?: context.getString(R.string.online_view_model_merged_1)) }
             }
         }
     }
@@ -609,6 +627,7 @@ class SiteTabPage(val tab: SiteTab) {
  * 切回发现时各页签数据与滚动位置都还在。
  */
 class SiteListState(
+    private val loadFailed: () -> String,
     private val site: Site,
     private val scope: CoroutineScope,
     private val cache: SiteListCache? = null,
@@ -829,7 +848,7 @@ class SiteListState(
                 }
             } catch (e: Exception) {
                 // 失败保留已有/缓存列表，只在页脚显示错误与重试
-                if (generation == pageState.generation) pageState.error = e.message ?: "加载失败"
+                if (generation == pageState.generation) pageState.error = e.message ?: loadFailed()
             } finally {
                 pageState.loading = false
                 pageState.refreshing = false

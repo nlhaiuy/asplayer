@@ -9,8 +9,6 @@ import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.blend.Blend
 import com.materialkolor.hct.Hct
 import androidx.compose.animation.Crossfade
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,8 +22,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,6 +42,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.animation.togetherWith
@@ -52,7 +59,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.layout
@@ -107,6 +113,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
@@ -132,13 +139,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null) {
-    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null) {
+    // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字。
+    // 无障碍（审计 51）：description 非空时整标合并为一个语义节点读它
+    // （如「本地字幕」，光读「本地」不知道是什么），图标本身恒装饰性 null。
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
+            .then(
+                if (description != null) Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = description
+                } else Modifier,
+            )
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -193,14 +208,14 @@ internal class AppMenuScope {
 internal fun AppDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    content: AppMenuScope.() -> Unit,
+    content: @Composable AppMenuScope.() -> Unit,
 ) {
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(MenuAnchorPosition.Below),
     ) {
-        val entries = AppMenuScope().apply(content).entries
+        val entries = AppMenuScope().also { scope -> scope.content() }.entries
         // 长菜单限高滚动：上限取屏高八成（自定值，只为不溢出屏幕；短菜单不受影响）
         val maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.8f).dp
         DropdownMenuGroup(
@@ -280,33 +295,77 @@ fun kindIcon(kind: String): Int? = when (kind) {
     else -> null
 }
 
+/** 封面底部标题渐变遮罩（继续收听/系列卡共用）：常量 Brush 提顶层，逐卡重组不新建（审计 15）。 */
+internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+)
+
+/**
+ * 大图（详情封面/全屏看图）统一解码框（像素）：宽 = 屏宽×密度，
+ * 高 = max（屏高， 屏宽×3/4）×密度。详情封面显示框宽 ≤ 屏宽、高 ≤ 屏宽×3/4，
+ * 看图显示框 = 全屏，两处显示尺寸都不超过此框，清晰度不低于各自按约束解码时；
+ * 横屏时高取屏宽×3/4 也是为详情封面（横屏详情封面高上限同为屏宽×3/4）。
+ * Coil 3 内存缓存键不含尺寸，靠 Precision.INEXACT（AsyncImage 默认）判定
+ * 已缓存图够不够大：两处请求尺寸不同时，先解的小图对大请求不合格、要再解一遍，
+ * 并发时同图两尺寸并行解码（Perfetto 实证 389+489ms）。统一请求尺寸后
+ * 同键同尺寸只解一遍、共享同一缓存条目。纯逻辑，可测。
+ */
+internal fun largeImageDecodePx(screenWidthDp: Int, screenHeightDp: Int, density: Float): Pair<Int, Int> {
+    val widthPx = ceil(screenWidthDp * density).toInt().coerceAtLeast(1)
+    val heightDp = maxOf(screenHeightDp.toFloat(), screenWidthDp * 3f / 4f)
+    val heightPx = ceil(heightDp * density).toInt().coerceAtLeast(1)
+    return widthPx to heightPx
+}
+
+/** 当前窗口的大图解码框，详情封面与看图共用同一尺寸（见 [largeImageDecodePx]）。 */
+@Composable
+internal fun rememberLargeImageDecodeSize(): androidx.compose.ui.unit.IntSize {
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val (widthPx, heightPx) = largeImageDecodePx(config.screenWidthDp, config.screenHeightDp, density)
+    return androidx.compose.ui.unit.IntSize(widthPx, heightPx)
+}
+
 /**
  * Coil 加载图片（本地文件、content 地址、网络封面都行），官方推荐的 Compose 图片方案。
- * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。adjustBounds 保留兼容旧调用点。
+ * crossfade 淡入；尺寸由 modifier 固定占位，加载前后不跳动。
  */
 @Composable
 internal fun RemoteImage(
     uri: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    adjustBounds: Boolean = false,
     crossfade: Boolean = true,
     cacheKey: String? = null,
     placeholderKey: String? = cacheKey,
     /** 解码尺寸上限（像素，方形）；缩略图传小值，避免原图整张解码进内存。 */
     decodePx: Int? = null,
+    /** 解码尺寸上限（像素，矩形）；大图传统一解码框，优先于 [decodePx]。 */
+    decodeSize: androidx.compose.ui.unit.IntSize? = null,
+    /** 无障碍描述（审计 51）：卡片封面旁有标题文字、属装饰性，默认 null；
+     * 详情封面/看图等图片本身是内容时由调用方给描述。 */
+    description: String? = null,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
 ) {
-    AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+    // 请求只随参数变化重建：逐卡重组不再新建 ImageRequest（审计 15），
+    // AsyncImage 也不会因 model 换实例重走一遍请求比对
+    val context = LocalContext.current
+    val request = remember(context, uri, decodePx, decodeSize, crossfade, cacheKey, placeholderKey) {
+        ImageRequest.Builder(context)
             .data(uri)
-            .apply { if (decodePx != null) size(decodePx, decodePx) }
+            .apply {
+                if (decodeSize != null) size(decodeSize.width, decodeSize.height)
+                else if (decodePx != null) size(decodePx, decodePx)
+            }
             .crossfade(crossfade)
             .memoryCacheKey(cacheKey)
             .placeholderMemoryCacheKey(placeholderKey)
-            .build(),
-        contentDescription = null,
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = description,
         modifier = modifier,
         contentScale = contentScale,
         onSuccess = { onLoaded() },
@@ -324,7 +383,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
-    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    val candidates = remember(uri, fallbacks) { CoverResolutions.cache.candidates(uri, fallbacks) }
     // 卡片端已解析成功的那张先垫底：本号无封面靠兜底图显示时，详情不从头重试
     // 已失败的本号地址，转场中间不露耳机占位图
     var shown by remember {
@@ -339,7 +398,9 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
     }
     val current = candidates.getOrNull(attempt)
-    SharedCover(coverKey, detail = true, modifier) {
+    // 与看图同一解码框：点开看图直接命中已解码的同一张，不再按全屏尺寸重解
+    val decodeSize = rememberLargeImageDecodeSize()
+    SharedCover(LocalSharedLocals.current, coverKey, detail = true, modifier) {
         Box(
             Modifier.fillMaxWidth()
                 // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
@@ -364,9 +425,10 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     under,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
-                    adjustBounds = true,
                     crossfade = false,
                     cacheKey = under,
+                    decodeSize = decodeSize,
+                    description = stringResource(R.string.components_under_1),
                 )
             }
             if (current != null) {
@@ -374,9 +436,10 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     current,
                     Modifier.fillMaxWidth(),
                     contentScale = ContentScale.Fit,
-                    adjustBounds = true,
                     crossfade = false,
                     cacheKey = current,
+                    decodeSize = decodeSize,
+                    description = stringResource(R.string.components_under_1),
                     placeholderKey = shown ?: placeholder,
                     onLoaded = {
                         CoverResolutions.cache.recordSuccess(candidates, current)
@@ -396,29 +459,36 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
 fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
-    val candidates = CoverResolutions.cache.candidates(uri, fallbacks)
+    val candidates = remember(uri, fallbacks) { CoverResolutions.cache.candidates(uri, fallbacks) }
     // 返回列表时卡片可能重组：直达已解析成功的那张，不重试已失败地址、不闪占位
     var attempt by remember(uri, fallbacks) {
         mutableStateOf(CoverResolutions.cache.initialAttempt(candidates))
     }
     val current = candidates.getOrNull(attempt)
+    // 占位图标只在图还没加载成功时组合/绘制：成功后撤掉，不再常驻图下 overdraw（审计 15）
+    var loadedFor by remember(current) { mutableStateOf<String?>(null) }
     Box(
         modifier.clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_headphones_rounded_fill1),
-            null,
-            Modifier.fillMaxSize(0.42f),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
+        if (current == null || loadedFor != current) {
+            Icon(
+                painterResource(R.drawable.ic_headphones_rounded_fill1),
+                null,
+                Modifier.fillMaxSize(0.42f),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
         if (current != null) {
             RemoteImage(
                 current,
                 Modifier.fillMaxSize(),
                 contentScale = scale,
                 cacheKey = current,
-                onLoaded = { CoverResolutions.cache.recordSuccess(candidates, current) },
+                onLoaded = {
+                    CoverResolutions.cache.recordSuccess(candidates, current)
+                    loadedFor = current
+                },
                 onError = {
                     CoverResolutions.cache.recordFailure(current)
                     attempt++
@@ -448,16 +518,18 @@ internal fun WorkCard(
     onClick: () -> Unit,
     coverOverlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    val origins = LocalCardOrigins.current
+    // 每卡只读一次静态持有者 local（审计 16），三处共享修饰符共用同一持有者
+    val sharedLocals = LocalSharedLocals.current
+    val origins = sharedLocals?.origins
     val ifResumed = rememberIfResumed()
-    val pageId = LocalPageId.current
+    val pageId = sharedLocals?.pageIdState?.value ?: ""
     val click = {
         ifResumed {
-            if (coverKey != null) origins[coverKey] = pageId
+            if (coverKey != null) origins?.set(coverKey, pageId)
             onClick()
         }
     }
-    val cardModifier = modifier.sharedContainer(coverKey, detail = false)
+    val cardModifier = modifier.sharedContainer(sharedLocals, coverKey, detail = false)
     val cardColors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )
@@ -466,16 +538,17 @@ internal fun WorkCard(
         modifier = cardModifier,
         shape = RoundedCornerShape(12.dp),
         colors = cardColors,
-    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    ) { WorkCardContent(sharedLocals, cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
     else Card(
         modifier = cardModifier.combinedClickable(onClick = click, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
         colors = cardColors,
-    ) { WorkCardContent(cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
+    ) { WorkCardContent(sharedLocals, cover, coverFallbacks, coverKey, title, subtitle, trailingSubtitle, coverOverlay) }
 }
 
 @Composable
 private fun WorkCardContent(
+    sharedLocals: SharedLocals?,
     cover: String?,
     coverFallbacks: List<String>,
     coverKey: String?,
@@ -484,7 +557,7 @@ private fun WorkCardContent(
     trailingSubtitle: String?,
     coverOverlay: @Composable BoxScope.() -> Unit,
 ) {
-        SharedCover(coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
+        SharedCover(sharedLocals, coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
             // 标签和封面在同一个共享边界里，随封面一起淡变
             Box(Modifier.fillMaxSize()) {
                 Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks)
@@ -494,7 +567,7 @@ private fun WorkCardContent(
         Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 title,
-                Modifier.sharedTitle(coverKey, detail = false),
+                Modifier.sharedTitle(sharedLocals, coverKey, detail = false),
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = 2,
@@ -526,14 +599,14 @@ private fun WorkCardContent(
         }
 }
 
-/** 音声库的来源：本地和三个在线站点。 */
+/** 音声库的来源：本地和五个在线站点（六分区）。 */
 internal val SOURCES = listOf(
-    "local" to com.nlhaiuy.asplayer.core.PartitionNames.LOCAL,
-    "asmr" to com.nlhaiuy.asplayer.core.PartitionNames.ASMR,
-    "jp" to com.nlhaiuy.asplayer.core.PartitionNames.JP,
-    "a18" to com.nlhaiuy.asplayer.core.PartitionNames.A18,
-    "jasmr" to com.nlhaiuy.asplayer.core.PartitionNames.JASMR,
-    "emoe" to com.nlhaiuy.asplayer.core.PartitionNames.EMOE,
+    "local" to com.nlhaiuy.asplayer.core.UiText.Res(com.nlhaiuy.asplayer.core.PartitionNames.LOCAL_RES),
+    "asmr" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.ASMR),
+    "jp" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.JP),
+    "a18" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.A18),
+    "jasmr" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.JASMR),
+    "emoe" to com.nlhaiuy.asplayer.core.UiText.Raw(com.nlhaiuy.asplayer.core.PartitionNames.EMOE),
 )
 
 /** 分区图标（24dp 线性矢量，颜色由 Icon 的 tint 决定）：菜单行首使用。 */
@@ -581,8 +654,11 @@ internal fun MenuScrimOverlay(state: MenuScrimState, modifier: Modifier = Modifi
     Box(modifier.fillMaxSize().drawBehind { if (alpha.value > 0f) drawRect(color.copy(alpha = alpha.value)) })
 }
 
-/** 四分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
-internal fun sourceLabel(key: String): String = com.nlhaiuy.asplayer.core.PartitionNames.label(key)
+/** 六分区显示名的单一来源：左上标题与选择器菜单都读这里，改名只改 SOURCES。 */
+@Composable
+internal fun sourceLabel(key: String): String =
+    com.nlhaiuy.asplayer.core.PartitionNames.label(key)
+        ?: stringResource(com.nlhaiuy.asplayer.core.PartitionNames.LOCAL_RES)
 
 /** 切来源：ViewModel 准备状态，Navigator 操作返回栈，两边在事件发生处同步。 */
 internal fun selectSource(online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, source: String) {
@@ -651,17 +727,24 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         scrim.visible = true
         onDispose { scrim.visible = false }
     }
-    // 菜单与标题的选中区域（点击区域）同宽、同左缘：量出这块区域的宽度，用在菜单上
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var menuWidth by remember { mutableStateOf(Dp.Unspecified) }
+    val menuStateLabel = stringResource(if (menu) R.string.components_menu_width_1 else R.string.components_menu_width_2)
+    // 菜单与标题的选中区域（点击区域）同宽、同左缘：触发区宽度由
+    // onSizeChanged 持有（审计 20 代替 BoxWithConstraints 子组合），只在
+    // 尺寸变化时失效；菜单只能在布局后点开，打开时宽度必已定。
+    val titleDensity = androidx.compose.ui.platform.LocalDensity.current
+    var menuWidth by remember { mutableStateOf(0.dp) }
     Box(
-        modifier.fillMaxHeight()
-            .onSizeChanged { menuWidth = with(density) { it.width.toDp() } }
-            .semantics { stateDescription = if (menu) "已展开" else "已收起" }
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
-            .clickable(onClickLabel = "切换音声库") { menu = true },
-        contentAlignment = Alignment.CenterStart,
+        modifier.fillMaxHeight().onSizeChanged {
+            menuWidth = with(titleDensity) { it.width.toDp() }
+        },
     ) {
+        Box(
+            Modifier.fillMaxSize()
+                .semantics { stateDescription = menuStateLabel }
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                .clickable(onClickLabel = stringResource(R.string.components_menu_width_3)) { menu = true },
+            contentAlignment = Alignment.CenterStart,
+        ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(large = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
@@ -672,15 +755,16 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
             ) { open ->
                 Icon(
                     painterResource(if (open) R.drawable.ic_unfold_less_rounded_fill1 else R.drawable.ic_unfold_more_rounded_fill1),
-                    "切换音声库", Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
+                    stringResource(R.string.components_menu_width_3), Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
                 )
             }
         }
-        val widthModifier = if (menuWidth.isSpecified) Modifier.width(menuWidth) else Modifier
+        val widthModifier = Modifier.width(menuWidth)
         DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }, modifier = widthModifier) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = widthModifier) {
                 SourceMenuItems(online, menuWidth) { key -> menu = false; selectSource(online, navigator, key) }
             }
+        }
         }
     }
 }
@@ -694,7 +778,7 @@ private val SourceItemIconSize = 24.dp
  * 只在菜单展开时才组合。
  *
  * 内容整块居中、块内左对齐：块宽 = 图标 + 间距 + 最宽的分区名，所有项用同一个左内边距把这一块推到菜单水平居中，
- * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。菜单宽度还没量出来时用官方默认内边距。
+ * 所以各项的图标与文字左缘彼此对齐；选中底色仍铺满整行。
  */
 @Composable
 private fun ColumnScope.SourceMenuItems(
@@ -709,9 +793,9 @@ private fun ColumnScope.SourceMenuItems(
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val labelStyle = pageTitleStyle()
     val defaults = MenuDefaults.DropdownMenuSelectableItemContentPadding
-    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults) {
-        if (!menuWidth.isSpecified) return@remember defaults
-        val textWidth = with(density) { SOURCES.maxOf { measurer.measure(it.second, labelStyle).size.width }.toDp() }
+    val sourceLabels = SOURCES.map { it.second.text() }
+    val contentPadding = remember(menuWidth, labelStyle, density, direction, defaults, sourceLabels) {
+        val textWidth = with(density) { sourceLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
         val block = SourceItemIconSize + SourceItemGap + textWidth
         val group = MenuDefaults.DropdownMenuGroupContentPadding
         val rowWidth = menuWidth - group.calculateStartPadding(direction) - group.calculateEndPadding(direction)
@@ -731,7 +815,7 @@ private fun ColumnScope.SourceMenuItems(
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 onPick(key)
             },
-            text = { Text(label, style = labelStyle) },
+            text = { Text(label.text(), style = labelStyle) },
             shapes = MenuDefaults.itemShape(index, SOURCES.size),
             // 选中底色用主色调（官方默认是 tertiaryContainer）：容器 primaryContainer、文字与图标 onPrimaryContainer
             colors = MenuDefaults.selectableItemColors(
@@ -811,10 +895,10 @@ internal fun Header(
                     navigationIcon = {
                         when {
                             searchingMode -> IconButton({ onCloseSearch?.invoke() }, IconButtonDefaults.shapes()) {
-                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "关闭搜索")
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), stringResource(R.string.components_spec_1))
                             }
                             onBack != null -> IconButton(onBack, IconButtonDefaults.shapes()) {
-                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), "返回")
+                                Icon(painterResource(R.drawable.ic_arrow_back_rounded_fill1_automirrored), stringResource(R.string.components_spec_2))
                             }
                         }
                     },
@@ -852,7 +936,7 @@ internal fun Page(
     Column(Modifier.fillMaxSize()) {
         Header(title, onBack, titleStyle, actions)
         val list: @Composable (androidx.compose.foundation.OverscrollEffect?) -> Unit = { overscroll ->
-            val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current + 16.dp)
+            val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalBottomInset.current.value + 16.dp)
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -998,73 +1082,7 @@ internal fun RubberBandPullToRefreshBox(
                 }
             }
         }
-        if (LocalSwipeHudEnabled.current) OverscrollDebugHud(
-            overscroll,
-            Modifier.align(Alignment.BottomStart)
-                .padding(start = 12.dp, bottom = LocalBottomInset.current + 12.dp),
-        )
     }
-}
-
-/**
- * 测试工具（临时，定位底端封顶为何看不出区别）：左下角实时显示橡皮筋位移与手指行程，
- * 并按同一行程算出旧版（30% 上限）位移对照；峰值保留到点按清零，松手后也能读数、截图。
- */
-/** 上滑测试工具开关，设置「诊断」里控制，默认关。 */
-internal val LocalSwipeHudEnabled = androidx.compose.runtime.compositionLocalOf { false }
-
-@Composable
-private fun OverscrollDebugHud(overscroll: RubberBandOverscrollEffect, modifier: Modifier = Modifier) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val collapse = LocalCollapsingHeader.current
-    var peakStretchPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var peakPullPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var peakTotalPx by androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    // 总位移 = 橡皮筋位移 - 已收起的快捷卡片高度（上滑为负），慢滑收卡片那段也算进去
-    val totalPx = overscroll.stretch - (collapse?.offsetPx ?: 0f)
-    androidx.compose.runtime.LaunchedEffect(overscroll, collapse) {
-        androidx.compose.runtime.snapshotFlow {
-            Triple(overscroll.stretch, overscroll.debugPullPx, overscroll.stretch - (collapse?.offsetPx ?: 0f))
-        }.collect { (stretch, pull, total) ->
-            if (stretch < peakStretchPx) peakStretchPx = stretch
-            if (pull < peakPullPx) peakPullPx = pull
-            if (total < peakTotalPx) peakTotalPx = total
-        }
-    }
-    fun dp(px: Float): Int = with(density) { px.toDp().value.roundToInt() }
-    // 每次上滑结束（等回弹走完）把峰值写进调试日志，设置→诊断里可查看/分享，不用截图描述
-    val isCurrentPage = LocalSharedCoverEnabled.current
-    androidx.compose.runtime.LaunchedEffect(overscroll, isCurrentPage) {
-        androidx.compose.runtime.snapshotFlow { overscroll.isDragged }.collect { dragged ->
-            if (!dragged && peakTotalPx < 0f) {
-                kotlinx.coroutines.delay(700)
-                if (!overscroll.isDragged && peakTotalPx < 0f) {
-                    // 相邻预组合页的工具不写日志，避免同一笔上滑记两遍
-                    if (isCurrentPage) com.nlhaiuy.asplayer.diagnostics.DebugLog.log("swipe") {
-                        "峰值 总位移=${dp(peakTotalPx)}dp 收卡片=${dp(peakTotalPx - peakStretchPx)}dp " +
-                            "橡皮筋=${dp(peakStretchPx)}dp 行程=${dp(peakPullPx)}dp"
-                    }
-                    peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f
-                }
-            }
-        }
-    }
-    Text(
-        "测试工具 点我清零\n" +
-            "总位移 ${dp(totalPx)}dp 峰值 ${dp(peakTotalPx)}dp\n" +
-            "橡皮筋 ${dp(overscroll.stretch)}dp 峰值 ${dp(peakStretchPx)}dp\n" +
-            "行程 ${dp(overscroll.debugPullPx)}dp 峰值 ${dp(peakPullPx)}dp\n" +
-            "上限 ${dp(overscroll.debugBottomCapPx)}dp\n" +
-            "列表高 ${dp(overscroll.debugHeightPx.toFloat())}dp",
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
-            .clickable { peakStretchPx = 0f; peakPullPx = 0f; peakTotalPx = 0f }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-        ),
-        color = MaterialTheme.colorScheme.inverseOnSurface,
-    )
 }
 
 @Composable
@@ -1150,7 +1168,7 @@ internal fun <T> PickRow(
     label: String,
     options: List<T>,
     selected: T,
-    text: (T) -> String,
+    text: @Composable (T) -> String,
     padding: Dp = 16.dp,
     onSelect: (T) -> Unit,
 ) {
@@ -1173,7 +1191,7 @@ internal fun <T> Choices(
     label: String,
     options: List<T>,
     selected: T,
-    text: (T) -> String,
+    text: @Composable (T) -> String,
     padding: Dp = 16.dp,
     onSelect: (T) -> Unit,
 ) {
@@ -1196,40 +1214,120 @@ internal fun <T> Choices(
 private const val WAVE_PERIOD_SECONDS = 2.6f
 private const val SONA_WAVE_PERIOD_SECONDS = 4f  // Sona SQUIGGLES_LOOP_DURATION_MILLIS=4000
 
-/** 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。 */
+/** 低频值（音量/平衡/增益）入口：转 provider 版，provider 身份恒定不重启同步。 */
 @Composable
 internal fun ValueSlider(
     value: Float,
     description: String,
     modifier: Modifier = Modifier,
     wavy: Boolean = false,
-    // 测试版 Sona 规格开关：正式版保持原滑块形态与动画
     sona: Boolean = false,
     activeColor: androidx.compose.ui.graphics.Color? = null,
     onChange: (Float) -> Unit,
     onFinished: () -> Unit = {},
 ) {
+    val valueState = rememberUpdatedState(value)
+    val valueProvider = remember(valueState) { { valueState.value } }
+    ValueSlider(
+        valueProvider = valueProvider,
+        description = description,
+        modifier = modifier,
+        wavy = wavy,
+        sona = sona,
+        activeColor = activeColor,
+        onChange = onChange,
+        onFinished = onFinished,
+    )
+}
+
+/**
+ * 滑块值向下量化到 [step] 的整数倍（step≤0 不量化）：M3 Slider 的无障碍
+ * progressBarRangeInfo 直接读 SliderState.value，逐帧同步会逐帧失效 semantics、
+ * 触发整树结构事件检查（Perfetto 实证播放空闲 256ms/s）。量化后 SliderState
+ * 只在跨步时变化，无障碍读数按步更新（SeekBar 传整秒步长）。纯逻辑，可测。
+ */
+internal fun quantizeSliderValue(value: Float, step: Float): Float {
+    if (step <= 0f || value.isNaN()) return value
+    val clamped = value.coerceIn(0f, 1f)
+    if (clamped >= 1f) return 1f
+    return (floor(clamped / step) * step).coerceIn(0f, 1f)
+}
+
+/**
+ * 取值 0..1 的滑块：细轨道加竖条手柄；[wavy] 时已播放部分呈波浪并流动。
+ * 值以 provider 传入（审计 3）：逐帧变化的值（播放位置）只在 draw 阶段读轨道、
+ * 经 snapshotFlow 同步 SliderState 供拇指 layout 读，调用方与本组件都不逐帧重组。
+ * [semanticsStep] >0 时 SliderState 只同步量化值（见 [quantizeSliderValue]），
+ * 拇指的逐帧位置由 draw 阶段平移补偿量化差，可见位置与拖动跟手不变；
+ * 按压/拖动期间同步精确值，无障碍与手势读数不滞后。
+ * 拖动接法不变：手势仍走官方 Slider 的 onValueChange/onValueChangeFinished。
+ */
+@Composable
+internal fun ValueSlider(
+    valueProvider: () -> Float,
+    description: String,
+    modifier: Modifier = Modifier,
+    wavy: Boolean = false,
+    // 测试版 Sona 规格开关：正式版保持原滑块形态与动画
+    sona: Boolean = false,
+    activeColor: androidx.compose.ui.graphics.Color? = null,
+    semanticsStep: Float = 0f,
+    onChange: (Float) -> Unit,
+    onFinished: () -> Unit = {},
+) {
     val slider = rememberSliderState()
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val dragged by interaction.collectIsDraggedAsState()
+    val pressedState = interaction.collectIsPressedAsState()
+    val draggedState = interaction.collectIsDraggedAsState()
+    val pressed by pressedState
+    val dragged by draggedState
     val thumbWidthState = animateDpAsState(if (pressed || dragged) 2.dp else 4.dp, label = "thumb")
-    SideEffect { slider.value = value }
+    // 同步进 SliderState 的值：按压/拖动时精确，其余量化到 semanticsStep，
+    // 使 M3 的 progressBarRangeInfo 只在跨步时失效 semantics（见 quantizeSliderValue）。
+    fun syncedValue(): Float {
+        val value = valueProvider()
+        return if (pressedState.value || draggedState.value) value
+        else quantizeSliderValue(value, semanticsStep)
+    }
+    // 首帧/偶发重组时同步一次，拇指首帧不落 0；SideEffect 内读不登记组合期依赖。
+    // 持续变化由 snapshotFlow 同步：量化后只在跨步/拖动时发射，不逐帧失效 semantics。
+    SideEffect { slider.value = syncedValue() }
+    LaunchedEffect(valueProvider, semanticsStep) {
+        snapshotFlow { syncedValue() }.collect { value ->
+            if (slider.value != value) slider.value = value
+        }
+    }
+    // 轨道宽只供拇指补偿在 draw 阶段读：普通持有者，onSizeChanged 写它不触发重组
+    val trackWidthPx = remember { intArrayOf(0) }
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    // 拇指补偿：M3 按 SliderState（量化值）放拇指，draw 阶段按逐帧精确值与量化值
+    // 之差平移补回，拇指中心与轨道绘制的精确位置逐帧对齐（行程 = 轨道宽 − 拇指宽 4dp，
+    // 与 track 内 inset=2dp 的中心公式同一几何；RTL 镜像取反）。
+    val thumbCompensation = if (semanticsStep > 0f) Modifier.graphicsLayer {
+        val travel = (trackWidthPx[0] - 4.dp.toPx()).coerceAtLeast(0f)
+        val delta = (valueProvider().coerceIn(0f, 1f) - slider.value)
+            .coerceIn(-semanticsStep, semanticsStep)
+        translationX = travel * delta *
+            if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+    } else Modifier
     // Sona PlayerSliderColors：激活色为播放器 button 色，未播放段同色 alpha 0.22
     val active = activeColor ?: MaterialTheme.colorScheme.primary
     val inactive = if (sona) active.copy(alpha = 0.22f) else MaterialTheme.colorScheme.secondaryContainer
     // Sona 拖动/暂停时波浪以 spring StiffnessLow 压平（SquigglySlider）；正式版保持原动画
-    val amplitude by animateFloatAsState(
+    val amplitudeState = animateFloatAsState(
         if (wavy) 1f else 0f,
         if (sona) androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessLow)
         else androidx.compose.animation.core.spring(),
         label = "wave",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    // Sona 相位常转（暂停/拖动只压平振幅）；非 Sona 滑块只在播放时推进
-    LaunchedEffect(wavy, sona) {
+    // 振幅压平到 0（暂停/拖动落定）后波形是直线、相位不可见，停帧不再逐帧写 phase 重绘；
+    // 振幅重新 >0 时 computedStateOf 翻转重启。偏离 Sona 相位常转，恢复时相位从冻结处续走。
+    val waveActive by remember { computedStateOf { amplitudeState.value > 0f } }
+    LaunchedEffect(waveActive, sona) {
+        if (!waveActive) return@LaunchedEffect
         var last = 0L
-        while (wavy || sona) {
+        while (true) {
             withFrameNanos { now ->
                 if (last != 0L) phase = (phase + (now - last) / ((if (sona) SONA_WAVE_PERIOD_SECONDS else WAVE_PERIOD_SECONDS) * 1_000_000_000f)) % 1f
                 last = now
@@ -1237,6 +1335,8 @@ internal fun ValueSlider(
         }
     }
     val wavePath = remember { Path() }
+    val strokePx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
+    val waveStroke = remember(strokePx) { Stroke(strokePx, cap = StrokeCap.Round) }
     Slider(
         state = slider,
         onValueChange = onChange,
@@ -1246,9 +1346,9 @@ internal fun ValueSlider(
         thumb = {
             if (sona) {
                 // Sona 拇指 4x20 竖条（PlayerSeekThumbSize）
-                Box(Modifier.size(width = 4.dp, height = 20.dp).background(active, CircleShape))
+                Box(Modifier.size(width = 4.dp, height = 20.dp).then(thumbCompensation).background(active, CircleShape))
             } else {
-                Box(Modifier.size(width = 4.dp, height = 22.dp), Alignment.Center) {
+                Box(Modifier.size(width = 4.dp, height = 22.dp).then(thumbCompensation), Alignment.Center) {
                     Box(
                         Modifier.layout { measurable, constraints ->
                             // 宽度动画值在 layout 阶段读，不逐帧重组拇指
@@ -1265,15 +1365,17 @@ internal fun ValueSlider(
         },
         track = {
             Box(
-                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp).drawWithCache {
-                    onDrawBehind {
-                val stroke = 4.dp.toPx()
+                Modifier.fillMaxWidth().height(if (sona) 20.dp else 22.dp)
+                    .onSizeChanged { trackWidthPx[0] = it.width }
+                    .drawBehind {
+                val amplitude = amplitudeState.value
+                val stroke = strokePx
                 val middle = size.height / 2
                 if (sona) {
                     // Sona SquigglySlider 几何：拇指中心 2+(W-4)×fraction（拇指宽内缩），
                     // 轨道与拇指边缘留 6（中心净空 8），已播 0→中心-8、未播 中心+10→W-2，波浪起于 x=2
                     val inset = 2.dp.toPx()
-                    val center = inset + (size.width - inset * 2) * value.coerceIn(0f, 1f)
+                    val center = inset + (size.width - inset * 2) * valueProvider().coerceIn(0f, 1f)
                     val end = center - 8.dp.toPx()
                     if (end > inset) {
                         val height = 3.dp.toPx() * amplitude
@@ -1286,7 +1388,7 @@ internal fun ValueSlider(
                             if (at >= end) break
                             at = (at + 2f).coerceAtMost(end)
                         }
-                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawPath(path, active, style = waveStroke)
                     }
                     val restStart = center + 10.dp.toPx()
                     if (restStart < size.width - inset) {
@@ -1297,7 +1399,7 @@ internal fun ValueSlider(
                     }
                 } else {
                     val gap = 9.dp.toPx()
-                    val x = size.width * value.coerceIn(0f, 1f)
+                    val x = size.width * valueProvider().coerceIn(0f, 1f)
                     val end = x - gap
                     if (end > 0f) {
                         val height = 3.dp.toPx() * amplitude
@@ -1310,13 +1412,12 @@ internal fun ValueSlider(
                             if (at >= end) break
                             at = (at + 2f).coerceAtMost(end)
                         }
-                        drawPath(path, active, style = Stroke(stroke, cap = StrokeCap.Round))
+                        drawPath(path, active, style = waveStroke)
                     }
                     if (x + gap < size.width) {
                         drawLine(inactive, Offset(x + gap, middle), Offset(size.width, middle), stroke, StrokeCap.Round)
                     }
                 }
-                    }
                 },
             )
         },
@@ -1391,16 +1492,10 @@ internal fun Sheet(
         androidx.navigationevent.NavigationEventInfo.None,
     )
     val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
-    // 诊断：采样记录手势 progress/touchX 到调试日志（标签 back），
-    // 与页面路径对照系统给的进度；只记录、不改行为。
-    val backLogger = remember { PredictiveBackLogger() }
     LaunchedEffect(backState) {
         androidx.compose.runtime.snapshotFlow { backState.transitionState }.collect { state ->
             if (state is androidx.navigationevent.NavigationEventTransitionState.InProgress) {
                 val event = state.latestEvent
-                backLogger.onProgress(
-                    "表单 $title", event.progress, event.touchX, event.touchY, event.swipeEdge,
-                )
                 backProgress.snapTo(sheetBackEasing.transform(event.progress))
             }
         }
@@ -1438,11 +1533,9 @@ internal fun Sheet(
             state = backState,
             isBackEnabled = true,
             onBackCancelled = {
-                backLogger.onFinished("表单 $title", completed = false)
                 scope.launch { backProgress.animateTo(0f) }
             },
             onBackCompleted = {
-                backLogger.onFinished("表单 $title", completed = true)
                 scope.launch { sheetState.hide() }.invokeOnCompletion {
                     if (!sheetState.isVisible) onDismiss()
                 }
@@ -1485,12 +1578,13 @@ internal fun Sheet(
 @Composable
 fun rememberCopier(): (String) -> Unit {
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember(context) {
+    val copiedLabel = stringResource(R.string.components_cm_1)
+    return remember(context, copiedLabel) {
         { text: String ->
             runCatching {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("asplayer", text))
-                android.widget.Toast.makeText(context, "已复制：" + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, copiedLabel + text.take(40), android.widget.Toast.LENGTH_SHORT).show()
             }
             Unit
         }
@@ -1638,7 +1732,9 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
             var dragging by remember { mutableStateOf(false) }
             // 刚切过来的页面：图标先在上方，随后弹下来
             var entered by remember { mutableStateOf(!online.switchEnter) }
-            LaunchedEffect(Unit) {
+            // entered 在首帧组合后、绘制前翻转，animateFloatAsState 已以偏移为初值
+            // 组合，弹簧回位与旧 LaunchedEffect 调度等价（审计 11）
+            SideEffect(Unit) {
                 online.switchEnter = false
                 entered = true
             }
@@ -1691,7 +1787,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.accountItem(online: com
                     val loggedIn = if (partitionKey == "emoe") state.emoeAccount != null else state.account != null
                     Icon(
                         painterResource(R.drawable.ic_account_circle_rounded_fill0),
-                        if (!loggedIn) "登录" else "账号",
+                        if (!loggedIn) stringResource(R.string.components_logged_in_1) else stringResource(R.string.components_logged_in_2),
                         tint = if (!loggedIn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1719,11 +1815,57 @@ internal fun HeaderActions(
     if (busy) AppLoadingIndicator(Modifier.size(32.dp))
     androidx.compose.material3.ButtonGroup(overflowIndicator = {}) {
         iconItem(onSearch) {
-            if (searching) Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭搜索") else Icon(painterResource(R.drawable.ic_search_rounded_fill0), "搜索")
+            if (searching) Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.components_spec_1)) else Icon(painterResource(R.drawable.ic_search_rounded_fill0), stringResource(R.string.components_header_actions_1))
         }
-        iconItem(onSettings) { Icon(painterResource(R.drawable.ic_settings_rounded_fill0), "设置") }
+        iconItem(onSettings) { Icon(painterResource(R.drawable.ic_settings_rounded_fill0), stringResource(R.string.components_header_actions_2)) }
         accountItem(online, navigator, partitionKey, onAccount)
     }
+}
+
+/**
+ * 秒级倒计时的当前时刻（审计 44）：定时关闭剩余时间两处共用一份实现。
+ * 显示只在整秒边界变化，睡到边界再醒（[com.nlhaiuy.asplayer.core.PlaybackSchedule.countdownDelayMs]），
+ * 不逐帧重组；[deadlineElapsedMs] 为 null（未设定时）时不跑循环。
+ */
+@Composable
+internal fun rememberCountdownNowMs(deadlineElapsedMs: Long?): State<Long> {
+    val nowMs = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(deadlineElapsedMs) {
+        if (deadlineElapsedMs == null) return@LaunchedEffect
+        while (true) {
+            nowMs.longValue = SystemClock.elapsedRealtime()
+            delay(
+                com.nlhaiuy.asplayer.core.PlaybackSchedule
+                    .countdownDelayMs(deadlineElapsedMs - nowMs.longValue)
+            )
+        }
+    }
+    return nowMs
+}
+
+/** 作品网格列最小宽（dp）：GridCells.Adaptive 的参数，卡片封面预取尺寸也按它算。 */
+internal const val WORK_GRID_MIN_CELL_DP = 156
+
+/** 作品网格左右边距（dp，单侧）。 */
+internal const val WORK_GRID_PADDING_DP = 16
+
+/** 作品网格列间距（dp）。 */
+internal const val WORK_GRID_SPACING_DP = 12
+
+/**
+ * 卡片封面实际请求像素（审计 43）：网格 Adaptive(156dp)、边距 16dp×2、
+ * 列间距 12dp、封面 4:3，与 WorkGrid/WorkCardContent 的规格同一组常量算出。
+ * 预取按这个尺寸解码进内存缓存，与卡片 AsyncImage 按约束解析的尺寸一致，
+ * 不再按原图下载解码。纯逻辑，可测。
+ */
+internal fun cardCoverPx(screenWidthDp: Int, density: Float): Pair<Int, Int> {
+    val available = screenWidthDp - WORK_GRID_PADDING_DP * 2
+    val columns = ((available + WORK_GRID_SPACING_DP) /
+        (WORK_GRID_MIN_CELL_DP + WORK_GRID_SPACING_DP)).coerceAtLeast(1)
+    val cellDp = (available - (columns - 1) * WORK_GRID_SPACING_DP).toFloat() / columns
+    val widthPx = (cellDp * density).toInt().coerceAtLeast(1)
+    val heightPx = (cellDp * 3f / 4f * density).toInt().coerceAtLeast(1)
+    return widthPx to heightPx
 }
 
 /** 作品网格统一规格（音声库/在线/站点共用）：列宽、边距、间距单一来源。 */
@@ -1752,15 +1894,18 @@ private fun WorkGrid(
     overscrollEffect: androidx.compose.foundation.OverscrollEffect? = null,
     content: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit,
 ) {
-    val basePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = LocalBottomInset.current + 16.dp)
+    val basePadding = PaddingValues(
+        start = WORK_GRID_PADDING_DP.dp, end = WORK_GRID_PADDING_DP.dp,
+        top = 16.dp, bottom = LocalBottomInset.current.value + 16.dp,
+    )
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(156.dp),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(WORK_GRID_MIN_CELL_DP.dp),
         state = state,
         overscrollEffect = overscrollEffect,
         modifier = modifier.fillMaxSize(),
         // 下拉刷新的列表内容再少也要能滚一点，否则拿不到下拉量
         contentPadding = if (overscrollEffect != null) rememberPullFillPadding(state, basePadding) else basePadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(WORK_GRID_SPACING_DP.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )
@@ -1815,18 +1960,26 @@ internal fun rememberPullFillPadding(
     var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.mutableIntStateOf(0)
     }
+    // 是否在顶部布尔化：滚动逐帧只跑便宜判定，翻转才失效调用方，不再逐帧重组列表壳
+    val atTop by androidx.compose.runtime.remember(state) {
+        computedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    }
     val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
-        androidx.compose.runtime.derivedStateOf {
-            val info = state.layoutInfo
-            val items = info.visibleItemsInfo
-            if (items.any { it.key == EMPTY_FILL_KEY }) 0
-            else pullFillExtraPx(
-                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
-                items.maxOfOrNull { it.offset.y + it.size.height } ?: 0, slackPx,
-            )
+        computedStateOf {
+            // 不在顶部直接给 0 且不读 layoutInfo：补白量本来就只在顶部采用，滚动中结果恒定不失效
+            if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) 0
+            else {
+                val info = state.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.any { it.key == EMPTY_FILL_KEY }) 0
+                else pullFillExtraPx(
+                    info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset.y + it.size.height } ?: 0, slackPx,
+                )
+            }
         }
     }.value
-    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+    if (atTop) {
         androidx.compose.runtime.SideEffect { extraPx = candidatePx }
     }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
@@ -1846,18 +1999,25 @@ internal fun rememberPullFillPadding(
     var extraPx by androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
         androidx.compose.runtime.mutableIntStateOf(0)
     }
+    // 同网格版：顶部判定布尔化，候选量不在顶部不读 layoutInfo
+    val atTop by androidx.compose.runtime.remember(state) {
+        computedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    }
     val candidatePx = androidx.compose.runtime.remember(state, slackPx, baseBottomPx) {
-        androidx.compose.runtime.derivedStateOf {
-            val info = state.layoutInfo
-            val items = info.visibleItemsInfo
-            if (items.any { it.key == EMPTY_FILL_KEY }) 0
-            else pullFillExtraPx(
-                info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
-                items.maxOfOrNull { it.offset + it.size } ?: 0, slackPx,
-            )
+        computedStateOf {
+            if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) 0
+            else {
+                val info = state.layoutInfo
+                val items = info.visibleItemsInfo
+                if (items.any { it.key == EMPTY_FILL_KEY }) 0
+                else pullFillExtraPx(
+                    info.viewportSize.height, baseBottomPx, info.totalItemsCount, items.size,
+                    items.maxOfOrNull { it.offset + it.size } ?: 0, slackPx,
+                )
+            }
         }
     }.value
-    if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+    if (atTop) {
         androidx.compose.runtime.SideEffect { extraPx = candidatePx }
     }
     return base.plusBottom(with(density) { extraPx.toDp() }, direction)
@@ -1922,17 +2082,18 @@ internal fun EmptyContent(
 }
 
 /** 收藏切换文案单一来源。 */
-internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) "取消收藏" else "收藏"
+@Composable
+internal fun favoriteActionLabel(isFavorite: Boolean) = if (isFavorite) stringResource(R.string.playback_service_lyrics_enabled_1) else stringResource(R.string.playback_service_lyrics_enabled_2)
 
 /** 重试按钮单一来源（实心与弹窗文字版）。 */
 @Composable
 internal fun RetryButton(onRetry: () -> Unit) {
-    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text("重试") }
+    androidx.compose.material3.Button(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(stringResource(R.string.common_retry)) }
 }
 
 @Composable
 internal fun RetryTextButton(onRetry: () -> Unit) {
-    androidx.compose.material3.TextButton(onRetry) { Text("重试") }
+    androidx.compose.material3.TextButton(onRetry, androidx.compose.material3.ButtonDefaults.shapes()) { Text(stringResource(R.string.common_retry)) }
 }
 
 /** 加载失败 + 重试（覆盖层与网格页脚共用一套）。 */

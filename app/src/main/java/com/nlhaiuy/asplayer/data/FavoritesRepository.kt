@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import com.nlhaiuy.asplayer.R
 
 /**
  * 收藏的单一数据源：标签/声优/社团收藏与黑白名单跟云端同步（见 [FavoriteSync]）。
@@ -60,7 +61,8 @@ class FavoritesRepository(
     }
 
     private val favoriteSync = FavoriteSync(
-        client, store, scope,
+        context, client, store, scope,
+        host = { account.host },
         read = { _favorites.value },
         readRules = ::readRules,
         replace = { list, rules ->
@@ -183,13 +185,13 @@ class FavoritesRepository(
         favoriteSync.changed(account.current)
         Toast.makeText(
             context,
-            if (existing == null) "已收藏 $name" else "已取消收藏",
+            if (existing == null) context.getString(R.string.favorites_repository_fav_1, name) else context.getString(R.string.favorites_repository_fav_2),
             Toast.LENGTH_SHORT,
         ).show()
     }
 
     private fun toastDropped(count: Int) {
-        Toast.makeText(context, "已剔除 $count 条未找到的标签/声优/社团", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.favorites_repository_toast_dropped_1, count), Toast.LENGTH_SHORT).show()
     }
 
     /** 黑白名单变了，通知同步。 */

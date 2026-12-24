@@ -17,15 +17,14 @@ object OnlineSubRules {
      * 浏览器 UA + asmr.one 的 Referer/Origin 正常），请求统一带这组头。
      */
     val HEADERS: Map<String, String> = mapOf(
-        "User-Agent" to "Mozilla/5.0 (Linux; Android 16; MEIZU 20 Pro) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
-        "Referer" to "https://asmr.one/",
-        "Origin" to "https://asmr.one",
+        "User-Agent" to HttpIdentity.ONLINE_SUBS_UA,
+        "Referer" to HttpIdentity.ONLINE_SUBS_REFERER,
+        "Origin" to HttpIdentity.ONLINE_SUBS_ORIGIN,
     )
 
-    enum class Kind(val key: String, val label: String) {
-        MANUAL("manual", "在线人工"),
-        AI("ai", "在线AI"),
+    enum class Kind(val key: String, @androidx.annotation.StringRes val labelRes: Int) {
+        MANUAL("manual", com.nlhaiuy.asplayer.R.string.online_sub_manual),
+        AI("ai", com.nlhaiuy.asplayer.R.string.online_sub_ai),
     }
 
     /** 索引里一个目录来源：同 kind 可有多个目录，顺序即下载尝试顺序。 */
@@ -131,10 +130,10 @@ object OnlineSubRules {
         return null
     }
 
-    /** 卡片徽标：本地包优先「本地」，仅在线有「在线」，都没有不显示（站内图标另算）。 */
-    fun badge(localHas: Boolean, onlineHas: Boolean): String? = when {
-        localHas -> "本地"
-        onlineHas -> "在线"
+    /** 卡片字幕图标的来源词（只进无障碍描述，不显示文字）：本地包优先，其次在线，都没有不显示（站内另算）。 */
+    fun badge(localHas: Boolean, onlineHas: Boolean): Int? = when {
+        localHas -> com.nlhaiuy.asplayer.R.string.tab_local
+        onlineHas -> com.nlhaiuy.asplayer.R.string.badge_online
         else -> null
     }
 

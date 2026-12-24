@@ -88,7 +88,7 @@ object FlexibleBooleanSerializer : KSerializer<Boolean> {
  */
 object Json {
     fun parse(text: String): Any? = try {
-        KotlinxJson.parseToJsonElement(text.trimStart('﻿')).toValue()
+        KotlinxJson.parseToJsonElement(text.trimStart('\uFEFF')).toValue()
     } catch (e: Exception) {
         throw IllegalArgumentException(e.message, e)
     }

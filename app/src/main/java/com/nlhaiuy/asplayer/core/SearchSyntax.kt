@@ -67,10 +67,6 @@ object SearchSyntax {
         return if (typedTokens(text).any { it == token }) text else (text.trim() + " " + token).trim()
     }
 
-    /** 词条文本里有没有这个类型的这个名称（不分大小写；排除标记不影响）。 */
-    fun hasTerm(text: String, kind: String, name: String): Boolean =
-        parse(text).any { it.kind == kind && it.value.equals(name, true) }
-
     /** 黑白名单词条判定：同类型且 id 相同；芯片没带 id 时按名称认已有词条（取消屏蔽用）。 */
     fun hasRuleTerm(text: String, kind: String, name: String, id: String = ""): Boolean =
         parse(text).any {
@@ -123,9 +119,6 @@ object SearchSyntax {
         return (kept + added.filter { it !in kept }).joinToString(" ")
     }
 
-    /** 合并两段词条文本，去重、保持先后顺序。 */
-    fun union(a: String, b: String): String = (tokens(a) + tokens(b)).distinct().joinToString(" ")
-
     /**
      * 黑白名单过滤（只在 ASMRONE 用）：先看白名单，命中保留；否则命中黑名单屏蔽。
      * 标签、社团按数字 id、声优按 uuid 精确匹配；没解析到 id 的词条不参与、不保留。
@@ -147,6 +140,20 @@ object SearchSyntax {
         if (block.none { it.kind in setOf("tag", "va", "circle") }) return false
         if (allow.any(::hitRule)) return false
         return block.any(::hitRule)
+    }
+
+    /**
+     * 预解析的黑白名单（审计 42）：规则文本只解析一次，逐作品判定复用同一份
+     * 词条表，不再每部作品重跑正则解析。判定语义与 [blockedById] 完全一致
+     * （白名单优先、只认带 id 的标签/声优/社团词条）。
+     */
+    class RuleFilter(block: String, allow: String) {
+        private val blockTerms: List<Term> = parse(block)
+        private val allowTerms: List<Term> = parse(allow)
+
+        fun blocked(
+            tagIds: Collection<String>, circleId: String?, voiceIds: Collection<String>,
+        ): Boolean = blockedById(blockTerms, allowTerms, tagIds, circleId, voiceIds)
     }
 
     /** 黑白名单只过滤 ASMRONE 分区，其他分区一律不屏蔽。 */

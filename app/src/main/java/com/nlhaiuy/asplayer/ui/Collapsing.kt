@@ -39,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -61,7 +62,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.offset
@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 /**
  * 头部随列表滚动收起，用 Material 3 现成的 [TopAppBarScrollBehavior]（exitUntilCollapsed）：
@@ -152,7 +153,9 @@ internal fun rememberCollapsingHeaderState(): CollapsingHeaderState {
     // 折叠偏移按目的地 saved state 保存：进作品页再返回恢复原折叠状态，不展开。
     // heightPx 重新测量前 offsetPx 被钳到 0，所以保存像素偏移、测高后恢复。
     var savedOffset by rememberSaveable { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.heightPx) {
+    // 同步恢复折叠偏移：SideEffect 在组合应用后、布局前执行，首帧即恢复位，
+    // 不等协程调度（审计 11）
+    SideEffect(state.heightPx) {
         if (state.heightPx > 0 && savedOffset > 0f && behavior.state.heightOffset == 0f) {
             behavior.state.heightOffset = -savedOffset.coerceAtMost(state.heightPx.toFloat())
         }
@@ -179,7 +182,7 @@ internal fun Modifier.collapsingHeader(state: CollapsingHeaderState): Modifier =
 
 /** 快捷卡片；[shape] 是图标底形（Material 3 Expressive 的 MaterialShapes），全应用统一用四个形状：Clover4Leaf/Square/Sunny/Cookie6Sided。 */
 internal class Tile(
-    val label: String,
+    val label: com.nlhaiuy.asplayer.core.UiText,
     val icon: Int,
     val shape: androidx.graphics.shapes.RoundedPolygon,
     val onClick: () -> Unit,
@@ -192,17 +195,26 @@ internal class Tile(
  */
 @Composable
 internal fun ShortcutRow(tiles: List<Tile>, modifier: Modifier = Modifier) {
-    var rowWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
-    val resting = (rowWidthPx - gapPx * (tiles.size - 1)) / tiles.size
+    // 静止宽只在布局阶段用（shiftedWithWidth）：行宽由 layout 约束在测子项前算出
+    // 写进普通持有者，子项布局时读 provider。旧 onSizeChanged 写状态再组合期读是
+    // 反向写，首帧 resting 为负/0 还要多重组一轮才对（审计 8）
+    val restingPx = remember { intArrayOf(0) }
+    val tileCount = tiles.size
     val sources = remember(tiles.size) { List(tiles.size) { MutableInteractionSource() } }
     ButtonGroup(
         overflowIndicator = {},
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .onSizeChanged { rowWidthPx = it.width },
+            .layout { measurable, constraints ->
+                restingPx[0] = if (constraints.hasBoundedWidth && tileCount > 0) {
+                    (constraints.maxWidth - gapPx * (tileCount - 1)) / tileCount
+                } else 0
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, resting, sources[i]) }
+        tiles.forEachIndexed { i, tile -> tileItem(tile, i, tiles.lastIndex, { restingPx[0] }, sources[i]) }
     }
 }
 
@@ -224,15 +236,16 @@ private class TileShape(val index: Int, val last: Int, val press: () -> Float) :
 }
 
 /** 内容按静止宽度排版，再随卡片宽度变化平移一半，所以图标和文字跟着卡片中心走，不拉伸、不重排。 */
-private fun Modifier.shiftedWithWidth(restingWidthPx: Int) = layout { measurable, constraints ->
-    if (restingWidthPx <= 0) {
+private fun Modifier.shiftedWithWidth(restingWidthPx: () -> Int) = layout { measurable, constraints ->
+    val resting = restingWidthPx()
+    if (resting <= 0) {
         val p = measurable.measure(constraints)
         return@layout layout(p.width, p.height) { p.place(0, 0) }
     }
-    val p = measurable.measure(Constraints(minWidth = restingWidthPx, maxWidth = restingWidthPx))
+    val p = measurable.measure(Constraints(minWidth = resting, maxWidth = resting))
     val width = constraints.maxWidth
     layout(width, constraints.constrainHeight(p.height)) {
-        p.placeWithLayer(0, 0) { translationX = (width - restingWidthPx) / 2f }
+        p.placeWithLayer(0, 0) { translationX = (width - resting) / 2f }
     }
 }
 
@@ -240,7 +253,7 @@ private fun ButtonGroupScope.tileItem(
     tile: Tile,
     index: Int,
     last: Int,
-    restingWidthPx: Int,
+    restingWidthPx: () -> Int,
     source: MutableInteractionSource,
 ) = customItem(
     buttonGroupContent = {
@@ -272,7 +285,7 @@ private fun ButtonGroupScope.tileItem(
                     Icon(painterResource(tile.icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    tile.label,
+                    tile.label.text(),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -298,10 +311,12 @@ internal object TabTokens {
     val rowHeight = 52.dp
     val shape = CircleShape
 
+    // 选中底色全应用统一 primaryContainer（审计 49，与菜单/字幕选中一致）；
+    // 胶囊形态与按压缩放是选定规格，只换颜色 token
     val selectedContainer: Color
-        @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+        @Composable get() = MaterialTheme.colorScheme.primaryContainer
     val selectedContent: Color
-        @Composable get() = MaterialTheme.colorScheme.onSecondaryContainer
+        @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
     val unselectedContainer: Color get() = Color.Transparent
     val unselectedContent: Color
         @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
@@ -406,15 +421,28 @@ internal fun SonaTabs(
                     boundsVersion.intValue
                     val rowWidthPx = measured.rowWidthPx
                     val bounds = measured.bounds
-                    val geometry = if (rowWidthPx > 0 && bounds.all { it != null }) {
-                        tabCapsuleGeometry(
-                            bounds.map { it!!.first },
-                            bounds.map { it!!.second + padPx },
-                            pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                    // 几何直接读实测数组插值（与 tabCapsuleGeometry 同算法）：
+                    // 滑动逐帧 layout 不再 map 出两份 List 与 Pair（审计 24）
+                    var centerPx = 0f
+                    var capsuleWidthPx = 0f
+                    var measuredAll = rowWidthPx > 0 && bounds.isNotEmpty()
+                    if (measuredAll) {
+                        for (entry in bounds) if (entry == null) { measuredAll = false; break }
+                    }
+                    if (measuredAll) {
+                        val page = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        val floor = kotlin.math.floor(page).toInt()
+                        val interp = com.nlhaiuy.asplayer.core.tabIndicatorInterpolation(
+                            floor, page - floor, bounds.size,
                         )
-                    } else null
-                    val widthPx = geometry?.second?.toInt()?.coerceAtMost(rowWidthPx) ?: 0
-                    val xPx = if (geometry != null) tabIndicatorCapsuleX(geometry.first.toInt(), widthPx, rowWidthPx) else 0
+                        val from = bounds[interp.from]!!
+                        val to = bounds[interp.to]!!
+                        centerPx = from.first + (to.first - from.first) * interp.fraction
+                        capsuleWidthPx = (from.second + padPx) +
+                            ((to.second + padPx) - (from.second + padPx)) * interp.fraction
+                    }
+                    val widthPx = if (measuredAll) capsuleWidthPx.toInt().coerceAtMost(rowWidthPx) else 0
+                    val xPx = if (measuredAll) tabIndicatorCapsuleX(centerPx.toInt(), widthPx, rowWidthPx) else 0
                     val placeable = measurable.measure(Constraints.fixed(widthPx, capsuleHeightPx))
                     layout(constraints.maxWidth, capsuleHeightPx) { placeable.place(xPx, 0) }
                 }
@@ -486,11 +514,11 @@ internal object ShortcutShapes {
 }
 
 /** 快捷卡片的文字/图标/底形单一来源：各分区只传点击行为，语义相同的卡片不再各写一份。 */
-internal fun discoverTile(label: String, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
-internal fun progressTile(onClick: () -> Unit) = Tile("进度", R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun favoritesTile(onClick: () -> Unit) = Tile("收藏", R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
-internal fun listTile(onClick: () -> Unit) = Tile("列表", R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
-internal fun historyTile(onClick: () -> Unit) = Tile("历史", R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
+internal fun discoverTile(label: com.nlhaiuy.asplayer.core.UiText, onClick: () -> Unit) = Tile(label, R.drawable.ic_explore_rounded_fill0, ShortcutShapes.discover, onClick)
+internal fun progressTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_progress_tile_1), R.drawable.ic_checklist_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun favoritesTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.playback_service_lyrics_enabled_2), R.drawable.ic_favorite_rounded_fill0, ShortcutShapes.progress, onClick)
+internal fun listTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_list_tile_1), R.drawable.ic_queue_music_rounded_fill0_automirrored, ShortcutShapes.list, onClick)
+internal fun historyTile(onClick: () -> Unit) = Tile(com.nlhaiuy.asplayer.core.UiText.Res(R.string.collapsing_history_tile_1), R.drawable.ic_history_rounded_fill0, ShortcutShapes.history, onClick)
 
 /** 当前折叠头状态，测试工具算总位移（收卡片 + 橡皮筋）用。 */
 internal val LocalCollapsingHeader = compositionLocalOf<CollapsingHeaderState?> { null }
@@ -560,12 +588,15 @@ internal fun rememberSyncedPagerState(
     var previousPage by remember { mutableIntStateOf(pagerState.currentPage) }
     val selectedNow by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
     val enabledNow by androidx.compose.runtime.rememberUpdatedState(enabled)
+    // 回调同样转最新：调用方 lambda 捕获 mode/列表等会变的状态，只抓首帧会把
+    // 滑页签写到旧目的地（审计 12，Online 搜索模式切换可达）
+    val onPageSelectedNow by androidx.compose.runtime.rememberUpdatedState(onPageSelected)
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow {
             if (pagerState.isScrollInProgress) null else pagerState.currentPage
         }.collect { settled ->
             if (settled != null) {
-                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelected(settled)
+                if (enabledNow && settled != previousPage && settled != selectedNow) onPageSelectedNow(settled)
                 previousPage = settled
             }
         }

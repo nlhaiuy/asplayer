@@ -35,6 +35,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import com.nlhaiuy.asplayer.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * 橡皮筋 overscroll（照 Sona 的数值与结构自写实现，GPL 只借参数不抄代码）：
@@ -123,10 +125,6 @@ internal class RubberBandOverscrollEffect : OverscrollEffect {
     override val isInProgress: Boolean
         get() = pull != 0f && !isRestingOpen
 
-    /** 测试工具读数：手指行程、位移上限、列表高（像素）。 */
-    val debugPullPx: Float get() = pull
-    val debugBottomCapPx: Float get() = stretchLimit
-    val debugHeightPx: Int get() = heightPx
     /** 本次拖动手指总行程与列表/折叠头吃掉的量（像素），测试日志用。 */
     private var debugDragPx = 0f
     private var debugConsumedPx = 0f

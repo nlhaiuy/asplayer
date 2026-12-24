@@ -26,8 +26,8 @@ class Batch2Test {
     private class FakeSite : Site {
         override val key = "fake"
         override val name = "fake"
-        override val searchHint = ""
-        override val tabs = listOf(SiteTab("a", "甲"), SiteTab("b", "乙"))
+        override val searchHintRes = R.string.common_cancel
+        override val tabs = listOf(SiteTab("a", R.string.common_cancel), SiteTab("b", R.string.common_retry))
         val calls = mutableListOf<String>()
         var slowGate: CompletableDeferred<Unit>? = null
 
@@ -49,7 +49,7 @@ class Batch2Test {
     }
 
     private fun newList(site: FakeSite) =
-        SiteListState(site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)) { false }
+        SiteListState({ "加载失败" }, site, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)) { false }
 
     @Test
     fun siteTabsHaveIndependentPagesAndEnsureDedupes() = runBlocking {

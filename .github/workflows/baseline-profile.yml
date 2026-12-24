@@ -12,16 +12,30 @@ on:
 permissions:
   contents: read
 
+# 审计 24/60：action 钉 SHA、runner 钉版、超时，与 build.yml 同口径。
+
 jobs:
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # native 源码缓存与 build.yml 同口径（审计 60）：按脚本内容哈希键，命中仍校验 sha256
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-cache/native-src
+          key: native-src-${{ hashFiles('.github/scripts/fetch-native-sources.sh') }}
+      # 字幕包解压核心源码（libarchive/xz/bzip2）不进仓库，生成构建同样要先拉取，
+      # 与 build.yml 共用同一脚本；缺这一步 CMake 配置直接失败（2026-12-24 实测）
+      - name: Fetch native archive sources
+        run: bash .github/scripts/fetch-native-sources.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -29,7 +43,18 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Generate Baseline Profile
         run: ./gradlew :app:generateBaselineProfile --stacktrace
-      - uses: actions/upload-artifact@v7
+      # 硬断言：生成任务在测试装不上/没跑时仍报成功并清空 generated（2026-12-24 实测），
+      # 产物为空或不含本应用规则直接失败，不许把空产物当生成成功上传
+      - name: Verify generated profile not empty
+        run: |
+          set -euo pipefail
+          for f in app/src/main/generated/baselineProfiles/baseline-prof.txt \
+                   app/src/main/generated/baselineProfiles/startup-prof.txt; do
+            test -s "$f" || { echo "::error::$f 为空，Baseline Profile 生成实际未产出规则"; exit 1; }
+            grep -q "com/nlhaiuy/asplayer" "$f" || { echo "::error::$f 不含本应用规则"; exit 1; }
+            echo "$f: $(wc -l < "$f") 行"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: baseline-profile-generated
           path: app/src/main/generated/baselineProfiles/

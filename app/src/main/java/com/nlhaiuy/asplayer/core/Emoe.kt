@@ -34,17 +34,17 @@ object Emoe {
 
     /** 来源筛选：key 是接口 source 参数。 */
     val sourceFilters = listOf(
-        SiteTab("all", "全部"),
-        SiteTab("local", "本地"),
-        SiteTab("asmr18", "asmr18"),
-        SiteTab("asmr-one", "asmr.one"),
+        SiteTab("all", com.nlhaiuy.asplayer.R.string.tab_all),
+        SiteTab("local", com.nlhaiuy.asplayer.R.string.tab_local),
+        SiteTab("asmr18", com.nlhaiuy.asplayer.R.string.tab_asmr18),
+        SiteTab("asmr-one", com.nlhaiuy.asplayer.R.string.tab_asmr_one),
     )
 
     /** 年龄分级筛选：key 是接口 nsfw 参数（实测 0/缺省=全部、1=全年龄、2=R18）。 */
     val ageFilters = listOf(
-        SiteTab("0", "不限"),
-        SiteTab("1", "全年龄"),
-        SiteTab("2", "R18"),
+        SiteTab("0", com.nlhaiuy.asplayer.R.string.filter_unlimited),
+        SiteTab("1", com.nlhaiuy.asplayer.R.string.age_general),
+        SiteTab("2", com.nlhaiuy.asplayer.R.string.age_r18),
     )
 
     fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
@@ -125,16 +125,16 @@ object Emoe {
     }
 
     /** 来源值转界面标签；未知来源原样显示，不吞。 */
-    fun sourceLabel(source: String?): String? = when (source) {
+    fun sourceLabel(source: String?): UiText? = when (source) {
         null, "", "all" -> null
-        "asmr-one" -> "ASMRONE"
-        "online", "asmr18" -> "ASMR18"
-        "local" -> "本地"
-        else -> source
+        "asmr-one" -> UiText.Raw("ASMRONE")
+        "online", "asmr18" -> UiText.Raw("ASMR18")
+        "local" -> UiText.Res(com.nlhaiuy.asplayer.R.string.tab_local)
+        else -> UiText.Raw(source)
     }
 
-    fun parsePage(root: JsonObject, source: String? = null): SitePage {
-        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let { o -> post(o, source) } }
+    fun parsePage(root: JsonObject, source: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePage {
+        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let { o -> post(o, source, resolve) } }
         val pagination = root["pagination"] as? JsonObject
         val page = pagination?.int("currentPage") ?: 1
         val total = pagination?.int("totalCount") ?: works.size
@@ -143,7 +143,7 @@ object Emoe {
         return SitePage(works, page * pageSize < total)
     }
 
-    fun post(o: JsonObject, source: String? = null): SitePost? {
+    fun post(o: JsonObject, source: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePost? {
         val id = o.long("id") ?: return null
         val title = o.str("title") ?: return null
         val code = code(id)
@@ -160,7 +160,7 @@ object Emoe {
             cover = coverUrls(o, id).first(),
             coverFallbacks = coverUrls(o, id).drop(1),
             adult = (o["nsfw"] as? JsonPrimitive)?.booleanOrNull ?: false,
-            source = sourceLabel(source),
+            source = resolve(sourceLabel(source)),
             rating = o.double("rate_average_2dp") ?: 0.0,
             ratingCount = o.long("rate_count") ?: 0,
             downloads = o.long("dl_count") ?: 0,
@@ -256,7 +256,7 @@ object Emoe {
             })
         }
 
-    fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost): SiteDetail? {
+    fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SiteDetail? {
         val id = work.long("id") ?: fallback.key.removePrefix("emoe:").toLongOrNull() ?: return null
         val code = code(id)
         val circle = (work["circle"] as? JsonObject)?.str("name") ?: work.str("name")
@@ -286,7 +286,7 @@ object Emoe {
                     flat += SiteStream(
                         label = title.ifEmpty { "Track ${flat.size + 1}" },
                         url = url,
-                        source = sourceLabel(node.str("source") ?: node.str("directSource")),
+                        source = resolve(sourceLabel(node.str("source") ?: node.str("directSource"))),
                         folder = dir,
                         durationSec = node.long("duration") ?: 0,
                         size = node.long("size") ?: 0,

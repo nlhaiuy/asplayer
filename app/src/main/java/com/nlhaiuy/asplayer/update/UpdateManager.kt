@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.File
+import com.nlhaiuy.asplayer.R
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -138,18 +139,18 @@ class UpdateManager(
     fun grantPermissions() {
         if (grantJob?.isActive == true) return
         grantJob = scope.launch {
-            grantResult = "授权中…"
+            grantResult = context.getString(R.string.update_manager_grant_permissions_1)
             grantResult = try {
                 val failed = ShizukuInstaller.grantPermissions(context)
                 // 部分项目被系统限制时也不自动重试，可用按钮手动再试
                 store.permissionsGranted = true
-                if (failed.isEmpty()) "已授权" else "未能授权：$failed"
+                if (failed.isEmpty()) context.getString(R.string.folder_picker_button_4) else context.getString(R.string.update_manager_failed_1, failed.split(",").mapNotNull { it.toIntOrNull() }.joinToString("、") { context.getString(it) })
             } catch (e: TimeoutCancellationException) {
-                "授权超时"
+                context.getString(R.string.update_manager_failed_2)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "授权失败"
+                context.getString(R.string.update_manager_failed_3)
             }
             allGranted = hasAllPermissions()
         }
@@ -215,7 +216,7 @@ class UpdateManager(
                 throw e
             } catch (e: Exception) {
                 // 自动检查失败保持安静
-                state = if (manual) UpdateState.Failed(e.message ?: "网络错误") else previous
+                state = if (manual) UpdateState.Failed(e.message ?: context.getString(R.string.site_browse_user_at_edit_1)) else previous
             }
         }
     }
@@ -227,6 +228,15 @@ class UpdateManager(
     }
 
     private suspend fun install(ready: UpdateState.Ready) {
+        // 安装前复验签名指纹/包名/版本（审计 54）：不过不装，删包并明确提示
+        val valid = withContext(Dispatchers.IO) {
+            releaseClient.isValidForInstall(context, ready.apk)
+        }
+        if (!valid) {
+            ready.apk.delete()
+            state = UpdateState.Failed(context.getString(R.string.update_manager_valid_1))
+            return
+        }
         if (ShizukuInstaller.state() != ShizukuState.READY) {
             openSystemInstaller(ready.apk)
             return
@@ -237,7 +247,7 @@ class UpdateManager(
         } catch (e: Exception) {
             "Failure: ${e.message}"
         }
-        state = if (result.contains("Success")) UpdateState.Idle else UpdateState.Failed("安装失败：$result")
+        state = if (result.contains("Success")) UpdateState.Idle else UpdateState.Failed(context.getString(R.string.update_manager_result_1, result))
     }
 
     private fun openSystemInstaller(apk: File) {
@@ -248,6 +258,6 @@ class UpdateManager(
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
-        }.onFailure { state = UpdateState.Failed("无法打开系统安装器") }
+        }.onFailure { state = UpdateState.Failed(context.getString(R.string.update_manager_uri_1)) }
     }
 }

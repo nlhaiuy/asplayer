@@ -30,13 +30,18 @@ import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.data.Storage
 import com.nlhaiuy.asplayer.data.WorkInfoRepository
 import com.nlhaiuy.asplayer.data.scanWarningMessage
+import com.nlhaiuy.asplayer.ui.text
 import com.nlhaiuy.asplayer.playback.AudioCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,11 +61,17 @@ data class WorkItem(
         get() = info?.voices?.takeIf { it.isNotEmpty() }
             ?: work.tracks.mapNotNull { it.artist }.distinct().take(4)
     val circle: String? get() = info?.circle ?: work.tracks.firstNotNullOfOrNull { it.albumArtist }
-    val subtitle: String
-        get() = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
-            .distinct()
-            .joinToString(" · ")
-            .ifEmpty { "${work.tracks.size} 首" }
+    val subtitle: com.nlhaiuy.asplayer.core.UiText
+        get() {
+            val joined = listOfNotNull(circle, voices.joinToString("、").takeIf { it.isNotEmpty() })
+                .distinct()
+                .joinToString(" · ")
+            return if (joined.isEmpty()) {
+                com.nlhaiuy.asplayer.core.UiText.Res(R.string.library_view_model_subtitle_1, listOf(work.tracks.size))
+            } else {
+                com.nlhaiuy.asplayer.core.UiText.Raw(joined)
+            }
+        }
     val durationMs: Long get() = work.tracks.sumOf { it.durationMs }
 
     /** 支持多个词条（空格分隔），语法见 [SearchSyntax]。 */
@@ -106,6 +117,16 @@ data class LibraryUiState(
 }
 
 /**
+ * 资料补全期是否该重建目录（审计 19）：距上次重建满 [intervalMs] 才重建，
+ * 首部（lastRebuildAtMs=0）立即重建。纯逻辑，可测。
+ */
+internal fun shouldRebuildDuringFetch(
+    lastRebuildAtMs: Long,
+    nowMs: Long,
+    intervalMs: Long = 2_000L,
+): Boolean = lastRebuildAtMs <= 0L || nowMs - lastRebuildAtMs >= intervalMs
+
+/**
  * 本地库 ViewModel（官方 UDF）：UiState 经 StateFlow 暴露，界面事件从这里进入。
  * 扫描、目录合成、联网资料在 [LibraryRepository]；设置变化引发的资料重建/自动扫描在这里编排。
  */
@@ -132,6 +153,21 @@ class LibraryViewModel(
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
+    /**
+     * 根部只需要的切片（审计 18）：设置（主题/字号/封面色/滑动诊断）与消息。
+     * 目录/扫描/进度变化不再让 MainActivity/AppRoot 整树重组。
+     * 设置镜像只留这一份（LibraryUiState.settings），OnlineUiState 不再镜像。
+     */
+    data class RootSlice(val settings: Settings, val message: String?)
+
+    val rootSlice: StateFlow<RootSlice> = _uiState
+        .map { RootSlice(it.settings, it.message) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            RootSlice(_uiState.value.settings, _uiState.value.message),
+        )
+
     private fun update(transform: (LibraryUiState) -> LibraryUiState) = _uiState.update(transform)
 
     private val state: LibraryUiState get() = _uiState.value
@@ -145,7 +181,7 @@ class LibraryViewModel(
     private var mediaChange: Job? = null
     private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            if (!state.settings.autoScan || !foreground) return
+            if (!foreground) return
             mediaChange?.cancel()
             mediaChange = viewModelScope.launch {
                 delay(3_000)
@@ -172,7 +208,7 @@ class LibraryViewModel(
                 previous = new
                 update { it.copy(settings = new) }
                 if (old == null) return@collect
-                if (new.onlineInfo != old.onlineInfo || new.infoLocale != old.infoLocale) {
+                if (new.infoLocale != old.infoLocale) {
                     fetchJob?.cancel()
                     update { it.copy(fetching = false) }
                     launch {
@@ -180,7 +216,6 @@ class LibraryViewModel(
                         fetchInfo()
                     }
                 }
-                if (new.autoScan && !old.autoScan && state.roots.isNotEmpty()) rescan()
             }
         }
         runCatching {
@@ -238,7 +273,7 @@ class LibraryViewModel(
         library.setLoading(false)
         playbackRepo.restoreQueue()
         if (cached.tracks.isNotEmpty()) delay(2_000)
-        if (state.roots.isNotEmpty() && (state.settings.autoScan || cached.tracks.isEmpty())) {
+        if (state.roots.isNotEmpty()) {
             rescan()
         } else {
             fetchInfo()
@@ -251,10 +286,9 @@ class LibraryViewModel(
         val source = library.snapshot.value
         val default = state.settings.infoLocale
         val chosen = state.locales
-        val online = state.settings.onlineInfo
         val job = viewModelScope.launch {
             val catalog = withContext(Dispatchers.IO) {
-                library.buildCatalog(source, { chosen[it] ?: default }, online)
+                library.buildCatalog(source, { chosen[it] ?: default })
             }
             update { it.copy(catalog = catalog) }
         }
@@ -286,7 +320,7 @@ class LibraryViewModel(
                     val warning = scanWarningMessage(scan.problems, result.tracks.size)
                     if (warning != null) {
                         scanOk = false
-                        setMessage(warning)
+                        setMessage(warning.joinToString("；") { app.text(it) })
                         continue
                     }
                     if (result != library.snapshot.value) {
@@ -298,7 +332,7 @@ class LibraryViewModel(
                 throw e
             } catch (e: Exception) {
                 scanOk = false
-                setMessage("扫描失败：${e.message ?: e.javaClass.simpleName}，请重试或重新选择文件夹")
+                setMessage(app.getString(R.string.library_view_model_warning_1, e.message ?: e.javaClass.simpleName))
             } finally {
                 update { it.copy(scanning = false) }
             }
@@ -310,22 +344,31 @@ class LibraryViewModel(
     }
 
     private fun fetchInfo() {
-        if (!state.settings.onlineInfo || fetchJob?.isActive == true) return
+        if (fetchJob?.isActive == true) return
         fetchJob = viewModelScope.launch {
             val codes = state.works.mapNotNull { it.code }.distinct()
+            // 批量判定（审计 19）：一次 IN 查询 + 一次目录列举，不逐 code 查库/stat
             val pending = withContext(Dispatchers.IO) {
-                codes.filter { library.needsFetch(it, localeOf(it)) }
+                library.needsFetchAll(codes) { localeOf(it) }
             }
             if (pending.isEmpty()) return@launch
             update { it.copy(fetching = true) }
             var failures = 0
             var fetched = 0
+            var lastRebuildAt = 0L
             for (code in pending) {
                 when (withContext(Dispatchers.IO) { library.fetchInfo(code, localeOf(code)) }) {
                     WorkInfoRepository.Result.OK -> {
                         failures = 0
-                        // 分批刷新界面，避免大量作品时反复重建
-                        if (++fetched % 4 == 1) rebuild().join()
+                        fetched++
+                        // 重建节流合并（审计 19）：旧实现每获取 4 部全量 buildCatalog，
+                        // 补全期 O(n²/4)；现在至多每 2 秒重建一次，结束再补一次终局重建。
+                        // 首部获取立即重建（lastRebuildAt=0），新资料最迟 2 秒内上屏。
+                        val now = SystemClock.elapsedRealtime()
+                        if (shouldRebuildDuringFetch(lastRebuildAt, now)) {
+                            lastRebuildAt = now
+                            rebuild().join()
+                        }
                     }
                     WorkInfoRepository.Result.NOT_FOUND -> failures = 0
                     // 连续失败多半是连不上，下次再试
@@ -334,7 +377,7 @@ class LibraryViewModel(
                 delay(300)
             }
             if (fetched > 0) rebuild()
-            if (failures >= 3) setMessage("无法连接 DLsite，请检查网络或代理后在设置中重新扫描")
+            if (failures >= 3) setMessage(app.getString(R.string.library_view_model_now_1))
             update { it.copy(fetching = false) }
         }
     }
@@ -353,21 +396,10 @@ class LibraryViewModel(
             setMessage(
                 when (result) {
                     WorkInfoRepository.Result.OK -> null
-                    WorkInfoRepository.Result.NOT_FOUND -> "DLsite 上找不到 $code"
-                    WorkInfoRepository.Result.FAILED -> "无法连接 DLsite"
+                    WorkInfoRepository.Result.NOT_FOUND -> app.getString(R.string.library_view_model_result_1, code)
+                    WorkInfoRepository.Result.FAILED -> app.getString(R.string.library_view_model_result_2)
                 }
             )
-        }
-    }
-
-    /** 切换某个作品的资料语言；该语言没有缓存时联网获取。 */
-    fun setLocale(item: WorkItem, locale: String) {
-        val code = item.code ?: return
-        if (localeOf(code) == locale) return
-        library.saveLocale(code, locale)
-        viewModelScope.launch {
-            rebuild().join()
-            fetchInfo()
         }
     }
 
@@ -375,7 +407,7 @@ class LibraryViewModel(
     fun bindCode(item: WorkItem, input: String) {
         val code = if (input.isBlank()) null else WorkCode.fromInput(input)
         if (input.isNotBlank() && code == null) {
-            setMessage("请输入 RJ / VJ / BJ 编号")
+            setMessage(app.getString(R.string.library_view_model_code_1))
             return
         }
         library.saveBoundCode(item.key, code)
@@ -450,7 +482,7 @@ class LibraryViewModel(
     fun onForeground() {
         foreground = true
         // 首次扫描由启动流程负责
-        if (state.settings.autoScan && lastScan > 0 &&
+        if (lastScan > 0 &&
             SystemClock.elapsedRealtime() - lastScan > 30_000
         ) {
             rescan()

@@ -10,3 +10,29 @@
 - 许可证：Apache License 2.0
 
 Apache License 2.0 全文见 https://www.apache.org/licenses/LICENSE-2.0
+
+## libarchive 3.8.11
+
+- 字幕包解压核心（zip/rar/RAR5/7z），静态链接进 `libasarchive.so`
+- 项目：https://www.libarchive.org
+- 版权：Copyright (c) 2003-2025 Tim Kientzle 及各贡献者
+- 许可证：BSD 2-Clause（要点：保留版权声明与免责声明即可再分发；
+  本软件按"原样"提供，不作任何明示或默示担保）
+- 全文见 https://github.com/libarchive/libarchive/blob/master/COPYING
+
+## XZ Utils / liblzma 5.8.5
+
+- 7z 的 LZMA 解压，静态链接进 `libasarchive.so`
+- 项目：https://tukaani.org/xz/
+- 许可证：liblzma 部分为 public domain（作者 Lasse Collin 等放弃版权，
+  可自由使用）；本应用只链接 liblzma，不含 GPL 的 xz 命令行工具
+- 全文见 https://github.com/tukaani-project/xz/blob/master/COPYING
+
+## bzip2 1.0.8
+
+- bzip2 解压过滤器，静态链接进 `libasarchive.so`
+- 项目：https://sourceware.org/bzip2/
+- 版权：Copyright (C) 1996-2019 Julian R. Seward
+- 许可证：bzip2 许可证（BSD 风格：保留版权声明即可再分发，
+  不得使用作者名义背书；按"原样"提供，无担保）
+- 全文见 https://sourceware.org/bzip2/manual/manual.html#license

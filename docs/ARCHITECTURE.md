@@ -18,12 +18,12 @@
 | Lint | lint 配置 + lintVitalRelease 随 assembleRelease | 已接入 |
 
 ## Hilt 评估（未换）
-官方指南：小应用可用手动 DI，Hilt 适合大型/多模块。当前单模块 71 个 Kotlin 文件，
+官方指南：小应用可用手动 DI，Hilt 适合大型/多模块。当前单模块 158 个 Kotlin 文件（app/src，含测试；flavor 源集已无 Kotlin 文件），
 AppContainer 已是构造注入、无 service locator 滥用。换 Hilt 需全仓注解改造 +
 KSP 处理器，收益（编译期图校验）小于回归风险，且本地无法 Gradle 验证。
 结论：保留手动 DI，结构变化时再评估。
 
 ## 截图/UI 测试（未接入 CI）
-CI 工作流无模拟器步骤且 Muse 的 GitHub App 无 Workflows 权限改不了 workflow；
-androidTest 无法在现有 CI 运行。关键页面以单元测试覆盖逻辑层，
+CI 工作流无模拟器步骤，androidTest 无法在现有 CI 运行
+（workflow 经 PAT helper 可改，缺的是模拟器运行环境与时长预算）。关键页面以单元测试覆盖逻辑层，
 真机清单见发布报告。工作流可改时再加 connectedAndroidTest / 截图测试。

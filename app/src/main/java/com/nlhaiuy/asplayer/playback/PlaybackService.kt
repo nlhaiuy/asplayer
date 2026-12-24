@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.AccountScope
+import com.nlhaiuy.asplayer.core.MediaSessionPolicy
 import com.nlhaiuy.asplayer.core.PlaybackSchedule
 import com.nlhaiuy.asplayer.core.Resume
 import com.nlhaiuy.asplayer.core.SKIP_BACK
@@ -14,6 +16,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -38,6 +41,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -114,12 +118,15 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         store = container.store
-        PlaybackBus.floating.value = store.floating
-        PlaybackBus.dsp.value = store.dsp
-        PlaybackBus.hiRes.value = store.settings.hiRes
+        // 设置单一数据源（审计 16）：订 SettingsRepository，不再读 Store 另算一份。
+        // 冷启动服务先起时 store 还没灌入：播放器先按默认高清建，灌入后
+        // hiRes/floating/dsp 经总线纠正（hiRes 变化走下方 rebuild），
+        // 仓库触碰（本地库/账号/站点架/悬浮歌词）一律延后到 ready，
+        // 免得把空镜像缓存成真值。设置生效时机不回退：界面改设置经仓库
+        // 立即发射到这里，不等落盘回读。
+        PlaybackBus.hiRes.value = container.settings.current.hiRes
         player = createPlayer(PlaybackBus.hiRes.value)
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
-        lyrics = FloatingLyricsController(this, store, container.library, container.scanner, { player }, scope)
         val activity = PendingIntent.getActivity(
             this,
             0,
@@ -130,18 +137,26 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(activity)
             .setCallback(object : MediaSession.Callback {
+                // 控制器授权（审计 22）：只接受 trusted（本应用/系统通知与媒体控件/
+                // 蓝牙/车机，Media3 isTrusted 语义），普通第三方应用直接拒绝；
+                // 自定义命令（收藏改账号数据、悬浮歌词）只授予本应用与系统，
+                // 蓝牙/车机只有标准播放控制面。判定纯逻辑见 MediaSessionPolicy。
                 override fun onConnect(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
-                ): MediaSession.ConnectionResult =
-                    MediaSession.ConnectionResult.AcceptedResultBuilder(mediaSession)
-                        .setAvailableSessionCommands(
-                            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                                .add(lyricsCommand)
-                                .add(favoriteCommand)
-                                .build()
-                        )
+                ): MediaSession.ConnectionResult {
+                    val info = controller.policyInfo()
+                    if (!MediaSessionPolicy.acceptConnection(info, packageName, Process.myUid())) {
+                        return MediaSession.ConnectionResult.reject()
+                    }
+                    val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    if (MediaSessionPolicy.allowCustomCommand(info, packageName, Process.myUid())) {
+                        commands.add(lyricsCommand).add(favoriteCommand)
+                    }
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(mediaSession)
+                        .setAvailableSessionCommands(commands.build())
                         .build()
+                }
 
                 override fun onCustomCommand(
                     mediaSession: MediaSession,
@@ -149,6 +164,15 @@ class PlaybackService : MediaSessionService() {
                     customCommand: SessionCommand,
                     args: Bundle,
                 ): ListenableFuture<SessionResult> {
+                    // 纵深校验：即使命令被授予过，执行时再验一次来源
+                    if (!MediaSessionPolicy.allowCustomCommand(
+                            controller.policyInfo(), packageName, Process.myUid(),
+                        )
+                    ) {
+                        return Futures.immediateFuture(
+                            SessionResult(SessionError.ERROR_PERMISSION_DENIED)
+                        )
+                    }
                     if (customCommand.customAction == ACTION_FAVORITE) {
                         toggleFavorite()
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -156,66 +180,120 @@ class PlaybackService : MediaSessionService() {
                     if (customCommand.customAction != ACTION_FLOATING_LYRICS) {
                         return super.onCustomCommand(mediaSession, controller, customCommand, args)
                     }
+                    // 灌入完成前悬浮配置还是默认值，切换会把默认值写回覆盖真值：短暂忽略
+                    if (!store.ready.value) {
+                        return Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_SUCCESS)
+                        )
+                    }
                     val enabled = PlaybackBus.floating.value.enabled
                     if (!enabled && !Settings.canDrawOverlays(this@PlaybackService)) {
-                        Toast.makeText(this@PlaybackService, "未获得悬浮窗权限，请在应用内开启", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@PlaybackService, this@PlaybackService.getString(R.string.playback_service_enabled_1), Toast.LENGTH_LONG).show()
                     } else {
-                        PlaybackBus.updateFloating(store) {
+                        container.settings.updateFloating {
                             it.copy(enabled = !enabled, locked = if (enabled) it.locked else false)
                         }
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
 
-                // 跨进程传递时 URI 会被剥离，这里用 mediaId 还原
+                // 跨进程传递时 URI 会被剥离，这里用 mediaId 还原（审计 22：
+                // URI scheme 白名单，本应用/系统可用本地与网络地址，
+                // 其余 trusted 控制器只许 https，不借播放器读本地文件）
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { it.buildUpon().setUri(it.mediaId).build() }.toMutableList()
-                )
+                ): ListenableFuture<MutableList<MediaItem>> {
+                    val info = controller.policyInfo()
+                    return Futures.immediateFuture(
+                        mediaItems
+                            .filter {
+                                MediaSessionPolicy.allowMediaUri(
+                                    info, packageName, Process.myUid(), it.mediaId,
+                                )
+                            }
+                            .map { it.buildUpon().setUri(it.mediaId).build() }
+                            .toMutableList()
+                    )
+                }
             })
             .build()
 
         updateButtons()
         scope.launch { PlaybackBus.floating.collect { updateButtons(); lyrics?.refresh() } }
-        // 本地收藏在应用内被切换时，通知图标跟着刷新
-        scope.launch { container.library.localFavorites.collect { updateButtons() } }
-        // 站点收藏与详情页读同一份内存收藏架：直接订阅架本身，
-        // 详情/长按/收藏页切换时乐观更新先行，图标立即跟随；
-        // 走 Room 流会与收藏架自身的回载竞态，图标可能读到旧架后不再刷新
-        for (key in listOf("jp", "a18", "jasmr")) {
-            val browse = container.online.browse(key) ?: continue
-            scope.launch {
-                snapshotFlow { browse.favorites.map { it.key } }.collect { updateButtons() }
-            }
-        }
         // ASMRONE 收藏与详情页共享 PlaybackBus 记录：详情加入列表勾选我标记的、
         // 卡片长按等路径改动后通知图标立即跟随，不等切歌
         scope.launch { PlaybackBus.asmrFavorite.collect { updateButtons() } }
-        // 账号切换后旧账号的收藏缓存作废，重新按当前账号拉取
-        scope.launch {
-            container.account.account.collect {
-                asmrMarks.clear()
-                PlaybackBus.asmrFavorite.value = emptyMap()
-                updateButtons()
-            }
-        }
-        scope.launch(Dispatchers.IO) { container.library.load() }
         scope.launch { PlaybackBus.hiRes.drop(1).collect { rebuild(it) } }
         // 定时关闭/A-B 循环/进度保存/预加载：状态变化与播放器事件重排定点唤醒，不轮询
         scope.launch { PlaybackBus.sleep.collect { reschedule() } }
         scope.launch { PlaybackBus.abLoop.collect { reschedule() } }
-        scope.launch { store.settingsFlow.collect { reschedule() } }
+        // 设置订仓库单源（审计 16）：界面改设置立即重排，不等落盘回读
+        scope.launch { container.settings.settings.collect { reschedule() } }
         reschedule()
+        // 仓库触碰延后到灌入完成（审计 16/45）：本地库/账号/站点架/悬浮歌词
+        // 都在 ready 后才构造或订阅，空镜像不进缓存；站点架只订已建的，
+        // 新建时经 createdBrowses 补订，不为通知图标提前建站。
+        scope.launch {
+            store.awaitReady()
+            PlaybackBus.floating.value = store.floating
+            PlaybackBus.dsp.value = store.dsp
+            player.setPlaybackSpeed(store.speed)
+            lyrics = FloatingLyricsController(
+                this@PlaybackService, store, container.library, container.scanner,
+                { player }, scope,
+                updateFloating = { change -> container.settings.updateFloating(change) },
+            )
+            // 本地收藏在应用内被切换时，通知图标跟着刷新
+            launch { container.library.localFavorites.collect { updateButtons() } }
+            // 站点收藏与详情页读同一份内存收藏架：直接订阅架本身，
+            // 详情/长按/收藏页切换时乐观更新先行，图标立即跟随；
+            // 走 Room 流会与收藏架自身的回载竞态，图标可能读到旧架后不再刷新
+            val observed = mutableSetOf<String>()
+            launch {
+                container.online.createdBrowses.collect { created ->
+                    for (key in created) {
+                        if (key !in listOf("jp", "a18", "jasmr") || !observed.add(key)) continue
+                        val browse = container.online.browseIfCreated(key) ?: continue
+                        launch {
+                            snapshotFlow { browse.favorites.map { it.key } }
+                                .collect { updateButtons() }
+                        }
+                    }
+                }
+            }
+            // 账号切换后旧账号的收藏缓存作废，重新按当前账号拉取
+            launch {
+                container.account.account.collect {
+                    asmrMarks.clear()
+                    PlaybackBus.asmrFavorite.value = emptyMap()
+                    updateButtons()
+                }
+            }
+            launch(Dispatchers.IO) { container.library.load() }
+            updateButtons()
+            lyrics?.refresh()
+            reschedule()
+        }
     }
 
     private val lyricsCommand = SessionCommand(ACTION_FLOATING_LYRICS, Bundle.EMPTY)
     private val favoriteCommand = SessionCommand(ACTION_FAVORITE, Bundle.EMPTY)
 
-    /** ASMRONE 当前作品的账号状态缓存（收藏=我标记的系统列表），切歌时按需拉取。 */
-    private val asmrMarks = HashMap<Long, OnlineMarks>()
+    private fun MediaSession.ControllerInfo.policyInfo() = MediaSessionPolicy.Controller(
+        packageName = packageName,
+        uid = uid,
+        isTrusted = isTrusted,
+        isPackageNameVerified = isPackageNameVerified,
+    )
+
+    /** 当前 ASMRONE 账号空间（站点地址+账号），收藏事件按它归属（审计 11）。 */
+    private fun asmrScope(): String =
+        AccountScope.of(container.account.host, container.account.current)
+
+    /** ASMRONE 当前作品的账号状态缓存（收藏=我标记的系统列表），按账号空间+作品存，切歌时按需拉取。 */
+    private val asmrMarks = HashMap<Pair<String, Long>, OnlineMarks>()
 
     /** 当前播放作品的收藏目标：按所在分区镜像详情页收藏语义。 */
     private sealed interface FavoriteTarget {
@@ -227,6 +305,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun favoriteTarget(): FavoriteTarget {
+        // 灌入完成前不触碰仓库（审计 16）：按钮先禁用，ready 后 updateButtons 纠正
+        if (!store.ready.value) return FavoriteTarget.None
         val uri = player.currentMediaItem?.mediaId ?: return FavoriteTarget.None
         container.library.sitePost(uri)?.let { (key, post) ->
             return if (key == "emoe") FavoriteTarget.None else FavoriteTarget.Site(key, post)
@@ -243,7 +323,8 @@ class PlaybackService : MediaSessionService() {
         is FavoriteTarget.Site -> container.online.browse(target.siteKey)?.isFavorite(target.post) == true
         // 共享记录优先：详情页刚改的收藏以它为准，本地 marks 缓存可能还没更新
         is FavoriteTarget.Asmr -> PlaybackBus.asmrFavorite.value[target.workId]
-            ?: (asmrMarks[target.workId]?.favorite == true)
+            ?.takeIf { it.scope == asmrScope() }?.favorite
+            ?: (asmrMarks[asmrScope() to target.workId]?.favorite == true)
         FavoriteTarget.None -> false
     }
 
@@ -259,13 +340,15 @@ class PlaybackService : MediaSessionService() {
         val enabled = target !is FavoriteTarget.None &&
             (target !is FavoriteTarget.Asmr || container.account.current != null)
         val favorited = enabled && isFavorited(target)
-        if (target is FavoriteTarget.Asmr && enabled && target.workId !in asmrMarks) {
+        if (target is FavoriteTarget.Asmr && enabled && (asmrScope() to target.workId) !in asmrMarks) {
+            val scopeAtFetch = asmrScope()
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
                 }.onSuccess { marks ->
-                    asmrMarks[target.workId] = marks
-                    updateButtons()
+                    // 拉取途中换了账号/地址：旧空间结果只进旧空间缓存，不回填当前按钮
+                    asmrMarks[scopeAtFetch to target.workId] = marks
+                    if (asmrScope() == scopeAtFetch) updateButtons()
                 }
             }
         }
@@ -277,14 +360,14 @@ class PlaybackService : MediaSessionService() {
                         if (favorited) R.drawable.ic_favorite_rounded_fill1
                         else R.drawable.ic_favorite_rounded_fill0
                     )
-                    .setDisplayName(if (favorited) "取消收藏" else "收藏")
+                    .setDisplayName(if (favorited) this.getString(R.string.playback_service_lyrics_enabled_1) else this.getString(R.string.playback_service_lyrics_enabled_2))
                     .setSessionCommand(favoriteCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .setEnabled(enabled)
                     .build(),
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setCustomIconResId(if (lyricsEnabled) R.drawable.ic_lyrics_on else R.drawable.ic_lyrics_off)
-                    .setDisplayName(if (lyricsEnabled) "关闭悬浮歌词" else "开启悬浮歌词")
+                    .setDisplayName(if (lyricsEnabled) this.getString(R.string.floating_lyrics_window_buttons_5) else this.getString(R.string.playback_service_lyrics_enabled_3))
                     .setSessionCommand(lyricsCommand)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
@@ -302,28 +385,33 @@ class PlaybackService : MediaSessionService() {
             }
             is FavoriteTarget.Asmr -> {
                 if (container.account.current == null) return
+                // 本次切换绑定的账号空间（审计 11）：途中换账号就中止，
+                // 不拿新账号令牌改旧空间的收藏；云端已改完的按原空间记事件
+                val scopeAtToggle = asmrScope()
                 scope.launch {
                     try {
-                        val marks = asmrMarks[target.workId]
+                        val marks = asmrMarks[scopeAtToggle to target.workId]
                             ?: withContext(Dispatchers.IO) { container.onlineClient.marks(target.workId) }
+                        if (asmrScope() != scopeAtToggle) return@launch
                         val list = marks.lists.firstOrNull { it.first.name == "__SYS_PLAYLIST_MARKED" }?.first
                             ?: return@launch
                         // 当前状态以共享记录为准（详情页可能刚改过），缓存只提供列表 id
-                        val has = PlaybackBus.asmrFavorite.value[target.workId] ?: marks.favorite
+                        val has = PlaybackBus.asmrFavorite.value[target.workId]
+                            ?.takeIf { it.scope == scopeAtToggle }?.favorite ?: marks.favorite
                         withContext(Dispatchers.IO) {
                             if (has) container.onlineClient.removeFromPlaylist(list.id, target.workId)
                             else container.onlineClient.addToPlaylist(list.id, target.code)
                         }
-                        asmrMarks[target.workId] = marks.copy(
+                        asmrMarks[scopeAtToggle to target.workId] = marks.copy(
                             lists = marks.lists.map { if (it.first.id == list.id) it.first to !has else it }
                         )
-                        // 写共享记录，详情页订阅后同步更新加入列表的勾选状态
-                        PlaybackBus.noteAsmrFavorite(target.workId, !has)
-                        updateButtons()
+                        // 写共享记录（带空间），详情页订阅后同步更新勾选并落成员真源
+                        PlaybackBus.noteAsmrFavorite(target.workId, !has, scopeAtToggle)
+                        if (asmrScope() == scopeAtToggle) updateButtons()
                     } catch (e: Exception) {
                         Toast.makeText(
                             this@PlaybackService,
-                            e.message ?: "收藏失败",
+                            e.message ?: this@PlaybackService.getString(R.string.playback_service_has_1),
                             Toast.LENGTH_LONG,
                         ).show()
                     }
@@ -373,13 +461,13 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun notifySpeaker() {
-        Toast.makeText(this, "当前是外放，已暂停播放。连接耳机后再播放", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, this.getString(R.string.playback_service_notify_speaker_1), Toast.LENGTH_LONG).show()
     }
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             // 耳机被拔掉或蓝牙断开后，声音会转到扬声器
-            if (store.settings.pauseOnSpeaker && player.playWhenReady && speakerOnly()) {
+            if (container.settings.current.pauseOnSpeaker && player.playWhenReady && speakerOnly()) {
                 player.playWhenReady = false
                 notifySpeaker()
             }
@@ -461,15 +549,15 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             lastSaveElapsedMs = SystemClock.elapsedRealtime()
-            if (source === player && store.settings.pauseOnSpeaker && speakerOnly()) {
+            if (source === player && container.settings.current.pauseOnSpeaker && speakerOnly()) {
                 source.playWhenReady = false
                 notifySpeaker()
                 return
             }
             source.currentMediaItem?.let { markPlayed(it.mediaId) }
-            // 停顿较久后继续时回退几秒，接得上内容
-            val rewind = store.settings.rewindSeconds * 1000L
-            if (rewind > 0 && pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 30_000) {
+            // 停顿较久后继续时回退 3 秒，接得上内容（固定值，无设置项）
+            val rewind = 3_000L
+            if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt > 30_000) {
                 source.seekTo((source.currentPosition - rewind).coerceAtLeast(0))
             }
             pausedAt = 0
@@ -538,6 +626,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun markPlayed(uri: String) {
+        if (!store.ready.value) return
         // 只记本地曲目：最近播放与该作品的上次曲目一并更新，在线曲目不污染本地记录
         container.library.snapshot.value.byUri[uri]?.let {
             store.markPlayed(it.workKey)
@@ -587,7 +676,7 @@ class PlaybackService : MediaSessionService() {
         }
         if (playing) {
             delays += PlaybackSchedule.saveDelayMs(lastSaveElapsedMs, now)
-            if (store.settings.preloadNext && player.duration > 0) {
+            if (container.settings.current.preloadNext && player.duration > 0) {
                 val target = player.duration - PRELOAD_BEFORE_END_MS
                 if (position >= target) prefetchNext(player)
                 else PlaybackSchedule.delayUntilPosition(target, position, speed, playing)
@@ -613,7 +702,7 @@ class PlaybackService : MediaSessionService() {
             savePosition()
             lastSaveElapsedMs = now
         }
-        if (player.isPlaying && store.settings.preloadNext && player.duration > 0 &&
+        if (player.isPlaying && container.settings.current.preloadNext && player.duration > 0 &&
             player.duration - player.currentPosition <= PRELOAD_BEFORE_END_MS
         ) {
             prefetchNext(player)

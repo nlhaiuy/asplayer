@@ -16,19 +16,20 @@ class InstallerService : IInstaller.Stub() {
         val app = BuildConfig.APPLICATION_ID
         val user = userId.toString()
         val commands = mutableListOf(
-            "悬浮窗" to listOf("appops", "set", "--user", user, app, "SYSTEM_ALERT_WINDOW", "allow"),
-            "安装应用" to listOf("appops", "set", "--user", user, app, "REQUEST_INSTALL_PACKAGES", "allow"),
-            "后台运行" to listOf("dumpsys", "deviceidle", "whitelist", "+$app"),
+            com.nlhaiuy.asplayer.R.string.perm_overlay to listOf("appops", "set", "--user", user, app, "SYSTEM_ALERT_WINDOW", "allow"),
+            com.nlhaiuy.asplayer.R.string.perm_install to listOf("appops", "set", "--user", user, app, "REQUEST_INSTALL_PACKAGES", "allow"),
+            com.nlhaiuy.asplayer.R.string.perm_background to listOf("dumpsys", "deviceidle", "whitelist", "+$app"),
         )
         if (Build.VERSION.SDK_INT >= 33) {
-            commands += "通知" to listOf("pm", "grant", "--user", user, app, "android.permission.POST_NOTIFICATIONS")
+            commands += com.nlhaiuy.asplayer.R.string.perm_notification to listOf("pm", "grant", "--user", user, app, "android.permission.POST_NOTIFICATIONS")
         }
-        commands += "文件访问" to if (Build.VERSION.SDK_INT >= 30) {
+        commands += com.nlhaiuy.asplayer.R.string.perm_files to if (Build.VERSION.SDK_INT >= 30) {
             listOf("appops", "set", "--user", user, "--uid", app, "MANAGE_EXTERNAL_STORAGE", "allow")
         } else {
             listOf("pm", "grant", "--user", user, app, "android.permission.READ_EXTERNAL_STORAGE")
         }
-        return commands.filterNot { (_, command) -> succeeds(command) }.joinToString("、") { it.first }
+        // 跨进程只回资源 id 列表（逗号分隔），显示文案由主进程解析
+        return commands.filterNot { (_, command) -> succeeds(command) }.joinToString(",") { it.first.toString() }
     }
 
     private fun succeeds(command: List<String>): Boolean = try {

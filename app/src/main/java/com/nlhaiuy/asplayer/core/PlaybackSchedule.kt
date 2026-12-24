@@ -30,6 +30,14 @@ object PlaybackSchedule {
         return ceil((targetMs - positionMs) / speed.toDouble()).toLong().coerceAtLeast(1L)
     }
 
+    /**
+     * 秒级倒计时下一次刷新还要等多久（审计 44）：显示是剩余毫秒向下取整到秒，
+     * 只在跨过整秒边界时才变化，睡到边界后 1ms 再醒，不逐帧重组。
+     * 剩余已到 0 时显示恒为 0，返回 1000 让调用方低频确认即可。
+     */
+    fun countdownDelayMs(remainingMs: Long): Long =
+        if (remainingMs <= 0L) 1_000L else remainingMs % 1_000L + 1L
+
     /** 距下一次定点保存还有多久；从未保存过（lastSaveElapsedMs=0）立即到期。 */
     fun saveDelayMs(lastSaveElapsedMs: Long, nowElapsedMs: Long, intervalMs: Long = SAVE_INTERVAL_MS): Long =
         if (lastSaveElapsedMs <= 0L) 0L

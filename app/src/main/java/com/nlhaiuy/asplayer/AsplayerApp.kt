@@ -10,6 +10,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.nlhaiuy.asplayer.core.MediaReferer
 import com.nlhaiuy.asplayer.data.AppContainer
+import com.nlhaiuy.asplayer.data.ProcessStart
 import com.nlhaiuy.asplayer.diagnostics.CrashLog
 import com.nlhaiuy.asplayer.diagnostics.DebugLog
 import okhttp3.Interceptor
@@ -26,6 +27,8 @@ class AsplayerApp : Application(), SingletonImageLoader.Factory {
     // 尽早安装：ContentProvider 和 Application 启动阶段的崩溃也要记下来
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        // 进程启动时刻尽早落点：启动对账靠它区分上个进程残留与本进程新操作
+        ProcessStart.atMillis
         // 官方用法：新 rememberBottomSheetState 默认 deterministic=true，半展开锚点
         // 固定半屏，短弹窗也只露一半；关掉后恢复旧 rememberModalBottomSheetState
         // 语义（内容短于半屏时按内容高展开）。须在任何弹窗组合前设置，故放这里。

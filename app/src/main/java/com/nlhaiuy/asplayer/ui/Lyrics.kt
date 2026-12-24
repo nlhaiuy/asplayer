@@ -11,7 +11,9 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +50,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -67,6 +70,8 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +84,7 @@ import com.nlhaiuy.asplayer.core.SubtitleSelection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+import androidx.compose.ui.res.stringResource
 
 /** 停顿超过此值插入空白停顿步（Sona LYRICS_PAUSE_MIN_MS 同阈值）。 */
 internal const val LYRICS_PAUSE_MIN_MS = 5_000L
@@ -173,14 +179,19 @@ internal fun lyricSteps(lines: List<LyricLine>): List<LyricStep> = buildList {
  * 暂停/缓冲停在锚点。歌词、进度条、迷你栏共用，不轮询采样。
  */
 @androidx.compose.runtime.Composable
-internal fun rememberPlaybackPosition(state: com.nlhaiuy.asplayer.PlayerState): androidx.compose.runtime.State<Long> {
+internal fun rememberPlaybackPosition(
+    state: com.nlhaiuy.asplayer.PlayerState,
+    active: Boolean = true,
+): androidx.compose.runtime.State<Long> {
     val position = remember { mutableLongStateOf(state.positionMs) }
-    LaunchedEffect(state.positionMs, state.anchorElapsedMs, state.anchorPlaying, state.speed, state.durationMs) {
+    // active=false（迷你栏被播放器盖住 alpha 0，审计 44）：停帧时钟不逐帧推算；
+    // 恢复 active 时 effect 重跑，先按锚点算到当前时刻再续帧，位置不跳、不落后。
+    LaunchedEffect(active, state.positionMs, state.anchorElapsedMs, state.anchorPlaying, state.speed, state.durationMs) {
         position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
             state.positionMs, state.anchorElapsedMs, SystemClock.elapsedRealtime(),
             state.speed, state.anchorPlaying, state.durationMs,
         )
-        if (!state.anchorPlaying) return@LaunchedEffect
+        if (!active || !state.anchorPlaying) return@LaunchedEffect
         while (true) {
             withFrameMillis {
                 position.longValue = com.nlhaiuy.asplayer.core.PlaybackClock.positionAt(
@@ -193,8 +204,21 @@ internal fun rememberPlaybackPosition(state: com.nlhaiuy.asplayer.PlayerState): 
     return position
 }
 
-internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int =
-    steps.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
+/**
+ * 当前步下标（二分查找，审计 44）：最后一条已开始的步，未开始时 0。
+ * steps 的 startMs 恒非递减（字幕解析已按 startMs 排序，停顿步插在
+ * 上一句结束与本句开始之间），二分取上界与 indexOfLast 语义完全一致，
+ * 含同 startMs 多步取最后一条、空表返回 0。每帧 O(log n) 代替 O(n)。
+ */
+internal fun currentStepIndex(steps: List<LyricStep>, positionMs: Long): Int {
+    var lo = 0
+    var hi = steps.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (steps[mid].startMs <= positionMs) lo = mid + 1 else hi = mid
+    }
+    return (lo - 1).coerceAtLeast(0)
+}
 
 /**
  * 一行歌词文本（手写，替代 v2.0.385 歌词库行文本整行计时）：
@@ -210,36 +234,42 @@ internal fun LyricLineText(
     singleLine: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier) {
-        val maxWidthPx = if (singleLine || constraints.maxWidth == Constraints.Infinity) {
-            Constraints.Infinity
-        } else {
-            constraints.maxWidth
-        }
-        val layout = remember(line, style, maxWidthPx, singleLine) {
-            measurer.measure(
-                AnnotatedString(line.content),
-                style,
-                constraints = Constraints(maxWidth = maxWidthPx),
-                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-                softWrap = !singleLine,
-            )
-        }
-        val density = LocalDensity.current
-        Box(
-            Modifier
-                .size(
-                    width = with(density) { layout.size.width.toDp() },
-                    height = with(density) { layout.size.height.toDp() },
+    // 文本在 layout 阶段按约束测量（审计 20 代替 BoxWithConstraints 子组合）：
+    // 测量结果写普通持有者供 draw 阶段读；外框尺寸与旧写法一致
+    // （宽受 modifier 约束钳制、高为文本高），measurer 自带缓存。
+    val textLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Box(
+        modifier
+            .layout { measurable, constraints ->
+                val maxWidthPx = if (singleLine || constraints.maxWidth == Constraints.Infinity) {
+                    Constraints.Infinity
+                } else {
+                    constraints.maxWidth
+                }
+                val measured = measurer.measure(
+                    AnnotatedString(line.content),
+                    style,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    softWrap = !singleLine,
                 )
-                .drawWithContent {
-                    val positionMs = positionProvider()
-                    val blend = if (color.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver
-                    val alpha = if (positionMs >= line.startMs) 1f else 0.2f
-                    drawText(layout, color = color.copy(alpha = alpha), blendMode = blend)
-                },
-        )
-    }
+                textLayout[0] = measured
+                val placeable = measurable.measure(
+                    Constraints.fixed(measured.size.width, measured.size.height),
+                )
+                layout(
+                    constraints.constrainWidth(measured.size.width),
+                    constraints.constrainHeight(measured.size.height),
+                ) { placeable.place(0, 0) }
+            }
+            .drawWithContent {
+                val layout = textLayout[0] ?: return@drawWithContent
+                val positionMs = positionProvider()
+                val blend = if (color.luminance() > 0.5f) BlendMode.Plus else BlendMode.SrcOver
+                val alpha = if (positionMs >= line.startMs) 1f else 0.2f
+                drawText(layout, color = color.copy(alpha = alpha), blendMode = blend)
+            },
+    )
 }
 
 @Composable
@@ -268,8 +298,8 @@ internal fun LyricsView(playback: PlaybackViewModel, library: LibraryViewModel, 
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ choosing = true }, ButtonDefaults.shapes()) { Text("选择字幕文件") }
+            Text(stringResource(R.string.lyrics_cues_1), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ choosing = true }, ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_subtitle_file_picker_1)) }
         }
         return
     }
@@ -349,8 +379,13 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 browsing = false
             }
         }
-        LaunchedEffect(currentStep, browsing, steps) {
-            if (!browsing && steps.isNotEmpty()) {
+        // 视口高由 onSizeChanged 持有（审计 20 代替 BoxWithConstraints）：
+        // 高未定前不挂列表、不跑跟随滚动，定高后以正确 contentPadding
+        // 一次挂载落锚点，只多一帧空白、不跳位。
+        val linesDensity = LocalDensity.current
+        var viewportHeight by remember { mutableStateOf(0.dp) }
+        LaunchedEffect(currentStep, browsing, steps, viewportHeight > 0.dp) {
+            if (!browsing && steps.isNotEmpty() && viewportHeight > 0.dp) {
                 // animateScrollToItem 无规格参数，手写 700ms CubicBezier(0.2,0,0,1) 逐帧 scrollBy；
                 // 目标步不在可见区（远距离 seek）先落到其前一步再滑一行
                 var info = listState.layoutInfo.visibleItemsInfo
@@ -389,34 +424,41 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                 }
             }
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            LazyColumn(
+        Box(
+            Modifier.fillMaxSize().onSizeChanged {
+                viewportHeight = with(linesDensity) { it.height.toDp() }
+            },
+        ) {
+            if (viewportHeight > 0.dp) LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
+                    // 渐隐 Brush 只随尺寸变：drawWithCache 缓存，滚动逐帧绘制不新建（审计 15）
+                    .drawWithCache {
                         // 顶部渐隐至锚点下 16dp，底部下半视口渐隐
                         val topStop = ((size.height * 0.35f + 16.dp.toPx()) / size.height)
                             .coerceIn(0f, 0.5f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    topStop to Color.Black,
-                                    0.5f to Color.Black,
-                                    1f to Color.Transparent,
-                                ),
+                        val fadeBrush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                topStop to Color.Black,
+                                0.5f to Color.Black,
+                                1f to Color.Transparent,
                             ),
-                            blendMode = BlendMode.DstIn,
                         )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                        }
                     },
                 state = listState,
-                contentPadding = PaddingValues(top = maxHeight * 0.35f, bottom = maxHeight * 0.65f),
+                contentPadding = PaddingValues(top = viewportHeight * 0.35f, bottom = viewportHeight * 0.65f),
             ) {
                 itemsIndexed(steps, key = { index, _ -> index }, contentType = { _, step -> if (step is LyricStep.Pause) "pause" else "line" }) { index, step ->
                     val distance = abs(index - currentStep)
                     val active = index == currentStep
-                    val alpha by animateFloatAsState(
+                    // alpha 只在 graphicsLayer（draw 阶段）读（审计 18），换步时
+                    // 多行 alpha 动画不逐帧重组可见行；目标值与原来一致
+                    val alphaState = animateFloatAsState(
                         when {
                             active || browsing -> 1f
                             distance == 1 -> 0.55f
@@ -453,15 +495,19 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
                                 } else {
                                     Text(
                                         line.content,
-                                        color = textColor.copy(alpha = alpha),
+                                        color = textColor,
                                         style = normalStyle,
+                                        modifier = Modifier.graphicsLayer { alpha = alphaState.value },
                                     )
                                 }
                                 line.translation?.let { translation ->
+                                    // 恒定 0.8 色 alpha × layer alpha = 原 alpha*0.8；
+                                    // 当前行翻译仍随 alpha 动画渐入，同原来
                                     Text(
                                         translation,
-                                        color = textColor.copy(alpha = alpha * 0.8f),
+                                        color = textColor.copy(alpha = 0.8f),
                                         style = translationStyle,
+                                        modifier = Modifier.graphicsLayer { alpha = alphaState.value },
                                     )
                                 }
                             }
@@ -538,9 +584,9 @@ private fun SubtitleChoiceRow(
 internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onDismiss: () -> Unit) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
     val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { playback.loadOnlineSubtitles() }
+    SideEffect(Unit) { playback.loadOnlineSubtitles() }
     // 在线下载就绪/失败后刷新选项（占位项变文件、或显示失败原因）
-    LaunchedEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
+    SideEffect(onlineSubState.cachedWorks, onlineSubState.downloading) {
         playback.loadSubtitleChoices()
     }
     val onlineChoices = playbackState.onlineSubChoices
@@ -557,19 +603,19 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
     // 说明是旧记录从包/站内选的，标在那一行，不标本机行）
     val manualSelected = appliedKey?.startsWith("manual:") == true &&
         appliedUri != null && appliedUri !in allRowUris
-    Sheet("选择字幕", onDismiss) {
+    Sheet(stringResource(R.string.lyrics_manual_selected_1), onDismiss) {
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SubtitleChoiceRow(
                 selected = manualSelected,
                 icon = R.drawable.ic_folder_open_rounded_fill0,
-                title = "从本机文件选择",
+                title = stringResource(R.string.lyrics_manual_selected_2),
                 subtitle = if (manualSelected) playbackState.appliedSubtitleName else null,
                 iconTint = MaterialTheme.colorScheme.primary,
                 titleStyle = MaterialTheme.typography.bodyLarge,
             ) { onDismiss(); onLocal() }
             if (onlineChoices.isNotEmpty()) {
                 Text(
-                    "在线字幕源",
+                    stringResource(R.string.lyrics_manual_selected_3),
                     Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -580,12 +626,12 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                         icon = R.drawable.ic_subtitles_rounded_fill1,
                         title = if (choice.downloaded) choice.fileName else choice.packName,
                         subtitle = when {
-                            choice.downloading -> "下载中…"
+                            choice.downloading -> stringResource(R.string.lyrics_manual_selected_4)
                             !choice.downloaded && choice.error != null ->
-                                "下载失败：${choice.error}，点按重试"
-                            !choice.downloaded -> "未下载，点按下载"
+                                stringResource(R.string.lyrics_manual_selected_5, choice.error)
+                            !choice.downloaded -> stringResource(R.string.lyrics_manual_selected_6)
                             choice.matched -> choice.packName
-                            else -> "${choice.packName} · 未匹配当前音轨，可手动选"
+                            else -> stringResource(R.string.lyrics_manual_selected_7, choice.packName)
                         },
                         enabled = !choice.downloading,
                     ) {
@@ -597,7 +643,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
             }
             if (choices.isNotEmpty() || playbackState.subpackDiagnosis != null) {
                 Text(
-                    "本地字幕包",
+                    stringResource(R.string.lyrics_manual_selected_8),
                     Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -620,7 +666,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                 }
             }
             Text(
-                "${PartitionNames.ASMR} 上的字幕",
+                stringResource(R.string.lyrics_manual_selected_9, PartitionNames.ASMR),
                 Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
@@ -628,7 +674,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
             when {
                 siteList == null -> Unit
                 siteList.isEmpty() -> Text(
-                    "站内没有这部作品的字幕",
+                    stringResource(R.string.lyrics_manual_selected_10),
                     Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

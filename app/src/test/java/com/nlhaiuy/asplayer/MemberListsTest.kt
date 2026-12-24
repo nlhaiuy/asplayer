@@ -5,7 +5,6 @@ import com.nlhaiuy.asplayer.data.MemberRelationRef
 import com.nlhaiuy.asplayer.data.memberCountAfterSeed
 import com.nlhaiuy.asplayer.data.mergeMemberPage
 import com.nlhaiuy.asplayer.data.opAfterLocalChange
-import com.nlhaiuy.asplayer.data.recoveredConfirmedAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -182,16 +181,27 @@ class MemberListsTest {
     }
 
     @Test fun restartRecoveryConfirmsPendingAtProcessStart() {
-        // 上个进程未确认的操作：启动时按启动时刻确认，本地成员先原样显示，
-        // 之后取数（开始晚于确认）以站内为准对账
-        val pending = addOp(9, createdAt = 100, confirmedAt = null)
-        assertEquals(5_000L, recoveredConfirmedAt(pending, processStartedAt = 5_000))
-        val recovered = pending.copy(confirmedAt = recoveredConfirmedAt(pending, 5_000))
+        // 启动对账在 SQL 里按 createdAt < 进程启动时刻确认（审计 9，
+        // MemberDao.reconcilePending），纯逻辑侧守确认后的对账语义：
+        // 按启动时刻确认的操作，之后取数（开始晚于确认）以站内为准，
+        // 确认前开始的取数不算已反映、本地先行
+        val recovered = addOp(9, createdAt = 100, confirmedAt = 5_000)
         assertTrue(recovered.reflectedIn(fetchStartedAt = 6_000))
         assertTrue(!recovered.reflectedIn(fetchStartedAt = 4_000))
-        // 已确认的操作不被启动对账改动
-        val confirmed = addOp(9, createdAt = 100, confirmedAt = 500)
-        assertEquals(500L, recoveredConfirmedAt(confirmed, processStartedAt = 5_000))
+        // 未确认操作不算已反映：本进程新操作等云端 confirm/rollback
+        val fresh = addOp(10, createdAt = 5_100, confirmedAt = null)
+        assertTrue(!fresh.reflectedIn(fetchStartedAt = 6_000))
+    }
+
+    @Test fun localChangeRefreshesCreatedAt() {
+        // 本进程触碰旧操作刷新 createdAt：对账时间界据此放过它
+        val old = addOp(9, createdAt = 100, confirmedAt = null)
+        val touched = opAfterLocalChange(
+            old, "fav", 9, member = true, now = 5_100, confirmed = false, pos = -1.0,
+        )
+        assertEquals(5_100L, touched?.createdAt)
+        // createdAt 已刷新到启动时刻之后，启动对账的 SQL 时间界放过它
+        assertTrue(touched!!.createdAt >= 5_000)
     }
 
     // ---- 计数种子：只拿到站内总数时与本地计数合并 ----

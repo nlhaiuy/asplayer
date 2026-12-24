@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.LibraryViewModel
 import com.nlhaiuy.asplayer.OnlineViewModel
@@ -41,14 +42,15 @@ import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 
 /** 设置二级页：低频组下沉，入口行带摘要；二级页是导航目的地，返回回设置一级页。 */
-enum class SettingsSection(val id: String, val title: String) {
-    Playback("playback", "播放"),
-    Lyrics("lyrics", "歌词与悬浮歌词"),
-    Library("library", "资料库"),
-    Subpacks("subpacks", "字幕包"),
-    Diagnostics("diagnostics", "诊断");
+enum class SettingsSection(val id: String, @androidx.annotation.StringRes val titleRes: Int) {
+    Playback("playback", R.string.app_root_source_1),
+    Lyrics("lyrics", R.string.settings_title_1),
+    Library("library", R.string.settings_title_2),
+    Subpacks("subpacks", R.string.settings_title_3),
+    Diagnostics("diagnostics", R.string.settings_title_4);
 
     companion object {
         fun fromId(id: String): SettingsSection? = entries.firstOrNull { it.id == id }
@@ -73,7 +75,8 @@ private fun Chevron() {
 /** 缓存占用（图片、音频字节数）；清除后 [tick] 变化重算。 */
 @Composable
 private fun rememberCacheSizes(library: LibraryViewModel, tick: Int): Pair<Long, Long>? {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var sizes by remember { androidx.compose.runtime.mutableStateOf<Pair<Long, Long>?>(null) }
     androidx.compose.runtime.LaunchedEffect(tick) {
         sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -94,78 +97,115 @@ fun SettingsScreen(
     onAddFolder: () -> Unit,
 ) {
     val playbackState by playback.uiState.collectAsStateWithLifecycle()
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsState()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val cacheSizes = rememberCacheSizes(library, 0)
     // 一级页滚动位置由本页持有：进二级页返回后不跳回顶部
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    Page("设置", onBack, listState = listState) {
-        item(key = "settings-外观", contentType = "settings-section") {
-            Section("外观") {
-                Choices("主题", ThemeMode.entries.toList(), settings.theme, { it.label }) { v ->
+    Page(stringResource(R.string.components_header_actions_2), onBack, listState = listState) {
+        item(key = "settings_list_state_1", contentType = "settings-section") {
+            Section(stringResource(R.string.settings_list_state_2)) {
+                Choices(stringResource(R.string.settings_list_state_3), ThemeMode.entries.toList(), settings.theme, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(theme = v) }
                 }
-                Choices("字体大小", FontScale.entries.toList(), settings.fontScale, { it.label }) { v ->
+                Choices(stringResource(R.string.settings_list_state_4), FontScale.entries.toList(), settings.fontScale, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(fontScale = v) }
                 }
-                SwitchRow("封面取色", settings.coverColor, detail = "配色跟随播放封面") { v ->
+                SwitchRow(stringResource(R.string.settings_list_state_5), settings.coverColor, detail = stringResource(R.string.settings_list_state_6)) { v ->
                     library.updateSettings { it.copy(coverColor = v) }
                 }
             }
         }
-        item(key = "settings-更多", contentType = "settings-section") {
-            Section("更多") {
+        item(key = "settings_list_state_7", contentType = "settings-section") {
+            Section(stringResource(R.string.detail_components_more_pill_1)) {
                 SectionEntryRow(
-                    SettingsSection.Playback.title,
+                    stringResource(SettingsSection.Playback.titleRes),
                     detail = listOfNotNull(
-                        "外放暂停".takeIf { settings.pauseOnSpeaker },
-                        "高解析".takeIf { settings.hiRes },
-                        "预加载".takeIf { settings.preloadNext },
-                    ).let { if (it.isEmpty()) "全部关闭" else it.joinToString("、") + "已开启" },
+                        stringResource(R.string.settings_list_state_8).takeIf { settings.pauseOnSpeaker },
+                        stringResource(R.string.settings_list_state_9).takeIf { settings.hiRes },
+                        stringResource(R.string.settings_list_state_10).takeIf { settings.preloadNext },
+                    ).let { if (it.isEmpty()) stringResource(R.string.settings_list_state_11) else it.joinToString("、") + stringResource(R.string.audio_info_on_audio_devices_removed_10) },
                 ) { onOpenSection(SettingsSection.Playback) }
                 SectionEntryRow(
-                    SettingsSection.Lyrics.title,
-                    detail = "悬浮歌词" + if (floating.enabled) "开" else "关",
+                    stringResource(SettingsSection.Lyrics.titleRes),
+                    detail = stringResource(R.string.settings_list_state_12) + if (floating.enabled) stringResource(R.string.settings_list_state_13) else stringResource(R.string.settings_list_state_14),
                 ) { onOpenSection(SettingsSection.Lyrics) }
                 SectionEntryRow(
-                    SettingsSection.Library.title,
-                    detail = "${libraryState.roots.size} 个文件夹 · 缓存 " +
+                    stringResource(SettingsSection.Library.titleRes),
+                    detail = stringResource(R.string.settings_list_state_15, libraryState.roots.size) +
                         (cacheSizes?.let {
                             android.text.format.Formatter.formatShortFileSize(context, it.first + it.second)
-                        } ?: "计算中…"),
+                        } ?: stringResource(R.string.settings_list_state_16)),
                 ) { onOpenSection(SettingsSection.Library) }
                 SectionEntryRow(
-                    SettingsSection.Subpacks.title,
+                    stringResource(SettingsSection.Subpacks.titleRes),
                     detail = run {
                         val subpackState by playback.subpackState.collectAsStateWithLifecycle()
                         val onlineSubState by playback.onlineSubState.collectAsStateWithLifecycle()
                         when {
-                            !subpackState.loaded || !onlineSubState.loaded -> "加载中…"
+                            !subpackState.loaded || !onlineSubState.loaded -> stringResource(R.string.crash_logs_text_1)
                             else -> listOfNotNull(
-                                "本地 ${subpackState.totalWorks} 部".takeIf { subpackState.totalWorks > 0 },
-                                "在线 ${onlineSubState.codes.size} 部"
+                                stringResource(R.string.settings_online_sub_state_1, subpackState.totalWorks).takeIf { subpackState.totalWorks > 0 },
+                                stringResource(R.string.settings_online_sub_state_2, onlineSubState.codes.size)
                                     .takeIf { onlineSubState.enabled && onlineSubState.codes.isNotEmpty() },
-                            ).joinToString(" · ").ifEmpty { "未导入" }
+                            ).joinToString(" · ").ifEmpty { stringResource(R.string.settings_online_sub_state_3) }
                         }
                     },
                 ) { onOpenSection(SettingsSection.Subpacks) }
                 SectionEntryRow(
-                    SettingsSection.Diagnostics.title,
-                    detail = remember {
-                        val count = com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
-                        if (count == 0) "崩溃日志暂无" else "崩溃日志 $count 次"
-                    },
+                    stringResource(SettingsSection.Diagnostics.titleRes),
+                    detail = androidx.compose.runtime.produceState(stringResource(R.string.crash_logs_detail_4)) {
+                        // 组合期不读文件（审计 53）
+                        val count = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.nlhaiuy.asplayer.diagnostics.CrashLog.logs(context).size
+                        }
+                        value = if (count == 0) resources.getString(R.string.crash_logs_detail_4) else resources.getString(R.string.settings_count_1, count)
+                    }.value,
                 ) { onOpenSection(SettingsSection.Diagnostics) }
             }
         }
-        item(key = "settings-在线", contentType = "settings-section") {
-            Section("在线") {
-                FilterWordsRows(online)
+        item(key = "settings_count_2", contentType = "settings-section") {
+            Section(stringResource(R.string.badge_online)) {
+                FilterWordsRows(online, settings)
             }
         }
-        item(key = "settings-update", contentType = "settings-section") { Section("更新") { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
+        item(key = "settings-update", contentType = "settings-section") { Section(stringResource(R.string.settings_count_4)) { UpdateSettings(playback.updates) { playbackState.playerState.playing } } }
+        item(key = "settings-about", contentType = "settings-section") {
+            Section(stringResource(R.string.settings_count_5)) { ThirdPartyLicensesRow() }
+        }
+    }
+}
+
+/** 第三方许可入口（审计 61）：与仓库 THIRD_PARTY_NOTICES.md 同内容要点。 */
+@Composable
+private fun ThirdPartyLicensesRow() {
+    var show by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    SettingRow(
+        stringResource(R.string.settings_show_1),
+        detail = "Reorderable · libarchive · xz · bzip2",
+        onClick = { show = true },
+    ) { Chevron() }
+    if (show) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text(stringResource(R.string.settings_show_1)) },
+            text = {
+                Text(
+                    stringResource(R.string.settings_show_2) +
+                        stringResource(R.string.settings_show_3) +
+                        stringResource(R.string.settings_show_4) +
+                        stringResource(R.string.settings_show_5) +
+                        stringResource(R.string.settings_show_6),
+                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton({ show = false }, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_close)) }
+            },
+        )
     }
 }
 
@@ -178,13 +218,14 @@ fun SettingsSectionScreen(
     onBack: () -> Unit,
     onAddFolder: () -> Unit,
 ) {
-    val floating by PlaybackBus.floating.collectAsStateWithLifecycle()
+    val floating by PlaybackBus.floating.collectAsState()
     val libraryState by library.uiState.collectAsStateWithLifecycle()
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
     var pickingSubpacks by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (pickingSubpacks) {
-        val context = LocalContext.current
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val resources = androidx.compose.ui.platform.LocalResources.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         SubpackFilePicker(
             library, playback,
@@ -221,83 +262,82 @@ fun SettingsSectionScreen(
         )
         return
     }
-    Page(section.title, onBack) {
+    Page(stringResource(section.titleRes), onBack) {
         when (section) {
             SettingsSection.Playback -> {
-                item(key = "settings-播放", contentType = "settings-section") {
-                    Section("播放") {
-                        SwitchRow("外放时暂停", settings.pauseOnSpeaker, detail = "未连耳机时暂停提示") { v ->
+                item(key = "settings_copy_1", contentType = "settings-section") {
+                    Section(stringResource(R.string.app_root_source_1)) {
+                        SwitchRow(stringResource(R.string.settings_copy_2), settings.pauseOnSpeaker, detail = stringResource(R.string.settings_copy_3)) { v ->
                             library.updateSettings { it.copy(pauseOnSpeaker = v) }
                         }
-                        SwitchRow("高解析度输出", settings.hiRes, detail = "杂音或无声时关闭") { v ->
+                        SwitchRow(stringResource(R.string.settings_copy_4), settings.hiRes, detail = stringResource(R.string.settings_copy_5)) { v ->
                             library.updateSettings { it.copy(hiRes = v) }
                         }
-                        SwitchRow("预加载下一首", settings.preloadNext, detail = "提前下载下一首开头") { v ->
+                        SwitchRow(stringResource(R.string.settings_copy_6), settings.preloadNext, detail = stringResource(R.string.settings_copy_7)) { v ->
                             library.updateSettings { it.copy(preloadNext = v) }
                         }
                     }
                 }
             }
             SettingsSection.Lyrics -> {
-                item(key = "settings-歌词", contentType = "settings-section") {
-                    Section("歌词") {
+                item(key = "settings_copy_8", contentType = "settings-section") {
+                    Section(stringResource(R.string.settings_copy_9)) {
                         PickRow(
-                            "字号",
+                            stringResource(R.string.settings_list_state_4),
                             listOf(18, 22, 28),
                             settings.lyricSize,
-                            { if (it == 18) "小" else if (it == 22) "中" else "大" },
+                            { if (it == 18) stringResource(R.string.store_factor_1) else if (it == 22) stringResource(R.string.settings_copy_10) else stringResource(R.string.store_factor_3) },
                         ) { v -> library.updateSettings { it.copy(lyricSize = v) } }
-                        SwitchRow("屏幕常亮", settings.keepScreenOn) { v ->
+                        SwitchRow(stringResource(R.string.settings_copy_11), settings.keepScreenOn) { v ->
                             library.updateSettings { it.copy(keepScreenOn = v) }
                         }
                     }
                 }
-                item(key = "settings-悬浮歌词", contentType = "settings-section") {
-                    Section("悬浮歌词") {
-                        SwitchRow("显示", floating.enabled, detail = "在其他应用上层显示") { v ->
+                item(key = "settings_copy_12", contentType = "settings-section") {
+                    Section(stringResource(R.string.settings_list_state_12)) {
+                        SwitchRow(stringResource(R.string.settings_copy_13), floating.enabled, detail = stringResource(R.string.settings_copy_14)) { v ->
                             toggleFloating(v)
                         }
-                        PickRow("字号", listOf(14, 16, 18, 20, 22, 24, 28), floating.textSize, { "$it" }) { v ->
+                        PickRow(stringResource(R.string.settings_list_state_4), listOf(14, 16, 18, 20, 22, 24, 28), floating.textSize, { "$it" }) { v ->
                             library.updateFloating { it.copy(textSize = v) }
                         }
                         PickRow(
-                            "颜色",
+                            stringResource(R.string.settings_copy_15),
                             listOf(0, 1, 2, 3, 4),
                             floating.color,
-                            { listOf("白", "紫", "粉", "绿", "黄")[it] },
+                            { listOf(stringResource(R.string.settings_copy_16), stringResource(R.string.settings_copy_17), stringResource(R.string.settings_copy_18), stringResource(R.string.settings_copy_19), stringResource(R.string.settings_copy_20))[it] },
                         ) { v -> library.updateFloating { it.copy(color = v) } }
-                        PickRow("不透明度", listOf(100, 85, 70, 55), floating.alpha, { "$it%" }) { v ->
+                        PickRow(stringResource(R.string.settings_copy_21), listOf(100, 85, 70, 55), floating.alpha, { "$it%" }) { v ->
                             library.updateFloating { it.copy(alpha = v) }
                         }
-                        SwitchRow("锁定位置", floating.locked, detail = "触摸穿透") { locked ->
+                        SwitchRow(stringResource(R.string.settings_copy_22), floating.locked, detail = stringResource(R.string.settings_copy_23)) { locked ->
                             library.updateFloating { it.copy(locked = locked) }
                         }
-                        SettingRow("重置位置", onClick = { library.updateFloating { it.copy(y = -1) } })
+                        SettingRow(stringResource(R.string.settings_copy_24), onClick = { library.updateFloating { it.copy(y = -1) } })
                     }
                 }
             }
             SettingsSection.Library -> {
-                item(key = "settings-资料库", contentType = "settings-section") {
-                    Section("文件夹") {
-                        val context = LocalContext.current
+                item(key = "settings_copy_25", contentType = "settings-section") {
+                    Section(stringResource(R.string.settings_copy_26)) {
                         val access = rememberStorageAccess(library, playback)
                         if (!access.granted && libraryState.roots.any(Storage::isPath)) {
-                            SettingRow("文件访问权限", detail = "未授权，无法扫描") {
-                                TextButton(access.request, ButtonDefaults.shapes()) { Text("授权") }
+                            SettingRow(stringResource(R.string.settings_access_1), detail = stringResource(R.string.settings_access_2)) {
+                                TextButton(access.request, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_access_3)) }
                             }
                         }
-                        val volumes = remember { Storage.volumes(context) }
+                        val volumes = rememberStorageVolumes()
                         libraryState.roots.forEach { root ->
                             val path = Storage.pathOf(root)
-                            val shown = path?.let { Storage.display(it, volumes) }
+                            val shown = path?.let { Storage.display(it, volumes.orEmpty()) }
                             SettingRow(path?.substringAfterLast('/') ?: Uri.decode(root).substringAfterLast(':'), detail = shown) {
-                                IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "移除文件夹") }
+                                IconButton({ library.removeRoot(root) }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.settings_shown_1)) }
                             }
                         }
                         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onAddFolder, ButtonDefaults.shapes()) { Text("添加文件夹") }
+                            FilledTonalButton(onAddFolder, ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_access_request_1)) }
                             OutlinedButton(library::rescan, ButtonDefaults.shapes(), enabled = !libraryState.scanning) {
-                                Text(if (libraryState.scanning) "扫描中…" else "重新扫描")
+                                Text(if (libraryState.scanning) stringResource(R.string.library_recent_4) else stringResource(R.string.settings_shown_2))
                             }
                         }
                     }
@@ -307,18 +347,16 @@ fun SettingsSectionScreen(
                 }
             }
             SettingsSection.Subpacks -> {
-                item(key = "settings-字幕包", contentType = "settings-section") {
+                item(key = "settings_shown_3", contentType = "settings-section") {
                     SubpackSection(playback) { pickingSubpacks = true }
                 }
             }
             SettingsSection.Diagnostics -> {
                 item(key = "settings-diagnostics", contentType = "settings-section") {
-                    Section("诊断") {
+                    Section(stringResource(R.string.settings_title_4)) {
                         CrashLogSection(
                             settings.debugLog,
                             { v -> library.updateSettings { it.copy(debugLog = v) } },
-                            settings.swipeHud,
-                            { v -> library.updateSettings { it.copy(swipeHud = v) } },
                         )
                     }
                 }
@@ -329,19 +367,22 @@ fun SettingsSectionScreen(
 
 /** ASMRONE 黑白名单：只支持标签、声优、社团，只在 ASMRONE 生效，随账号同步。 */
 @Composable
-private fun FilterWordsRows(online: OnlineViewModel) {
-    val state by online.uiState.collectAsStateWithLifecycle()
+private fun FilterWordsRows(
+    online: OnlineViewModel,
+    // 设置只留 LibraryUiState 一份镜像（审计 18），这里读传入的同一份
+    settings: com.nlhaiuy.asplayer.data.Settings,
+) {
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) } // true 黑名单、false 白名单
-    val blockTerms = RuleTerms.parseStored(state.settings.blockWords)
-    val allowTerms = RuleTerms.parseStored(state.settings.allowWords)
+    val blockTerms = RuleTerms.parseStored(settings.blockWords)
+    val allowTerms = RuleTerms.parseStored(settings.allowWords)
     SettingRow(
-        "ASMRONE 黑名单",
-        detail = if (blockTerms.isEmpty()) "未设置" else "${blockTerms.size} 条",
+        stringResource(R.string.settings_allow_terms_1),
+        detail = if (blockTerms.isEmpty()) stringResource(R.string.settings_allow_terms_2) else stringResource(R.string.settings_allow_terms_3, blockTerms.size),
         onClick = { editing = true },
     ) { Chevron() }
     SettingRow(
-        "ASMRONE 白名单",
-        detail = if (allowTerms.isEmpty()) "未设置" else "${allowTerms.size} 条",
+        stringResource(R.string.settings_allow_terms_4),
+        detail = if (allowTerms.isEmpty()) stringResource(R.string.settings_allow_terms_2) else stringResource(R.string.settings_allow_terms_3, allowTerms.size),
         onClick = { editing = false },
     ) { Chevron() }
     SyncStatusRow(online)
@@ -365,8 +406,10 @@ private fun RuleTermsEditor(
     initial: List<RuleTerm>,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val state by online.uiState.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(state.account) { online.loadCatalog() }
+    androidx.compose.runtime.SideEffect(state.account) { online.loadCatalog() }
     // 打开弹窗时的条目作基线：期间云端改过同一名单，保存只套草稿增删不整段覆盖；
     // remember(isBlock) 使弹窗重开/黑白切换回到已保存名单，不恢复未保存草稿
     val base = remember(isBlock) { initial }
@@ -383,7 +426,7 @@ private fun RuleTermsEditor(
 
     fun add(term: RuleTerm) {
         if (selected.any { it.key == term.key }) {
-            message = "已在名单里"
+            message = resources.getString(R.string.settings_add_1)
         } else {
             selected = RuleTerms.add(selected, term)
             message = null
@@ -395,30 +438,33 @@ private fun RuleTermsEditor(
         val typed = input.text.toString().trim()
         if (typed.isEmpty()) return
         if (catalog == null) {
-            message = if (state.account == null) "登录后才能添加" else "目录加载中…"
+            message = if (state.account == null) resources.getString(R.string.settings_typed_1) else resources.getString(R.string.settings_typed_2)
             return
         }
         val matches = RuleTerms.resolveTyped(catalog, typed)
         when (matches.size) {
-            0 -> message = "未找到「$typed」"
+            0 -> message = resources.getString(R.string.settings_matches_1, typed)
             1 -> add(matches[0])
-            else -> message = "多个同名，请点联想选择"
+            else -> message = resources.getString(R.string.settings_matches_2)
         }
     }
 
     val query = input.text.toString().trim()
-    val suggestions = if (query.isEmpty() || catalog == null) emptyList() else {
-        val chosen = selected.map { it.key }.toSet()
-        OnlineKinds.suggest(
-            catalog.filter { it.id.isNotBlank() && "${it.kind}#${it.id}" !in chosen },
-            query,
-            4,
-        ).map { Triple(it.kind, it.name, it.id) }
+    // 联想全目录扫描只在目录/输入/已选变化时跑，弹窗其他状态变化不重扫
+    val suggestions = remember(catalog, query, selected) {
+        if (query.isEmpty() || catalog == null) emptyList() else {
+            val chosen = selected.map { it.key }.toSet()
+            OnlineKinds.suggest(
+                catalog.filter { it.id.isNotBlank() && "${it.kind}#${it.id}" !in chosen },
+                query,
+                4,
+            ).map { Triple(it.kind, it.name, it.id) }
+        }
     }
 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isBlock) "ASMRONE 黑名单" else "ASMRONE 白名单") },
+        title = { Text(if (isBlock) stringResource(R.string.settings_allow_terms_1) else stringResource(R.string.settings_allow_terms_4)) },
         text = {
             // 键盘弹起时对话框可用高度变小：整块可滚动，芯片与说明不会被挤没
             androidx.compose.foundation.layout.Column(
@@ -426,7 +472,7 @@ private fun RuleTermsEditor(
             ) {
                 if (selected.isEmpty()) {
                     Text(
-                        "未设置",
+                        stringResource(R.string.settings_allow_terms_2),
                         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -437,7 +483,7 @@ private fun RuleTermsEditor(
                     ) {
                         selected.forEach { term ->
                             Pill(
-                                "${OnlineKinds.label(term.kind)} · ${displayName(term)}",
+                                "${kindLabel(term.kind)} · ${displayName(term)}",
                                 kindContainer(term.kind),
                                 onClose = {
                                     selected = RuleTerms.remove(selected, term)
@@ -451,7 +497,7 @@ private fun RuleTermsEditor(
                     state = input,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = { Text("输入标签 / 声优 / 社团名称") },
+                    placeholder = { Text(stringResource(R.string.settings_chosen_1)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     // 不调 performDefaultAction：回车只加入条目，不收键盘，可接着加下一条
                     onKeyboardAction = { addTyped() },
@@ -462,13 +508,13 @@ private fun RuleTermsEditor(
                         contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp),
                     ) { kind, name, id -> add(RuleTerm(kind, name, id)) }
                     query.isNotEmpty() && state.account == null -> Text(
-                        "登录后可联想添加",
+                        stringResource(R.string.settings_chosen_2),
                         Modifier.padding(top = 8.dp),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     query.isNotEmpty() && catalog == null -> Text(
-                        "加载联想中…",
+                        stringResource(R.string.online_hint_2),
                         Modifier.padding(top = 8.dp),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
@@ -483,9 +529,9 @@ private fun RuleTermsEditor(
                     )
                 }
                 Text(
-                    "仅 ASMRONE 生效，随账号同步；" +
-                        if (isBlock) "命中作品不在发现和搜索中显示。"
-                        else "命中作品不受黑名单影响。",
+                    stringResource(R.string.settings_chosen_3) +
+                        if (isBlock) stringResource(R.string.settings_chosen_4)
+                        else stringResource(R.string.settings_chosen_5),
                     Modifier.padding(top = 8.dp),
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,47 +542,49 @@ private fun RuleTermsEditor(
             androidx.compose.material3.TextButton({
                 online.saveFilterWords(isBlock, selected, base)
                 onDismiss()
-            }, ButtonDefaults.shapes()) { Text("保存") }
+            }, ButtonDefaults.shapes()) { Text(stringResource(R.string.online_text_7)) }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onDismiss, ButtonDefaults.shapes()) { Text("取消") } },
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
 /** 账号同步状态：上次成功/失败原因，手动同步；云端分片损坏时提供确认修复入口。 */
 @Composable
 private fun SyncStatusRow(online: OnlineViewModel) {
-    val status by online.syncStatus.collectAsStateWithLifecycle()
+    val status by online.syncStatus.collectAsState()
     var confirmRepair by remember { androidx.compose.runtime.mutableStateOf(false) }
     val detail = when {
-        status.syncing -> "同步中…"
+        status.syncing -> stringResource(R.string.settings_detail_1)
         status.lastError != null -> status.lastError
-        status.lastSuccessAt > 0 -> "上次 " + java.text.SimpleDateFormat(
+        status.lastSuccessAt > 0 -> stringResource(R.string.settings_detail_2) + java.text.SimpleDateFormat(
             "MM-dd HH:mm", java.util.Locale.CHINA
         ).format(java.util.Date(status.lastSuccessAt))
-        else -> "未同步"
+        else -> stringResource(R.string.settings_detail_3)
     }
-    SettingRow("账号同步", detail = detail) {
+    // 旧客户端覆写风险无代码解（审计 38）：现行版对未知新格式会中止，
+    // 但旧版登录同一账号可能整组覆写云端同步数据，只能明确提醒先更新旧版
+    SettingRow(stringResource(R.string.settings_detail_4), detail = stringResource(R.string.settings_detail_5, detail.orEmpty())) {
         if (status.needsRepair) {
-            TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text("修复") }
+            TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_detail_6)) }
         } else {
             TextButton({ online.manualSync() }, ButtonDefaults.shapes(), enabled = !status.syncing) {
-                Text("同步")
+                Text(stringResource(R.string.settings_detail_7))
             }
         }
     }
     if (confirmRepair) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmRepair = false },
-            title = { Text("修复云端同步数据") },
-            text = { Text("云端同步数据已损坏。修复会用本机收藏和黑白名单覆盖云端，其他设备未同步的改动会丢失。") },
+            title = { Text(stringResource(R.string.settings_detail_8)) },
+            text = { Text(stringResource(R.string.settings_detail_9)) },
             confirmButton = {
                 androidx.compose.material3.TextButton({
                     online.repairSync(); confirmRepair = false
-                }, ButtonDefaults.shapes()) { Text("覆盖修复") }
+                }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_detail_10)) }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton({ confirmRepair = false }, ButtonDefaults.shapes()) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -545,23 +593,27 @@ private fun SyncStatusRow(online: OnlineViewModel) {
 
 @Composable
 private fun CacheSection(library: LibraryViewModel) {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val sizes = rememberCacheSizes(library, tick)
-    Section("缓存") {
+    Section(stringResource(R.string.all_sites_search_result_1)) {
         fun fmt(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
         SettingRow(
-            "占用",
-            detail = sizes?.let { "图片 ${fmt(it.first)} · 音频 ${fmt(it.second)}" } ?: "计算中…",
+            stringResource(R.string.settings_fmt_1),
+            detail = sizes?.let { stringResource(R.string.settings_fmt_2, fmt(it.first), fmt(it.second)) } ?: stringResource(R.string.settings_list_state_16),
         ) {
             TextButton({
                 coil3.SingletonImageLoader.get(context).memoryCache?.clear()
-                Thread {
+                // 清磁盘缓存走 IO 协程，不再裸 Thread+Handler 回主线程（审计 23）；
+                // 阻塞式 clear 不响应取消，离开页面也会清完，tick 写快照状态可跨线程
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     coil3.SingletonImageLoader.get(context).diskCache?.clear()
                     library.clearAudioCache(context)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { tick++ }
-                }.start()
-            }, ButtonDefaults.shapes()) { Text("清除") }
+                    tick++
+                }
+            }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_fmt_3)) }
         }
     }
 }
@@ -575,14 +627,15 @@ private fun CacheSection(library: LibraryViewModel) {
 private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
     val state by playback.subpackState.collectAsStateWithLifecycle()
     val online by playback.onlineSubState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     fun size(bytes: Long): String =
         android.text.format.Formatter.formatShortFileSize(context, bytes)
-    Section("字幕包") {
+    Section(stringResource(R.string.settings_title_3)) {
         SettingRow(
-            "导入字幕包",
-            detail = state.importing?.let { "正在导入 $it…" }
-                ?: "zip / rar / 7z，含分卷与包中包，可多选；只在 ASMRONE 生效",
+            stringResource(R.string.settings_size_1),
+            detail = state.importing?.let { stringResource(R.string.settings_size_2, it) }
+                ?: stringResource(R.string.settings_size_3),
             enabled = state.importing == null,
             onClick = onPick,
         ) { Chevron() }
@@ -590,36 +643,36 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
             SettingRow(state.message!!)
         }
         if (!state.loaded) {
-            SettingRow("加载中…")
+            SettingRow(stringResource(R.string.crash_logs_text_1))
         }
         state.packs.forEach { pack ->
-            SettingRow(pack.name, detail = "${pack.works} 部 · ${size(pack.bytes)}") {
+            SettingRow(pack.name, detail = stringResource(R.string.settings_size_4, pack.works, size(pack.bytes))) {
                 IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
-                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), "删除字幕包")
+                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.settings_size_5))
                 }
             }
         }
         if (state.packs.isNotEmpty()) {
             SettingRow(
-                "共 ${state.totalWorks} 部 · 占用 ${size(state.totalBytes)}",
-                detail = "同一作品多来源并存，可在字幕菜单切换",
+                stringResource(R.string.settings_size_6, state.totalWorks, size(state.totalBytes)),
+                detail = stringResource(R.string.settings_size_7),
             )
         }
     }
-    Section("在线字幕源") {
+    Section(stringResource(R.string.lyrics_manual_selected_3)) {
         SwitchRow(
-            "启用",
+            stringResource(R.string.settings_size_8),
             online.enabled,
-            detail = "按作品在线拉取字幕，下载后缓存；只在 ASMRONE 生效",
+            detail = stringResource(R.string.settings_size_9),
         ) { v -> playback.setOnlineSubtitlesEnabled(v) }
         SettingRow(
-            "索引",
+            stringResource(R.string.settings_size_10),
             detail = when {
-                !online.loaded -> "加载中…"
-                online.codes.isEmpty() -> online.lastError ?: "尚未拉到索引"
-                else -> "AI ${online.aiWorks} 部 · 人工 ${online.manualWorks} 部" +
+                !online.loaded -> stringResource(R.string.crash_logs_text_1)
+                online.codes.isEmpty() -> online.lastError ?: stringResource(R.string.settings_size_11)
+                else -> stringResource(R.string.settings_size_12, online.aiWorks, online.manualWorks) +
                     (online.updatedAt.take(10).takeIf { it.isNotEmpty() }
-                        ?.let { " · 更新于 $it" } ?: "") +
+                        ?.let { stringResource(R.string.settings_size_13, it) } ?: "") +
                     (online.lastError?.let { "\n$it" } ?: "")
             },
         ) {
@@ -627,17 +680,17 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
                 { playback.refreshOnlineSubs() },
                 ButtonDefaults.shapes(),
                 enabled = online.enabled && !online.refreshing,
-            ) { Text(if (online.refreshing) "刷新中…" else "立即刷新") }
+            ) { Text(if (online.refreshing) stringResource(R.string.settings_size_14) else stringResource(R.string.settings_size_15)) }
         }
         SettingRow(
-            "已缓存 ${online.cachedWorks} 部 · 占用 ${size(online.cachedBytes)}",
-            detail = "与本地字幕包分开计算，清除不影响本地包",
+            stringResource(R.string.settings_size_16, online.cachedWorks, size(online.cachedBytes)),
+            detail = stringResource(R.string.settings_size_17),
         ) {
             TextButton(
                 { playback.clearOnlineSubCache() },
                 ButtonDefaults.shapes(),
                 enabled = online.cachedWorks > 0,
-            ) { Text("清除缓存") }
+            ) { Text(stringResource(R.string.settings_fmt_3)) }
         }
     }
 }

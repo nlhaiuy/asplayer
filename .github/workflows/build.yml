@@ -6,72 +6,144 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 审计 24：默认只读；只有 publish job 拿到 contents:write。
 permissions:
-  contents: write
+  contents: read
+
+# 审计 26：同 ref 串行排队。cancel-in-progress=false，正在跑（含发布中）的
+# run 不取消，避免半成品；排队中的旧 run 会被更新的 run 取代，不会后发布覆盖新版。
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+      version_name: ${{ steps.rename.outputs.version_name }}
     env:
       BUILD_NUMBER: ${{ github.run_number }}
       # 按分支决定渠道，与提交信息无关：
       #   推 main        = 正式发布：只构建 stable，普通 Release 只含正式包；
       #   推 beta/**     = 测试版：只构建 beta、只含测试包、发布为 pre-release，
       #                    内容为该分支代码（从 main 开出来就是 main 加新功能），不改动 main；
-      #   其它分支、PR   = 只构建验证，不发布。
+      #   其它分支、PR、workflow_dispatch = 只构建验证（debug），不发布。
       # 正式版更新检查跳过 pre-release，测试版不会打扰正式版。
       BETA_ONLY: ${{ startsWith(github.ref, 'refs/heads/beta/') }}
+      # 审计 20：只有 push 到 main / beta/** 才算发布 ref，才注入签名 Secret；
+      # PR、任意分支、手动 dispatch 一律强制 debug，不产同签名包。
+      IS_RELEASE_PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 审计 28：代办推送用的 fine-grained PAT 约 2027-01-13 到期（2026-12-14 起 30 天）。
+      # CI 发布走 GITHUB_TOKEN 不受影响，所以只提醒、不失败；续期走 Secure Vault，
+      # 不要把 token 写进仓库。记录见 docs/TOOLCHAIN.md。
+      - name: PAT expiry reminder
+        run: |
+          python3 - <<'PY'
+          import datetime, os
+          expiry = datetime.date(2027, 1, 13)
+          today = datetime.date.today()
+          left = (expiry - today).days
+          if left <= 14:
+              msg = (f"代办推送 PAT 约 {expiry} 到期（剩 {left} 天），"
+                     "请经 Secure Vault 续期；CI 发布不受影响。见 docs/TOOLCHAIN.md")
+              print(f"::warning::{msg}")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(f"⚠️ {msg}\n")
+          else:
+              print(f"PAT 约 {expiry} 到期，剩 {left} 天")
+          PY
+      # 审计 27：NDK/CMake 版本单源在 gradle/libs.versions.toml，workflow 只读不写死。
+      - name: Read toolchain versions
+        id: toolchain
+        run: |
+          python3 - <<'PY'
+          import os, re, tomllib
+          with open("gradle/libs.versions.toml", "rb") as f:
+              versions = tomllib.load(f)["versions"]
+          for key, env_name in (("ndk", "NDK_VERSION"), ("cmake", "CMAKE_VERSION")):
+              value = versions[key]
+              assert re.fullmatch(r"[0-9]+(\.[0-9]+)+", value), (key, value)
+              print(f"{env_name}={value}")
+              with open(os.environ["GITHUB_ENV"], "a") as f:
+                  f.write(f"{env_name}={value}\n")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write(f"{key}={value}\n")
+          PY
+      # JDK 只钉大版本 17（AGP 9.5 要求 JDK 17）：temurin 补丁版浮动是为自动吃
+      # 安全更新，构建可复现性靠 wrapper/依赖校验，不靠冻结 JDK 补丁。审计 60。
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v6
-      # 签名密钥只存 GitHub Secret SIGNING_KEY：第一行 base64（PKCS12 密钥库）、
-      # 第二行密码、第三行可选别名（无则 asplayer），store/key 同一密码。
-      # 解析出的密码立即 add-mask，密钥文件只落 RUNNER_TEMP，不进仓库不进日志。
-      # 字幕包解压核心源码：版本钉死 + sha256 校验，解到 cpp/third_party（不进仓库）。
-      # 升级时改版本号与哈希，跑一遍 CI 验证即可；不做自动维护。
-      - name: Fetch native archive sources
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # 审计 60：native tarball 按内容哈希键缓存；命中后仍逐个 sha256 校验（见下）。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-cache/native-src
+          key: native-src-${{ hashFiles('.github/scripts/fetch-native-sources.sh') }}
+      # 审计 60+27：NDK/CMake 按单源版本号键缓存，版本一变键就变，不会拿旧工具链。
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ci-cache/sdk
+          key: sdk-ndk-${{ steps.toolchain.outputs.ndk }}-cmake-${{ steps.toolchain.outputs.cmake }}-ubuntu-latest
+      # 字幕包解压核心源码拉取与 baseline-profile.yml 共用同一脚本（版本/哈希单源），
+      # 避免两处各写一份漂移——baseline 生成曾因漏拉取一直跑不通。
+      - name: Fetch native archive sources and SDK tools
         run: |
           set -euxo pipefail
-          mkdir -p app/src/main/cpp/third_party
-          fetch() {
-            url="$1"; sha="$2"; dir="$3"
-            curl -fsSL --retry 3 -o /tmp/src.tar.gz "$url"
-            echo "$sha  /tmp/src.tar.gz" | sha256sum -c -
-            mkdir -p "app/src/main/cpp/third_party/$dir"
-            tar xzf /tmp/src.tar.gz -C "app/src/main/cpp/third_party/$dir" --strip-components=1
-          }
-          fetch https://www.libarchive.org/downloads/libarchive-3.8.11.tar.gz \
-            900fe9fc7237c2b04f090f3c3648de8fe597525771f5035016537ce2d667d12b libarchive
-          fetch https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz \
-            7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789 xz
-          fetch https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz \
-            ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 bzip2
+          bash .github/scripts/fetch-native-sources.sh
           ls "$ANDROID_HOME"
-          ls "$ANDROID_HOME/cmdline-tools" || true
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
-          echo "sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "ndk;27.2.12479018" "cmake;3.22.1"
-      - name: Prepare signing key
+          if [ -d ".ci-cache/sdk/ndk/$NDK_VERSION" ] && [ -d ".ci-cache/sdk/cmake/$CMAKE_VERSION" ]; then
+            echo "NDK $NDK_VERSION / CMake $CMAKE_VERSION 命中缓存，链接进 SDK"
+            mkdir -p "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake"
+            ln -sfn "$PWD/.ci-cache/sdk/ndk/$NDK_VERSION" "$ANDROID_HOME/ndk/$NDK_VERSION"
+            ln -sfn "$PWD/.ci-cache/sdk/cmake/$CMAKE_VERSION" "$ANDROID_HOME/cmake/$CMAKE_VERSION"
+          else
+            ls "$ANDROID_HOME/cmdline-tools" || true
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+            echo "sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+            mkdir -p .ci-cache/sdk/ndk .ci-cache/sdk/cmake
+            cp -a "$ANDROID_HOME/ndk/$NDK_VERSION" ".ci-cache/sdk/ndk/$NDK_VERSION"
+            cp -a "$ANDROID_HOME/cmake/$CMAKE_VERSION" ".ci-cache/sdk/cmake/$CMAKE_VERSION"
+          fi
+          test -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties"
+          test -x "$ANDROID_HOME/cmake/$CMAKE_VERSION/bin/cmake"
+          "$ANDROID_HOME/cmake/$CMAKE_VERSION/bin/cmake" --version
+      # 签名密钥只存 GitHub Secret SIGNING_KEY：第一行 base64（PKCS12 密钥库）、
+      # 第二行密码、第三行可选别名（无则 asplayer），store/key 同一密码。
+      # 审计 20+24：Secret 只在 push main/beta/** 时注入本步骤 env，密码只活在
+      # 本步骤进程内（不写 GITHUB_ENV、不扩散到后续步骤与第三方 action）；
+      # 密钥文件只落 RUNNER_TEMP，不进仓库不进日志，解析出的密码立即 add-mask。
+      # 审计 41：两 flavor 单测都跑；发布构建跑两 flavor full lint，
+      # 非发布（PR/dispatch）跑两 flavor lintVital + 渠道 debug 构建。
+      - name: Test and build
+        id: build
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_KEY: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/'))) && secrets.SIGNING_KEY || '' }}
         run: |
+          set -euo pipefail
           python3 - <<'PY'
-          import base64, binascii, os, sys
+          import base64, binascii, os, shlex, sys
 
           raw = os.environ.get("SIGNING_KEY", "")
-          is_release_ref = os.environ.get("GITHUB_REF") == "refs/heads/main" or os.environ.get(
-              "GITHUB_REF", ""
-          ).startswith("refs/heads/beta/")
+          is_release_push = os.environ.get("IS_RELEASE_PUSH") == "true"
           if not raw.strip():
-              if is_release_ref:
+              if is_release_push:
                   print("::error::缺少 Secret SIGNING_KEY，正式/测试构建已中止")
                   sys.exit(1)
-              print("无 SIGNING_KEY（PR 构建），跳过签名，只做 debug 验证")
+              print("非发布 ref，不注入签名密钥，只做 debug 验证")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                  f.write("signed=false\n")
               sys.exit(0)
           lines = [line.rstrip("\r") for line in raw.split("\n")]
           while lines and lines[-1] == "":
@@ -93,107 +165,208 @@ jobs:
           with open(path, "wb") as f:
               f.write(keystore)
           os.chmod(path, 0o600)
-          with open(os.environ["GITHUB_ENV"], "a") as f:
-              f.write(f"SIGNING_STORE_FILE={path}\n")
-              f.write(f"SIGNING_KEY_ALIAS={alias}\n")
-              f.write("SIGNING_STORE_PASSWORD<<SIGNING_PW_EOF\n")
-              f.write(password + "\n")
-              f.write("SIGNING_PW_EOF\n")
+          # 只在本步骤内交接给 shell：写 0600 临时文件，source 后立即删除，
+          # 不经 GITHUB_ENV 扩散（审计 24）。
+          env_path = os.path.join(os.environ["RUNNER_TEMP"], "signing.env")
+          with open(env_path, "w") as f:
+              f.write(f"export SIGNING_STORE_FILE={shlex.quote(path)}\n")
+              f.write(f"export SIGNING_KEY_ALIAS={shlex.quote(alias)}\n")
+              f.write(f"export SIGNING_STORE_PASSWORD={shlex.quote(password)}\n")
+          os.chmod(env_path, 0o600)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("signed=true\n")
           print(f"签名密钥已就绪（别名 {alias}）")
           PY
-      # 用 keytool 校验密码与别名并打印证书指纹（公开信息），格式不对在此明确失败
-      - name: Verify signing key
-        if: env.SIGNING_STORE_FILE != ''
-        run: |
-          echo "::add-mask::$SIGNING_STORE_PASSWORD"
-          keytool -list -v -keystore "$SIGNING_STORE_FILE" -storetype PKCS12 \
-            -alias "$SIGNING_KEY_ALIAS" -storepass:env SIGNING_STORE_PASSWORD \
-            | grep -E 'Signature algorithm name:|Subject Public Key Algorithm:|SHA256:' || {
-              echo "::error::密钥库校验失败：密码、别名或 PKCS12 格式不符"
+          if [ -f "$RUNNER_TEMP/signing.env" ]; then
+            # shellcheck disable=SC1091
+            . "$RUNNER_TEMP/signing.env"
+            rm -f "$RUNNER_TEMP/signing.env"
+            echo "::add-mask::$SIGNING_STORE_PASSWORD"
+            # 用 keytool 校验密码与别名，并断言证书指纹等于已知指纹（公开信息），
+            # Secret 换错在此明确失败，不等发布后才发现（审计 59）。
+            keytool_out="$(keytool -list -v -keystore "$SIGNING_STORE_FILE" -storetype PKCS12 \
+              -alias "$SIGNING_KEY_ALIAS" -storepass:env SIGNING_STORE_PASSWORD)"
+            printf '%s\n' "$keytool_out" | grep -E 'Signature algorithm name:|Subject Public Key Algorithm:|SHA256:'
+            actual_fp="$(printf '%s\n' "$keytool_out" | grep -E 'SHA256:' | head -1 \
+              | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+            expected_fp="b901eda562d647872652a70798b576386986e2e634437b595309657181332b6d"
+            if [ "$actual_fp" != "$expected_fp" ]; then
+              echo "::error::签名证书 SHA-256 指纹不符：$actual_fp，构建中止"
               exit 1
-            }
-      - name: Test and build
-        run: |
-          if [ -z "${SIGNING_STORE_FILE:-}" ]; then
-            # 无签名（PR）：只跑单测与 debug 构建验证，不产出 release 包
-            if [ "$BETA_ONLY" = "true" ]; then
-              ./gradlew testBetaDebugUnitTest assembleBetaDebug --stacktrace
-            else
-              ./gradlew testStableDebugUnitTest assembleStableDebug --stacktrace
             fi
-          elif [ "$BETA_ONLY" = "true" ]; then
-            ./gradlew testBetaDebugUnitTest assembleBetaRelease --stacktrace
+            echo "签名证书指纹断言通过"
+            if [ "$BETA_ONLY" = "true" ]; then
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleBetaRelease \
+                lintStableRelease lintBetaRelease --continue --stacktrace
+            else
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleStableRelease \
+                lintStableRelease lintBetaRelease --continue --stacktrace
+            fi
           else
-            ./gradlew testStableDebugUnitTest assembleStableRelease --stacktrace
+            # 无签名（非发布 ref）：两 flavor 单测 + lintVital + 渠道 debug 构建，
+            # 不产出 release 包（审计 20/41）。
+            if [ "$BETA_ONLY" = "true" ]; then
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleBetaDebug \
+                lintVitalStableRelease lintVitalBetaRelease --continue --stacktrace
+            else
+              ./gradlew testStableDebugUnitTest testBetaDebugUnitTest assembleStableDebug \
+                lintVitalStableRelease lintVitalBetaRelease --continue --stacktrace
+            fi
           fi
       - name: Rename APK
-        if: env.SIGNING_STORE_FILE != ''
-        run: |
-          mkdir dist
-          if [ "$BETA_ONLY" = "true" ]; then
-            flavors="beta"
-          else
-            flavors="stable"
-          fi
-          for flavor in $flavors; do
-            out=app/build/outputs/apk/$flavor/release
-            code=$(jq -r '.elements[0].versionCode' "$out/output-metadata.json")
-            name=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
-            if [ "$flavor" = beta ]; then
-              cp "$out/app-$flavor-release.apk" "dist/asplayer-test-$code.apk"
-              if [ "$BETA_ONLY" = "true" ]; then
-                echo "VERSION_NAME=${name%-test}" >> "$GITHUB_ENV"
-              fi
-            else
-              cp "$out/app-$flavor-release.apk" "dist/asplayer-$code.apk"
-              echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
-            fi
-          done
-      # 产物符号硬校验：libasarchive.so 必须真含 liblzma/bzip2 解压符号，
-      # 缺失说明构建静默降级（v2.0.807-810 的 7z 读取失败即此），直接 CI 失败。
-      - name: Verify native archive symbols
-        if: env.SIGNING_STORE_FILE != ''
+        id: rename
+        if: steps.build.outputs.signed == 'true'
         run: |
           set -euo pipefail
-          nm="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          mkdir dist
+          if [ "$BETA_ONLY" = "true" ]; then
+            flavor="beta"
+          else
+            flavor="stable"
+          fi
+          out=app/build/outputs/apk/$flavor/release
+          code=$(jq -r '.elements[0].versionCode' "$out/output-metadata.json")
+          name=$(jq -r '.elements[0].versionName' "$out/output-metadata.json")
+          if [ "$flavor" = beta ]; then
+            cp "$out/app-$flavor-release.apk" "dist/asplayer-test-$code.apk"
+            echo "version_name=${name%-test}" >> "$GITHUB_OUTPUT"
+          else
+            cp "$out/app-$flavor-release.apk" "dist/asplayer-$code.apk"
+            echo "version_name=$name" >> "$GITHUB_OUTPUT"
+          fi
+          ls -l dist
+      # 产物符号硬校验：libasarchive.so 必须真含 liblzma/bzip2 解压符号，
+      # 缺失说明构建静默降级（v2.0.807-810 的 7z 读取失败即此），直接 CI 失败。
+      # 同时断言 LOAD 段 16KB 页对齐（审计 27，NDK r30 默认 + CMake 显式选项双保险）。
+      - name: Verify native archive symbols
+        if: steps.build.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          nm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          readelf="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for apk in dist/*.apk; do
             unzip -p "$apk" lib/arm64-v8a/libasarchive.so > /tmp/libasarchive.so
+            # 符号表先落变量再 grep：nm | grep -q 在 pipefail 下 grep 提前
+            # 退出会让 nm 吃 SIGPIPE，管道判失败、误报缺符号（CI 838-840
+            # 同输入翻转，836 尚通过即此竞态）。
+            symbols="$("$nm" -D /tmp/libasarchive.so)"
             for sym in lzma_raw_decoder lzma_code BZ2_bzDecompress; do
-              if ! "$nm" -D /tmp/libasarchive.so | grep -qE " [Tt] $sym\$"; then
+              if ! grep -qE " [Tt] $sym\$" <<<"$symbols"; then
                 echo "::error::$apk 的 libasarchive.so 缺少符号 $sym，解压能力不完整"
                 exit 1
               fi
               echo "$apk symbol ok: $sym"
             done
+            "$readelf" -lW /tmp/libasarchive.so > /tmp/libasarchive.readelf
+            python3 - <<'PY'
+          import sys
+          aligns = []
+          for line in open("/tmp/libasarchive.readelf"):
+              parts = line.split()
+              if parts and parts[0] == "LOAD":
+                  aligns.append(int(parts[-1], 16))
+          if not aligns or min(aligns) < 0x4000:
+              print(f"::error::libasarchive.so LOAD 对齐不足 16KB：{[hex(a) for a in aligns]}")
+              sys.exit(1)
+          print(f"libasarchive.so 16KB 页对齐 ok：{[hex(a) for a in aligns]}")
+          PY
           done
-      # 打印成品 APK 的签名证书指纹（公开信息），供与生成器显示对照
-      - name: Verify APK signature
-        if: env.SIGNING_STORE_FILE != ''
+      # Baseline Profile 硬校验：发货 APK 必须真含 assets/dexopt/baseline.prof 且非空，
+      # 生成失效时规则会被静默清空（2026-12-24 实测），不能等冷启动变慢才发现。
+      - name: Verify baseline profile in APK
+        if: steps.build.outputs.signed == 'true'
         run: |
+          set -euo pipefail
+          for apk in dist/*.apk; do
+            size="$(unzip -l "$apk" assets/dexopt/baseline.prof | awk '/baseline\.prof/ {print $1}')"
+            if [ -z "$size" ] || [ "$size" -eq 0 ]; then
+              echo "::error::$apk 缺少非空 assets/dexopt/baseline.prof，Baseline Profile 未打包"
+              exit 1
+            fi
+            echo "$apk baseline.prof: $size 字节"
+          done
+      # 审计 59：apksigner 校验必须真失败——去 || true、pipefail、断言指纹。
+      - name: Verify APK signature
+        if: steps.build.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          expected_fp="b901eda562d647872652a70798b576386986e2e634437b595309657181332b6d"
           for apk in dist/*.apk; do
             echo "$apk"
-            "$apksigner" verify --print-certs "$apk" \
-              | grep -iE 'certificate SHA-256 digest|signature algorithm|key algorithm' || true
+            certs="$("$apksigner" verify --print-certs "$apk")"
+            printf '%s\n' "$certs" | grep -iE 'certificate SHA-256 digest|signature algorithm|key algorithm'
+            actual_fp="$(printf '%s\n' "$certs" | grep -iE 'certificate SHA-256 digest' | head -1 \
+              | sed 's/.*digest:[[:space:]]*//' | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+            if [ "$actual_fp" != "$expected_fp" ]; then
+              echo "::error::$apk 签名证书 SHA-256 指纹不符：$actual_fp，不发布"
+              exit 1
+            fi
+            echo "$apk 签名指纹断言通过"
           done
-      - uses: actions/upload-artifact@v7
-        if: env.SIGNING_STORE_FILE != ''
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.signed == 'true'
         with:
           name: asplayer-apk
           path: dist/*.apk
+          if-no-files-found: error
+      # lint 报告：full lint 失败时也要能读到全部 error，不只日志第一条（审计 41）
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: asplayer-lint-reports
+          path: app/build/reports/lint-results-*.*
+          if-no-files-found: ignore
+      # Room schema（审计 6）：KSP 生成的 schema JSON 随构建上传，
+      # 与仓库 app/schemas/ 入库份对照，漂移时取回更新。
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: asplayer-room-schemas
+          path: app/schemas/**
+          if-no-files-found: ignore
       # R8 混淆映射：崩溃日志里的类名是混淆后的，要靠它还原（按构建保留，不发布到 Release）
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: asplayer-mapping
           path: app/build/outputs/mapping/*/mapping.txt
           if-no-files-found: ignore
+
+  # 审计 24+26：发布拆独立 job，只有它有 contents:write；幂等发布，
+  # tag/release 已存在（重跑）时 upload --clobber 覆盖同名资产，不再失败。
+  publish:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      BETA_ONLY: ${{ startsWith(github.ref, 'refs/heads/beta/') }}
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: asplayer-apk
+          path: dist
       - name: Publish release
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/beta/')) && github.event_name != 'pull_request' && env.SIGNING_STORE_FILE != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if [ "$BETA_ONLY" = "true" ]; then
-            gh release create "v$VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$VERSION_NAME 测试版" --generate-notes --prerelease
+          set -euo pipefail
+          ls -l dist
+          count=$(find dist -maxdepth 1 -name '*.apk' | wc -l)
+          if [ "$count" -ne 1 ]; then
+            echo "::error::dist 里应只有 1 个渠道 APK，实际 $count 个，不发布"
+            exit 1
+          fi
+          tag="v$VERSION_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag 已存在，幂等覆盖资产（重跑）"
+            gh release upload "$tag" dist/*.apk --clobber
+          elif [ "$BETA_ONLY" = "true" ]; then
+            gh release create "$tag" dist/*.apk --target "$GITHUB_SHA" --title "$tag 测试版" --generate-notes --prerelease
           else
-            gh release create "v$VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$VERSION_NAME" --generate-notes
+            gh release create "$tag" dist/*.apk --target "$GITHUB_SHA" --title "$tag" --generate-notes
           fi

@@ -23,6 +23,9 @@ import java.util.concurrent.Future
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import com.nlhaiuy.asplayer.R
 
 /** 已导入的一个字幕包。[bytes] 为该包字幕文件占用（与他包共享的文件在各包都计）。 */
 data class SubpackInfo(
@@ -89,6 +93,23 @@ data class OnlineSubState(
  * 本地包 > 在线AI（手动/站内由播放层先判，这里管其余三档）。
  * 在线索引原文存 filesDir 文件（约 300KB，整份替换，不进 DataStore），
  * ETag/检查时间存同目录 meta 文件；开关在 Settings。
+ *
+ * 并发与一致性设计（审计 1/2/4）：
+ * - 落盘文件内容寻址（见 SubpackRules.storageName），同内容共享、
+ *   异内容异路径，永不原地覆写共享文件；写入走临时文件+改名，
+ *   读者只见完整文件。
+ * - 导入/下载先写暂存区：条目行挂临时负 packId（packs 无此行，
+ *   列表/徽标/查找的 JOIN 看不见半成品），全部完成才在一个事务里
+ *   发布（本地插入包行改挂条目；在线删旧行改挂新行）。失败/被杀
+ *   只留暂存行与孤儿文件，启动回收清掉。
+ * - 删包/清缓存/导入/下载的落盘段由仓库级 [mutationLock] 串行化
+ *   关键段（目标路径判定+预留、批量落库、删行事务、删文件前引用
+ *   复查），长耗时段（解压、网络、写文件本体）在锁外；进行中会话
+ *   预留的路径删文件时一律保留，行落库后由引用计数接管保护。
+ *   结果确定：删除与导入并发时文件要么被引用保留、要么在导入
+ *   失败回滚/启动回收时清掉，不产生孤儿行、不写进已删包。
+ * - 清在线缓存递增代次：清缓存前开始的下载落盘时发现代次变化
+ *   即中止回滚，不把已清缓存重新填回去。
  */
 class SubpackRepository(
     private val app: Application,
@@ -108,7 +129,15 @@ class SubpackRepository(
             )
             db.execSQL("CREATE INDEX subs_code ON subs(code)")
             db.execSQL("CREATE INDEX subs_src ON subs(src)")
+            db.execSQL("CREATE INDEX subs_path ON subs(path)")
         }
+
+        private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+            db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }
+                    .any { it == column }
+            }
 
         override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
             if (old < 2) {
@@ -128,7 +157,9 @@ class SubpackRepository(
                 db.execSQL("CREATE INDEX subs_code ON subs(code)")
                 db.execSQL("CREATE INDEX subs_src ON subs(src)")
             }
-            if (old < 4) {
+            // 加列前查列是否存在：降级保留数据（见 onDowngrade）后
+            // 再升级会重跑本段，无守卫会 duplicate column 崩溃
+            if (old < 4 && !hasColumn(db, "packs", "kind")) {
                 // v4 来源类别：本地包与在线人工/在线AI 共用 packs/subs 两表，
                 // kind 区分（旧行全是本地包），占用/删除/徽标按 kind 分开算。
                 db.execSQL("ALTER TABLE packs ADD COLUMN kind TEXT DEFAULT 'local'")
@@ -137,10 +168,21 @@ class SubpackRepository(
                 // v3 占用落库：每行字幕文件大小与每包占用导入时写入，
                 // 冷启动只读数字，不再遍历落盘文件算大小。旧行 -1 未知，
                 // 升级后后台补算一次（见 refresh），不要求重新导入。
-                db.execSQL("ALTER TABLE packs ADD COLUMN bytes INTEGER DEFAULT -1")
-                db.execSQL("ALTER TABLE subs ADD COLUMN size INTEGER DEFAULT -1")
+                if (!hasColumn(db, "packs", "bytes")) {
+                    db.execSQL("ALTER TABLE packs ADD COLUMN bytes INTEGER DEFAULT -1")
+                }
+                if (!hasColumn(db, "subs", "size")) {
+                    db.execSQL("ALTER TABLE subs ADD COLUMN size INTEGER DEFAULT -1")
+                }
             }
         }
+        /**
+         * 降级（审计 5）：装回旧版不崩溃循环。策略是保留全部数据、
+         * 不动表结构——新版多出的列（kind/bytes/size）旧版查询不读、
+         * 无害；旧版写回的行新列取默认值。再升级时 onUpgrade 的
+         * 加列守卫保证不重复加列。字幕文件本身与版本无关。
+         */
+        override fun onDowngrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
     }
 
     private val _state = MutableStateFlow(SubpackState())
@@ -169,6 +211,30 @@ class SubpackRepository(
     private val refreshLock = Any()
     private var refreshJob: Deferred<Boolean>? = null
 
+    /**
+     * 仓库级互斥：串行化删/导入/下载的落盘关键段（见类注释）。
+     * 阻塞管线（解压线程池）也要进关键段，故用 JVM 锁不用协程 Mutex；
+     * 只在短段持有，绝不跨解压/网络/等待子任务持有（会与子任务
+     * 进关键段死锁）。锁序：batchLock -> mutationLock -> cacheLock，
+     * 不反向嵌套。
+     */
+    private val mutationLock = ReentrantLock()
+
+    /** 进行中会话预留的落盘路径计数（mutationLock 守护）：删文件时保留。 */
+    private val reservedPathCounts = mutableMapOf<String, Int>()
+
+    /** 已分配的暂存临时 packId（mutationLock 守护）：并发会话不碰撞。 */
+    private val allocatedTempPackIds = mutableSetOf<Long>()
+
+    /** 在线缓存代次：清缓存递增，清前开始的下载落盘时中止。 */
+    private val onlineCacheGeneration = AtomicInteger(0)
+
+    /** 启动孤儿回收完成信号：删/导入/下载落盘先等它，避免回收误删进行中文件。 */
+    private val startupCleanup = CompletableDeferred<Unit>()
+
+    /** 清在线缓存后旧代次下载的中止信号：不记失败、不冷却，下次照常下载。 */
+    private class CacheClearedException(message: String) : Exception(message)
+
     private val onlineEnabled: Boolean get() = settings.current.onlineSubtitles
 
     init {
@@ -178,6 +244,17 @@ class SubpackRepository(
             // 上次导入若中途被杀，延迟重建的索引可能缺失，启动时补齐。
             createIndexes()
             loadIndexCache()
+            refresh()
+            // 启动孤儿回收（审计 4）：清暂存残留行、旧版半成品包与
+            // 无 DB 引用的落盘文件。先发布首份状态不挡冷启动显示，
+            // 回收后重新发布；删/导入/下载落盘等回收完成才动存储。
+            try {
+                cleanupOrphans()
+            } catch (_: Exception) {
+                // 回收失败不堵死仓库：残留留到下次启动再清，功能照常
+            } finally {
+                startupCleanup.complete(Unit)
+            }
             refresh()
             ensureOnlineFresh()
         }
@@ -195,12 +272,105 @@ class SubpackRepository(
         val db = dbHelper.writableDatabase
         db.execSQL("DROP INDEX IF EXISTS subs_code")
         db.execSQL("DROP INDEX IF EXISTS subs_src")
+        db.execSQL("DROP INDEX IF EXISTS subs_path")
     }
 
     private fun createIndexes() {
         val db = dbHelper.writableDatabase
         db.execSQL("CREATE INDEX IF NOT EXISTS subs_code ON subs(code)")
         db.execSQL("CREATE INDEX IF NOT EXISTS subs_src ON subs(src)")
+        // path 索引供删文件前按路径查引用计数；旧库启动时在此补建
+        db.execSQL("CREATE INDEX IF NOT EXISTS subs_path ON subs(path)")
+    }
+
+    /**
+     * 启动孤儿回收（审计 4）：只动 subpacks/ 目录与 subs/packs 两表。
+     * 手动字幕记录存的是地址、不拥有文件（指向包内文件时引用在
+     * subs 行里），在线索引文件在 filesDir 根不在此目录，都不会误删。
+     * 顺序：先删暂存残留行（packId 无对应包行）与旧版半成品包，
+     * 再按剩余 DB 引用扫文件，无引用的删（共享文件有引用必保留），
+     * 最后清空目录。调用时删/导入/下载被 [startupCleanup] 挡住，
+     * 不会与进行中会话竞态。
+     */
+    private fun cleanupOrphans() {
+        val db = dbHelper.writableDatabase
+        mutationLock.withLock {
+            db.beginTransaction()
+            try {
+                db.execSQL("DELETE FROM subs WHERE packId NOT IN (SELECT id FROM packs)")
+                val halfIds = mutableListOf<Long>()
+                db.rawQuery(
+                    "SELECT p.id, p.kind, p.works, " +
+                        "(SELECT COUNT(*) FROM subs s WHERE s.packId = p.id) FROM packs p",
+                    null,
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        if (SubpackRules.isHalfImportedPack(
+                                c.getString(1) ?: "local", c.getInt(2), c.getInt(3),
+                            )
+                        ) {
+                            halfIds += c.getLong(0)
+                        }
+                    }
+                }
+                for (id in halfIds) {
+                    db.delete("subs", "packId = ?", arrayOf(id.toString()))
+                    db.delete("packs", "id = ?", arrayOf(id.toString()))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+        val referenced = mutableSetOf<String>()
+        db.rawQuery("SELECT DISTINCT path FROM subs", null).use { c ->
+            while (c.moveToNext()) c.getString(0)?.let { referenced += it }
+        }
+        if (!root.isDirectory) return
+        val existing = root.walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList()
+        val reserved = mutationLock.withLock { reservedPathCounts.keys.toSet() }
+        SubpackRules.deletablePaths(existing, referenced, reserved)
+            .forEach { File(it).delete() }
+        root.listFiles()?.forEach { dir ->
+            if (dir.isDirectory && dir.list().isNullOrEmpty()) dir.delete()
+        }
+    }
+
+    /**
+     * 删候选文件里已无引用且未被预留的那些：分块在锁内复查 DB 引用
+     * （path 索引）与预留表后删文件，块间放锁让导入落盘段穿插；
+     * 新引用必然先预留路径再落行，复查时要么见预留、要么见行，
+     * 不会删掉刚被复用的共享文件。
+     */
+    private fun deleteUnreferencedFiles(candidates: Collection<String>) {
+        val paths = candidates.distinct()
+        if (paths.isEmpty()) return
+        val db = dbHelper.writableDatabase
+        for (chunk in paths.chunked(500)) {
+            mutationLock.withLock {
+                val referenced = mutableSetOf<String>()
+                val placeholders = chunk.joinToString(",") { "?" }
+                db.rawQuery(
+                    "SELECT DISTINCT path FROM subs WHERE path IN ($placeholders)",
+                    chunk.toTypedArray(),
+                ).use { c ->
+                    while (c.moveToNext()) c.getString(0)?.let { referenced += it }
+                }
+                SubpackRules.deletablePaths(chunk, referenced, reservedPathCounts.keys)
+                    .forEach { File(it).delete() }
+            }
+        }
+    }
+
+    /** 分配暂存临时 packId：与 DB 现有行、其他进行中会话都不碰撞。 */
+    private fun allocateTempPackId(): Long = mutationLock.withLock {
+        val dbMin = dbHelper.readableDatabase.rawQuery(
+            "SELECT MIN(packId) FROM subs", null,
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        val minExisting = listOfNotNull(dbMin, allocatedTempPackIds.minOrNull()).minOrNull()
+        val id = SubpackRules.nextTempPackId(minExisting)
+        allocatedTempPackIds += id
+        id
     }
 
     /**
@@ -286,28 +456,31 @@ class SubpackRepository(
         // stat 必须在事务外：事务内逐个 stat 全部旧文件会长时间持写锁，
         // 详情页/播放的字幕查询被堵在锁上，主线程等待触发 ANR（v2.0.818 真机）。
         val sizes = unknown.map { it to File(it).length() }
-        db.beginTransaction()
-        try {
-            val update = db.compileStatement("UPDATE subs SET size = ? WHERE path = ?")
-            for ((path, size) in sizes) {
-                update.bindLong(1, size)
-                update.bindString(2, path)
-                update.executeUpdateDelete()
-                update.clearBindings()
+        // 写段进仓库互斥：与删/导入落盘段串行，不写进已删行所在的事务间隙
+        mutationLock.withLock {
+            db.beginTransaction()
+            try {
+                val update = db.compileStatement("UPDATE subs SET size = ? WHERE path = ?")
+                for ((path, size) in sizes) {
+                    update.bindLong(1, size)
+                    update.bindString(2, path)
+                    update.executeUpdateDelete()
+                    update.clearBindings()
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-        db.query("packs", arrayOf("id"), null, null, null, null, null).use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                db.update(
-                    "packs",
-                    ContentValues().apply { put("bytes", packBytes(db, id)) },
-                    "id = ?",
-                    arrayOf(id.toString()),
-                )
+            db.query("packs", arrayOf("id"), null, null, null, null, null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    db.update(
+                        "packs",
+                        ContentValues().apply { put("bytes", packBytes(db, id)) },
+                        "id = ?",
+                        arrayOf(id.toString()),
+                    )
+                }
             }
         }
         refresh()
@@ -375,9 +548,16 @@ class SubpackRepository(
      * 手动选与站内自带优先级更高，由播放层先判。
      */
     fun bestCached(track: Track): AppliedSubtitleSource? =
-        cachedOnlineLookup(track, OnlineSubRules.Kind.MANUAL)
-            ?: lookup(track)
-            ?: cachedOnlineLookup(track, OnlineSubRules.Kind.AI)
+        com.nlhaiuy.asplayer.core.SubtitlePriority.cachedOrder.firstNotNullOfOrNull { tier ->
+            when (tier) {
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.ONLINE_MANUAL ->
+                    cachedOnlineLookup(track, OnlineSubRules.Kind.MANUAL)
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.LOCAL -> lookup(track)
+                com.nlhaiuy.asplayer.core.SubtitlePriority.Tier.ONLINE_AI ->
+                    cachedOnlineLookup(track, OnlineSubRules.Kind.AI)
+                else -> null
+            }
+        }
 
     /** 某作品已缓存的在线 kind 集合（行存在且文件在）。 */
     private fun cachedKinds(code: String): Set<OnlineSubRules.Kind> =
@@ -445,7 +625,7 @@ class SubpackRepository(
         val diagnosis = SubpackRules.diagnose(track.fileName, sources)
         val candidates = diagnosis.candidates.mapNotNull { (source, name) -> choice(source, name, false) }
         return candidates to
-            "字幕包里有这部作品（${sources.size} 个来源），但没有与当前音轨「${track.fileName}」匹配的字幕，可手动选一份，选后会记住"
+            app.getString(R.string.subpack_repository_candidates_1, sources.size, track.fileName)
     }
 
     /**
@@ -469,7 +649,7 @@ class SubpackRepository(
                         val uri = File(row.third).toURI().toString()
                         listOf(
                             SubpackChoice(
-                                kind.label, matchedName,
+                                app.getString(kind.labelRes), matchedName,
                                 uri, matched = true,
                                 onlineKind = kind,
                                 selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
@@ -479,7 +659,7 @@ class SubpackRepository(
                         rows.map { row ->
                             val uri = File(row.third).toURI().toString()
                             SubpackChoice(
-                                kind.label, row.second,
+                                app.getString(kind.labelRes), row.second,
                                 uri, matched = false,
                                 onlineKind = kind,
                                 selectionKey = SubtitleSelection.packKey(row.first.packId, uri),
@@ -489,8 +669,8 @@ class SubpackRepository(
                 }
                 index?.has(kind, code) == true -> listOf(
                     SubpackChoice(
-                        packName = kind.label,
-                        fileName = kind.label,
+                        packName = app.getString(kind.labelRes),
+                        fileName = app.getString(kind.labelRes),
                         uri = "",
                         matched = false,
                         onlineKind = kind,
@@ -524,11 +704,17 @@ class SubpackRepository(
     /** 删一个本地包（在线来源包不在包列表里，走 [clearOnlineCache]）。 */
     fun deletePack(id: Long) {
         scope.launch(Dispatchers.IO) {
-            val db = dbHelper.writableDatabase
-            val kind = db.query("packs", arrayOf("kind"), "id = ?", arrayOf(id.toString()), null, null, null)
-                .use { c -> if (c.moveToFirst()) c.getString(0) else null }
-            if (kind != "local") return@launch
-            deletePacks(listOf(id))
+            startupCleanup.await()
+            // 判定+删行同锁段：与导入/下载落盘段串行，结果确定；
+            // 删文件在锁外分块复查引用（进行中导入预留的共享文件保留）
+            val paths = mutationLock.withLock {
+                val db = dbHelper.writableDatabase
+                val kind = db.query(
+                    "packs", arrayOf("kind"), "id = ?", arrayOf(id.toString()), null, null, null,
+                ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                if (kind != "local") emptyList() else deletePackRows(listOf(id))
+            }
+            deleteUnreferencedFiles(paths)
             refresh()
         }
     }
@@ -536,39 +722,61 @@ class SubpackRepository(
     /** 清除在线缓存：删在线来源行与包，共享文件只在无引用时删，本地包不受影响。 */
     fun clearOnlineCache() {
         scope.launch(Dispatchers.IO) {
-            val db = dbHelper.writableDatabase
-            val ids = mutableListOf<Long>()
-            db.query("packs", arrayOf("id"), "kind LIKE 'online-%'", null, null, null, null)
-                .use { c -> while (c.moveToNext()) ids += c.getLong(0) }
-            deletePacks(ids)
+            startupCleanup.await()
+            val paths = mutationLock.withLock {
+                // 先递增代次再删行：清前开始的下载之后落盘必见代次变化中止，
+                // 不把行写进已删 packId、也不把已清缓存填回去
+                onlineCacheGeneration.incrementAndGet()
+                val db = dbHelper.writableDatabase
+                val ids = mutableListOf<Long>()
+                db.query("packs", arrayOf("id"), "kind LIKE 'online-%'", null, null, null, null)
+                    .use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+                deletePackRows(ids)
+            }
             downloadFailures.clear()
+            deleteUnreferencedFiles(paths)
             refresh()
         }
     }
 
-    /** 删包行与条目行；与他包共享的落盘文件（增量复用）只在无引用时才删。 */
-    private fun deletePacks(ids: List<Long>) {
-        if (ids.isEmpty()) return
+    /**
+     * 删包行与条目行（调用方持 [mutationLock]）：一个事务全删或全不删，
+     * 返回被删条目的文件路径，文件由 [deleteUnreferencedFiles] 按
+     * 引用计数+预留复查后删（共享文件只在无引用时才删）。
+     */
+    private fun deletePackRows(ids: List<Long>): List<String> {
+        if (ids.isEmpty()) return emptyList()
         val db = dbHelper.writableDatabase
         val paths = mutableListOf<String>()
-        for (id in ids) {
-            db.query("subs", arrayOf("path"), "packId = ?", arrayOf(id.toString()), null, null, null)
-                .use { c -> while (c.moveToNext()) paths += c.getString(0) }
-            db.delete("subs", "packId = ?", arrayOf(id.toString()))
-            db.delete("packs", "id = ?", arrayOf(id.toString()))
+        db.beginTransaction()
+        try {
+            for (id in ids) {
+                db.query(
+                    "subs", arrayOf("path"), "packId = ?", arrayOf(id.toString()), null, null, null,
+                ).use { c -> while (c.moveToNext()) paths += c.getString(0) }
+                db.delete("subs", "packId = ?", arrayOf(id.toString()))
+                db.delete("packs", "id = ?", arrayOf(id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        paths.distinct().forEach { path ->
-            val referenced = db.rawQuery(
-                "SELECT COUNT(*) FROM subs WHERE path = ?", arrayOf(path),
-            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
-            if (!referenced) File(path).delete()
-        }
+        return paths
     }
 
     /** 导入用户选中的文件（真实路径，可多选）；分卷自动找齐同目录其余卷，逐个导入汇总结果。 */
     fun import(files: List<File>) {
         if (files.isEmpty() || _state.value.importing != null) return
+        // 同步占位：连点两次导入第二次立即被挡，不靠协程启动时序
+        _state.update {
+            it.copy(
+                importing = if (files.size > 1) "(1/${files.size}) ${files[0].name}"
+                else files[0].name,
+                message = null,
+            )
+        }
         scope.launch(Dispatchers.IO) {
+            startupCleanup.await()
             val messages = mutableListOf<String>()
             // 延迟建索引：导入期不维护次要索引（十万行逐行维护是纯开销），
             // 全部包导完一次性重建；主键索引不受影响，去重走内存缓存不查库。
@@ -587,9 +795,9 @@ class SubpackRepository(
                 }
                 val result = runCatching { importBlocking(file) }
                 messages += if (files.size > 1) {
-                    "${file.name}：${result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }}"
+                    "${file.name}：${result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }}"
                 } else {
-                    result.getOrElse { e -> "导入失败：${e.message ?: "未知错误"}" }
+                    result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }
                 }
                 refresh()
             }
@@ -641,14 +849,20 @@ class SubpackRepository(
     )
 
     /**
-     * 一次导入的管线状态：去重缓存、批量写缓冲、并行内层包任务。
+     * 一次导入/下载的暂存会话：去重缓存、批量写缓冲、并行内层包任务。
+     * [packId] 是临时负 id，条目先挂暂存区，发布才改挂真实包；
+     * [onlineGeneration] 非空是在线下载，落盘时校验清缓存代次未变。
      *
      * 去重缓存导入开始时全表读一次进内存：增量判定（内层包哈希、
      * 同编号同名同内容）全走内存，不再每文件查一次库；本轮新行
-     * 同步登记进缓存，未落库的行也能被后续重复条目复用。
+     * 同步登记进缓存，未落库的行也能被后续重复条目复用。快照过期
+     * （并发删除）由判定段在锁内复查文件存在兜底。
      * 写库攒批：几千行一个事务提交，不逐行落盘。
      */
-    private inner class ImportSession(val packId: Long) {
+    private inner class ImportSession(
+        val packId: Long,
+        val onlineGeneration: Int? = null,
+    ) {
         val stats = Stats()
         val executor = Executors.newFixedThreadPool(
             Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
@@ -674,6 +888,41 @@ class SubpackRepository(
 
         private val batchLock = Any()
         private val batch = mutableListOf<SubRow>()
+        private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /**
+         * 预留落盘路径（调用方持 mutationLock）：本会话行落库前，
+         * 删包/清缓存/其他会话回滚都不会删这个文件。
+         */
+        fun reserveLocked(path: String) {
+            if (reservedPaths.add(path)) {
+                reservedPathCounts[path] = (reservedPathCounts[path] ?: 0) + 1
+            }
+        }
+
+        /**
+         * 会话结束释放预留（发布成功或回滚后调用，只生效一次）。
+         * [deleteUnreferenced] 为真（回滚）时顺带删掉已无 DB 引用、
+         * 也无其他会话预留的文件，不留孤儿；发布成功时行已引用
+         * 文件，只释放预留不删文件。
+         */
+        fun releaseReservations(deleteUnreferenced: Boolean) {
+            if (!released.compareAndSet(false, true)) return
+            val candidates = mutationLock.withLock {
+                allocatedTempPackIds -= packId
+                reservedPaths.filter { path ->
+                    val count = (reservedPathCounts[path] ?: 1) - 1
+                    if (count <= 0) {
+                        reservedPathCounts -= path
+                        true
+                    } else {
+                        reservedPathCounts[path] = count
+                        false
+                    }
+                }
+            }
+            if (deleteUnreferenced) deleteUnreferencedFiles(candidates)
+        }
 
         fun submit(task: () -> Unit) {
             val future = executor.submit(Runnable {
@@ -719,85 +968,137 @@ class SubpackRepository(
             if (batch.isEmpty()) return
             val rows = batch.toList()
             batch.clear()
-            val db = dbHelper.writableDatabase
-            db.beginTransaction()
-            try {
-                val replace = db.compileStatement(
-                    "INSERT OR REPLACE INTO subs(code, name, path, packId, hash, src, size) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                )
-                val ignore = db.compileStatement(
-                    "INSERT OR IGNORE INTO subs(code, name, path, packId, hash, src, size) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                )
-                for (row in rows) {
-                    val stmt = if (row.replace) replace else ignore
-                    stmt.bindString(1, row.code)
-                    stmt.bindString(2, row.name)
-                    stmt.bindString(3, row.path)
-                    stmt.bindLong(4, row.packId)
-                    stmt.bindString(5, row.hash)
-                    stmt.bindString(6, row.src)
-                    stmt.bindLong(7, row.size)
-                    stmt.executeInsert()
-                    stmt.clearBindings()
+            // 落库段进仓库互斥（锁序 batchLock -> mutationLock）：
+            // 与删行事务串行；在线下载再校验清缓存代次，变了即中止
+            // 回滚暂存行，绝不把行写进已删的在线包
+            mutationLock.withLock {
+                if (onlineGeneration != null &&
+                    onlineGeneration != onlineCacheGeneration.get()
+                ) {
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
                 }
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
+                val db = dbHelper.writableDatabase
+                db.beginTransaction()
+                try {
+                    val replace = db.compileStatement(
+                        "INSERT OR REPLACE INTO subs(code, name, path, packId, hash, src, size) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    )
+                    val ignore = db.compileStatement(
+                        "INSERT OR IGNORE INTO subs(code, name, path, packId, hash, src, size) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    )
+                    for (row in rows) {
+                        val stmt = if (row.replace) replace else ignore
+                        stmt.bindString(1, row.code)
+                        stmt.bindString(2, row.name)
+                        stmt.bindString(3, row.path)
+                        stmt.bindLong(4, row.packId)
+                        stmt.bindString(5, row.hash)
+                        stmt.bindString(6, row.src)
+                        stmt.bindLong(7, row.size)
+                        stmt.executeInsert()
+                        stmt.clearBindings()
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
         }
+    }
+
+    /** 回滚暂存会话：删暂存行、释放预留并清无引用文件。 */
+    private fun rollbackSession(session: ImportSession) {
+        mutationLock.withLock {
+            dbHelper.writableDatabase.delete(
+                "subs", "packId = ?", arrayOf(session.packId.toString()),
+            )
+        }
+        session.releaseReservations(deleteUnreferenced = true)
     }
 
     private fun importBlocking(file: File): String {
         val siblings = file.parentFile?.list()?.toList().orEmpty()
         val (volumes, missing) = SubpackRules.collectVolumes(file.name, siblings)
         if (missing.isNotEmpty()) {
-            return "缺分卷：第 ${missing.joinToString("、")} 卷，请把全部分卷放在同一文件夹"
+            return app.getString(R.string.subpack_repository_siblings_1, missing.joinToString("、"))
         }
         val paths = volumes.map { File(file.parentFile, it).absolutePath }
-        val db = dbHelper.writableDatabase
-        val packId = db.insert(
-            "packs", null,
-            ContentValues().apply {
-                put("name", file.name)
-                put("works", 0)
-                put("importedAt", System.currentTimeMillis())
-                put("bytes", 0L)
-                put("kind", "local")
-            },
+        // 先导入暂存区（临时负 packId，包列表/徽标/查找都看不见），
+        // 全部完成才发布成包：失败不留半成品包，被杀残留启动回收清
+        val session = importIntoPack(
+            allocateTempPackId(), paths, file.name, codeScope = null,
         )
-        val session = try {
-            importIntoPack(packId, paths, file.name, codeScope = null)
-        } catch (e: Exception) {
-            // 整包导入失败不留半成品包
-            db.delete("subs", "packId = ?", arrayOf(packId.toString()))
-            db.delete("packs", "id = ?", arrayOf(packId.toString()))
-            throw e
-        }
+        publishLocalPack(session, file.name)
         val stats = session.stats
         return buildString {
-            append("已导入 ${stats.works.size} 部、${stats.files.get()} 个字幕文件")
-            if (stats.dropped.get() > 0) append("，无编号丢弃 ${stats.dropped.get()} 个")
-            if (stats.encrypted.get() > 0) append("，加密跳过 ${stats.encrypted.get()} 个")
-            if (stats.failed.get() > 0) append("，读取失败 ${stats.failed.get()} 个")
-            if (stats.unchanged.get() > 0) append("，未变跳过 ${stats.unchanged.get()} 个")
+            append(app.getString(R.string.subpack_repository_stats_1, stats.works.size, stats.files.get()))
+            if (stats.dropped.get() > 0) append(app.getString(R.string.subpack_repository_stats_2, stats.dropped.get()))
+            if (stats.encrypted.get() > 0) append(app.getString(R.string.subpack_repository_stats_3, stats.encrypted.get()))
+            if (stats.failed.get() > 0) append(app.getString(R.string.subpack_repository_stats_4, stats.failed.get()))
+            if (stats.unchanged.get() > 0) append(app.getString(R.string.subpack_repository_stats_5, stats.unchanged.get()))
         }
     }
 
     /**
-     * 把一个压缩包导入指定来源包（本地整包与在线单部共用同一管线）。
+     * 发布本地包：一个事务插入包行并把暂存条目改挂真实 id，
+     * 包在列表里出现的那一刻就是完整的。发布后释放文件预留
+     * （引用计数接管保护）。
+     */
+    private fun publishLocalPack(session: ImportSession, name: String) {
+        try {
+            mutationLock.withLock {
+                val db = dbHelper.writableDatabase
+                db.beginTransaction()
+                try {
+                    val works = db.rawQuery(
+                        "SELECT COUNT(DISTINCT code) FROM subs WHERE packId = ?",
+                        arrayOf(session.packId.toString()),
+                    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+                    val packId = db.insert(
+                        "packs", null,
+                        ContentValues().apply {
+                            put("name", name)
+                            put("works", works)
+                            put("importedAt", System.currentTimeMillis())
+                            put("bytes", packBytes(db, session.packId))
+                            put("kind", "local")
+                        },
+                    )
+                    check(packId > 0) { app.getString(R.string.subpack_repository_pack_id_1) }
+                    db.execSQL(
+                        "UPDATE subs SET packId = ? WHERE packId = ?",
+                        arrayOf<Any>(packId, session.packId),
+                    )
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        } catch (e: Exception) {
+            rollbackSession(session)
+            throw e
+        }
+        session.releaseReservations(deleteUnreferenced = false)
+    }
+
+    /**
+     * 把一个压缩包导入暂存区（本地整包与在线单部共用同一管线）。
      * [codeScope] 非空时去重缓存只读该作品的行（在线单部下载不必全表读
-     * 二十万行）；本地整包传 null 全表读。失败抛异常，调用方决定回滚范围。
+     * 二十万行）；本地整包传 null 全表读。[onlineGeneration] 非空时
+     * 落盘校验清缓存代次。失败自动回滚暂存行与无引用文件再抛异常，
+     * 调用方发布（publishLocalPack/publishOnlineWork）或放弃即可。
      */
     private fun importIntoPack(
-        packId: Long,
+        tempPackId: Long,
         paths: List<String>,
         contextName: String,
         codeScope: String?,
+        onlineGeneration: Int? = null,
     ): ImportSession {
         val db = dbHelper.writableDatabase
-        val session = ImportSession(packId)
+        val session = ImportSession(tempPackId, onlineGeneration)
         // 去重缓存读一次：之后增量判定全走内存，不逐文件查库。
         val cacheQuery = if (codeScope == null) {
             "SELECT code, name, path, packId, hash, src, size FROM subs" to emptyArray<String>()
@@ -805,24 +1106,24 @@ class SubpackRepository(
             "SELECT code, name, path, packId, hash, src, size FROM subs WHERE code = ?" to
                 arrayOf(codeScope)
         }
-        db.rawQuery(cacheQuery.first, cacheQuery.second).use { c ->
-            while (c.moveToNext()) {
-                val row = CachedRow(
-                    c.getString(0).orEmpty(), c.getString(1).orEmpty(),
-                    c.getString(2).orEmpty(), c.getString(4).orEmpty(), c.getLong(6),
-                )
-                session.registered += Triple(row.code, row.name, c.getLong(3))
-                if (row.hash.isNotEmpty()) {
-                    session.byContent[Triple(row.code, row.name, row.hash)] = row.path
-                }
-                val src = c.getString(5).orEmpty()
-                if (src.isNotEmpty()) {
-                    session.bySrc.getOrPut(src) { linkedMapOf() }[row.code to row.name] = row
-                }
-            }
-        }
         val stats = session.stats
         try {
+            db.rawQuery(cacheQuery.first, cacheQuery.second).use { c ->
+                while (c.moveToNext()) {
+                    val row = CachedRow(
+                        c.getString(0).orEmpty(), c.getString(1).orEmpty(),
+                        c.getString(2).orEmpty(), c.getString(4).orEmpty(), c.getLong(6),
+                    )
+                    session.registered += Triple(row.code, row.name, c.getLong(3))
+                    if (row.hash.isNotEmpty()) {
+                        session.byContent[Triple(row.code, row.name, row.hash)] = row.path
+                    }
+                    val src = c.getString(5).orEmpty()
+                    if (src.isNotEmpty()) {
+                        session.bySrc.getOrPut(src) { linkedMapOf() }[row.code to row.name] = row
+                    }
+                }
+            }
             importArchive(paths, contextName, session, depth = 0, srcHash = "", FileCounter())
             session.drain()
             for ((counter, depth, errorAndRaw) in session.pendingErrors) {
@@ -832,32 +1133,21 @@ class SubpackRepository(
                     // 条目头加密时读不出任何条目，整包值此时才可信
                     SubpackRules.isEncryptedArchive(encryptedRaw) ->
                         stats.encrypted.incrementAndGet()
-                    depth == 0 -> error("无法读取压缩包：$error")
+                    depth == 0 -> error(app.getString(R.string.subpack_repository_src_1, error))
                     else -> stats.failed.incrementAndGet()
                 }
             }
             session.flush()
         } catch (e: Exception) {
+            // 失败回滚暂存区：等并行任务排空后删暂存行、清无引用文件，
+            // 不留孤儿行/孤儿文件（被杀没机会回滚的由启动回收清）
             runCatching { session.drain() }
             session.discardBatch()
+            rollbackSession(session)
             throw e
         } finally {
             session.executor.shutdown()
         }
-        // 包的部数/占用按库里实际行重算（在线包逐部累积，本地包与本轮一致）
-        val works = db.rawQuery(
-            "SELECT COUNT(DISTINCT code) FROM subs WHERE packId = ?",
-            arrayOf(packId.toString()),
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-        db.update(
-            "packs",
-            ContentValues().apply {
-                put("works", works)
-                put("bytes", packBytes(db, packId))
-            },
-            "id = ?",
-            arrayOf(packId.toString()),
-        )
         return session
     }
 
@@ -877,7 +1167,7 @@ class SubpackRepository(
     ) {
         val stats = session.stats
         val handle = ArchiveNative.nativeOpen(paths.toTypedArray())
-        check(handle != 0L) { "解压引擎初始化失败" }
+        check(handle != 0L) { app.getString(R.string.subpack_repository_handle_1) }
         try {
             // 不做整包加密预判：读条目前 libarchive 只能回答「不知道」，
             // 加密按条目逐个判定（entry.encrypted），未加密条目照常导入。
@@ -985,26 +1275,40 @@ class SubpackRepository(
         localFiles: FileCounter,
     ): Boolean {
         if (hash.isEmpty()) return false
-        val rows = synchronized(session.cacheLock) {
-            session.bySrc[hash]?.values?.toList()
-        } ?: return false
-        if (rows.isEmpty()) return false
-        val contextCode = SubpackRules.codeOf(contextName)
-        if (contextCode != null && rows.any { it.code != contextCode }) return false
-        if (rows.any { it.path !in session.reservedPaths && !File(it.path).isFile }) return false
         val stats = session.stats
         val toAdd = mutableListOf<SubRow>()
-        synchronized(session.cacheLock) {
-            for (row in rows) {
-                if (session.registered.add(Triple(row.code, row.name, session.packId))) {
-                    toAdd += SubRow(
-                        row.code, row.name, row.path, session.packId,
-                        row.hash, hash, row.size, replace = false,
-                    )
+        // 判定+预留同一锁段（审计 1）：快照可能已过期（文件刚被删包删掉），
+        // 在锁内复查文件存在并预留，删文件方要么先删（这里复查失败改走
+        // 解压）、要么见预留保留文件，不会出现行指向已删文件
+        val reused = mutationLock.withLock {
+            synchronized(session.cacheLock) {
+                val rows = session.bySrc[hash]?.values?.toList()
+                if (rows.isNullOrEmpty()) return@withLock false
+                val contextCode = SubpackRules.codeOf(contextName)
+                if (contextCode != null && rows.any { it.code != contextCode }) {
+                    return@withLock false
                 }
-                stats.works += row.code
+                if (rows.any {
+                        it.path !in session.reservedPaths &&
+                            it.path !in reservedPathCounts && !File(it.path).isFile
+                    }
+                ) {
+                    return@withLock false
+                }
+                for (row in rows) {
+                    session.reserveLocked(row.path)
+                    if (session.registered.add(Triple(row.code, row.name, session.packId))) {
+                        toAdd += SubRow(
+                            row.code, row.name, row.path, session.packId,
+                            row.hash, hash, row.size, replace = false,
+                        )
+                    }
+                    stats.works += row.code
+                }
+                true
             }
         }
+        if (!reused) return false
         toAdd.forEach {
             session.addRow(it)
             session.importedNames += it.code to it.name
@@ -1035,36 +1339,38 @@ class SubpackRepository(
         val utf8 = text.toByteArray(Charsets.UTF_8)
         val hash = SubpackRules.contentHash(utf8)
         // 增量：同编号同名同内容已落盘则复用文件，只登记本包来源行。
-        // 判定与预留同锁：并行重复条目只有一个真正写文件，其余复用预留路径。
+        // 判定与预留同一锁段（审计 1）：并行重复条目只有一个真正写文件，
+        // 其余复用预留路径；删包/清缓存与判定串行，复用的文件不会
+        // 在判定后、落行前被删掉。快照过期（文件已删）则改写新文件。
         var needWrite = false
-        val targetPath = synchronized(session.cacheLock) {
-            val existing = session.byContent[Triple(code, name, hash)]
-            val path = if (existing != null &&
-                (existing in session.reservedPaths || File(existing).isFile)
-            ) {
-                stats.unchanged.incrementAndGet()
-                existing
-            } else {
-                // 存储名定长哈希带来源区分，原始名存索引供匹配：长音轨名不落盘
-                // （ENAMETOOLONG），同一作品多来源同名文件互不覆盖
-                needWrite = true
-                File(File(root, code), SubpackRules.storageName(code, name, session.packId))
-                    .absolutePath
+        val targetPath = mutationLock.withLock {
+            synchronized(session.cacheLock) {
+                val existing = session.byContent[Triple(code, name, hash)]
+                val path = if (existing != null &&
+                    (existing in session.reservedPaths ||
+                        existing in reservedPathCounts || File(existing).isFile)
+                ) {
+                    stats.unchanged.incrementAndGet()
+                    existing
+                } else {
+                    // 内容寻址存储名（审计 2）：内容变化必换路径，永不覆写
+                    // 与其他来源共享的文件；原始名存索引供匹配，长音轨名
+                    // 不落盘（ENAMETOOLONG）
+                    needWrite = true
+                    File(File(root, code), SubpackRules.storageName(code, name, hash))
+                        .absolutePath
+                }
+                session.byContent[Triple(code, name, hash)] = path
+                session.reserveLocked(path)
+                session.registered += Triple(code, name, session.packId)
+                if (srcHash.isNotEmpty()) {
+                    session.bySrc.getOrPut(srcHash) { linkedMapOf() }[code to name] =
+                        CachedRow(code, name, path, hash, utf8.size.toLong())
+                }
+                path
             }
-            session.byContent[Triple(code, name, hash)] = path
-            session.reservedPaths += path
-            session.registered += Triple(code, name, session.packId)
-            if (srcHash.isNotEmpty()) {
-                session.bySrc.getOrPut(srcHash) { linkedMapOf() }[code to name] =
-                    CachedRow(code, name, path, hash, utf8.size.toLong())
-            }
-            path
         }
-        if (needWrite) {
-            val target = File(targetPath)
-            target.parentFile?.mkdirs()
-            target.writeText(text, Charsets.UTF_8)
-        }
+        if (needWrite) writeAtomically(File(targetPath), utf8)
         session.addRow(
             SubRow(
                 code, name, targetPath, session.packId,
@@ -1075,6 +1381,29 @@ class SubpackRepository(
         stats.works += code
         stats.files.incrementAndGet()
         localFiles.add(1)
+    }
+
+    /**
+     * 原子写落盘文件：同目录临时文件写完改名，读者（播放查字幕）
+     * 只见完整文件，不见写一半的；同内容并发写同一内容寻址路径时
+     * 改名互相替换同内容，无截断竞态。被杀留下的临时文件无 DB
+     * 引用，启动回收清掉。
+     */
+    private fun writeAtomically(target: File, bytes: ByteArray) {
+        val dir = target.parentFile ?: error(app.getString(R.string.subpack_repository_dir_1))
+        dir.mkdirs()
+        val temp = File.createTempFile(".sub-", ".tmp", dir)
+        try {
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(target)) {
+                // 改名失败但目标已在（同内容并发写先落）：内容寻址保证同内容
+                check(target.isFile) { app.getString(R.string.subpack_repository_temp_1) }
+                temp.delete()
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
     }
 
     /** 读条目第一口内容（至多一个 buffer）做魔数/内容判定；空条目返回空数组，出错 null。 */
@@ -1212,9 +1541,9 @@ class SubpackRepository(
                 }
                 check(response.isSuccessful) { "HTTP ${response.code}" }
                 val bytes = response.body?.byteStream()?.readCapped(MAX_INDEX_BYTES)
-                    ?: error("响应为空")
+                    ?: error(app.getString(R.string.subpack_repository_bytes_1))
                 val text = bytes.toString(Charsets.UTF_8)
-                val index = OnlineSubRules.parseIndex(text) ?: error("索引解析失败")
+                val index = OnlineSubRules.parseIndex(text) ?: error(app.getString(R.string.subpack_repository_index_1))
                 // 原文整份替换落盘（临时文件改名，进程被杀不留半份）
                 val temp = File(app.filesDir, "online-subs-index.json.tmp")
                 temp.writeText(text, Charsets.UTF_8)
@@ -1232,7 +1561,7 @@ class SubpackRepository(
             }
         } catch (e: Exception) {
             _onlineState.update {
-                it.copy(lastError = "刷新失败：${e.message ?: e.javaClass.simpleName}")
+                it.copy(lastError = app.getString(R.string.subpack_repository_temp_2, e.message ?: e.javaClass.simpleName))
             }
             return false
         } finally {
@@ -1249,23 +1578,22 @@ class SubpackRepository(
         while (true) {
             val read = read(buffer)
             if (read < 0) break
-            check(out.size() + read <= cap) { "响应超过上限" }
+            check(out.size() + read <= cap) { app.getString(R.string.subpack_repository_read_1) }
             out.write(buffer, 0, read)
         }
         return out.toByteArray()
     }
 
     /** 在线来源包（人工/AI 各一个单例包）：没有就建，名字即菜单标签。 */
-    @Synchronized
-    private fun ensureOnlinePack(kind: OnlineSubRules.Kind): Long {
+    private fun ensureOnlinePack(kind: OnlineSubRules.Kind): Long = mutationLock.withLock {
         val db = dbHelper.writableDatabase
         db.query(
             "packs", arrayOf("id"), "kind = ?", arrayOf(packKind(kind)), null, null, "id ASC",
-        ).use { c -> if (c.moveToFirst()) return c.getLong(0) }
-        return db.insert(
+        ).use { c -> if (c.moveToFirst()) return@withLock c.getLong(0) }
+        db.insert(
             "packs", null,
             ContentValues().apply {
-                put("name", kind.label)
+                put("name", app.getString(kind.labelRes))
                 put("works", 0)
                 put("importedAt", System.currentTimeMillis())
                 put("bytes", 0L)
@@ -1284,6 +1612,10 @@ class SubpackRepository(
         val normalized = OnlineSubRules.normalizeCode(code) ?: return false
         if (!onlineEnabled) return false
         if (kind in cachedKinds(normalized)) return true
+        // 下载落盘等启动回收完成；代次在此刻捕获，清缓存后开始的
+        // 下载是新代次照常进行，清之前开始的落盘时中止
+        startupCleanup.await()
+        val generation = onlineCacheGeneration.get()
         // 索引还没拉到（冷启动先播放/点选）：先刷新一次再判定目录
         if (onlineIndex == null) refreshOnlineIndex(force = false)
         val key = downloadKey(normalized, kind)
@@ -1296,7 +1628,7 @@ class SubpackRepository(
         val newJob = scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             _onlineState.update { it.copy(downloading = it.downloading + key) }
             try {
-                downloadOnline(normalized, kind)
+                downloadOnline(normalized, kind, generation)
             } finally {
                 _onlineState.update { it.copy(downloading = it.downloading - key) }
                 inflight.remove(key)
@@ -1313,14 +1645,18 @@ class SubpackRepository(
         return runCatching { job.await() }.getOrDefault(false)
     }
 
-    private fun downloadOnline(code: String, kind: OnlineSubRules.Kind): Boolean {
+    private fun downloadOnline(
+        code: String,
+        kind: OnlineSubRules.Kind,
+        generation: Int,
+    ): Boolean {
         val key = downloadKey(code, kind)
         val dirs = onlineIndex?.dirsFor(kind, code).orEmpty()
         if (dirs.isEmpty()) {
-            downloadFailures[key] = System.currentTimeMillis() to "索引里没有这部"
+            downloadFailures[key] = System.currentTimeMillis() to app.getString(R.string.subpack_repository_dirs_1)
             return false
         }
-        var lastError = "下载失败"
+        var lastError = app.getString(R.string.subpack_repository_last_error_1)
         for (dir in dirs) {
             val temp = File.createTempFile("online-sub", ".zip", app.cacheDir)
             try {
@@ -1330,28 +1666,37 @@ class SubpackRepository(
                 onlineClient().newCall(request).execute().use { response ->
                     check(response.isSuccessful) { "HTTP ${response.code}" }
                     val bytes = response.body?.byteStream()?.readCapped(MAX_ZIP_BYTES)
-                        ?: error("响应为空")
+                        ?: error(app.getString(R.string.subpack_repository_bytes_1))
                     check(
                         SubpackRules.archiveKind(bytes.copyOf(minOf(8, bytes.size))) ==
                             SubpackRules.ArchiveKind.ZIP,
-                    ) { "不是 zip 文件" }
+                    ) { app.getString(R.string.subpack_repository_bytes_2) }
                     temp.writeBytes(bytes)
                 }
+                // 清缓存后旧代次下载到此为止：不建包、不落盘、不记失败
+                if (generation != onlineCacheGeneration.get()) {
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
+                }
                 val packId = ensureOnlinePack(kind)
-                // 外层名带编号：包内文件名没有编号时靠它归属这部作品
-                val session = importIntoPack(packId, listOf(temp.absolutePath), "$code.zip", code)
-                // 包里串入的其他作品字幕不留在在线缓存里（只删本轮串入的行，
-                // 不动其他作品先前已缓存的行）
-                deleteImportedRows(
-                    packId,
-                    session.importedNames.filter { it.first != code }.toSet(),
+                // 外层名带编号：包内文件名没有编号时靠它归属这部作品。
+                // 先导入暂存区，发布时整部替换旧缓存：失败不留半成品行，
+                // 包里串入的其他作品行在发布时一并丢弃
+                val session = importIntoPack(
+                    allocateTempPackId(), listOf(temp.absolutePath), "$code.zip", code,
+                    onlineGeneration = generation,
                 )
                 val imported = session.importedNames.filter { it.first == code }
-                check(imported.isNotEmpty()) { "包里没有字幕文件" }
-                pruneStaleOnlineRows(packId, code, imported.map { it.second }.toSet())
+                if (imported.isEmpty()) {
+                    rollbackSession(session)
+                    error(app.getString(R.string.subpack_repository_imported_1))
+                }
+                publishOnlineWork(session, packId, code, generation)
                 downloadFailures.remove(key)
                 refresh()
                 return true
+            } catch (e: CacheClearedException) {
+                downloadFailures.remove(key)
+                return false
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             } finally {
@@ -1362,59 +1707,80 @@ class SubpackRepository(
         return false
     }
 
-    /** 删指定导入行（在线包串入的其他作品），共享文件按引用计数删。 */
-    private fun deleteImportedRows(packId: Long, rows: Set<Pair<String, String>>) {
-        if (rows.isEmpty()) return
-        val db = dbHelper.writableDatabase
-        val paths = mutableListOf<String>()
-        for ((rowCode, name) in rows) {
-            db.query(
-                "subs", arrayOf("path"), "packId = ? AND code = ? AND name = ?",
-                arrayOf(packId.toString(), rowCode, name), null, null, null,
-            ).use { c -> while (c.moveToNext()) paths += c.getString(0) }
-            db.delete(
-                "subs", "packId = ? AND code = ? AND name = ?",
-                arrayOf(packId.toString(), rowCode, name),
-            )
-        }
-        paths.distinct().forEach { path ->
-            val referenced = db.rawQuery(
-                "SELECT COUNT(*) FROM subs WHERE path = ?", arrayOf(path),
-            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
-            if (!referenced) File(path).delete()
-        }
-    }
-
-    /** 在线更新后清掉旧版残留行（新包里已没有的文件名），共享文件按引用计数删。 */
-    private fun pruneStaleOnlineRows(packId: Long, code: String, keepNames: Set<String>) {
-        val db = dbHelper.writableDatabase
-        val stale = mutableListOf<Pair<String, String>>()
-        db.query(
-            "subs", arrayOf("name", "path"), "packId = ? AND code = ?",
-            arrayOf(packId.toString(), code), null, null, null,
-        ).use { c ->
-            while (c.moveToNext()) {
-                if (c.getString(0) !in keepNames) stale += c.getString(0) to c.getString(1)
+    /**
+     * 发布在线单部字幕：一个事务里删该作品旧缓存行、把暂存行改挂
+     * 在线包、丢弃暂存区里串入的其他作品行、重算包部数/占用。
+     * 代次已变（清过缓存）或在线包已被删时回滚暂存并抛
+     * [CacheClearedException]，行绝不写进已删 packId。旧行文件
+     * 在事务后按引用计数+预留复查删（与新行/本地包共享的保留）。
+     */
+    private fun publishOnlineWork(
+        session: ImportSession,
+        packId: Long,
+        code: String,
+        generation: Int,
+    ) {
+        val stalePaths = try {
+            mutationLock.withLock {
+                if (generation != onlineCacheGeneration.get()) {
+                    throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
+                }
+                val db = dbHelper.writableDatabase
+                val packExists = db.query(
+                    "packs", arrayOf("id"), "id = ?", arrayOf(packId.toString()),
+                    null, null, null,
+                ).use { it.moveToFirst() }
+                if (!packExists) throw CacheClearedException(app.getString(R.string.subpack_repository_cache_cleared_exception_1))
+                val paths = mutableListOf<String>()
+                db.beginTransaction()
+                try {
+                    // 旧缓存行与串入的其他作品暂存行：收集路径后删行
+                    db.query(
+                        "subs", arrayOf("path"), "packId = ? AND code = ?",
+                        arrayOf(packId.toString(), code), null, null, null,
+                    ).use { c -> while (c.moveToNext()) paths += c.getString(0) }
+                    db.query(
+                        "subs", arrayOf("path"), "packId = ? AND code != ?",
+                        arrayOf(session.packId.toString(), code), null, null, null,
+                    ).use { c -> while (c.moveToNext()) paths += c.getString(0) }
+                    db.delete(
+                        "subs", "packId = ? AND code = ?",
+                        arrayOf(packId.toString(), code),
+                    )
+                    db.delete(
+                        "subs", "packId = ? AND code != ?",
+                        arrayOf(session.packId.toString(), code),
+                    )
+                    db.execSQL(
+                        "UPDATE subs SET packId = ? WHERE packId = ?",
+                        arrayOf<Any>(packId, session.packId),
+                    )
+                    val works = db.rawQuery(
+                        "SELECT COUNT(DISTINCT code) FROM subs WHERE packId = ?",
+                        arrayOf(packId.toString()),
+                    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+                    db.update(
+                        "packs",
+                        ContentValues().apply {
+                            put("works", works)
+                            put("bytes", packBytes(db, packId))
+                            put("importedAt", System.currentTimeMillis())
+                        },
+                        "id = ?",
+                        arrayOf(packId.toString()),
+                    )
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+                paths
             }
+        } catch (e: Exception) {
+            rollbackSession(session)
+            throw e
         }
-        for ((name, path) in stale) {
-            db.delete(
-                "subs", "packId = ? AND code = ? AND name = ?",
-                arrayOf(packId.toString(), code, name),
-            )
-            val referenced = db.rawQuery(
-                "SELECT COUNT(*) FROM subs WHERE path = ?", arrayOf(path),
-            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
-            if (!referenced) File(path).delete()
-        }
-        if (stale.isNotEmpty()) {
-            db.update(
-                "packs",
-                ContentValues().apply { put("bytes", packBytes(db, packId)) },
-                "id = ?",
-                arrayOf(packId.toString()),
-            )
-        }
+        session.releaseReservations(deleteUnreferenced = false)
+        deleteUnreferencedFiles(stalePaths)
     }
 
     private companion object {

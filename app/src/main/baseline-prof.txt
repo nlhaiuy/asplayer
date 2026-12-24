@@ -1,5 +1,5 @@
-HSPLcom/nlhaiuy/asplayer/AsplayerApp;->**(**)**
-HSPLcom/nlhaiuy/asplayer/MainActivity;->**(**)**
-HSPLcom/nlhaiuy/asplayer/ui/**->**(**)**
-Lcom/nlhaiuy/asplayer/MainActivity;
-Lcom/nlhaiuy/asplayer/AsplayerApp;
+HSPLcom/nlhaiuy/asplayer/ui/NowPlaying**->**(**)**
+HSPLcom/nlhaiuy/asplayer/ui/Lyrics**->**(**)**
+HSPLcom/nlhaiuy/asplayer/ui/TrackRow**->**(**)**
+HSPLcom/nlhaiuy/asplayer/ui/TrackGroups**->**(**)**
+HSPLcom/nlhaiuy/asplayer/ui/Sheets**->**(**)**

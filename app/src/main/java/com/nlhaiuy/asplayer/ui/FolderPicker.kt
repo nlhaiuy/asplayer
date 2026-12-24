@@ -24,9 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,7 +43,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -69,8 +74,32 @@ import com.nlhaiuy.asplayer.update.ShizukuState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.ui.res.stringResource
 
 internal class StorageAccess(val granted: Boolean, val request: () -> Unit)
+
+/**
+ * 存储卷列表：启动预热的缓存首帧同步可用；没预热完时在 IO 枚举，
+ * 组合期不走 StorageManager binder（审计 23）。未就绪为 null。
+ */
+@Composable
+internal fun rememberStorageVolumes(): List<Storage.Volume>? {
+    val context = LocalContext.current
+    val volumes by produceState(Storage.peekVolumes(), context) {
+        if (value == null) value = withContext(Dispatchers.IO) { Storage.volumes(context) }
+    }
+    return volumes
+}
+
+/**
+ * 选择器初始目录：上次目录存在用它，否则 Download 存在用它，否则卷根。
+ * 两次 isDirectory stat 在 IO 线程做（审计 23 残余），且短路——上次目录
+ * 有效时不再 stat Download。显示落点与旧组合期同步计算逐项一致。
+ */
+private fun initialPickerPath(last: String?, volumeDir: File): String =
+    (last?.let(::File)?.takeIf { it.isDirectory }
+        ?: File(volumeDir, "Download").takeIf { it.isDirectory }
+        ?: volumeDir).absolutePath
 
 /** 当前是否能读取存储；从系统设置返回或 Shizuku 授权完成后自动刷新。 */
 @Composable
@@ -86,7 +115,7 @@ internal fun rememberStorageAccess(library: LibraryViewModel, playback: Playback
         refresh()
         onPauseOrDispose {}
     }
-    LaunchedEffect(playback.updates.grantResult) { refresh() }
+    SideEffect(playback.updates.grantResult) { refresh() }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         // 被永久拒绝时系统不再弹窗，只能去设置里打开
         if (ok) refresh() else Storage.openSettings(context)
@@ -126,12 +155,22 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         AccessRequest(playback, access, onClose, onSystemPicker)
         return
     }
-    val context = LocalContext.current
-    val volumes = remember { Storage.volumes(context) }
-    var path by rememberSaveable {
-        val last = library.pickerDir?.let(::File)?.takeIf { it.isDirectory }
-        val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
-        mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
+    val volumes = rememberStorageVolumes()
+    if (volumes == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
+    }
+    // 空串 = 初始目录未定：stat 移到 IO（审计 23），定下前显示加载，
+    // 不在组合期同步 stat；saveable 恢复出真路径时不重算。
+    var path by rememberSaveable { mutableStateOf("") }
+    if (path.isEmpty()) {
+        LaunchedEffect(volumes) {
+            path = withContext(Dispatchers.IO) {
+                initialPickerPath(library.pickerDir, volumes.first().dir)
+            }
+        }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
     }
     val dir = File(path)
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
@@ -154,7 +193,7 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.common_close)) } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -191,9 +230,9 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                 val current = listing?.takeIf { it.first == path }?.second
                 Text(
                     when {
-                        coveredBy == path -> "这个文件夹已在资料库中"
-                        coveredBy != null -> "已包含在“${File(coveredBy).name}”里"
-                        atVolumeRoot -> "请进入存放音声的文件夹"
+                        coveredBy == path -> stringResource(R.string.folder_picker_current_1)
+                        coveredBy != null -> stringResource(R.string.folder_picker_current_2, File(coveredBy).name)
+                        atVolumeRoot -> stringResource(R.string.folder_picker_current_3)
                         current == null -> " "
                         else -> summary(current.audio.size, current.folders.size)
                     },
@@ -214,18 +253,19 @@ internal fun FolderPicker(library: LibraryViewModel, playback: PlaybackViewModel
                     modifier = Modifier.fillMaxWidth().height(56.dp), shapes = ButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
                     Spacer(Modifier.width(8.dp))
-                    Text("添加此文件夹", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.folder_picker_current_4), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
     }
 }
 
+@Composable
 private fun summary(audio: Int, folders: Int) = when {
-    audio > 0 && folders > 0 -> "本层 $audio 个音频，$folders 个子文件夹会一起扫描"
-    audio > 0 -> "本层 $audio 个音频"
-    folders > 0 -> "$folders 个子文件夹会一起扫描"
-    else -> "文件夹还是空的，之后放入的音频会自动收录"
+    audio > 0 && folders > 0 -> stringResource(R.string.folder_picker_summary_1, audio, folders)
+    audio > 0 -> stringResource(R.string.folder_picker_summary_2, audio)
+    folders > 0 -> stringResource(R.string.folder_picker_summary_3, folders)
+    else -> stringResource(R.string.folder_picker_summary_4)
 }
 
 @Composable
@@ -237,27 +277,34 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
             it to current
         }
     }
-    val state = rememberLazyListState()
-    LaunchedEffect(path) { state.animateScrollToItem(crumbs.lastIndex) }
-    LazyRow(
-        state = state,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp),
+    // 面包屑层级有限：Row + horizontalScroll 代替 LazyRow（审计 22）。
+    // 路径变化滚到末尾：等两帧让新内容布局完、maxValue 更新后再动画，
+    // 与旧 animateScrollToItem(末项) 同落点。
+    val state = rememberScrollState()
+    LaunchedEffect(path) {
+        withFrameMillis { }
+        withFrameMillis { }
+        if (state.maxValue > 0) state.animateScrollTo(state.maxValue)
+    }
+    Row(
+        Modifier.horizontalScroll(state).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(crumbs.size, key = { crumbs[it].second }, contentType = { "crumb" }) { index ->
-            val (name, target) = crumbs[index]
-            val last = index == crumbs.lastIndex
-            if (index > 0) {
-                Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+        crumbs.forEachIndexed { index, (name, target) ->
+            key(target) {
+                val last = index == crumbs.lastIndex
+                if (index > 0) {
+                    Icon(painterResource(R.drawable.ic_chevron_right_rounded_fill1), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                }
+                Text(
+                    name,
+                    Modifier.clip(CircleShape).clickable(enabled = !last) { onOpen(target) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (last) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
-            Text(
-                name,
-                Modifier.clip(CircleShape).clickable(enabled = !last) { onOpen(target) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (last) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }
@@ -266,9 +313,9 @@ private fun Breadcrumbs(volume: Storage.Volume, path: String, onOpen: (String) -
 private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_1)) }
         } else if (listing.folders.isEmpty() && listing.audio.isEmpty()) {
-            item(key = "hint", contentType = "hint") { Hint("这里没有文件夹或音频") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_2)) }
         }
         items(listing.folders, key = { it.dir.path }, contentType = { "folder" }) { folder ->
             val work = WorkCode.find(folder.dir.name) != null
@@ -295,9 +342,9 @@ private fun FolderList(listing: Listing, added: Set<String>, onOpen: (File) -> U
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val parts = listOfNotNull(
-                        folder.audio.takeIf { it > 0 }?.let { "$it 个音频" },
-                        folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
-                        "已添加".takeIf { folder.dir.path in added },
+                        folder.audio.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_1, it) },
+                        folder.folders.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_2, it) },
+                        stringResource(R.string.folder_picker_parts_3).takeIf { folder.dir.path in added },
                     )
                     if (parts.isNotEmpty()) {
                         Text(
@@ -342,11 +389,15 @@ private fun VolumeTabs(volumes: List<Storage.Volume>, volume: Storage.Volume, on
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         ) { onSelect(it) }
     } else if (volumes.size > 4) {
-        LazyRow(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        // 卷标 >4 才走此行，数量仍小：Row + horizontalScroll 代替 LazyRow（审计 22）
+        Row(
+            Modifier.horizontalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(volumes, key = { it.dir.path }, contentType = { "volume" }) { SonaTab(it.name, it == volume) { onSelect(it) } }
+            volumes.forEach { vol ->
+                key(vol.dir.path) { SonaTab(vol.name, vol == volume) { onSelect(vol) } }
+            }
         }
     }
 }
@@ -381,9 +432,9 @@ internal fun SubtitleFilePicker(
     onPick: (File) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择字幕文件",
-    message = "授权后直接在应用里选择字幕文件。\n只读取你选中的字幕，不会改动任何文件。",
-    systemMime = "*/*", emptyHint = "这里没有文件夹或字幕文件", countNoun = "字幕",
+    title = stringResource(R.string.folder_picker_subtitle_file_picker_1),
+    message = stringResource(R.string.folder_picker_subtitle_file_picker_2),
+    systemMime = "*/*", emptyHint = stringResource(R.string.folder_picker_subtitle_file_picker_3), countNoun = stringResource(R.string.audio_info_file_section_11),
     fileIcon = R.drawable.ic_subtitles_rounded_fill1, isFile = Files::isSubtitle,
     onPick = onPick,
     onPickUri = { uri -> playback.loadManualSubtitle(uri); onClose() },
@@ -401,9 +452,9 @@ internal fun CoverFilePicker(
     onPick: (android.net.Uri) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择封面图片",
-    message = "授权后直接在应用里选择封面图片。\n只读取你选中的图片，不会改动任何文件。",
-    systemMime = "image/*", emptyHint = "这里没有文件夹或图片文件", countNoun = "图片",
+    title = stringResource(R.string.folder_picker_cover_file_picker_1),
+    message = stringResource(R.string.folder_picker_cover_file_picker_2),
+    systemMime = "image/*", emptyHint = stringResource(R.string.folder_picker_cover_file_picker_3), countNoun = stringResource(R.string.folder_picker_cover_file_picker_4),
     fileIcon = R.drawable.ic_image_rounded_fill1, isFile = Files::isImage,
     onPick = { file -> onPick(android.net.Uri.fromFile(file)) },
     onPickUri = { uri -> onPick(uri); onClose() },
@@ -422,9 +473,9 @@ internal fun SubpackFilePicker(
     onPickUris: (List<android.net.Uri>) -> Unit,
 ) = AppFilePicker(
     library, playback, onClose,
-    title = "选择字幕包",
-    message = "授权后直接在应用里选择字幕包，可多选。\n只读取你选中的压缩包，不会改动任何文件。",
-    systemMime = "*/*", emptyHint = "这里没有文件夹或压缩包", countNoun = "压缩包",
+    title = stringResource(R.string.folder_picker_subpack_file_picker_1),
+    message = stringResource(R.string.folder_picker_subpack_file_picker_2),
+    systemMime = "*/*", emptyHint = stringResource(R.string.folder_picker_subpack_file_picker_3), countNoun = stringResource(R.string.folder_picker_subpack_file_picker_4),
     fileIcon = R.drawable.ic_folder_open_rounded_fill0,
     isFile = com.nlhaiuy.asplayer.core.SubpackRules::isImportableName,
     onPick = { onPickFiles(listOf(it)) },
@@ -476,21 +527,42 @@ private fun AppFilePicker(
         )
         return
     }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val context = LocalContext.current
-    val volumes = remember { Storage.volumes(context) }
-    var path by rememberSaveable {
-        val last = (library.subtitlePickerDir ?: library.pickerDir)?.let(::File)?.takeIf { it.isDirectory }
-        val download = File(volumes.first().dir, "Download").takeIf { it.isDirectory }
-        mutableStateOf((last ?: download ?: volumes.first().dir).absolutePath)
+    // 多选集合以 State 持有者下传：勾选只失效底部栏与被勾行，不整表重组（审计 22）
+    val selectedState = remember { mutableStateOf<Set<String>>(emptySet()) }
+    val volumes = rememberStorageVolumes()
+    if (volumes == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
     }
+    // 空串 = 初始目录未定：stat 移到 IO（审计 23），同 FolderPicker。
+    val pathState = rememberSaveable { mutableStateOf("") }
+    var path by pathState
+    if (path.isEmpty()) {
+        LaunchedEffect(volumes) {
+            path = withContext(Dispatchers.IO) {
+                initialPickerPath(library.subtitlePickerDir ?: library.pickerDir, volumes.first().dir)
+            }
+        }
+        Box(Modifier.fillMaxSize(), Alignment.Center) { AppLoadingIndicator() }
+        return
+    }
+    // 稳定回调：勾选触发整页重组时 AppFileList 参数不变、可跳过（审计 22）
+    val latestOnPick by rememberUpdatedState(onPick)
+    val toggleSelected = remember {
+        { full: String ->
+            selectedState.value =
+                if (full in selectedState.value) selectedState.value - full else selectedState.value + full
+        }
+    }
+    val openDir = remember { { file: File -> pathState.value = file.absolutePath } }
+    val pickFile = remember { { file: File -> latestOnPick(file) } }
     val dir = File(path)
     val volume = volumes.firstOrNull { path == it.dir.path || path.startsWith("${it.dir.path}/") } ?: volumes.first()
     val atVolumeRoot = path == volume.dir.path
     val up = { if (atVolumeRoot) onClose() else path = dir.parent ?: volume.dir.path }
     // 覆盖层形态：卷根返回也要拦截关闭，不落到播放器/歌词页返回
     Nav3Back(enabled = true, onBack = up)
-    LaunchedEffect(path) { library.subtitlePickerDir = path }
+    SideEffect(path) { library.subtitlePickerDir = path }
 
     val listing by produceState<Pair<String, FileListing>?>(null, path) {
         value = path to withContext(Dispatchers.IO) { listFiles(File(path), isFile) }
@@ -501,7 +573,7 @@ private fun AppFilePicker(
         Header(
             title = if (atVolumeRoot) volume.name else dir.name,
             onBack = up,
-            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), "关闭") } },
+            actions = { IconButton(onClose, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.common_close)) } },
         ) {
             VolumeTabs(volumes, volume) { path = it.dir.path }
             Breadcrumbs(volume, path) { path = it }
@@ -523,14 +595,11 @@ private fun AppFilePicker(
                     states.SaveableStateProvider(shown.first) {
                         AppFileList(
                             shown.second, emptyHint, countNoun, fileIcon,
-                            onOpen = { path = it.absolutePath },
-                            onPick = { onPick(File(shown.first, it)) },
+                            onOpen = openDir,
+                            onPick = pickFile,
                             multiSelect = multiSelect,
-                            selected = selected,
-                            onToggle = { name ->
-                                val full = File(shown.first, name).absolutePath
-                                selected = if (full in selected) selected - full else selected + full
-                            },
+                            selectedState = selectedState,
+                            onToggle = toggleSelected,
                             dirPath = shown.first,
                         )
                     }
@@ -543,6 +612,7 @@ private fun AppFilePicker(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                    val selected = selectedState.value
                     // 全选只作用于当前目录的可选文件，其他目录已勾选的保留
                     val currentFiles = listing?.takeIf { it.first == path }?.second?.files
                         ?.map { File(path, it).absolutePath }.orEmpty()
@@ -552,19 +622,19 @@ private fun AppFilePicker(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (selected.isEmpty()) "勾选要导入的压缩包，可多选" else "已选 ${selected.size} 个",
+                            if (selected.isEmpty()) stringResource(R.string.folder_picker_all_selected_1) else stringResource(R.string.folder_picker_all_selected_2, selected.size),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(
                             onClick = {
-                                selected = if (allSelected) selected - currentFiles.toSet()
+                                selectedState.value = if (allSelected) selected - currentFiles.toSet()
                                 else selected + currentFiles
                             },
                             enabled = currentFiles.isNotEmpty(),
                             shapes = ButtonDefaults.shapes(),
-                        ) { Text(if (allSelected) "取消全选" else "全选") }
+                        ) { Text(if (allSelected) stringResource(R.string.folder_picker_all_selected_3) else stringResource(R.string.folder_picker_all_selected_4)) }
                     }
                     Button(
                         onClick = { onPickFiles?.invoke(selected.map(::File)) },
@@ -573,12 +643,12 @@ private fun AppFilePicker(
                     ) {
                         Icon(painterResource(R.drawable.ic_check_rounded_fill1), null)
                         Spacer(Modifier.width(8.dp))
-                        Text("导入所选", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.folder_picker_all_selected_5), style = MaterialTheme.typography.titleMedium)
                     }
                     TextButton(
                         launchSystem, ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("改用系统文件选择器") }
+                    ) { Text(stringResource(R.string.folder_picker_all_selected_6)) }
                 }
             }
         }
@@ -592,15 +662,15 @@ private fun AppFileList(
     countNoun: String,
     fileIcon: Int,
     onOpen: (File) -> Unit,
-    onPick: (String) -> Unit,
+    onPick: (File) -> Unit,
     multiSelect: Boolean = false,
-    selected: Set<String> = emptySet(),
-    onToggle: (String) -> Unit = {},
+    selectedState: State<Set<String>>,
+    onToggle: (String) -> Unit,
     dirPath: String = "",
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 4.dp)) {
         if (!listing.readable) {
-            item(key = "hint", contentType = "hint") { Hint("系统不允许读取这个文件夹") }
+            item(key = "hint", contentType = "hint") { Hint(stringResource(R.string.folder_picker_folder_list_1)) }
         } else if (listing.folders.isEmpty() && listing.files.isEmpty()) {
             item(key = "hint", contentType = "hint") { Hint(emptyHint) }
         }
@@ -628,8 +698,8 @@ private fun AppFileList(
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(folder.dir.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val parts = listOfNotNull(
-                        folder.audio.takeIf { it > 0 }?.let { "$it 个$countNoun" },
-                        folder.folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
+                        folder.audio.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_4, it, countNoun) },
+                        folder.folders.takeIf { it > 0 }?.let { stringResource(R.string.folder_picker_parts_2, it) },
                     )
                     if (parts.isNotEmpty()) {
                         Text(
@@ -643,10 +713,14 @@ private fun AppFileList(
             }
         }
         items(listing.files, key = { it }, contentType = { "file" }) { name ->
-            val checked = File(dirPath, name).absolutePath in selected
+            val full = remember(dirPath, name) { File(dirPath, name).absolutePath }
+            // 勾选态布尔化：集合变化只失效翻转的那一行（审计 22）
+            val checked by remember(full, selectedState) {
+                computedStateOf { full in selectedState.value }
+            }
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { if (multiSelect) onToggle(name) else onPick(name) }
+                    .clickable { if (multiSelect) onToggle(full) else onPick(File(dirPath, name)) }
                     .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -663,7 +737,7 @@ private fun AppFileList(
                 if (multiSelect) {
                     androidx.compose.material3.Checkbox(
                         checked = checked,
-                        onCheckedChange = { onToggle(name) },
+                        onCheckedChange = { onToggle(full) },
                     )
                 }
             }
@@ -677,19 +751,19 @@ private fun AccessRequest(
     access: StorageAccess,
     onClose: () -> Unit,
     onSystemPicker: (() -> Unit)?,
-    title: String = "添加文件夹",
-    message: String = "授权后直接在应用里选择音声文件夹。\n只扫描你添加的文件夹，不会改动任何文件。",
+    title: String = stringResource(R.string.folder_picker_access_request_1),
+    message: String = stringResource(R.string.folder_picker_access_request_2),
 ) {
     val updates = playback.updates
     var waiting by remember { mutableStateOf(false) }
     // 先申请 Shizuku 授权时，拿到后接着完成文件权限
-    LaunchedEffect(updates.shizuku) {
+    SideEffect(updates.shizuku) {
         if (waiting && updates.shizuku == ShizukuState.READY) {
             waiting = false
             updates.grantPermissions()
         }
     }
-    val name = if (Build.VERSION.SDK_INT >= 30) "所有文件访问权限" else "读取存储权限"
+    val name = if (Build.VERSION.SDK_INT >= 30) stringResource(R.string.folder_picker_name_1) else stringResource(R.string.folder_picker_name_2)
     Column(Modifier.fillMaxSize()) {
         Header(title, onClose)
         Column(
@@ -706,7 +780,7 @@ private fun AccessRequest(
                 Icon(painterResource(R.drawable.ic_folder_open_rounded_fill0), null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             Spacer(Modifier.height(28.dp))
-            Text("需要$name", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.folder_picker_name_3, name), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(12.dp))
             Text(
                 message,
@@ -726,18 +800,18 @@ private fun AccessRequest(
                             updates.requestShizuku()
                         }
                     },
-                    modifier = button, shapes = ButtonDefaults.shapes()) { Text("用 Shizuku 一键授权", style = MaterialTheme.typography.titleMedium) }
+                    modifier = button, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_button_1), style = MaterialTheme.typography.titleMedium) }
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(access.request, ButtonDefaults.shapes(), button) { Text("手动授权", style = MaterialTheme.typography.titleMedium) }
+                OutlinedButton(access.request, ButtonDefaults.shapes(), button) { Text(stringResource(R.string.folder_picker_button_2), style = MaterialTheme.typography.titleMedium) }
             } else {
-                Button(access.request, ButtonDefaults.shapes(), button) { Text("去授权", style = MaterialTheme.typography.titleMedium) }
+                Button(access.request, ButtonDefaults.shapes(), button) { Text(stringResource(R.string.folder_picker_button_3), style = MaterialTheme.typography.titleMedium) }
             }
-            updates.grantResult?.takeIf { it != "已授权" }?.let {
+            updates.grantResult?.takeIf { it != stringResource(R.string.folder_picker_button_4) }?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
             }
             if (onSystemPicker != null) {
                 Spacer(Modifier.height(8.dp))
-                TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text("改用系统文件选择器") }
+                TextButton(onSystemPicker, ButtonDefaults.shapes()) { Text(stringResource(R.string.folder_picker_all_selected_6)) }
             }
         }
     }

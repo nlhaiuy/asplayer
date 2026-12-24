@@ -14,7 +14,12 @@ import com.nlhaiuy.asplayer.data.PlaybackRepository
 import com.nlhaiuy.asplayer.data.SettingsRepository
 import com.nlhaiuy.asplayer.playback.SleepMode
 import com.nlhaiuy.asplayer.update.UpdateManager
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /** 正在播放的曲目状态（位置是事件锚点，界面帧时钟推算，不轮询）。 */
 data class PlayerState(
@@ -50,6 +55,26 @@ class PlaybackViewModel(
 ) : ViewModel() {
 
     val uiState: StateFlow<PlaybackUiState> = playbackRepo.uiState
+
+    /**
+     * 根部（MainActivity/AppRoot）只需要的切片（审计 18）：整份 UiState 的
+     * 任一字段变化（字幕、队列、位置锚点）不再让根部整树重组，
+     * 只有曲目/恢复/视频/消息变化才发射。页面内部仍订整份 uiState。
+     */
+    data class RootSlice(
+        val track: Track?,
+        val resolved: Boolean,
+        val hasVideo: Boolean,
+        val message: String?,
+    )
+
+    val rootSlice: StateFlow<RootSlice> = uiState
+        .map { RootSlice(it.playerState.track, it.resolved, it.hasVideo, it.message) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            uiState.value.let { RootSlice(it.playerState.track, it.resolved, it.hasVideo, it.message) },
+        )
 
     val updates: UpdateManager get() = playbackRepo.updates
 
