@@ -141,6 +141,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import com.nlhaiuy.asplayer.core.CoverResolutions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1298,7 +1300,7 @@ internal fun <T> Choices(
         Text(label, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
         Row(
             Modifier.fillMaxWidth()
-                .androidx.compose.foundation.selection.selectableGroup(),
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
             options.forEachIndexed { index, option ->
@@ -1306,7 +1308,7 @@ internal fun <T> Choices(
                     checked = option == selected,
                     onCheckedChange = { onSelect(option) },
                     modifier = Modifier.weight(1f).semantics {
-                        role = androidx.compose.ui.semantics.Role.RadioButton
+                        role = Role.RadioButton
                     },
                     shapes = when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
