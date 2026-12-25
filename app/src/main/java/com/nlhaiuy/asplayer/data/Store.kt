@@ -55,6 +55,24 @@ enum class GlobalThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
     COVER(R.string.theme_global_cover),
 }
 
+/**
+ * 调色板风格（Material 官方九种 PaletteStyle + 自适应）。
+ * AUTO 为现行语义：按种子 chroma 在 Monochrome/Neutral/TonalSpot 间自适应；
+ * 其余九种固定风格，作用于固定种子色与封面取色生成，壁纸动态色不受影响。
+ */
+enum class PaletteStyleSetting(@androidx.annotation.StringRes val labelRes: Int) {
+    AUTO(R.string.theme_palette_auto),
+    TONAL_SPOT(R.string.theme_palette_tonal_spot),
+    NEUTRAL(R.string.theme_palette_neutral),
+    VIBRANT(R.string.theme_palette_vibrant),
+    EXPRESSIVE(R.string.theme_palette_expressive),
+    CONTENT(R.string.theme_palette_content),
+    FIDELITY(R.string.theme_palette_fidelity),
+    FRUIT_SALAD(R.string.theme_palette_fruit_salad),
+    RAINBOW(R.string.theme_palette_rainbow),
+    MONOCHROME(R.string.theme_palette_monochrome),
+}
+
 /** 播放器（播放页+迷你栏）主题色来源，独立于全局：跟随全局或始终封面取色。 */
 enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
     FOLLOW_GLOBAL(R.string.theme_player_follow),
@@ -107,6 +125,8 @@ data class Settings(
     val seedColor: Int = 0xFF6750A4.toInt(),
     /** 播放器主题色来源（默认跟随全局，等价旧版行为）。 */
     val playerTheme: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
+    /** 调色板风格（默认自适应=现行语义；固定风格作用于种子色与封面取色）。 */
+    val paletteStyle: PaletteStyleSetting = PaletteStyleSetting.AUTO,
     /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
     val onlineSubtitles: Boolean = true,
 )
@@ -381,6 +401,9 @@ class Store(context: Context) {
                 playerTheme = PlayerThemeSource.entries.getOrElse(
                     prefs.getInt("playerTheme", 0).coerceAtMost(PlayerThemeSource.entries.lastIndex),
                 ) { d.playerTheme },
+                paletteStyle = PaletteStyleSetting.entries.getOrElse(
+                    prefs.getInt("paletteStyle", 0).coerceAtMost(PaletteStyleSetting.entries.lastIndex),
+                ) { d.paletteStyle },
                 onlineSubtitles = prefs.getBoolean("onlineSubtitles", d.onlineSubtitles),
             )
         }
@@ -402,6 +425,7 @@ class Store(context: Context) {
             it[intPreferencesKey("playerTheme")] = v.playerTheme.ordinal
             // 降级兼容：旧版只认封面取色开关，按全局来源回写
             it[booleanPreferencesKey("coverColor")] = v.globalTheme == GlobalThemeSource.COVER
+            it[intPreferencesKey("paletteStyle")] = v.paletteStyle.ordinal
             it[booleanPreferencesKey("onlineSubtitles")] = v.onlineSubtitles
             // 已删设置字段的旧存档键（审计 32/33）：写设置时一并清掉，不留残留
             it.remove(booleanPreferencesKey("resume"))

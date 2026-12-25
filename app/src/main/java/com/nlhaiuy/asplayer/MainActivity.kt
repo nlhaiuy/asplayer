@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 globalSource = settings.globalTheme,
                 seedColor = settings.seedColor,
                 playerSource = settings.playerTheme,
+                paletteStyle = settings.paletteStyle,
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalUriHandler provides androidx.compose.runtime.remember { com.nlhaiuy.asplayer.ui.InAppBrowser(this@MainActivity) },

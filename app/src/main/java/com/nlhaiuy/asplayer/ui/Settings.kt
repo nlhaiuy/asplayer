@@ -53,6 +53,7 @@ import com.nlhaiuy.asplayer.core.RuleTerm
 import com.nlhaiuy.asplayer.core.RuleTerms
 import com.nlhaiuy.asplayer.data.FontScale
 import com.nlhaiuy.asplayer.data.GlobalThemeSource
+import com.nlhaiuy.asplayer.data.PaletteStyleSetting
 import com.nlhaiuy.asplayer.data.PlayerThemeSource
 import com.nlhaiuy.asplayer.data.ThemeMode
 import com.nlhaiuy.asplayer.playback.PlaybackBus
@@ -134,6 +135,9 @@ fun SettingsScreen(
                         library.updateSettings { it.copy(seedColor = v) }
                     }
                 }
+                PaletteStyleRow(settings.paletteStyle) { v ->
+                    library.updateSettings { it.copy(paletteStyle = v) }
+                }
                 Choices(stringResource(R.string.theme_player_label), PlayerThemeSource.entries.toList(), settings.playerTheme, { stringResource(it.labelRes) }) { v ->
                     library.updateSettings { it.copy(playerTheme = v) }
                 }
@@ -202,56 +206,124 @@ fun SettingsScreen(
     }
 }
 
-/** 种子色色板：固定八色（Material 色板 800 档），选中环+勾；整套配色由种子经 SPEC_2025 管线生成。 */
+/**
+ * 种子色色板分组：现有 Material 八色保留对照，另加 Radix Colors（step 9）、
+ * Tailwind CSS（600 档）、Catppuccin Latte 强调色三套预设代表色。
+ * 色值出处与许可证见 THIRD_PARTY_NOTICES.md；选中即时生效预览整套配色。
+ */
 @Composable
 private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
-    val seeds = listOf(
-        0xFF6750A4.toInt() to R.string.theme_seed_purple,
-        0xFF1565C0.toInt() to R.string.theme_seed_blue,
-        0xFF00838F.toInt() to R.string.theme_seed_teal,
-        0xFF2E7D32.toInt() to R.string.theme_seed_green,
-        0xFFE65100.toInt() to R.string.theme_seed_orange,
-        0xFFC62828.toInt() to R.string.theme_seed_red,
-        0xFFAD1457.toInt() to R.string.theme_seed_pink,
-        0xFF546E7A.toInt() to R.string.theme_seed_slate,
+    val groups: List<Pair<Int, List<Pair<Int, String>>>> = listOf(
+        R.string.theme_seed_group_material to listOf(
+            0xFF6750A4.toInt() to stringResource(R.string.theme_seed_purple),
+            0xFF1565C0.toInt() to stringResource(R.string.theme_seed_blue),
+            0xFF00838F.toInt() to stringResource(R.string.theme_seed_teal),
+            0xFF2E7D32.toInt() to stringResource(R.string.theme_seed_green),
+            0xFFE65100.toInt() to stringResource(R.string.theme_seed_orange),
+            0xFFC62828.toInt() to stringResource(R.string.theme_seed_red),
+            0xFFAD1457.toInt() to stringResource(R.string.theme_seed_pink),
+            0xFF546E7A.toInt() to stringResource(R.string.theme_seed_slate),
+        ),
+        // Radix Colors step 9（实色档）
+        R.string.theme_seed_group_radix to listOf(
+            0xFFE54D2E.toInt() to "Tomato", 0xFFE5484D.toInt() to "Red",
+            0xFFE93D82.toInt() to "Crimson", 0xFFD6409F.toInt() to "Pink",
+            0xFF8E4EC6.toInt() to "Purple", 0xFF6E56CF.toInt() to "Violet",
+            0xFF5B5BD6.toInt() to "Iris", 0xFF3E63DD.toInt() to "Indigo",
+            0xFF0090FF.toInt() to "Blue", 0xFF00A2C7.toInt() to "Cyan",
+            0xFF12A594.toInt() to "Teal", 0xFF30A46C.toInt() to "Green",
+            0xFFF76B15.toInt() to "Orange", 0xFFFFB224.toInt() to "Amber",
+        ),
+        // Tailwind CSS 600 档
+        R.string.theme_seed_group_tailwind to listOf(
+            0xFFDC2626.toInt() to "Red", 0xFFEA580C.toInt() to "Orange",
+            0xFFD97706.toInt() to "Amber", 0xFF65A30D.toInt() to "Lime",
+            0xFF16A34A.toInt() to "Green", 0xFF059669.toInt() to "Emerald",
+            0xFF0D9488.toInt() to "Teal", 0xFF0891B2.toInt() to "Cyan",
+            0xFF0284C7.toInt() to "Sky", 0xFF2563EB.toInt() to "Blue",
+            0xFF4F46E5.toInt() to "Indigo", 0xFF7C3AED.toInt() to "Violet",
+            0xFFDB2777.toInt() to "Pink", 0xFFE11D48.toInt() to "Rose",
+        ),
+        // Catppuccin Latte 强调色（浅色口味，深浅生成都适用）
+        R.string.theme_seed_group_catppuccin to listOf(
+            0xFFDC8A78.toInt() to "Rosewater", 0xFFDD7878.toInt() to "Flamingo",
+            0xFFEA76CB.toInt() to "Pink", 0xFF8839EF.toInt() to "Mauve",
+            0xFFD20F39.toInt() to "Red", 0xFFE64553.toInt() to "Maroon",
+            0xFFFE640B.toInt() to "Peach", 0xFFDF8E1D.toInt() to "Yellow",
+            0xFF40A02B.toInt() to "Green", 0xFF179299.toInt() to "Teal",
+            0xFF04A5E5.toInt() to "Sky", 0xFF209FB5.toInt() to "Sapphire",
+            0xFF1E66F5.toInt() to "Blue", 0xFF7287FD.toInt() to "Lavender",
+        ),
     )
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
             stringResource(R.string.theme_seed_label),
-            Modifier.padding(bottom = 8.dp),
+            Modifier.padding(bottom = 4.dp),
             style = MaterialTheme.typography.bodyLarge,
         )
-        // 八色一排完整显示：圆径按可用宽算（间距 8dp），窄屏自动缩小不挤出
-        androidx.compose.foundation.layout.BoxWithConstraints {
-            val gap = 8.dp
-            val circleSize = minOf(36.dp, (maxWidth - gap * (seeds.size - 1)) / seeds.size)
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            seeds.forEach { (argb, nameRes) ->
-                val name = stringResource(nameRes)
-                val circle = androidx.compose.foundation.shape.CircleShape
-                Box(
-                    Modifier.size(circleSize)
-                        .then(
-                            if (argb == selected) {
-                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, circle)
-                                    .padding(3.dp)
-                            } else Modifier
-                        )
-                        .background(androidx.compose.ui.graphics.Color(argb), circle)
-                        .clickable { onSelect(argb) }
-                        .semantics { contentDescription = name },
-                    contentAlignment = androidx.compose.ui.Alignment.Center,
-                ) {
-                    if (argb == selected) {
-                        Icon(
-                            painterResource(R.drawable.ic_check_rounded_fill1),
-                            contentDescription = null,
-                            tint = androidx.compose.ui.graphics.Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
+        groups.forEach { (groupRes, seeds) ->
+            Text(
+                stringResource(groupRes),
+                Modifier.padding(top = 8.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                seeds.forEach { (argb, name) ->
+                    val circle = androidx.compose.foundation.shape.CircleShape
+                    Box(
+                        Modifier.size(36.dp)
+                            .then(
+                                if (argb == selected) {
+                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, circle)
+                                        .padding(3.dp)
+                                } else Modifier
+                            )
+                            .background(androidx.compose.ui.graphics.Color(argb), circle)
+                            .clickable { onSelect(argb) }
+                            .semantics { contentDescription = name },
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        if (argb == selected) {
+                            Icon(
+                                painterResource(R.drawable.ic_check_rounded_fill1),
+                                contentDescription = null,
+                                tint = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 调色板风格选择：自适应（现行语义）+ Material 官方九种 PaletteStyle。
+ * 作用于固定种子色与封面取色生成，壁纸动态色不受影响；选择即时生效。
+ */
+@Composable
+private fun PaletteStyleRow(selected: PaletteStyleSetting, onSelect: (PaletteStyleSetting) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            stringResource(R.string.theme_palette_label),
+            Modifier.padding(bottom = 8.dp),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PaletteStyleSetting.entries.forEach { style ->
+                androidx.compose.material3.FilterChip(
+                    selected = style == selected,
+                    onClick = { onSelect(style) },
+                    label = { Text(stringResource(style.labelRes)) },
+                )
             }
         }
     }
@@ -263,7 +335,7 @@ private fun ThirdPartyLicensesRow() {
     var show by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     SettingRow(
         stringResource(R.string.settings_show_1),
-        detail = "Reorderable · libarchive · xz · bzip2",
+        detail = "Reorderable · libarchive · xz · bzip2 · Radix · Tailwind · Catppuccin",
         onClick = { show = true },
     ) { Chevron() }
     if (show) {
@@ -276,6 +348,7 @@ private fun ThirdPartyLicensesRow() {
                         stringResource(R.string.settings_show_3) +
                         stringResource(R.string.settings_show_4) +
                         stringResource(R.string.settings_show_5) +
+                        stringResource(R.string.settings_show_7) +
                         stringResource(R.string.settings_show_6),
                     Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
                 )
