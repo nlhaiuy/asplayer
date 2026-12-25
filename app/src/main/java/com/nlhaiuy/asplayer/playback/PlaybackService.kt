@@ -222,6 +222,8 @@ class PlaybackService : MediaSessionService() {
 
         updateButtons()
         scope.launch { PlaybackBus.floating.collect { updateButtons(); lyrics?.refresh() } }
+        // 字幕套用/切换来源经总线单源通知悬浮歌词立即跟随，不等播放器事件
+        scope.launch { PlaybackBus.subtitleCues.collect { lyrics?.refresh() } }
         // ASMRONE 收藏与详情页共享 PlaybackBus 记录：详情加入列表勾选我标记的、
         // 卡片长按等路径改动后通知图标立即跟随，不等切歌
         scope.launch { PlaybackBus.asmrFavorite.collect { updateButtons() } }

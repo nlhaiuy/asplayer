@@ -362,6 +362,8 @@ class PlaybackController(
         val key = "${track?.uri}|${source?.selectionKey}|${source?.uri}"
         if (key == subtitleKey) return
         subtitleKey = key
+        // 同步发布到总线单源：悬浮歌词读同一份已套用 cues，来源切换随之同步
+        PlaybackBus.subtitleCues.value = PlaybackBus.SubtitleCues(track?.uri, emptyList())
         // 有字幕源先进入读取中（预览行微光占位），无源直接落无字幕，不会卡在读取中
         _uiState.update {
             it.copy(
@@ -382,11 +384,14 @@ class PlaybackController(
             val loaded = withContext(Dispatchers.IO) {
                 scanner.readText(app, source.uri)?.let { Subtitles.parse(source.fileName, it) }.orEmpty()
             }
-            if (key == subtitleKey && subtitleGate.isCurrent(gen, track?.uri)) _uiState.update {
+            if (key == subtitleKey && subtitleGate.isCurrent(gen, track?.uri)) {
+                PlaybackBus.subtitleCues.value = PlaybackBus.SubtitleCues(track?.uri, loaded)
+                _uiState.update {
                 it.copy(
                     cues = loaded,
                     subtitleState = if (loaded.isEmpty()) SubtitleState.NONE else SubtitleState.READY,
                 )
+                }
             }
         }
     }

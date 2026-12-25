@@ -61,9 +61,9 @@ class FloatingLyricsController(
     private val handler = Handler(Looper.getMainLooper())
     private val wake = Runnable { refresh() }
 
-    private fun scheduleNext(positionMs: Long, speed: Float) {
+    private fun scheduleNext(positionMs: Long, speed: Float, activeCues: List<Cue>) {
         handler.removeCallbacks(wake)
-        val delay = PlaybackClock.nextCueDelayMs(cues.map { it.startMs }, positionMs, speed) ?: return
+        val delay = PlaybackClock.nextCueDelayMs(activeCues.map { it.startMs }, positionMs, speed) ?: return
         // 边界后 30ms 再读位置，避开边界抖动读到上一句
         handler.postDelayed(wake, delay + 30)
     }
@@ -81,13 +81,23 @@ class FloatingLyricsController(
             window.hide()
             return
         }
-        load(item.mediaId)
         val track = library.find(item.mediaId)
+        // 当前字幕单源：播放器已套用的 cues（含在线/本地包）经总线发布，
+        // 与当前曲目对上就用它；对不上（界面未建控制器）才自加载手动/站内兜底
+        val published = PlaybackBus.subtitleCues.value
+        val activeCues = if (published.trackUri != null &&
+            published.trackUri == (track?.uri ?: item.mediaId)
+        ) {
+            published.cues
+        } else {
+            load(item.mediaId)
+            cues
+        }
         val position = player.currentPosition + (track?.clipStartMs?.coerceAtLeast(0) ?: 0) +
             store.lyricOffset(track?.uri ?: item.mediaId)
-        val line = Subtitles.floatingLine(cues, position)
+        val line = Subtitles.floatingLine(activeCues, position)
         if (line == null) window.hide() else window.show(config, line)
-        if (player.isPlaying) scheduleNext(position, player.playbackParameters.speed)
+        if (player.isPlaying) scheduleNext(position, player.playbackParameters.speed, activeCues)
         else handler.removeCallbacks(wake)
     }
 

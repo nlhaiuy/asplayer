@@ -1,5 +1,6 @@
 package com.nlhaiuy.asplayer.playback
 
+import com.nlhaiuy.asplayer.core.Cue
 import com.nlhaiuy.asplayer.core.DspSettings
 import com.nlhaiuy.asplayer.data.FloatingConfig
 import com.nlhaiuy.asplayer.data.Store
@@ -41,6 +42,17 @@ object PlaybackBus {
     val dsp = MutableStateFlow(DspSettings())
     val hiRes = MutableStateFlow(true)
     val audio = MutableStateFlow(AudioPath())
+
+    /**
+     * 当前曲目实际套用的字幕 cues（单源）：由 PlaybackController 套用字幕时
+     * 发布，手动/站内/在线人工/本地包/在线 AI 五种来源都经同一套用路径。
+     * 悬浮歌词读这一份，不再自己只查手动与站内来源（在线/本地包字幕
+     * 悬浮不显示即因此）。[trackUri] 与当前曲目对不上时悬浮侧走自加载兜底
+     * （界面进程未建控制器、服务单独恢复播放时）。
+     */
+    data class SubtitleCues(val trackUri: String? = null, val cues: List<Cue> = emptyList())
+
+    val subtitleCues = MutableStateFlow(SubtitleCues())
 
     /**
      * ASMRONE 收藏状态（我标记的系统列表）按作品 id 的共享记录：
