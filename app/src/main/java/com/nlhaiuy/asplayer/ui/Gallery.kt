@@ -54,6 +54,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.ScaleFactor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -154,7 +157,7 @@ import coil3.Uri as CoilUri
  * 结论：用 Telephoto Modifier.zoomable 拆手势面/渲染节点，一张图
  * 一套变换；手写缩放删除。
  *
- * 一张图结构：唯一图片节点 size=fitted 矩形 + sharedBounds，内部
+ * 一张图结构：唯一图片节点全屏 sharedBounds（内含居中 fitted 图），内部
  * graphicsLayer 是唯一变换（transformOrigin=左上，倍数/平移由
  * Telephoto contentTransformation 换算，见 galleryZoomTranslation）；
  * setContentLocation(scaledInsideAndCenterAligned(fitted)) 使
@@ -165,23 +168,27 @@ import coil3.Uri as CoilUri
  * ZoomSpec，不随初始倍数漂移），形变 250ms、淡变 125ms。
  *
  * ImageMorph 遗留机制审计（官方 sharedBounds 能做的删繁就简）：
- * - RemeasureToBounds 删，换官方默认 scaleToBounds(Crop)：一张图无
- *   逐帧重排需求，稳定 fitted 布局图形缩放进动画矩形、Crop 裁溢出，
- *   等价中心裁剪逐渐展开；放大关闭时整个放大视口等比缩小。
+ * - RemeasureToBounds 删。scaleToBounds 的内容缩放层把溢出裁到动画
+ *   矩形：节点=fitted 时放大关闭首帧动画矩形=fitted、全屏放大画面
+ *   先被裁到原图比例（924 真机证伪）。根源是动画矩形起点与可见
+ *   画面不一致，故查看器节点改全屏、动画矩形全屏↔源格，自定义
+ *   ContentScale（galleryMorphScale）让图片缩放与裁剪矩形同一进度：
+ *   首帧裁剪=全屏与关闭前逐像素一致，末帧恰源格中心裁剪。源端同
+ *   公式（静止倍数=crop）对齐，打开时源图不从留白透出。
  * - 成对圆角插值保留：官方不插值 clip 形状，本地 clip 只是两张
  *   不同裁剪叠化；半径由同一形变进度驱动，两端中途相遇。
  * - MorphGate 删：官方 AnimatedContent/Transition 支持中途改向，
  *   串行门只带来延迟与卡死风险；快速连点真机专项验同 key 配对。
  * - stagedChrome/widthFraction 删：顶栏/backdrop 普通
  *   animateEnterExit 125ms 淡变，与 250ms 形变解耦。
- * - OverlayClip 扩张删：放大时关 overlay/local 裁剪（官方默认不
- *   裁剪），缩放已进关闭进度，末帧恰为源缩略图，不靠扩张补偿。
+ * - OverlayClip 扩张删：裁剪矩形就是动画矩形本身（全屏↔源格），
+ *   不关裁剪、不靠扩张补偿。
  * 保留的单状态同帧翻转（源端与查看器端读同一状态）是配对前提，
  * 不是示例机制：注册表/SideEffect 延迟曾使返回配对窗口错过。
  *
  * 子采样原型（2026-12-25 林原选自定义 layout）：SubSamplingImage 是
  * 公开独立组件，但 viewport 只认自身布局尺寸、tile 按自身矩形判
- * 可见。外层仍是 fitted sharedBounds 节点，内层自定义 layout 把
+ * 可见。外层全屏 sharedBounds 节点内居中 fitted 盒，内层自定义 layout 把
  * SubSamplingImage 按全屏测量、偏移 -fittedTopLeft 放置，使其
  * onSizeChanged 拿到全屏、tile 按全屏判断；全屏手势面与它共用同一
  * ZoomableState（rememberSubSamplingImageState 强制 autoApply=false
@@ -301,13 +308,11 @@ private fun rememberGalleryCornerRadius(
 }
 
 /**
- * 动态圆角 OverlayClip：每帧读半径，覆盖层裁剪跟随成对圆角。
- * 放大状态下 clipEnabled=false 返回全幅路径（等价官方默认不裁剪），
- * 放大直接关闭不被动画矩形硬裁；缩放已进关闭进度，末帧收回源边界。
+ * 动态圆角 OverlayClip：每帧读半径，覆盖层裁剪=动画矩形+成对圆角。
+ * 查看器节点全屏使放大关闭首帧裁剪=全屏，随后与缩放同一进度收至源格。
  */
 private class GalleryRoundedOverlayClip(
     private val radius: () -> Dp,
-    private val clipEnabled: () -> Boolean = { true },
 ) : androidx.compose.animation.SharedTransitionScope.OverlayClip {
     private val path = Path()
 
@@ -318,10 +323,6 @@ private class GalleryRoundedOverlayClip(
         density: Density,
     ): Path {
         path.reset()
-        if (!clipEnabled()) {
-            path.addRect(Rect(-100000f, -100000f, 100000f, 100000f))
-            return path
-        }
         val corner = with(density) { radius().toPx() }
         path.addRoundRect(RoundRect(bounds, CornerRadius(corner)))
         return path
@@ -331,25 +332,76 @@ private class GalleryRoundedOverlayClip(
 @Composable
 private fun rememberGalleryOverlayClip(
     radius: State<Dp>,
-    clipEnabled: () -> Boolean = { true },
 ): androidx.compose.animation.SharedTransitionScope.OverlayClip {
     val current = rememberUpdatedState(radius)
-    val currentEnabled = rememberUpdatedState(clipEnabled)
     return remember {
-        GalleryRoundedOverlayClip(
-            radius = { current.value.value },
-            clipEnabled = { currentEnabled.value() },
-        )
+        GalleryRoundedOverlayClip(radius = { current.value.value })
     }
 }
 
 /**
- * 源端/查看器共用 sharedBounds：enter/exit None、官方默认
- * scaleToBounds(Crop)（稳定布局图形缩放、Crop 裁溢出，不逐帧重排）、
+ * 形变期图片相对 fitted 的缩放 S(p)：p=0 为源格中心裁剪倍数
+ * crop=max(源宽/fitted宽, 源高/fitted高)，p=1 为 1（完整显示）。
+ * 动画矩形 dst(p)=lerp(源格, 全屏, p)，源格尺寸可由 dst 反解，
+ * 化简得 S(p)=p+max((dst宽-p*全屏宽)/fitted宽,
+ * (dst高-p*全屏高)/fitted高)，p=0/1 两端精确、无需源格尺寸入参。
+ * 纯逻辑，可测首帧/中途/末帧。
+ */
+internal fun galleryMorphScale(
+    animatedSize: Size,
+    viewportSize: Size,
+    fittedSize: Size,
+    progress: Float,
+): Float {
+    val p = progress.coerceIn(0f, 1f)
+    if (fittedSize.width <= 0f || fittedSize.height <= 0f) return 1f
+    val scale = p + maxOf(
+        (animatedSize.width - p * viewportSize.width) / fittedSize.width,
+        (animatedSize.height - p * viewportSize.height) / fittedSize.height,
+    )
+    return if (scale.isFinite() && scale > 0f) scale else 1f
+}
+
+/**
+ * scaleToBounds 的自定义 ContentScale：内容缩放层把溢出裁到动画
+ * 矩形，查看器节点全屏使裁剪矩形从全屏同步收至源格；图片缩放
+ * 由 [galleryMorphScale] 给出，与裁剪同一进度。查看器静止倍数=1，
+ * 源端静止倍数=crop（源格内中心裁剪），故源端因子=S(p)/crop，
+ * 两端图片几何全程重合，打开时源图不从留白透出。
+ */
+private class GalleryMorphContentScale(
+    private val progress: State<Float>,
+    private val fittedSize: Size,
+    private val viewportSize: Size,
+    private val viewerNode: Boolean,
+) : ContentScale {
+    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
+        val morph = galleryMorphScale(
+            dstSize, viewportSize, fittedSize, progress.value,
+        )
+        val rest = if (viewerNode) {
+            1f
+        } else {
+            maxOf(
+                srcSize.width / fittedSize.width,
+                srcSize.height / fittedSize.height,
+            )
+        }
+        val factor = if (rest.isFinite() && rest > 0f) morph / rest else morph
+        return ScaleFactor(factor, factor)
+    }
+}
+
+/**
+ * 源端/查看器共用 sharedBounds：enter/exit None、scaleToBounds
+ * （稳定布局图形缩放、不逐帧重排）+ 自定义 ContentScale
+ * （[GalleryMorphContentScale]，图片缩放与裁剪矩形同一进度）、
  * 形变 250ms、动态圆角 OverlayClip、graphicsLayer 读半径裁剪（不触发
- * 重组）。无共享作用域时原样返回。查看器端 overlayZIndex=1 在源端
- * 之上，关闭时新组合的源不盖缩回的查看器。放大时 clipEnabled=false
- * 同时放开 overlay 与本地裁剪，放大图溢出铺满屏幕。
+ * 重组）。无共享作用域时原样返回。查看器节点全屏、overlayZIndex=1
+ * 在源端之上，关闭时新组合的源不盖缩回的查看器；动画矩形全屏↔源格，
+ * 放大关闭首帧裁剪=全屏，不先裁 fitted。源端几何优先读查看器写入
+ * 宿主的 fitted/全屏尺寸（关闭时精确），打开首帧查看器未组合时按
+ * 屏幕尺寸+图片比例估算（只影响源图与查看器图的重合精度）。
  */
 @Composable
 internal fun Modifier.gallerySharedBounds(
@@ -360,11 +412,55 @@ internal fun Modifier.gallerySharedBounds(
     counterpartCorner: Dp,
     preMorphCorner: Dp = restCorner,
     overlayZIndex: Float = 0f,
-    clipEnabled: () -> Boolean = { true },
+    aspectRatio: Float? = null,
+    viewerGeometry: Pair<Size, Size>? = null,
 ): Modifier {
     val shared = LocalSharedScope.current
     if (shared == null || owner == null) return this
     val base = this
+    val host = LocalGalleryHost.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val isViewerNode = viewerGeometry != null
+    // 形变进度（1=查看器稳态，0=源格）：源端可见性与查看器相反，
+    // 目标值取反使两端读到同一 p，与 boundsTransform 同规格
+    val morphProgress = scope.transition.animateFloat(
+        transitionSpec = {
+            tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
+        },
+        label = "galleryMorphProgress",
+    ) { state ->
+        if (isViewerNode) {
+            if (state == EnterExitState.Visible) 1f else 0f
+        } else {
+            if (state == EnterExitState.Visible) 0f else 1f
+        }
+    }
+    val geometry = viewerGeometry
+        ?: host?.morphGeometry?.get(gallerySharedKey(owner, index))
+        ?: run {
+            val viewport = Size(
+                with(density) { configuration.screenWidthDp.dp.toPx() },
+                with(density) { configuration.screenHeightDp.dp.toPx() },
+            )
+            val (fittedWidth, fittedHeight) = galleryFittedSize(
+                configuration.screenWidthDp.toFloat(),
+                configuration.screenHeightDp.toFloat(),
+                aspectRatio,
+            )
+            Size(
+                with(density) { fittedWidth.dp.toPx() },
+                with(density) { fittedHeight.dp.toPx() },
+            ) to viewport
+        }
+    val morphContentScale = remember(geometry, isViewerNode) {
+        GalleryMorphContentScale(
+            progress = morphProgress,
+            fittedSize = geometry.first,
+            viewportSize = geometry.second,
+            viewerNode = isViewerNode,
+        )
+    }
     return with(shared) {
         val sharedContentState = rememberSharedContentState(
             key = gallerySharedKey(owner, index),
@@ -376,19 +472,19 @@ internal fun Modifier.gallerySharedBounds(
             counterpart = galleryCounterpartRadius(counterpartCorner),
             preMorph = preMorphCorner,
         )
-        val overlayClip = rememberGalleryOverlayClip(radius, clipEnabled)
+        val overlayClip = rememberGalleryOverlayClip(radius)
         base.sharedBounds(
             sharedContentState = sharedContentState,
             animatedVisibilityScope = scope,
             enter = EnterTransition.None,
             exit = ExitTransition.None,
             boundsTransform = GalleryBoundsTransform,
-            resizeMode = scaleToBounds(ContentScale.Crop),
+            resizeMode = scaleToBounds(morphContentScale, Alignment.Center),
             renderInOverlayDuringTransition = true,
             zIndexInOverlay = overlayZIndex,
             clipInOverlayDuringTransition = overlayClip,
         ).graphicsLayer {
-            clip = clipEnabled()
+            clip = true
             shape = RoundedCornerShape(radius.value)
         }
     }
@@ -425,6 +521,9 @@ internal class GalleryHostState {
         private set
 
     val anyVisible: Boolean get() = viewer != null || grid != null
+
+    /** 查看器写入的 fitted/全屏尺寸（px），源端形变几何与查看器对齐。 */
+    val morphGeometry = mutableStateMapOf<GallerySharedKey, Pair<Size, Size>>()
 
     fun openViewer(state: GalleryViewerState) {
         viewer = state
@@ -749,11 +848,10 @@ internal fun galleryViewerContentSize(
 ): IntSize = fittedSize
 
 /**
- * 自定义 layout 原型：外层报告 fitted 尺寸（sharedBounds 边界），
+ * 自定义 layout：外层报告 fitted 尺寸（居中于全屏共享节点），
  * 内层按全屏 viewport 测量、偏移 -fittedTopLeft 放置，使
  * SubSamplingImage 的 onSizeChanged 拿到全屏、tile 按全屏判断，
- * 放大溢出留白区 tile 齐全。溢出裁剪由外层 sharedBounds 的
- * clipEnabled 控制（未放大裁到 fitted 圆角，放大放开）。
+ * 放大溢出留白区 tile 齐全。溢出裁剪=动画矩形（全屏↔源格）。
  * 报告尺寸锁定 fitted，不随 lookahead 目标约束变（见上）。
  */
 private fun Modifier.galleryFullViewportLayout(
@@ -808,7 +906,7 @@ internal fun ImageStrip(
                 ) {
                     Box(
                         Modifier.fillMaxSize()
-                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, restCorner = 12.dp, counterpartCorner = 0.dp)
+                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, restCorner = 12.dp, counterpartCorner = 0.dp, aspectRatio = aspectRatio)
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             .clickable { onOpen(index, aspectRatio) },
                     ) {
@@ -1100,31 +1198,28 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 ),
                 contentAlignment = Alignment.Center,
             ) {
+                // 共享节点全屏：动画矩形全屏↔源格，放大关闭首帧裁剪
+                // =全屏与关闭前一致；fitted 图居中，缩放/裁剪同一进度
+                LaunchedEffect(fittedWidthPx, fittedHeightPx, viewportWidthPx, viewportHeightPx) {
+                    host.morphGeometry[gallerySharedKey(viewer.owner, viewer.index)] =
+                        Size(fittedWidthPx, fittedHeightPx) to
+                            Size(viewportWidthPx, viewportHeightPx)
+                }
                 Box(
-                    Modifier.size(fittedWidth.dp, fittedHeight.dp)
+                    Modifier.fillMaxSize()
                         .gallerySharedBounds(
                             viewer.owner,
                             viewer.index,
                             scope,
-                            // fitted 矩形四角与背景相接，静止圆角 0dp，
-                            // 与源端圆角成对插值不变
                             restCorner = 0.dp,
                             counterpartCorner = viewer.sourceCorner,
                             preMorphCorner = viewer.sourceCorner,
                             overlayZIndex = 1f,
-                            clipEnabled = {
-                                val snapshot = closeSnapshot
-                                val effectiveUserZoom = if (snapshot != null) {
-                                    galleryCloseScale(
-                                        snapshot.userZoom, morphProgress.value,
-                                    )
-                                } else {
-                                    zoomState.contentTransformation
-                                        .scaleMetadata.userZoom
-                                }
-                                abs(effectiveUserZoom - 1f) <= 0.01f
-                            },
+                            aspectRatio = aspectRatio,
+                            viewerGeometry = Size(fittedWidthPx, fittedHeightPx) to
+                                Size(viewportWidthPx, viewportHeightPx),
                         ),
+                    contentAlignment = Alignment.Center,
                 ) {
                     // 唯一一张图：子采样就绪后内层全屏测量偏移放置，
                     // tile 按全屏判断；未就绪/退回路径普通图同缓存键
@@ -1279,7 +1374,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
                     ) {
                         Box(
                             Modifier.fillMaxSize()
-                                .gallerySharedBounds(grid.owner, index, this@AnimatedVisibility, restCorner = 8.dp, counterpartCorner = 0.dp)
+                                .gallerySharedBounds(grid.owner, index, this@AnimatedVisibility, restCorner = 8.dp, counterpartCorner = 0.dp, aspectRatio = aspectRatio)
                                 .background(MaterialTheme.colorScheme.secondaryContainer)
                                 .clickable {
                                     if (host.viewer == null) {

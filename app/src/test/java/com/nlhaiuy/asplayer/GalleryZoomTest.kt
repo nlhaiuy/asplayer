@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import com.nlhaiuy.asplayer.ui.DOUBLE_TAP_ZOOM_FACTOR
 import com.nlhaiuy.asplayer.ui.MAX_ZOOM_FACTOR
@@ -14,6 +15,7 @@ import com.nlhaiuy.asplayer.ui.galleryCloseTargetOffset
 import com.nlhaiuy.asplayer.ui.galleryCloseTargetUserZoom
 import com.nlhaiuy.asplayer.ui.galleryDoubleTapFinalZoom
 import com.nlhaiuy.asplayer.ui.galleryMaxZoomFactor
+import com.nlhaiuy.asplayer.ui.galleryMorphScale
 import com.nlhaiuy.asplayer.ui.galleryZoomCentroidForTargetOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -187,5 +189,38 @@ class GalleryZoomTest {
             portrait,
             galleryViewerContentSize(portrait, IntSize(312, 312)),
         )
+    }
+
+    @Test
+    fun morphScaleFirstMidLastFrame() {
+        // 横图 fitted 1080x810、全屏 1080x2400、源格 312x312：
+        // crop=max(312/1080,312/810)=0.385，首帧图片高=312 恰填源格
+        val viewport = Size(1080f, 2400f)
+        val fitted = Size(1080f, 810f)
+        val source = Size(312f, 312f)
+        fun animated(p: Float) = Size(
+            source.width + (viewport.width - source.width) * p,
+            source.height + (viewport.height - source.height) * p,
+        )
+        assertEquals(312f / 810f, galleryMorphScale(animated(0f), viewport, fitted, 0f), 0.001f)
+        assertEquals(1f, galleryMorphScale(animated(1f), viewport, fitted, 1f), 0.001f)
+        // 中途单调，裁剪矩形=animated(p) 本身（全屏到源格同步收）
+        var previous = galleryMorphScale(animated(0f), viewport, fitted, 0f)
+        for (step in 1..10) {
+            val p = step / 10f
+            val current = galleryMorphScale(animated(p), viewport, fitted, p)
+            assertTrue(current >= previous && current <= 1f)
+            previous = current
+        }
+        // 竖图 fitted 810x1080、源格 312：crop=312/810 同理
+        val fittedPortrait = Size(810f, 1080f)
+        assertEquals(
+            312f / 810f,
+            galleryMorphScale(source, viewport, fittedPortrait, 0f),
+            0.001f,
+        )
+        assertEquals(1f, galleryMorphScale(viewport, viewport, fittedPortrait, 1f), 0.001f)
+        // 封面宽源格 1080x810=fitted：crop=1，全程不缩放
+        assertEquals(1f, galleryMorphScale(fitted, viewport, fitted, 0f), 0.001f)
     }
 }

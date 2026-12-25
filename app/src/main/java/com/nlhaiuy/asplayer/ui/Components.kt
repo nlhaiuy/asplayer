@@ -435,7 +435,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         ) {
         Box(
             Modifier.fillMaxWidth()
-                .gallerySharedBounds(sharedOwner, viewerIndex, this@AnimatedVisibility, restCorner = 20.dp, counterpartCorner = 0.dp)
+                .gallerySharedBounds(sharedOwner, viewerIndex, this@AnimatedVisibility, restCorner = 20.dp, counterpartCorner = 0.dp, aspectRatio = coverAspectRatio)
                 .onSizeChanged { coverHeightPx = it.height }
                 // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
                 // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
