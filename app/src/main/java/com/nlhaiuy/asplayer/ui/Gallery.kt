@@ -92,6 +92,7 @@ import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.imageLoader
 import coil3.request.CachePolicy
+import coil3.request.crossfade
 import coil3.request.ImageRequest
 import coil3.request.Options
 import coil3.request.SuccessResult
@@ -943,7 +944,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 GalleryCloseSnapshot(
                     userZoom = transformation.scaleMetadata.userZoom,
                     offset = transformation.offset,
-                    initialScale = transformation.scaleMetadata.initialScale.maxScale,
+                    initialScale = maxOf(transformation.scaleMetadata.initialScale.scaleX, transformation.scaleMetadata.initialScale.scaleY),
                     subSampling = subSamplingActive,
                 )
             } else {
@@ -1067,7 +1068,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                 state.zoomTo(
                                     zoomFactor = galleryDoubleTapFinalZoom(
                                         state.contentTransformation
-                                            .scaleMetadata.initialScale.maxScale,
+                                            .scaleMetadata.initialScale.scaleX,
                                     ),
                                     centroid = centroid,
                                 )
