@@ -5,6 +5,7 @@
 ## Telephoto 0.19.0
 
 - 图片查看器缩放/平移手势：`me.saket.telephoto:zoomable`
+- 图片查看器大图子采样分块解码：`me.saket.telephoto:sub-sampling-image`
 - 项目：https://github.com/saket/telephoto
 - 版权：Copyright Saket Narayan 及贡献者
 - 许可证：Apache License 2.0

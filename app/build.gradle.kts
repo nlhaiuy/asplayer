@@ -201,6 +201,7 @@ dependencies {
     implementation(libs.navigationevent.compose)
     implementation(libs.reorderable)
     implementation(libs.telephoto.zoomable)
+    implementation(libs.telephoto.sub.sampling.image)
     testImplementation(libs.junit)
     testImplementation(libs.paging.testing)
     // Room 迁移开库校验（审计 6）：JVM 宿主用 sqlite-jdbc 跑迁移（bundled 是 Android 原生库，宿主加载不了）

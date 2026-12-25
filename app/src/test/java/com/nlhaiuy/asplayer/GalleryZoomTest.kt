@@ -8,6 +8,11 @@ import com.nlhaiuy.asplayer.ui.galleryCloseOffset
 import com.nlhaiuy.asplayer.ui.galleryCloseScale
 import com.nlhaiuy.asplayer.ui.galleryZoomIsTransformed
 import com.nlhaiuy.asplayer.ui.galleryZoomTranslation
+import com.nlhaiuy.asplayer.ui.galleryCloseTargetOffset
+import com.nlhaiuy.asplayer.ui.galleryCloseTargetUserZoom
+import com.nlhaiuy.asplayer.ui.galleryDoubleTapFinalZoom
+import com.nlhaiuy.asplayer.ui.galleryMaxZoomFactor
+import com.nlhaiuy.asplayer.ui.galleryZoomCentroidForTargetOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,5 +112,59 @@ class GalleryZoomTest {
         assertTrue(galleryZoomIsTransformed(0.8f, Offset.Zero))
         assertTrue(galleryZoomIsTransformed(1f, Offset(40f, 0f)))
         assertFalse(galleryZoomIsTransformed(Float.NaN, Offset.Zero))
+    }
+
+    @Test
+    fun subSamplingZoomFactorsScaleByInitialScale() {
+        // 大图：原图 4000 宽 fitted 1080，initialScale=0.27
+        // 捏合上限 finalZoom=1.35（userZoom 恒 5），双击 finalZoom=0.675
+        assertEquals(1.35f, galleryMaxZoomFactor(0.27f), 0.001f)
+        assertEquals(0.675f, galleryDoubleTapFinalZoom(0.27f), 0.001f)
+        // 小图：原图 400 宽 fitted 1080，initialScale=2.7
+        assertEquals(13.5f, galleryMaxZoomFactor(2.7f), 0.001f)
+        assertEquals(6.75f, galleryDoubleTapFinalZoom(2.7f), 0.001f)
+        // 普通图 initialScale=1 退化原值
+        assertEquals(5f, galleryMaxZoomFactor(1f), 0.001f)
+        assertEquals(2.5f, galleryDoubleTapFinalZoom(1f), 0.001f)
+    }
+
+    @Test
+    fun subSamplingCloseTargetInterpolatesToFitted() {
+        val fittedTopLeft = Offset(0f, 600f)
+        val snapshotOffset = Offset(-300f, -200f)
+        assertEquals(5f, galleryCloseTargetUserZoom(5f, 1f), 0.001f)
+        assertEquals(1f, galleryCloseTargetUserZoom(5f, 0f), 0.001f)
+        assertEquals(3f, galleryCloseTargetUserZoom(5f, 0.5f), 0.001f)
+        assertEquals(
+            snapshotOffset,
+            galleryCloseTargetOffset(snapshotOffset, fittedTopLeft, 1f),
+        )
+        assertEquals(
+            fittedTopLeft,
+            galleryCloseTargetOffset(snapshotOffset, fittedTopLeft, 0f),
+        )
+        assertEquals(
+            Offset(-150f, 200f),
+            galleryCloseTargetOffset(snapshotOffset, fittedTopLeft, 0.5f),
+        )
+    }
+
+    @Test
+    fun zoomCentroidLandsTargetOffset() {
+        val currentOffset = Offset(-300f, -200f)
+        val targetOffset = Offset(-150f, 200f)
+        val ratio = 0.6f
+        val centroid = galleryZoomCentroidForTargetOffset(
+            currentOffset, targetOffset, ratio,
+        )
+        // offset' = c - r*(c-offset) 应恰为 targetOffset
+        val landed = centroid - (centroid - currentOffset) * ratio
+        assertEquals(targetOffset.x, landed.x, 0.001f)
+        assertEquals(targetOffset.y, landed.y, 0.001f)
+        // ratio=1 占位返回 targetOffset（靠 panBy 收尾）
+        assertEquals(
+            targetOffset,
+            galleryZoomCentroidForTargetOffset(currentOffset, targetOffset, 1f),
+        )
     }
 }

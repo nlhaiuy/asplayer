@@ -46,7 +46,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -71,16 +73,37 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.Options
+import coil3.request.SuccessResult
+import coil3.request.maxBitmapSize
+import coil3.size.Precision
+import coil3.toAndroidUri
 import com.nlhaiuy.asplayer.R
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.nlhaiuy.asplayer.core.FileTree
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.DynamicZoomSpec
@@ -90,7 +113,17 @@ import me.saket.telephoto.zoomable.OverzoomEffect
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.ZoomableContentLocation
 import me.saket.telephoto.zoomable.rememberZoomableState
+import me.saket.telephoto.subsamplingimage.ImageBitmapOptions
+import me.saket.telephoto.subsamplingimage.SubSamplingImage
+import me.saket.telephoto.subsamplingimage.SubSamplingImageSource
+import me.saket.telephoto.subsamplingimage.rememberSubSamplingImageState
+import me.saket.telephoto.subsamplingimage.util.canBeSubSampled
+import me.saket.telephoto.subsamplingimage.util.exists
 import me.saket.telephoto.zoomable.zoomable
+import androidx.compose.ui.graphics.asImageBitmap
+import android.content.Context
+import android.net.Uri
+import coil3.Uri as CoilUri
 
 /*
  * 图片查看器共享元素转场：一张图同时承担共享形变与缩放，不再两层接力。
@@ -144,9 +177,20 @@ import me.saket.telephoto.zoomable.zoomable
  * 保留的单状态同帧翻转（源端与查看器端读同一状态）是配对前提，
  * 不是示例机制：注册表/SideEffect 延迟曾使返回配对窗口错过。
  *
- * 代价/差异：无真子采样，首次放大同一节点换 2 倍线性解码框高清
- * 请求（placeholder 垫底、几何不动，内存封顶约屏框 4 倍面积），
- * 5 倍下超大图仍会软。比例未知走全屏 Fit 兜底整场不切换几何。
+ * 子采样原型（2026-12-25 林原选自定义 layout）：SubSamplingImage 是
+ * 公开独立组件，但 viewport 只认自身布局尺寸、tile 按自身矩形判
+ * 可见。外层仍是 fitted sharedBounds 节点，内层自定义 layout 把
+ * SubSamplingImage 按全屏测量、偏移 -fittedTopLeft 放置，使其
+ * onSizeChanged 拿到全屏、tile 按全屏判断；全屏手势面与它共用同一
+ * ZoomableState（rememberSubSamplingImageState 强制 autoApply=false
+ * 并把 contentLocation 覆盖为原图 unscaled，倍数基准按原图换算，
+ * 见 galleryMaxZoomFactor）。Coil 胶水自复刻：execute 后 diskCache
+ * snapshot 建 file source，SVG/GIF/AVIF/vector 退回普通图路径
+ * （首次放大换 2 倍解码框）。子采样源就绪且未放大时才切换渲染，
+ * 放大中就绪则等还原，避免变换语义中途切换跳变。放大关闭时按
+ * 形变进度驱动 zoomState 本身（snap zoomTo/panBy），tile 选区随
+ * 变换更新，不靠 graphicsLayer 复合（复合会露出快照视口外缺 tile）。
+ * 比例未知走全屏 Fit 兜底整场不切换几何。
  * 自测：四入口打开返回、双击点位放大/还原、捏合中心/上限、拖动
  * 惯性、放大后边缘返回与 × 直接缩回、快速连点开关。
  */
@@ -559,6 +603,162 @@ internal fun galleryZoomIsTransformed(scale: Float, offset: Offset): Boolean =
             kotlin.math.abs(offset.x) > 1f || kotlin.math.abs(offset.y) > 1f)
 
 /**
+ * 子采样倍数换算：rememberSubSamplingImageState 把 contentLocation
+ * 覆盖为原图 unscaled，initialScale=fitted/原图（大图 <1、小图 >1）。
+ * ZoomSpec.maximum 相对 unscaled 原图、zoomTo 的 factor 是 finalZoom，
+ * 两者都要乘 initialScale 才是「适配大小的倍数」：捏合上限
+ * 5*initialScale、双击目标 2.5*initialScale，userZoom 上限恒 5。
+ * 普通图路径 initialScale=1，公式退化为原值。纯逻辑，可测。
+ */
+internal fun galleryMaxZoomFactor(initialScale: Float): Float =
+    MAX_ZOOM_FACTOR * initialScale
+
+internal fun galleryDoubleTapFinalZoom(initialScale: Float): Float =
+    DOUBLE_TAP_ZOOM_FACTOR * initialScale
+
+/** 子采样关闭目标 userZoom：形变进度把倍数收到 1（完整显示）。 */
+internal fun galleryCloseTargetUserZoom(snapshotUserZoom: Float, progress: Float): Float =
+    galleryCloseScale(snapshotUserZoom, progress)
+
+/**
+ * 子采样关闭目标 offset：静止完整显示时 offset=fittedTopLeft（原图
+ * 坐标映射到 fitted 矩形），快照 offset 随进度线性收到 fittedTopLeft。
+ */
+internal fun galleryCloseTargetOffset(
+    snapshotOffset: Offset,
+    fittedTopLeft: Offset,
+    progress: Float,
+): Offset {
+    val p = progress.coerceIn(0f, 1f)
+    return snapshotOffset * p + fittedTopLeft * (1f - p)
+}
+
+/**
+ * zoomTo 绕 centroid 缩放时 offset 的变换：offset' = c - r*(c-offset)，
+ * r=目标/当前 userZoom。反解使 offset 恰落 targetOffset 的 centroid。
+ * r=1 时无解（靠 panBy），返回 targetOffset 占位。纯逻辑，可测。
+ */
+internal fun galleryZoomCentroidForTargetOffset(
+    currentOffset: Offset,
+    targetOffset: Offset,
+    zoomRatio: Float,
+): Offset {
+    if (!zoomRatio.isFinite() || abs(zoomRatio - 1f) < 0.0001f) return targetOffset
+    return (targetOffset - currentOffset * zoomRatio) / (1f - zoomRatio)
+}
+
+/** 关闭快照：userZoom/offset/initialScale 与渲染路径，形变进度驱动。 */
+internal data class GalleryCloseSnapshot(
+    val userZoom: Float,
+    val offset: Offset,
+    val initialScale: Float,
+    val subSampling: Boolean,
+)
+
+/** 已解析的子采样源与解码选项（preview 在 source 内）。 */
+internal class GallerySubSamplingSource(
+    val source: SubSamplingImageSource,
+    val imageOptions: ImageBitmapOptions,
+)
+
+/**
+ * Coil 胶水（复刻 Telephoto coil3 Coil3ImageSource 语义）：execute
+ * 强制写磁盘，成功且 BitmapImage 时 diskCache snapshot 建 file
+ * source（preview=已解码 bitmap，onClose 关 snapshot）；无 disk key
+ * 且来自 disk/memory 时映射 Uri 走 contentUriOrNull（本地图）；
+ * 格式嗅探排除 SVG/GIF/AVIF/vector。源不可用时重试一次逼落盘，
+ * 仍不可用返回 null 退回普通图。source 身份稳定，dispose 关闭
+ * 后不复用。
+ */
+private suspend fun resolveGallerySubSamplingSource(
+    context: Context,
+    imageLoader: ImageLoader,
+    url: String,
+    decodeSize: IntSize,
+): GallerySubSamplingSource? {
+    for (retry in 0..1) {
+        val request = ImageRequest.Builder(context)
+            .data(url)
+            .size(decodeSize.width, decodeSize.height)
+            .memoryCacheKey(url)
+            .placeholderMemoryCacheKey(url)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(
+                if (retry > 0) CachePolicy.WRITE_ONLY else CachePolicy.ENABLED,
+            )
+            .precision(Precision.INEXACT)
+            .maxBitmapSize(coil3.size.Size.ORIGINAL)
+            .crossfade(false)
+            .build()
+        val result = imageLoader.execute(request)
+        val bitmap = (result as? SuccessResult)?.image as? BitmapImage
+        if (result !is SuccessResult || bitmap == null) return null
+        val preview = bitmap.bitmap.asImageBitmap()
+        val source = when {
+            result.diskCacheKey != null -> {
+                val snapshot = withContext(Dispatchers.IO) {
+                    imageLoader.diskCache?.openSnapshot(result.diskCacheKey!!)
+                }
+                snapshot?.let {
+                    SubSamplingImageSource.file(
+                        it.data, preview, onClose = it::close,
+                    )
+                }
+            }
+            result.dataSource == DataSource.DISK ||
+                result.dataSource == DataSource.MEMORY_CACHE -> {
+                val uri = when (val mapped = imageLoader.components.map(
+                    url, Options(context),
+                )) {
+                    is Uri -> mapped
+                    is File -> Uri.parse(mapped.path)
+                    is CoilUri -> mapped.toAndroidUri()
+                    else -> null
+                }
+                uri?.let { SubSamplingImageSource.contentUriOrNull(it, preview) }
+                    ?.takeIf {
+                        result.dataSource != DataSource.MEMORY_CACHE ||
+                            it.exists(context)
+                    }
+            }
+            else -> null
+        }
+        if (source != null && source.canBeSubSampled(context)) {
+            return GallerySubSamplingSource(
+                source, ImageBitmapOptions(from = bitmap.bitmap),
+            )
+        }
+        source?.close()
+        // 源不可用（内存命中但磁盘被清等）：重试一次逼重新落盘
+    }
+    return null
+}
+
+/**
+ * 自定义 layout 原型：外层报告 fitted 尺寸（sharedBounds 边界），
+ * 内层按全屏 viewport 测量、偏移 -fittedTopLeft 放置，使
+ * SubSamplingImage 的 onSizeChanged 拿到全屏、tile 按全屏判断，
+ * 放大溢出留白区 tile 齐全。溢出裁剪由外层 sharedBounds 的
+ * clipEnabled 控制（未放大裁到 fitted 圆角，放大放开）。
+ */
+private fun Modifier.galleryFullViewportLayout(
+    viewportSize: IntSize,
+    fittedTopLeft: Offset,
+): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(
+        Constraints.fixed(viewportSize.width, viewportSize.height),
+    )
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place(
+            IntOffset(
+                -fittedTopLeft.x.roundToInt(),
+                -fittedTopLeft.y.roundToInt(),
+            ),
+        )
+    }
+}
+
+/**
  * 作品里的插图：一排可横向滚动的缩略图，点一张进入单图全屏查看。
  * LazyRow 懒加载（张数无界只组合可见项）；点开的那张本就已组合，
  * 外层槽位尺寸保留，关闭缩回原位。查看器打开期间整条源端隐藏。
@@ -635,13 +835,23 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 大小为基准（baseZoom=1），不随初始倍数漂移。
     val zoomState = key(viewer.owner, viewer.index, viewer.url) {
         rememberZoomableState(
-            zoomSpec = DynamicZoomSpec.fixed(
+            // maximum 相对 unscaled：普通图 unscaled=fitted、子采样
+            // unscaled=原图，统一按 initialScale 换算，userZoom 上限恒 5
+            zoomSpec = DynamicZoomSpec { inputs ->
+                val initialScale = inputs.scaledContentBounds.size.maxDimension /
+                    inputs.unscaledContentSize.maxDimension
                 ZoomSpec(
-                    maxZoomFactor = MAX_ZOOM_FACTOR,
+                    maxZoomFactor = galleryMaxZoomFactor(
+                        if (initialScale.isFinite() && initialScale > 0f) {
+                            initialScale
+                        } else {
+                            1f
+                        },
+                    ),
                     minZoomFactor = 1f,
                     overzoomEffect = OverzoomEffect.RubberBanding,
-                ),
-            ),
+                )
+            },
             autoApplyTransformations = false,
             hardwareShortcutsSpec = HardwareShortcutsSpec.Disabled,
         )
@@ -652,7 +862,23 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 放大直接关闭快照：非空时同一节点按快照变换随形变进度收回，
     // 冻结 fling/settle 漂移，位置连续、速度切到形变路径
     var closeSnapshot by remember(viewer) {
-        mutableStateOf<Pair<Float, Offset>?>(null)
+        mutableStateOf<GalleryCloseSnapshot?>(null)
+    }
+    // 子采样源：异步解析，就绪且未放大时切换渲染（见文件头）
+    val context = LocalContext.current
+    val imageLoader = remember(context) { context.imageLoader }
+    var subSampling by remember(viewer) {
+        mutableStateOf<GallerySubSamplingSource?>(null)
+    }
+    var subSamplingActive by remember(viewer) { mutableStateOf(false) }
+    val currentSubSampling by rememberUpdatedState(subSampling)
+    val currentSubSamplingActive by rememberUpdatedState(subSamplingActive)
+    DisposableEffect(viewer) {
+        onDispose {
+            // 未交接给 rememberSubSamplingImageState 的源手动关
+            // （snapshot 锁）；已交接的由它 dispose 关闭，不重复关
+            if (!currentSubSamplingActive) currentSubSampling?.source?.close()
+        }
     }
     // 首次放大换高清解码框（同一节点、placeholder 垫底、几何不动）
     var hiRes by remember(viewer) { mutableStateOf(false) }
@@ -685,14 +911,25 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 被复用时清掉关闭锁与快照，变换回到 live 值随进度反向
     LaunchedEffect(isTarget) {
         if (isTarget && closing) {
+            // 关闭途中重开：保留快照，变换随进度反向回快照值，
+            // 落地（progress=1）才清快照启用手势，避免跳变
             closing = false
-            closeSnapshot = null
             gesturesReady = false
+        }
+    }
+    LaunchedEffect(isTarget, closeSnapshot) {
+        if (isTarget && closeSnapshot != null) {
+            snapshotFlow { morphProgress.value }.collect { progress ->
+                if (progress >= 0.999f) {
+                    closeSnapshot = null
+                    gesturesReady = true
+                }
+            }
         }
     }
     LaunchedEffect(zoomState) {
         snapshotFlow { zoomState.contentTransformation.scaleMetadata.userZoom }
-            .collect { if (it > 1.01f) hiRes = true }
+            .collect { if (it > 1.01f && !subSamplingActive) hiRes = true }
     }
     fun requestClose() {
         if (closing) return
@@ -700,11 +937,18 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
         gesturesReady = false
         // 快照当前变换：同一节点随形变进度直接缩回源缩略图，
         // 不先还原、不等待；未放大时快照恒等，照常形变
-        val transformation = zoomState.contentTransformation
-        closeSnapshot = if (transformation.isSpecified) {
-            transformation.scale.scaleX to transformation.offset
-        } else {
-            1f to Offset.Zero
+        if (closeSnapshot == null) {
+            val transformation = zoomState.contentTransformation
+            closeSnapshot = if (transformation.isSpecified) {
+                GalleryCloseSnapshot(
+                    userZoom = transformation.scaleMetadata.userZoom,
+                    offset = transformation.offset,
+                    initialScale = transformation.scaleMetadata.initialScale.maxScale,
+                    subSampling = subSamplingActive,
+                )
+            } else {
+                GalleryCloseSnapshot(1f, Offset.Zero, 1f, subSamplingActive)
+            }
         }
         host.closeViewer()
     }
@@ -713,6 +957,26 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 加载完成不切换，避免目标边界中途跳变
     val aspectRatio = remember(viewer) { viewer.aspectRatio }
     val decodeSize = rememberLargeImageDecodeSize()
+    // 子采样源解析：整场只解析一次（decodeSize 取打开时值，旋转不重解）
+    val initialDecodeSize = remember(viewer) { decodeSize }
+    LaunchedEffect(viewer) {
+        subSampling = resolveGallerySubSamplingSource(
+            context, imageLoader, viewer.url, initialDecodeSize,
+        )
+    }
+    // 切换条件：源就绪、形变落地、未放大、未关闭；放大中就绪等还原
+    val userZoomAtRest by remember(zoomState) {
+        derivedStateOf {
+            abs(zoomState.contentTransformation.scaleMetadata.userZoom - 1f) <= 0.01f
+        }
+    }
+    LaunchedEffect(subSampling, gesturesReady, userZoomAtRest, closing) {
+        if (subSampling != null && gesturesReady && userZoomAtRest && !closing &&
+            closeSnapshot == null
+        ) {
+            subSamplingActive = true
+        }
+    }
     FullscreenOverlayShell(
         title = "${viewer.index + 1} / ${viewer.total}",
         onClose = ::requestClose,
@@ -731,16 +995,58 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 (viewportWidthPx - fittedWidthPx) / 2f,
                 (viewportHeightPx - fittedHeightPx) / 2f,
             )
-            // 内容位置=fitted 矩形：baseZoom=1，钳制/居中语义与全屏
-            // ZoomableImage 一致，放大边缘对齐屏幕边
-            LaunchedEffect(zoomState, fittedWidthPx, fittedHeightPx) {
-                zoomState.setContentLocation(
-                    ZoomableContentLocation.scaledInsideAndCenterAligned(
-                        Size(fittedWidthPx, fittedHeightPx),
-                    ),
-                )
+            // 普通图内容位置=fitted 矩形（baseZoom=1）；子采样激活后
+            // rememberSubSamplingImageState 覆盖为原图 unscaled，不再写
+            LaunchedEffect(zoomState, fittedWidthPx, fittedHeightPx, subSamplingActive) {
+                if (!subSamplingActive) {
+                    zoomState.setContentLocation(
+                        ZoomableContentLocation.scaledInsideAndCenterAligned(
+                            Size(fittedWidthPx, fittedHeightPx),
+                        ),
+                    )
+                }
             }
-            val gesturesEnabled = gesturesReady && !closing && isTarget
+            // 子采样放大关闭驱动：按形变进度 snap 驱动 zoomState 本身，
+            // tile 选区随变换更新；重开时进度反向，变换回快照值
+            LaunchedEffect(closeSnapshot, subSamplingActive, fittedTopLeft) {
+                val snapshot = closeSnapshot
+                if (snapshot != null && snapshot.subSampling && subSamplingActive) {
+                    snapshotFlow { morphProgress.value }.collect { progress ->
+                        val targetUserZoom = galleryCloseTargetUserZoom(
+                            snapshot.userZoom, progress,
+                        )
+                        val targetOffset = galleryCloseTargetOffset(
+                            snapshot.offset, fittedTopLeft, progress,
+                        )
+                        val current = zoomState.contentTransformation
+                        if (current.isSpecified) {
+                            val currentUserZoom =
+                                current.scaleMetadata.userZoom
+                            if (abs(targetUserZoom - currentUserZoom) > 0.0001f) {
+                                zoomState.zoomTo(
+                                    zoomFactor = snapshot.initialScale *
+                                        targetUserZoom,
+                                    centroid = galleryZoomCentroidForTargetOffset(
+                                        current.offset,
+                                        targetOffset,
+                                        targetUserZoom / currentUserZoom,
+                                    ),
+                                    animationSpec = SnapSpec(),
+                                )
+                            }
+                            val after = zoomState.contentTransformation
+                            if (after.isSpecified) {
+                                val delta = targetOffset - after.offset
+                                if (abs(delta.x) > 0.5f || abs(delta.y) > 0.5f) {
+                                    zoomState.panBy(delta, SnapSpec())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val gesturesEnabled = gesturesReady && !closing && isTarget &&
+                closeSnapshot == null
             // 全屏手势面：只收手势不画图；形变期 gestures=None 且
             // 双击监听置 null，触摸落到背景吞掉，不穿透到详情源端
             Box(
@@ -759,7 +1065,10 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                 state.resetZoom()
                             } else {
                                 state.zoomTo(
-                                    zoomFactor = DOUBLE_TAP_ZOOM_FACTOR,
+                                    zoomFactor = galleryDoubleTapFinalZoom(
+                                        state.contentTransformation
+                                            .scaleMetadata.initialScale.maxScale,
+                                    ),
                                     centroid = centroid,
                                 )
                             }
@@ -785,81 +1094,109 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                             overlayZIndex = 1f,
                             clipEnabled = {
                                 val snapshot = closeSnapshot
-                                if (snapshot != null) {
-                                    !galleryZoomIsTransformed(
-                                        galleryCloseScale(
-                                            snapshot.first, morphProgress.value,
-                                        ),
-                                        galleryCloseOffset(
-                                            snapshot.second, morphProgress.value,
-                                        ),
+                                val effectiveUserZoom = if (snapshot != null) {
+                                    galleryCloseScale(
+                                        snapshot.userZoom, morphProgress.value,
                                     )
                                 } else {
-                                    val t = zoomState.contentTransformation
-                                    !t.isSpecified || !galleryZoomIsTransformed(
-                                        t.scale.scaleX, t.offset,
-                                    )
+                                    zoomState.contentTransformation
+                                        .scaleMetadata.userZoom
                                 }
+                                abs(effectiveUserZoom - 1f) <= 0.01f
                             },
                         ),
                 ) {
-                    // 唯一一张图：同缓存键 url 首帧命中源端已解码图；
-                    // fitted 模式 Crop 填 fitted 矩形即完整显示，未知
-                    // 比例模式 Fit。内部变换即缩放本身，放大溢出
-                    // fitted 边界铺满屏幕（裁剪已放开、窗口裁边）。
-                    RemoteImage(
-                        viewer.url,
-                        Modifier.fillMaxSize().graphicsLayer {
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            val progress = morphProgress.value
-                            val snapshot = closeSnapshot
-                            if (snapshot != null) {
-                                val scale = galleryCloseScale(snapshot.first, progress)
-                                val translation = galleryCloseOffset(
-                                    galleryZoomTranslation(
-                                        snapshot.second, fittedTopLeft, snapshot.first,
-                                    ),
-                                    progress,
-                                )
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = translation.x
-                                translationY = translation.y
-                            } else {
-                                // 未指定（初始化中）按恒等画，形变首帧不空白
-                                val t = zoomState.contentTransformation
-                                val liveScale = if (t.isSpecified) t.scale.scaleX else 1f
-                                val liveOffset = if (t.isSpecified) t.offset else Offset.Zero
-                                val scale = galleryCloseScale(liveScale, progress)
-                                val translation = galleryCloseOffset(
-                                    galleryZoomTranslation(
-                                        liveOffset, fittedTopLeft, liveScale,
-                                    ),
-                                    progress,
-                                )
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = translation.x
-                                translationY = translation.y
-                            }
-                        },
-                        contentScale = if (aspectRatio != null) {
-                            ContentScale.Crop
-                        } else {
-                            ContentScale.Fit
-                        },
-                        crossfade = false,
-                        cacheKey = if (hiRes) "${viewer.url}#zoom" else viewer.url,
-                        placeholderKey = viewer.url,
-                        decodeSize = if (hiRes) {
-                            androidx.compose.ui.unit.IntSize(
-                                decodeSize.width * 2, decodeSize.height * 2,
+                    // 唯一一张图：子采样就绪后内层全屏测量偏移放置，
+                    // tile 按全屏判断；未就绪/退回路径普通图同缓存键
+                    // 首帧命中源端已解码图，内部变换即缩放本身。
+                    val activeSubSampling = subSampling?.takeIf { subSamplingActive }
+                    if (activeSubSampling != null) {
+                        Box(
+                            Modifier.fillMaxSize().galleryFullViewportLayout(
+                                viewportSize = IntSize(
+                                    viewportWidthPx.roundToInt(),
+                                    viewportHeightPx.roundToInt(),
+                                ),
+                                fittedTopLeft = fittedTopLeft,
+                            ),
+                        ) {
+                            SubSamplingImage(
+                                state = rememberSubSamplingImageState(
+                                    imageSource = activeSubSampling.source,
+                                    zoomableState = zoomState,
+                                    imageOptions = activeSubSampling.imageOptions,
+                                ),
+                                contentDescription = stringResource(
+                                    R.string.gallery_max_y_1,
+                                ),
+                                modifier = Modifier.fillMaxSize(),
                             )
-                        } else {
-                            decodeSize
-                        },
-                        description = stringResource(R.string.gallery_max_y_1),
-                    )
+                        }
+                    } else {
+                        RemoteImage(
+                            viewer.url,
+                            Modifier.fillMaxSize().graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                val progress = morphProgress.value
+                                val snapshot = closeSnapshot
+                                if (snapshot != null && !snapshot.subSampling) {
+                                    val scale = galleryCloseScale(
+                                        snapshot.userZoom, progress,
+                                    )
+                                    val translation = galleryCloseOffset(
+                                        galleryZoomTranslation(
+                                            snapshot.offset,
+                                            fittedTopLeft,
+                                            snapshot.userZoom,
+                                        ),
+                                        progress,
+                                    )
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = translation.x
+                                    translationY = translation.y
+                                } else {
+                                    // 未指定（初始化中）按恒等画，形变首帧不空白
+                                    val t = zoomState.contentTransformation
+                                    val liveScale = if (t.isSpecified) {
+                                        t.scaleMetadata.userZoom
+                                    } else {
+                                        1f
+                                    }
+                                    val liveOffset = if (t.isSpecified) {
+                                        t.offset
+                                    } else {
+                                        Offset.Zero
+                                    }
+                                    val scale = galleryCloseScale(liveScale, progress)
+                                    val translation = galleryCloseOffset(
+                                        galleryZoomTranslation(
+                                            liveOffset, fittedTopLeft, liveScale,
+                                        ),
+                                        progress,
+                                    )
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = translation.x
+                                    translationY = translation.y
+                                }
+                            },
+                            contentScale = if (aspectRatio != null) {
+                                ContentScale.Crop
+                            } else {
+                                ContentScale.Fit
+                            },
+                            crossfade = false,
+                            cacheKey = if (hiRes) "${viewer.url}#zoom" else viewer.url,
+                            placeholderKey = viewer.url,
+                            decodeSize = if (hiRes) {
+                                IntSize(decodeSize.width * 2, decodeSize.height * 2)
+                            } else {
+                                decodeSize
+                            },
+                            description = stringResource(R.string.gallery_max_y_1),
+                        )
+                    }
                 }
             }
         }
