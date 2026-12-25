@@ -70,9 +70,9 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
             CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.badge_site_subtitle))
         }
         val metric = model.metric
-        // RJ/指标行去掉小色块，改底部渐变遮罩（见 CoverScrimBrush，36dp 矮淡版）；左上年龄、右上字幕小色块不在本次范围
+        // RJ/指标行去掉小色块，改底部渐变遮罩（规范见 CoverScrimBrush）；左上年龄、右上字幕小色块不在本次范围
         if (model.code != null || metric != null || model.sourceTag != null) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(36.dp).background(CoverScrimBrush))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp).background(CoverScrimBrush))
         }
         model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp), background = false) }
         // 右下：指标是逐作数值，优先；无指标可显时才画来源标（EMOE 来源筛选回声）

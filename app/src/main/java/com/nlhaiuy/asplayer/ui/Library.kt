@@ -16,6 +16,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.key.key
@@ -612,8 +613,8 @@ private fun WorkGrid(
                                             Cover(item.cover, Modifier.size(120.dp), corner = 24.dp)
                                             // 标题/曲目名/进度叠在封面底部，渐变遮罩保可读
                                             Box(
-                                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                                    .background(CoverTextScrimBrush)
+                                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 72.dp)
+                                                    .background(CoverScrimBrush)
                                                     .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
                                             ) {
                                                 Column(Modifier.align(Alignment.BottomStart)) {
