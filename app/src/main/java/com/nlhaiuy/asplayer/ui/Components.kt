@@ -304,16 +304,35 @@ fun kindIcon(kind: String): Int? = when (kind) {
 
 /**
  * 封面底部文字渐变遮罩（作品卡 RJ/指标行、继续收听、系列卡共用）：
- * 总高 72dp，底部 32dp 平台黑 60%，往上渐变到透明。
+ * 总高 72dp，底部黑 60%，往上渐变到透明。
  * 数值来源：Material Imagery 文字保护示例为 60% 黑渐变、暗遮罩理想
  * 20%–40% 且按环境取；WCAG 小字对比度 4.5:1 在纯白封面上要求文字处
- * 黑遮罩至少约 54%，故平台取 60% 覆盖文字行。常量 Brush 提顶层，
- * 逐卡重组不新建（审计 15）。停靠按 72dp 高换算：40/72≈0.556。
+ * 黑遮罩至少约 54%。RJ/指标行顶边在距底 26dp（8dp 边距+18dp 行高），
+ * 即 46/72≈0.639 处 alpha 0.575，行内往下更高，满足下限。
+ * 曲线不用「线性渐变+平台」两段式：旧停靠 0.556 处斜率由 1.5%/dp
+ * 突变为 0，交界形成 Mach 带暗线（真机反馈）。现按斜率梯形曲线采样
+ * 多停靠点：斜率在 0–0.20 渐升、0.20–0.45 恒定、0.45–0.75 渐降到 0，
+ * 0.75 起平台 60%，全程斜率连续、顶边与平台交界均无突变。
+ * 常量 Brush 提顶层，逐卡重组不新建（审计 15）。
  */
 internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
     0f to Color.Transparent,
-    0.556f to Color.Black.copy(alpha = 0.60f),
-    1f to Color.Black.copy(alpha = 0.60f),
+    0.05f to Color.Black.copy(alpha = 0.007f),
+    0.10f to Color.Black.copy(alpha = 0.030f),
+    0.15f to Color.Black.copy(alpha = 0.068f),
+    0.20f to Color.Black.copy(alpha = 0.120f),
+    0.25f to Color.Black.copy(alpha = 0.180f),
+    0.30f to Color.Black.copy(alpha = 0.240f),
+    0.35f to Color.Black.copy(alpha = 0.300f),
+    0.40f to Color.Black.copy(alpha = 0.360f),
+    0.45f to Color.Black.copy(alpha = 0.420f),
+    0.50f to Color.Black.copy(alpha = 0.475f),
+    0.55f to Color.Black.copy(alpha = 0.520f),
+    0.60f to Color.Black.copy(alpha = 0.555f),
+    0.65f to Color.Black.copy(alpha = 0.580f),
+    0.70f to Color.Black.copy(alpha = 0.595f),
+    0.75f to Color.Black.copy(alpha = 0.600f),
+    1f to Color.Black.copy(alpha = 0.600f),
 )
 
 /**
