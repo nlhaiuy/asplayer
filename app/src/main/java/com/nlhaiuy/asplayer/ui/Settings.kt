@@ -220,12 +220,16 @@ private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
             Modifier.padding(bottom = 8.dp),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 八色一排完整显示：圆径按可用宽算（间距 8dp），窄屏自动缩小不挤出
+        androidx.compose.foundation.layout.BoxWithConstraints {
+            val gap = 8.dp
+            val circleSize = minOf(36.dp, (maxWidth - gap * (seeds.size - 1)) / seeds.size)
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             seeds.forEach { (argb, nameRes) ->
                 val name = stringResource(nameRes)
                 val circle = androidx.compose.foundation.shape.CircleShape
                 Box(
-                    Modifier.size(36.dp)
+                    Modifier.size(circleSize)
                         .then(
                             if (argb == selected) {
                                 Modifier.border(2.dp, MaterialTheme.colorScheme.primary, circle)
@@ -246,6 +250,7 @@ private fun SeedColorRow(selected: Int, onSelect: (Int) -> Unit) {
                         )
                     }
                 }
+            }
             }
         }
     }

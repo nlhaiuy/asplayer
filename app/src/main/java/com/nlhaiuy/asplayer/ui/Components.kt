@@ -1220,8 +1220,8 @@ internal fun SettingRow(
     Row(
         modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = padding, vertical = 8.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = padding, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp).alpha(if (enabled) 1f else 0.4f)) {
@@ -1231,6 +1231,8 @@ internal fun SettingRow(
                     detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1287,15 +1289,24 @@ internal fun <T> Choices(
 ) {
     Column(Modifier.padding(horizontal = padding, vertical = 8.dp)) {
         Text(label, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            options.forEachIndexed { index, option ->
-                ConnectedToggleButton(
-                    label = text(option),
-                    checked = option == selected,
-                    index = index,
-                    lastIndex = options.lastIndex,
-                    modifier = Modifier.weight(1f),
-                ) { onSelect(option) }
+        // 底轨：一组分段控件共用一条轨道，选中药丸在轨内，未选中段也看得出是同一组
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            Row(
+                Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                options.forEachIndexed { index, option ->
+                    ConnectedToggleButton(
+                        label = text(option),
+                        checked = option == selected,
+                        index = index,
+                        lastIndex = options.lastIndex,
+                        modifier = Modifier.weight(1f),
+                    ) { onSelect(option) }
+                }
             }
         }
     }
