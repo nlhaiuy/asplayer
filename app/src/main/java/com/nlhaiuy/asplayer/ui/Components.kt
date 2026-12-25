@@ -350,6 +350,8 @@ internal fun RemoteImage(
     description: String? = null,
     onLoaded: () -> Unit = {},
     onError: () -> Unit = {},
+    /** 加载成功回调图片宽高比（解码图尺寸），查看器定 fitted 矩形用。 */
+    onAspectRatio: (Float) -> Unit = {},
 ) {
     // 请求只随参数变化重建：逐卡重组不再新建 ImageRequest（审计 15），
     // AsyncImage 也不会因 model 换实例重走一遍请求比对
@@ -371,7 +373,13 @@ internal fun RemoteImage(
         contentDescription = description,
         modifier = modifier,
         contentScale = contentScale,
-        onSuccess = { onLoaded() },
+        onSuccess = { state ->
+            val image = state.result.image
+            if (image.width > 0 && image.height > 0) {
+                onAspectRatio(image.width.toFloat() / image.height.toFloat())
+            }
+            onLoaded()
+        },
         onError = { onError() },
     )
 }
@@ -382,7 +390,7 @@ internal fun RemoteImage(
  * [placeholder] 是列表里用过的封面地址，详情图加载完之前先显示它。
  */
 @Composable
-internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), viewerOpen: Boolean = false, viewerIndex: Int = 0, sharedOwner: String? = null, onClick: ((String?) -> Unit)? = null) {
+internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = Modifier, placeholder: String? = uri, fallbacks: List<String> = emptyList(), viewerOpen: Boolean = false, viewerIndex: Int = 0, sharedOwner: String? = null, onClick: ((String?, Float?) -> Unit)? = null) {
     // 详情封面常与列表封面是不同地址（ASMR18 列表 img、详情 video poster），
     // 新地址未缓存时要联网加载；加载期间保留上一张已显示的封面垫底，
     // 新图加载完成再无缝替换，避免封面先消失几秒再出现。
@@ -406,6 +414,8 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
     // 查看器打开期间封面源隐藏与查看器页面根容器共享配对；高度先记下，隐藏后外框
     // 保持原高，详情内容不塌陷上移，缩回落点不变
     var coverHeightPx by remember { mutableIntStateOf(0) }
+    // 正在显示封面的宽高比，点开时传给查看器定完整显示矩形
+    var coverAspectRatio by remember { mutableStateOf<Float?>(null) }
     val density = LocalDensity.current
     SharedCover(LocalSharedLocals.current, coverKey, detail = true, modifier) {
       Box(
@@ -429,7 +439,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                 .onSizeChanged { coverHeightPx = it.height }
                 // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
                 // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
-                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current) } else Modifier)
+                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current, coverAspectRatio) } else Modifier)
                 .layout { measurable, constraints ->
                     val cap = (constraints.maxWidth * 3 / 4).coerceIn(constraints.minHeight, constraints.maxHeight)
                     val placeable = measurable.measure(constraints.copy(maxHeight = cap))
@@ -453,6 +463,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     cacheKey = under,
                     decodeSize = decodeSize,
                     description = stringResource(R.string.components_under_1),
+                    onAspectRatio = { if (shown == under) coverAspectRatio = it },
                 )
             }
             if (current != null) {
@@ -465,6 +476,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
                     decodeSize = decodeSize,
                     description = stringResource(R.string.components_under_1),
                     placeholderKey = shown ?: placeholder,
+                    onAspectRatio = { coverAspectRatio = it },
                     onLoaded = {
                         CoverResolutions.cache.recordSuccess(candidates, current)
                         shown = current

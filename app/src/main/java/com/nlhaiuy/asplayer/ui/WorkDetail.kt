@@ -206,7 +206,7 @@ internal fun WorkDetailPage(
                 viewerOpen = galleryHost?.isViewerOpen(coverOwner) == true,
                 viewerIndex = 0,
                 sharedOwner = coverOwner,
-                onClick = if (cover != null) { shown ->
+                onClick = if (cover != null) { shown, aspectRatio ->
                     // 查看器单图就是详情正在显示的那张（兜底图也一样）；
                     // 打开同步写宿主单状态，源端与查看器端同帧翻转
                     if (galleryHost != null && galleryHost.viewer == null) {
@@ -220,6 +220,7 @@ internal fun WorkDetailPage(
                                     url = first,
                                     total = total,
                                     sourceCorner = 20.dp,
+                                    aspectRatio = aspectRatio,
                                 ),
                             )
                         }
@@ -266,7 +267,7 @@ internal fun WorkDetailPage(
                                 illust.images,
                                 viewerOpen = galleryHost?.isViewerOpen(illustOwner) == true,
                                 sharedOwner = illustOwner,
-                            ) { index ->
+                            ) { index, aspectRatio ->
                                 if (galleryHost != null && galleryHost.viewer == null) {
                                     galleryHost.requestMorph {
                                         galleryHost.openViewer(
@@ -276,6 +277,7 @@ internal fun WorkDetailPage(
                                                 url = illust.images[index],
                                                 total = illust.images.size,
                                                 sourceCorner = 12.dp,
+                                                aspectRatio = aspectRatio,
                                             ),
                                         )
                                     }

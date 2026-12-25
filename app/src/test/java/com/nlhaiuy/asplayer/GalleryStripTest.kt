@@ -1,6 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.animation.EnterExitState
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_CLOSE_MS
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_OPEN_MS
@@ -13,6 +14,8 @@ import com.nlhaiuy.asplayer.core.FileTree
 import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.galleryBackdropAlpha
 import com.nlhaiuy.asplayer.ui.galleryChromeAlpha
+import com.nlhaiuy.asplayer.ui.galleryFittedSize
+import com.nlhaiuy.asplayer.ui.galleryMorphOpening
 import com.nlhaiuy.asplayer.ui.galleryMorphDurationMs
 import com.nlhaiuy.asplayer.ui.galleryRadiusDurationMs
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
@@ -42,6 +45,51 @@ class GalleryStripTest {
         assertEquals(400, GALLERY_MORPH_CLOSE_MS)
         assertEquals(GALLERY_MORPH_OPEN_MS, galleryMorphDurationMs(opening = true))
         assertEquals(GALLERY_MORPH_CLOSE_MS, galleryMorphDurationMs(opening = false))
+    }
+
+    @Test
+    fun fittedSizeFitsWholeImage() {
+        // 4:3 横图在 360x800 容器：宽贴边，高按比例，上下留背景
+        val (w1, h1) = galleryFittedSize(360f, 800f, 4f / 3f)
+        assertEquals(360f, w1, 0.01f)
+        assertEquals(270f, h1, 0.01f)
+        // 3:4 竖图：宽贴边（360 < 800*0.75），高 480
+        val (w2, h2) = galleryFittedSize(360f, 800f, 3f / 4f)
+        assertEquals(360f, w2, 0.01f)
+        assertEquals(480f, h2, 0.01f)
+        // 9:20 竖图：高贴边，左右留背景
+        val (w3, h3) = galleryFittedSize(360f, 800f, 9f / 20f)
+        assertEquals(360f, w3, 0.01f)
+        assertEquals(800f, h3, 0.01f)
+        // 方图：短边贴边
+        val (w4, h4) = galleryFittedSize(360f, 800f, 1f)
+        assertEquals(360f, w4, 0.01f)
+        assertEquals(360f, h4, 0.01f)
+        // 极端横图 10:1 与极端竖图 1:10 都完整落在容器内
+        val (w5, h5) = galleryFittedSize(360f, 800f, 10f)
+        assertEquals(360f, w5, 0.01f)
+        assertEquals(36f, h5, 0.01f)
+        val (w6, h6) = galleryFittedSize(360f, 800f, 0.1f)
+        assertEquals(80f, w6, 0.01f)
+        assertEquals(800f, h6, 0.01f)
+        // 横屏容器 800x360 装 4:3：高贴边
+        val (w7, h7) = galleryFittedSize(800f, 360f, 4f / 3f)
+        assertEquals(480f, w7, 0.01f)
+        assertEquals(360f, h7, 0.01f)
+        // 比例未知/非法：回容器尺寸走全屏 Fit 兜底
+        assertEquals(360f to 800f, galleryFittedSize(360f, 800f, null))
+        assertEquals(360f to 800f, galleryFittedSize(360f, 800f, 0f))
+        assertEquals(360f to 800f, galleryFittedSize(360f, 800f, Float.NaN))
+    }
+
+    @Test
+    fun morphOpeningJudgedByAreaNotWidth() {
+        // 封面源 360x270 打开到 3:4 竖图 fitted 360x480：宽不变面积变大
+        assertTrue(galleryMorphOpening(Rect(0f, 0f, 360f, 270f), Rect(0f, 160f, 360f, 640f)))
+        // 关闭反向
+        assertFalse(galleryMorphOpening(Rect(0f, 160f, 360f, 640f), Rect(0f, 0f, 360f, 270f)))
+        // 条源 104x104 打开到 4:3 fitted 360x270
+        assertTrue(galleryMorphOpening(Rect(0f, 0f, 104f, 104f), Rect(0f, 265f, 360f, 535f)))
     }
 
     @Test

@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,7 +93,9 @@ import kotlinx.coroutines.flow.first
  * gate 串行。状态持有在 AppRoot 的 GalleryHostState，事件里同步写，
  * 不经注册表/SideEffect 延迟（那会让返回时源先落位、查看器后退出，
  * 配对窗口错过）。详情页/网格留在下面组合，源槽与滚动位置保留；
- * 查看器单图形态，无翻页落点跟随。
+ * 查看器单图形态，无翻页落点跟随。查看器目标边界是图片完整显示的
+ * fitted 矩形（居中），不是全屏：形变中图片 Crop 填动画矩形、裁剪
+ * 比例逐帧滑动，落地矩形与图片同比例即完整显示整图，上下/左右留背景。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -113,15 +116,39 @@ internal const val GALLERY_BACKDROP_EXIT_FRACTION = 0.5f
 internal const val GALLERY_MORPH_GATE_TIMEOUT_MS = 300L
 internal val GalleryMorphEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** 开长关短：目标更宽是打开（源→全屏），更窄是关闭。 */
+/** 开长关短：目标面积更大是打开（源→fitted 矩形），更小是关闭。
+ * 用面积不用宽度：竖图 fitted 宽度可能小于封面源宽，宽度判定会把
+ * 打开误判成关闭时长。 */
 internal fun galleryMorphDurationMs(opening: Boolean): Int =
     if (opening) GALLERY_MORPH_OPEN_MS else GALLERY_MORPH_CLOSE_MS
 
+internal fun galleryMorphOpening(initialBounds: Rect, targetBounds: Rect): Boolean =
+    targetBounds.width * targetBounds.height > initialBounds.width * initialBounds.height
+
 private val GalleryBoundsTransform = BoundsTransform { initialBounds, targetBounds ->
     tween<Rect>(
-        galleryMorphDurationMs(targetBounds.width > initialBounds.width),
+        galleryMorphDurationMs(galleryMorphOpening(initialBounds, targetBounds)),
         easing = GalleryMorphEasing,
     )
+}
+
+/**
+ * 图片完整显示的 fitted 矩形尺寸：在容器内按图片比例放大到贴边，
+ * 横图宽贴边、竖图高贴边、方图短边贴边。比例未知/非法时返回容器
+ * 尺寸（调用方走全屏 Fit 兜底）。纯逻辑，可测。
+ */
+internal fun galleryFittedSize(
+    containerWidth: Float,
+    containerHeight: Float,
+    aspectRatio: Float?,
+): Pair<Float, Float> {
+    if (aspectRatio == null || aspectRatio <= 0f || !aspectRatio.isFinite() ||
+        containerWidth <= 0f || containerHeight <= 0f
+    ) {
+        return containerWidth to containerHeight
+    }
+    val width = minOf(containerWidth, containerHeight * aspectRatio)
+    return width to width / aspectRatio
 }
 
 /**
@@ -389,6 +416,8 @@ internal data class GalleryViewerState(
     val url: String,
     val total: Int,
     val sourceCorner: Dp,
+    /** 源端已加载图片的宽高比；未知为 null，查看器走全屏 Fit 兜底。 */
+    val aspectRatio: Float? = null,
 )
 
 /** 分组网格单状态：与查看器分开持有，查看器打开期间网格留在下面。 */
@@ -601,7 +630,7 @@ internal fun ImageStrip(
     thumbSize: Dp = 104.dp,
     viewerOpen: Boolean = false,
     sharedOwner: String? = null,
-    onOpen: (Int) -> Unit,
+    onOpen: (Int, Float?) -> Unit,
 ) {
     val listState = rememberLazyListState()
     LazyRow(
@@ -609,6 +638,8 @@ internal fun ImageStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+            // 源端加载成功即记下图片比例，打开时传给查看器定 fitted 矩形
+            var aspectRatio by remember(url) { mutableStateOf<Float?>(null) }
             Box(Modifier.size(thumbSize)) {
                 AnimatedVisibility(
                     visible = !viewerOpen,
@@ -620,11 +651,11 @@ internal fun ImageStrip(
                         Modifier.fillMaxSize()
                             .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, restCorner = 12.dp, counterpartCorner = 0.dp)
                             .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable { onOpen(index) },
+                            .clickable { onOpen(index, aspectRatio) },
                     ) {
                         // 缓存键与查看器同为 url（官方异步图共享要求）：查看器
                         // placeholder 直接命中已解码缩略图，转场不闪空白
-                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it })
                     }
                 }
             }
@@ -633,8 +664,11 @@ internal fun ImageStrip(
 }
 
 /**
- * 全屏看图内容，照 compose-lab MorphDetail 单图形态：点哪张开哪张，
- * 全屏 Crop 照片，关闭缩回原位。无 Pager 翻页、无缩放/平移视口。
+ * 全屏看图内容，单图形态：点哪张开哪张，完整显示整图，关闭缩回原位。
+ * 无 Pager 翻页、无缩放/平移视口。共享目标是居中的 fitted 矩形：
+ * 形变中图片 Crop 填动画矩形、裁剪比例逐帧滑动到图片比例，落地即
+ * 完整显示，矩形外是壳层 surface 背景。比例未知（源图未加载完）时
+ * 整场走全屏 Fit 兜底，不中途切换几何，避免跳变。
  * 本函数只在宿主 AnimatedContent 的查看器端组合，scope 即其
  * AnimatedVisibilityScope；关闭经 gate 同步清单状态，退出内容由
  * AnimatedContent 保留到共享转场结束。
@@ -652,32 +686,53 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
         host.requestMorph { host.closeViewer() }
     }
     Nav3Back(enabled = isTarget) { requestClose() }
+    // 几何整场锁定：比例已知走 fitted 矩形，未知走全屏 Fit，
+    // 加载完成不切换，避免目标边界中途跳变
+    val aspectRatio = remember(viewer) { viewer.aspectRatio }
     FullscreenOverlayShell(
         title = "${viewer.index + 1} / ${viewer.total}",
         onClose = ::requestClose,
         stagedChrome = true,
         chromeFraction = chromeFraction,
-        contentModifier = Modifier.gallerySharedBounds(
-            viewer.owner,
-            viewer.index,
-            scope,
-            restCorner = 0.dp,
-            counterpartCorner = viewer.sourceCorner,
-            preMorphCorner = viewer.sourceCorner,
-            overlayZIndex = 1f,
-        ).galleryWidthFraction(chromeFraction),
     ) {
-        // 同缓存键 url：首帧命中源端已解码图，不空白（MorphDetail
-        // 两端同一 painter 的等价处理）；全屏 Crop 与 MorphDetail 一致
-        RemoteImage(
-            viewer.url,
-            Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            crossfade = false,
-            cacheKey = viewer.url,
-            decodeSize = rememberLargeImageDecodeSize(),
-            description = stringResource(R.string.gallery_max_y_1),
-        )
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val (fittedWidth, fittedHeight) = galleryFittedSize(
+                maxWidth.value,
+                maxHeight.value,
+                aspectRatio,
+            )
+            Box(
+                Modifier.size(fittedWidth.dp, fittedHeight.dp)
+                    .gallerySharedBounds(
+                        viewer.owner,
+                        viewer.index,
+                        scope,
+                        // fitted 矩形四角与背景相接，静止圆角 0dp，
+                        // 与源端圆角成对插值不变
+                        restCorner = 0.dp,
+                        counterpartCorner = viewer.sourceCorner,
+                        preMorphCorner = viewer.sourceCorner,
+                        overlayZIndex = 1f,
+                    ).galleryWidthFraction(chromeFraction),
+            ) {
+                // 同缓存键 url：首帧命中源端已解码图，不空白（两端同一
+                // painter 的等价处理）。fitted 模式 Crop 填动画矩形、
+                // 裁剪滑动到落地完整显示；未知比例模式 Fit 完整显示。
+                RemoteImage(
+                    viewer.url,
+                    Modifier.fillMaxSize(),
+                    contentScale = if (aspectRatio != null) {
+                        ContentScale.Crop
+                    } else {
+                        ContentScale.Fit
+                    },
+                    crossfade = false,
+                    cacheKey = viewer.url,
+                    decodeSize = rememberLargeImageDecodeSize(),
+                    description = stringResource(R.string.gallery_max_y_1),
+                )
+            }
+        }
     }
 }
 
@@ -719,6 +774,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+                var aspectRatio by remember(url) { mutableStateOf<Float?>(null) }
                 Box(Modifier.aspectRatio(1f)) {
                     AnimatedVisibility(
                         visible = !viewerOpen,
@@ -740,13 +796,14 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
                                                     url = url,
                                                     total = group.urls.size,
                                                     sourceCorner = 8.dp,
+                                                    aspectRatio = aspectRatio,
                                                 ),
                                             )
                                         }
                                     }
                                 },
                         ) {
-                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it })
                         }
                     }
                 }
@@ -774,7 +831,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
             thumbSize,
             viewerOpen = host?.isViewerOpen(sharedOwner) == true,
             sharedOwner = sharedOwner,
-        ) { index ->
+        ) { index, aspectRatio ->
             if (host != null && host.viewer == null) {
                 host.requestMorph {
                     host.openViewer(
@@ -784,6 +841,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                             url = urls[index],
                             total = urls.size,
                             sourceCorner = 12.dp,
+                            aspectRatio = aspectRatio,
                         ),
                     )
                 }
