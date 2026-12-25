@@ -51,6 +51,7 @@ class PlaybackRepository(
     val subpackState get() = subpacks.state
     fun importSubpacks(files: List<java.io.File>) = subpacks.import(files)
     fun deleteSubpack(id: Long) = subpacks.deletePack(id)
+    fun deleteAllSubpacks() = subpacks.deleteAllPacks()
     fun subpackSources(code: String) = subpacks.sourcesFor(code)
 
     /** 在线字幕源状态与操作（设置页/徽标/筛选/详情预下载用）。 */

@@ -508,7 +508,6 @@
     <string name="settings_size_1">导入字幕包</string>
     <string name="settings_size_2">正在导入 %1$s…</string>
     <string name="settings_size_3">zip/rar/7z，含分卷与包中包，可多选；只在 ASMRONE 生效</string>
-    <string name="settings_size_4">%1$s 部 · %2$s</string>
     <string name="settings_size_5">删除字幕包</string>
     <string name="settings_size_6">共 %1$s 部 · 占用 %2$s</string>
     <string name="settings_size_7">同一作品多来源并存，可在字幕菜单切换</string>
@@ -745,4 +744,15 @@
     <string name="theme_seed_slate">灰蓝</string>
     <string name="settings_section_features">功能</string>
     <string name="settings_section_account">账号与过滤</string>
+    <string name="subpack_table_title">字幕包明细</string>
+    <string name="subpack_table_empty">尚未导入</string>
+    <string name="subpack_col_name">包名</string>
+    <string name="subpack_col_works">部</string>
+    <string name="subpack_col_files">文件</string>
+    <string name="subpack_col_bytes">占用</string>
+    <string name="subpack_table_total">总计</string>
+    <string name="subpack_delete_all">全部删除</string>
+    <string name="subpack_delete_all_confirm">删除全部 %1$d 个本地字幕包（共 %2$d 部 · 占用 %3$s）？在线字幕缓存不受影响。</string>
+    <string name="subpack_import_counts">最近导入：丢弃 %1$d · 加密 %2$d · 失败 %3$d · 未变化 %4$d</string>
+    <string name="subpack_import_failed_summary">导入失败，详情见字幕包明细</string>
 </resources>

@@ -46,6 +46,20 @@ data class SubpackInfo(
     val works: Int,
     val importedAt: Long,
     val bytes: Long = 0L,
+    /** 该包字幕条目数（明细表文件列，refresh 时 JOIN 计数）。 */
+    val files: Int = 0,
+)
+
+/** 最近一次导入的逐包结果（明细表计数列）；[error] 非空为整包失败，计数无效。 */
+data class SubpackImportRow(
+    val name: String,
+    val works: Int = 0,
+    val files: Int = 0,
+    val dropped: Int = 0,
+    val encrypted: Int = 0,
+    val failed: Int = 0,
+    val unchanged: Int = 0,
+    val error: String? = null,
 )
 
 /** 字幕包状态：包列表、总部数、总占用、已导入编号集、导入进度与最近一次结果。 */
@@ -58,6 +72,8 @@ data class SubpackState(
     val codes: Set<String> = emptySet(),
     val importing: String? = null,
     val message: String? = null,
+    /** 最近一次导入逐包结果，明细表与包列表按包名合并显示。 */
+    val lastImport: List<SubpackImportRow> = emptyList(),
 )
 
 /** 在线字幕源状态：索引（版本/更新时间/AI 与人工唯一部数）、已缓存部数与占用、刷新与下载进度。 */
@@ -384,14 +400,16 @@ class SubpackRepository(
         // 本地包与在线缓存分开统计：包列表/总部数/总占用只算本地，
         // 在线已缓存部数/占用单独发布（共享文件两边各计，删除按引用计数）。
         val packRows = mutableListOf<SubpackInfo>()
-        db.query(
-            "packs", arrayOf("id", "name", "works", "importedAt", "bytes"),
-            "kind = 'local'", null, null, null, "importedAt DESC",
+        db.rawQuery(
+            "SELECT p.id, p.name, p.works, p.importedAt, p.bytes, COUNT(s.packId) " +
+                "FROM packs p LEFT JOIN subs s ON s.packId = p.id " +
+                "WHERE p.kind = 'local' GROUP BY p.id ORDER BY p.importedAt DESC",
+            null,
         ).use { c ->
             while (c.moveToNext()) {
                 packRows += SubpackInfo(
                     c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3),
-                    c.getLong(4).coerceAtLeast(0L),
+                    c.getLong(4).coerceAtLeast(0L), c.getInt(5),
                 )
             }
         }
@@ -719,6 +737,23 @@ class SubpackRepository(
         }
     }
 
+    /** 删除全部本地包（在线缓存不受影响，共享文件只在无引用时删）。 */
+    fun deleteAllPacks() {
+        scope.launch(Dispatchers.IO) {
+            startupCleanup.await()
+            val paths = mutationLock.withLock {
+                val db = dbHelper.writableDatabase
+                val ids = mutableListOf<Long>()
+                db.query("packs", arrayOf("id"), "kind = 'local'", null, null, null, null)
+                    .use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+                deletePackRows(ids)
+            }
+            deleteUnreferencedFiles(paths)
+            _state.update { it.copy(message = null, lastImport = emptyList()) }
+            refresh()
+        }
+    }
+
     /** 清除在线缓存：删在线来源行与包，共享文件只在无引用时删，本地包不受影响。 */
     fun clearOnlineCache() {
         scope.launch(Dispatchers.IO) {
@@ -773,6 +808,7 @@ class SubpackRepository(
                 importing = if (files.size > 1) "(1/${files.size}) ${files[0].name}"
                 else files[0].name,
                 message = null,
+                lastImport = emptyList(),
             )
         }
         scope.launch(Dispatchers.IO) {
@@ -785,7 +821,7 @@ class SubpackRepository(
             var failed = 0
             var unchanged = 0
             var succeeded = 0
-            val errors = mutableListOf<String>()
+            val rows = mutableListOf<SubpackImportRow>()
             // 延迟建索引：导入期不维护次要索引（十万行逐行维护是纯开销），
             // 全部包导完一次性重建；主键索引不受影响，去重走内存缓存不查库。
             dropIndexes()
@@ -804,7 +840,7 @@ class SubpackRepository(
                 val result = runCatching { importBlocking(file) }
                 result.onSuccess { outcome ->
                     if (outcome.error != null) {
-                        errors += if (files.size > 1) "${file.name}：${outcome.error}" else outcome.error
+                        rows += SubpackImportRow(file.name, error = outcome.error)
                     } else {
                         succeeded++
                         works += outcome.works
@@ -813,13 +849,17 @@ class SubpackRepository(
                         encrypted += outcome.encrypted
                         failed += outcome.failed
                         unchanged += outcome.unchanged
+                        rows += SubpackImportRow(
+                            file.name, outcome.works.size, outcome.files,
+                            outcome.dropped, outcome.encrypted, outcome.failed, outcome.unchanged,
+                        )
                     }
                 }.onFailure { e ->
                     val reason = app.getString(
                         R.string.subpack_repository_result_2,
                         e.message ?: app.getString(R.string.subpack_repository_result_1),
                     )
-                    errors += if (files.size > 1) "${file.name}：$reason" else reason
+                    rows += SubpackImportRow(file.name, error = reason)
                 }
                 refresh()
             }
@@ -833,10 +873,9 @@ class SubpackRepository(
                 if (failed > 0) append(app.getString(R.string.subpack_repository_stats_4, failed))
                 if (unchanged > 0) append(app.getString(R.string.subpack_repository_stats_5, unchanged))
             } else null
-            // 成功只报一行汇总；失败的包不在列表里，保留其文件名与原因
-            val message = listOfNotNull(summary, errors.joinToString("\n").ifEmpty { null })
-                .joinToString("\n")
-            _state.update { it.copy(importing = null, message = message) }
+            // 字幕包页只留一行汇总；逐包结果与失败原因进明细表
+            val message = summary ?: app.getString(R.string.subpack_import_failed_summary)
+            _state.update { it.copy(importing = null, message = message, lastImport = rows) }
             refresh()
         }
     }

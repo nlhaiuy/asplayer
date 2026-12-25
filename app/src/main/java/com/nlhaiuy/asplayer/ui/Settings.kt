@@ -300,6 +300,13 @@ fun SettingsSectionScreen(
     val settings = libraryState.settings
     val toggleFloating = rememberFloatingToggle(playback)
     var pickingSubpacks by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // 字幕包明细表是字幕包页的下一级：页内状态，返回先回字幕包页
+    var showSubpackTable by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    Nav3Back(enabled = showSubpackTable && section == SettingsSection.Subpacks) {
+        showSubpackTable = false
+    }
     if (pickingSubpacks) {
         val context = androidx.compose.ui.platform.LocalContext.current
         val resources = androidx.compose.ui.platform.LocalResources.current
@@ -339,7 +346,18 @@ fun SettingsSectionScreen(
         )
         return
     }
-    Page(stringResource(section.titleRes), onBack) {
+    Page(
+        if (showSubpackTable && section == SettingsSection.Subpacks) {
+            stringResource(R.string.subpack_table_title)
+        } else {
+            stringResource(section.titleRes)
+        },
+        if (showSubpackTable && section == SettingsSection.Subpacks) {
+            ({ showSubpackTable = false })
+        } else {
+            onBack
+        },
+    ) {
         when (section) {
             SettingsSection.Playback -> {
                 item(key = "settings_copy_1", contentType = "settings-section") {
@@ -424,8 +442,18 @@ fun SettingsSectionScreen(
                 }
             }
             SettingsSection.Subpacks -> {
-                item(key = "settings_shown_3", contentType = "settings-section") {
-                    SubpackSection(playback) { pickingSubpacks = true }
+                if (showSubpackTable) {
+                    item(key = "subpack-table", contentType = "settings-section") {
+                        SubpackTableSection(playback)
+                    }
+                } else {
+                    item(key = "settings_shown_3", contentType = "settings-section") {
+                        SubpackSection(
+                            playback,
+                            onPick = { pickingSubpacks = true },
+                            onOpenTable = { showSubpackTable = true },
+                        )
+                    }
                 }
             }
             SettingsSection.Diagnostics -> {
@@ -726,7 +754,11 @@ private fun CacheSection(library: LibraryViewModel) {
  * 同一作品多来源并存，可在字幕菜单切换。本地占用与在线缓存分开显示。
  */
 @Composable
-private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
+private fun SubpackSection(
+    playback: PlaybackViewModel,
+    onPick: () -> Unit,
+    onOpenTable: () -> Unit,
+) {
     val state by playback.subpackState.collectAsStateWithLifecycle()
     val online by playback.onlineSubState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -747,19 +779,17 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
         if (!state.loaded) {
             SettingRow(stringResource(R.string.crash_logs_text_1))
         }
-        state.packs.forEach { pack ->
-            SettingRow(pack.name, detail = stringResource(R.string.settings_size_4, pack.works, size(pack.bytes))) {
-                IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
-                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.settings_size_5))
-                }
-            }
-        }
-        if (state.packs.isNotEmpty()) {
-            SettingRow(
-                stringResource(R.string.settings_size_6, state.totalWorks, size(state.totalBytes)),
-                detail = stringResource(R.string.settings_size_7),
-            )
-        }
+        // 包明细与导入结果在下一级表格页，这里只留入口与汇总
+        SettingRow(
+            stringResource(R.string.subpack_table_title),
+            detail = if (state.packs.isEmpty()) {
+                stringResource(R.string.subpack_table_empty)
+            } else {
+                stringResource(R.string.settings_size_6, state.totalWorks, size(state.totalBytes))
+            },
+            enabled = state.packs.isNotEmpty() || state.lastImport.isNotEmpty(),
+            onClick = onOpenTable,
+        ) { Chevron() }
     }
     Section(stringResource(R.string.lyrics_manual_selected_3)) {
         SwitchRow(
@@ -795,4 +825,157 @@ private fun SubpackSection(playback: PlaybackViewModel, onPick: () -> Unit) {
             ) { Text(stringResource(R.string.settings_fmt_3)) }
         }
     }
+}
+
+/**
+ * 字幕包明细表（字幕包页下一级）：每行一个包，包名/部数/文件数/占用对齐成列，
+ * 最近一次导入的丢弃·加密·失败·未变化计数在包名下第二行，整包失败的行也进表。
+ * 行内删除单个包，底部总计与全部删除（确认弹窗，不影响在线缓存）。
+ */
+@Composable
+private fun SubpackTableSection(playback: PlaybackViewModel) {
+    val state by playback.subpackState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun size(bytes: Long): String =
+        android.text.format.Formatter.formatShortFileSize(context, bytes)
+    var confirmDeleteAll by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val importByName = state.lastImport.filter { it.error == null }.associateBy { it.name }
+    val failedRows = state.lastImport.filter { it.error != null }
+    Section(stringResource(R.string.subpack_table_title)) {
+        // 表头
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            TableCell(stringResource(R.string.subpack_col_name), Modifier.weight(1f), header = true)
+            TableCell(stringResource(R.string.subpack_col_works), Modifier.size(width = 44.dp, height = 20.dp), header = true, end = true)
+            TableCell(stringResource(R.string.subpack_col_files), Modifier.size(width = 52.dp, height = 20.dp), header = true, end = true)
+            TableCell(stringResource(R.string.subpack_col_bytes), Modifier.size(width = 64.dp, height = 20.dp), header = true, end = true)
+            Box(Modifier.size(40.dp))
+        }
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        state.packs.forEach { pack ->
+            val imp = importByName[pack.name]
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(pack.name, style = MaterialTheme.typography.bodyLarge)
+                    if (imp != null && (imp.dropped > 0 || imp.encrypted > 0 || imp.failed > 0 || imp.unchanged > 0)) {
+                        Text(
+                            stringResource(
+                                R.string.subpack_import_counts,
+                                imp.dropped, imp.encrypted, imp.failed, imp.unchanged,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                TableCell("${pack.works}", Modifier.size(width = 44.dp, height = 20.dp), end = true)
+                TableCell("${pack.files}", Modifier.size(width = 52.dp, height = 20.dp), end = true)
+                TableCell(size(pack.bytes), Modifier.size(width = 64.dp, height = 20.dp), end = true)
+                IconButton({ playback.deleteSubpack(pack.id) }, IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_close_rounded_fill0), stringResource(R.string.settings_size_5))
+                }
+            }
+        }
+        failedRows.forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(row.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        row.error.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                TableCell("—", Modifier.size(width = 44.dp, height = 20.dp), end = true)
+                TableCell("—", Modifier.size(width = 52.dp, height = 20.dp), end = true)
+                TableCell("—", Modifier.size(width = 64.dp, height = 20.dp), end = true)
+                Box(Modifier.size(40.dp))
+            }
+        }
+        if (state.packs.isNotEmpty()) {
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.subpack_table_total),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        stringResource(R.string.settings_size_7),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TableCell("${state.totalWorks}", Modifier.size(width = 44.dp, height = 20.dp), end = true)
+                TableCell("${state.packs.sumOf { it.files }}", Modifier.size(width = 52.dp, height = 20.dp), end = true)
+                TableCell(size(state.totalBytes), Modifier.size(width = 64.dp, height = 20.dp), end = true)
+                Box(Modifier.size(40.dp))
+            }
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                OutlinedButton(
+                    { confirmDeleteAll = true },
+                    ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.subpack_delete_all)) }
+            }
+        }
+    }
+    if (confirmDeleteAll) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            title = { Text(stringResource(R.string.subpack_delete_all)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.subpack_delete_all_confirm,
+                        state.packs.size, state.totalWorks, size(state.totalBytes),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    { playback.deleteAllSubpacks(); confirmDeleteAll = false },
+                    ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton({ confirmDeleteAll = false }, ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+}
+
+/** 明细表单元格：数字列右对齐，表头弱化。 */
+@Composable
+private fun TableCell(text: String, modifier: Modifier, header: Boolean = false, end: Boolean = false) {
+    Text(
+        text,
+        modifier,
+        style = if (header) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,
+        color = if (header) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        textAlign = if (end) androidx.compose.ui.text.style.TextAlign.End else null,
+        maxLines = 1,
+    )
 }

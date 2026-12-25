@@ -82,6 +82,7 @@ class PlaybackViewModel(
     val subpackState get() = playbackRepo.subpackState
     fun importSubpacks(files: List<java.io.File>) = playbackRepo.importSubpacks(files)
     fun deleteSubpack(id: Long) = playbackRepo.deleteSubpack(id)
+    fun deleteAllSubpacks() = playbackRepo.deleteAllSubpacks()
     fun subpackSources(code: String) = playbackRepo.subpackSources(code)
 
     /** 在线字幕源（设置页/详情）：状态、开关、刷新、清缓存、预下载。 */
