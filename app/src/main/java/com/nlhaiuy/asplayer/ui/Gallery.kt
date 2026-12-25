@@ -54,7 +54,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -85,7 +84,6 @@ import coil3.request.crossfade
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.FileTree
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.DynamicZoomSpec
 import me.saket.telephoto.zoomable.EnabledZoomGestures
 import me.saket.telephoto.zoomable.OverzoomEffect
@@ -114,13 +112,26 @@ import me.saket.telephoto.zoomable.rememberZoomableState
  * userZoom 才是相对适配大小，换算见下方纯函数与单测（400/560/1200/
  * 3000px）。状态流：形变期只有 fitted 共享节点（RemoteImage Crop），
  * 落地后才组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何），
- * 共享图在缩放图显示后隐藏防边缘透出；关闭先 resetZoom 还原、撤缩放
- * 层、再经 MorphGate 缩回，形变途中无缩放手势。前提：共享节点不挂
- * 全屏视口（v2.0.909 根源），缩放视口全屏裁剪、放大可铺满屏幕；
+ * 共享图在缩放图显示后隐藏防边缘透出；形变途中无缩放手势。前提：
+ * 共享节点不挂全屏视口（v2.0.909 根源），缩放视口全屏裁剪、放大可铺满屏幕；
  * 同 cacheKey/解码框命中已解码图，子采样从磁盘原图补清晰度。
  * 差异：无翻页故无 Pager 仲裁/非当前页重置；双击复原期关平移防与
- * 还原动画打架，关闭还原期全关手势。自测：四入口打开返回、双击点位
- * 放大/还原、捏合中心/上限、拖动惯性、放大后边缘返回与 ×。
+ * 还原动画打架。自测：四入口打开返回、双击点位放大/还原、捏合中心/
+ * 上限、拖动惯性、放大后边缘返回与 ×。
+ *
+ * 放大直接关闭对照（谷歌相册式，还原目标就是源缩略图）：
+ * 数值：一段 250ms，形变曲线 CubicBezier(0.2,0,0,1) 统一驱动共享
+ * 边界、内部缩放倍数、平移、裁剪扩张量与成对圆角；淡变仍 125ms。
+ * 状态流：关闭帧快照 Telephoto 的 userZoom/offset，同一帧撤缩放层、
+ * 共享节点图片带同一变换接管（起帧几何不变），随形变进度把倍数收到
+ * 1、平移收到 0，落点即源矩形的 Crop 缩略图；不经完整显示、不等待
+ * resetZoom。双击还原仍回完整显示（查看器内手势不变）。前提：共享
+ * 节点仍是 fitted 矩形不挂全屏视口，源位置/尺寸/圆角由共享配对给
+ * 出不另捕坐标；关闭期本地裁剪放开、OverlayClip 按变换溢出量扩张，
+ * 否则放大图会被 fitted 边界切掉。差异：接管图是已解码大图而非
+ * Telephoto 子采样瓦片，几何不跳、清晰度可能略降；比例未知时落点
+ * 仍是既有全屏 Fit 兜底几何。自测：放大平移到角落后边缘返回/×
+ * 直接缩回无跳变、未放大关闭不回归、四入口落点。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -233,6 +244,7 @@ private fun rememberGalleryCornerRadius(
 /** 动态圆角 OverlayClip：每帧读半径，覆盖层裁剪跟随成对圆角。 */
 private class GalleryRoundedOverlayClip(
     private val radius: () -> Dp,
+    private val expandPx: (Rect) -> Float = { 0f },
 ) : androidx.compose.animation.SharedTransitionScope.OverlayClip {
     private val path = Path()
 
@@ -244,7 +256,19 @@ private class GalleryRoundedOverlayClip(
     ): Path {
         path.reset()
         val corner = with(density) { radius().toPx() }
-        path.addRoundRect(RoundRect(bounds, CornerRadius(corner)))
+        // 放大直接关闭时裁剪按内部变换溢出量扩张，落点收回 morph 边界
+        val expand = expandPx(bounds).coerceAtLeast(0f)
+        val clipBounds = if (expand > 0f) {
+            Rect(
+                bounds.left - expand,
+                bounds.top - expand,
+                bounds.right + expand,
+                bounds.bottom + expand,
+            )
+        } else {
+            bounds
+        }
+        path.addRoundRect(RoundRect(clipBounds, CornerRadius(corner)))
         return path
     }
 }
@@ -252,9 +276,16 @@ private class GalleryRoundedOverlayClip(
 @Composable
 private fun rememberGalleryOverlayClip(
     radius: State<Dp>,
+    expandPx: (Rect) -> Float = { 0f },
 ): androidx.compose.animation.SharedTransitionScope.OverlayClip {
     val current = rememberUpdatedState(radius)
-    return remember { GalleryRoundedOverlayClip { current.value.value } }
+    val currentExpand = rememberUpdatedState(expandPx)
+    return remember {
+        GalleryRoundedOverlayClip(
+            radius = { current.value.value },
+            expandPx = { bounds -> currentExpand.value(bounds) },
+        )
+    }
 }
 
 /** chrome 几何 alpha：容器宽度分数过 0.65 后线性到 1。 */
@@ -366,6 +397,8 @@ internal fun Modifier.gallerySharedBounds(
     counterpartCorner: Dp,
     preMorphCorner: Dp = restCorner,
     overlayZIndex: Float = 0f,
+    overlayClipExpandPx: (Rect) -> Float = { 0f },
+    localClip: () -> Boolean = { true },
 ): Modifier {
     val shared = LocalSharedScope.current
     if (shared == null || owner == null) return this
@@ -381,7 +414,7 @@ internal fun Modifier.gallerySharedBounds(
             counterpart = galleryCounterpartRadius(counterpartCorner),
             preMorph = preMorphCorner,
         )
-        val overlayClip = rememberGalleryOverlayClip(radius)
+        val overlayClip = rememberGalleryOverlayClip(radius, overlayClipExpandPx)
         base.sharedBounds(
             sharedContentState = sharedContentState,
             animatedVisibilityScope = scope,
@@ -394,7 +427,8 @@ internal fun Modifier.gallerySharedBounds(
             zIndexInOverlay = overlayZIndex,
             clipInOverlayDuringTransition = overlayClip,
         ).graphicsLayer {
-            clip = true
+            // 放大直接关闭期放开本地裁剪，溢出由 OverlayClip 扩张量管
+            clip = localClip()
             shape = RoundedCornerShape(radius.value)
         }
     }
@@ -645,11 +679,65 @@ internal fun maxZoomFactorForInitialScale(initialScale: Float): Float {
     return MAX_ZOOM_FACTOR * scale
 }
 
-/** 关闭前是否需要先还原：放大过才 reset，未放大直接缩回。 */
-internal fun shouldResetZoomBeforeClose(userZoom: Float): Boolean =
-    userZoom.isFinite() && userZoom > 1.01f
+/** 放大关闭快照：关闭帧的倍数与平移（px），共享节点图片同变换接管。 */
+internal data class GalleryDirectCloseSnapshot(
+    val userZoom: Float,
+    val offsetX: Float,
+    val offsetY: Float,
+)
 
-/** 手势开关：关闭还原期全关；双击复原期只留缩放（捏合可打断）；平时缩放+平移。 */
+/** 是否走放大直接关闭：放大/缩小橡皮筋/平移过才需要变换接管。 */
+internal fun shouldDirectCloseFromZoom(
+    userZoom: Float,
+    offsetX: Float,
+    offsetY: Float,
+): Boolean =
+    userZoom.isFinite() && offsetX.isFinite() && offsetY.isFinite() &&
+        (kotlin.math.abs(userZoom - 1f) > 0.01f ||
+            kotlin.math.abs(offsetX) > 1f || kotlin.math.abs(offsetY) > 1f)
+
+/**
+ * 直接关闭统一进度：progress 为形变进度（1=查看器稳态，0=源落点，
+ * 已按形变曲线缓动）。倍数收到 1、平移收到 0，起帧与 Telephoto
+ * 显示几何一致，落帧即源矩形 Crop 缩略图。纯逻辑，可测。
+ */
+internal fun galleryDirectCloseScale(
+    snapshot: GalleryDirectCloseSnapshot,
+    progress: Float,
+): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return 1f + (snapshot.userZoom - 1f) * p
+}
+
+internal fun galleryDirectCloseOffsetX(
+    snapshot: GalleryDirectCloseSnapshot,
+    progress: Float,
+): Float = snapshot.offsetX * progress.coerceIn(0f, 1f)
+
+internal fun galleryDirectCloseOffsetY(
+    snapshot: GalleryDirectCloseSnapshot,
+    progress: Float,
+): Float = snapshot.offsetY * progress.coerceIn(0f, 1f)
+
+/**
+ * OverlayClip 扩张量：恰好包住变换后图片的溢出（边界半宽×(倍数-1)
+ * + 平移量），起帧包住整张放大图，落帧为 0 收回源边界。纯逻辑。
+ */
+internal fun galleryDirectCloseClipExpandPx(
+    boundsWidth: Float,
+    boundsHeight: Float,
+    snapshot: GalleryDirectCloseSnapshot,
+    progress: Float,
+): Float {
+    val scale = galleryDirectCloseScale(snapshot, progress)
+    val overflowX = boundsWidth * kotlin.math.abs(scale - 1f) / 2f +
+        kotlin.math.abs(galleryDirectCloseOffsetX(snapshot, progress))
+    val overflowY = boundsHeight * kotlin.math.abs(scale - 1f) / 2f +
+        kotlin.math.abs(galleryDirectCloseOffsetY(snapshot, progress))
+    return maxOf(overflowX, overflowY)
+}
+
+/** 手势开关：关闭期全关；双击复原期只留缩放（捏合可打断）；平时缩放+平移。 */
 internal fun galleryZoomGestures(closing: Boolean, resetting: Boolean): EnabledZoomGestures =
     when {
         closing -> EnabledZoomGestures.None
@@ -712,8 +800,9 @@ internal fun ImageStrip(
  * 后组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何、同
  * cacheKey/解码框），双击 2.5 倍点哪放大哪、捏合上限 5 倍、拖动
  * 惯性、越界橡皮筋、子采样。共享节点不挂全屏视口，避免 v2.0.909
- * 全屏边界裁切/偏移。关闭时放大过先 resetZoom 还原、撤缩放层，
- * 再经 MorphGate 缩回原位，不带倍数形变、不跳变。
+ * 全屏边界裁切/偏移。放大关闭不先 resetZoom：关闭帧快照倍数/平移，
+ * 同一帧撤缩放层、共享节点图片带同一变换接管，一段 250ms 形变把
+ * 边界/倍数/平移/裁剪/圆角同步收到源缩略图，不经完整显示。
  * 本函数只在宿主 AnimatedContent 的查看器端组合，scope 即其
  * AnimatedVisibilityScope；退出内容由 AnimatedContent 保留到转场结束。
  */
@@ -725,7 +814,6 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     val scope = this
     val chromeFraction = remember { GalleryWidthFraction() }
     val shared = LocalSharedScope.current
-    val coroutineScope = rememberCoroutineScope()
     // 退出途中本内容仍组合，但返回键只认当前目标状态，避免重复关闭
     val isTarget = host.viewer == viewer
     // 缩放状态：DynamicZoomSpec 必须 remember 住，逐次新建会让库内
@@ -749,6 +837,18 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     var zoomReady by remember(viewer) { mutableStateOf(false) }
     var closing by remember(viewer) { mutableStateOf(false) }
     var resetting by remember(viewer) { mutableStateOf(false) }
+    // 放大直接关闭快照：非空时共享节点图片带变换接管、裁剪扩张
+    var directClose by remember(viewer) {
+        mutableStateOf<GalleryDirectCloseSnapshot?>(null)
+    }
+    // 形变统一进度（1=稳态，0=源落点），与 boundsTransform 同规格，
+    // 直接关闭的倍数/平移/裁剪扩张都由它驱动，同步不跳变
+    val morphProgress = scope.transition.animateFloat(
+        transitionSpec = {
+            tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
+        },
+        label = "galleryDirectCloseProgress",
+    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
     LaunchedEffect(viewer, shared) {
         if (shared == null) {
             if (host.viewer == viewer && !closing) zoomReady = true
@@ -769,21 +869,16 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     fun requestClose() {
         if (closing) return
         closing = true
-        val userZoom = zoomableState.contentTransformation.scaleMetadata.userZoom
-        if (zoomReady && shouldResetZoomBeforeClose(userZoom)) {
-            // 放大状态关闭：先还原缩放（手势已全关），再撤缩放层缩回
-            coroutineScope.launch {
-                try {
-                    zoomableState.resetZoom()
-                } finally {
-                    zoomReady = false
-                    host.requestMorph { host.closeViewer() }
-                }
-            }
-        } else {
-            zoomReady = false
-            host.requestMorph { host.closeViewer() }
+        val transformation = zoomableState.contentTransformation
+        val userZoom = transformation.scaleMetadata.userZoom
+        val offset = transformation.offset
+        if (zoomReady && shouldDirectCloseFromZoom(userZoom, offset.x, offset.y)) {
+            // 放大直接关闭：快照变换、同一帧撤缩放层，共享节点图片
+            // 带同一变换接管，形变一段缩回源缩略图，不等还原
+            directClose = GalleryDirectCloseSnapshot(userZoom, offset.x, offset.y)
         }
+        zoomReady = false
+        host.requestMorph { host.closeViewer() }
     }
     Nav3Back(enabled = isTarget) { requestClose() }
     // 几何整场锁定：比例已知走 fitted 矩形，未知走全屏 Fit，
@@ -826,6 +921,17 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                         counterpartCorner = viewer.sourceCorner,
                         preMorphCorner = viewer.sourceCorner,
                         overlayZIndex = 1f,
+                        overlayClipExpandPx = { bounds ->
+                            directClose?.let { snapshot ->
+                                galleryDirectCloseClipExpandPx(
+                                    bounds.width,
+                                    bounds.height,
+                                    snapshot,
+                                    morphProgress.value,
+                                )
+                            } ?: 0f
+                        },
+                        localClip = { directClose == null },
                     ).galleryWidthFraction(chromeFraction),
             ) {
                 // 同缓存键 url：首帧命中源端已解码图，不空白（两端同一
@@ -838,6 +944,18 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                     viewer.url,
                     Modifier.fillMaxSize().graphicsLayer {
                         alpha = if (zoomDisplayed) 0f else 1f
+                        // 放大直接关闭接管变换：起帧与 Telephoto 显示
+                        // 几何一致，随形变进度收到源缩略图
+                        directClose?.let { snapshot ->
+                            val progress = morphProgress.value
+                            val scale = galleryDirectCloseScale(snapshot, progress)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX =
+                                galleryDirectCloseOffsetX(snapshot, progress)
+                            translationY =
+                                galleryDirectCloseOffsetY(snapshot, progress)
+                        }
                     },
                     contentScale = if (aspectRatio != null) {
                         ContentScale.Crop
