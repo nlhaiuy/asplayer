@@ -1284,8 +1284,12 @@ internal fun <T> PickRow(
 /**
  * 设置单选行：官方 M3 Expressive 连接式按钮组（Connected button group，
  * 官方已明确用它替代分段按钮 SegmentedButton）。按官方配方：Row 等分 +
- * [ButtonGroupDefaults] 连接形状 + ToggleButton 官方默认色/高/内边距，
+ * [ButtonGroupDefaults] 连接形状 + ToggleButton 官方高/内边距，
  * 单选语义 selectableGroup + Role.RadioButton。无手写底轨、无自定义令牌。
+ * 颜色例外一处：官方未选中容器 surfaceContainer 与 Section 卡底同色，
+ * 段会融进卡里看不见，故未选中容器抬一级 surfaceContainerHighest
+ * （官方 surface 层级），其余走官方 token：未选中字 onSurfaceVariant、
+ * 选中 primary/onPrimary。
  * 不用标准 ButtonGroup：那是动作按钮的宽度动画+溢出菜单，不是选项单选。
  */
 @Composable
@@ -1316,6 +1320,12 @@ internal fun <T> Choices(
                         options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
+                    colors = androidx.compose.material3.ToggleButtonDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
                     Text(text(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
