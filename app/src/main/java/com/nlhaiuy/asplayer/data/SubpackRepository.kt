@@ -777,7 +777,15 @@ class SubpackRepository(
         }
         scope.launch(Dispatchers.IO) {
             startupCleanup.await()
-            val messages = mutableListOf<String>()
+            // 汇总计数：逐包明细与下方包列表重复，结果只留一行总数
+            val works = mutableSetOf<String>()
+            var fileCount = 0
+            var dropped = 0
+            var encrypted = 0
+            var failed = 0
+            var unchanged = 0
+            var succeeded = 0
+            val errors = mutableListOf<String>()
             // 延迟建索引：导入期不维护次要索引（十万行逐行维护是纯开销），
             // 全部包导完一次性重建；主键索引不受影响，去重走内存缓存不查库。
             dropIndexes()
@@ -794,17 +802,41 @@ class SubpackRepository(
                     )
                 }
                 val result = runCatching { importBlocking(file) }
-                messages += if (files.size > 1) {
-                    "${file.name}：${result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }}"
-                } else {
-                    result.getOrElse { e -> app.getString(R.string.subpack_repository_result_2, e.message ?: app.getString(R.string.subpack_repository_result_1)) }
+                result.onSuccess { outcome ->
+                    if (outcome.error != null) {
+                        errors += if (files.size > 1) "${file.name}：${outcome.error}" else outcome.error
+                    } else {
+                        succeeded++
+                        works += outcome.works
+                        fileCount += outcome.files
+                        dropped += outcome.dropped
+                        encrypted += outcome.encrypted
+                        failed += outcome.failed
+                        unchanged += outcome.unchanged
+                    }
+                }.onFailure { e ->
+                    val reason = app.getString(
+                        R.string.subpack_repository_result_2,
+                        e.message ?: app.getString(R.string.subpack_repository_result_1),
+                    )
+                    errors += if (files.size > 1) "${file.name}：$reason" else reason
                 }
                 refresh()
             }
             } finally {
                 createIndexes()
             }
-            _state.update { it.copy(importing = null, message = messages.joinToString("\n")) }
+            val summary = if (succeeded > 0) buildString {
+                append(app.getString(R.string.subpack_repository_stats_1, works.size, fileCount))
+                if (dropped > 0) append(app.getString(R.string.subpack_repository_stats_2, dropped))
+                if (encrypted > 0) append(app.getString(R.string.subpack_repository_stats_3, encrypted))
+                if (failed > 0) append(app.getString(R.string.subpack_repository_stats_4, failed))
+                if (unchanged > 0) append(app.getString(R.string.subpack_repository_stats_5, unchanged))
+            } else null
+            // 成功只报一行汇总；失败的包不在列表里，保留其文件名与原因
+            val message = listOfNotNull(summary, errors.joinToString("\n").ifEmpty { null })
+                .joinToString("\n")
+            _state.update { it.copy(importing = null, message = message) }
             refresh()
         }
     }
@@ -1018,11 +1050,24 @@ class SubpackRepository(
         session.releaseReservations(deleteUnreferenced = true)
     }
 
-    private fun importBlocking(file: File): String {
+    /** 单包导入结果计数；[error] 非空表示整包未导入（如缺分卷），计数无效。 */
+    private class ImportOutcome(
+        val works: Set<String> = emptySet(),
+        val files: Int = 0,
+        val dropped: Int = 0,
+        val encrypted: Int = 0,
+        val failed: Int = 0,
+        val unchanged: Int = 0,
+        val error: String? = null,
+    )
+
+    private fun importBlocking(file: File): ImportOutcome {
         val siblings = file.parentFile?.list()?.toList().orEmpty()
         val (volumes, missing) = SubpackRules.collectVolumes(file.name, siblings)
         if (missing.isNotEmpty()) {
-            return app.getString(R.string.subpack_repository_siblings_1, missing.joinToString("、"))
+            return ImportOutcome(
+                error = app.getString(R.string.subpack_repository_siblings_1, missing.joinToString("、")),
+            )
         }
         val paths = volumes.map { File(file.parentFile, it).absolutePath }
         // 先导入暂存区（临时负 packId，包列表/徽标/查找都看不见），
@@ -1032,13 +1077,14 @@ class SubpackRepository(
         )
         publishLocalPack(session, file.name)
         val stats = session.stats
-        return buildString {
-            append(app.getString(R.string.subpack_repository_stats_1, stats.works.size, stats.files.get()))
-            if (stats.dropped.get() > 0) append(app.getString(R.string.subpack_repository_stats_2, stats.dropped.get()))
-            if (stats.encrypted.get() > 0) append(app.getString(R.string.subpack_repository_stats_3, stats.encrypted.get()))
-            if (stats.failed.get() > 0) append(app.getString(R.string.subpack_repository_stats_4, stats.failed.get()))
-            if (stats.unchanged.get() > 0) append(app.getString(R.string.subpack_repository_stats_5, stats.unchanged.get()))
-        }
+        return ImportOutcome(
+            works = stats.works.toSet(),
+            files = stats.files.get(),
+            dropped = stats.dropped.get(),
+            encrypted = stats.encrypted.get(),
+            failed = stats.failed.get(),
+            unchanged = stats.unchanged.get(),
+        )
     }
 
     /**
