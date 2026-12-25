@@ -1278,7 +1278,13 @@ internal fun <T> PickRow(
     }
 }
 
-/** 连接式按钮组单选。 */
+/**
+ * 设置单选行：官方 M3 Expressive 连接式按钮组（Connected button group，
+ * 官方已明确用它替代分段按钮 SegmentedButton）。按官方配方：Row 等分 +
+ * [ButtonGroupDefaults] 连接形状 + ToggleButton 官方默认色/高/内边距，
+ * 单选语义 selectableGroup + Role.RadioButton。无手写底轨、无自定义令牌。
+ * 不用标准 ButtonGroup：那是动作按钮的宽度动画+溢出菜单，不是选项单选。
+ */
 @Composable
 internal fun <T> Choices(
     label: String,
@@ -1290,23 +1296,25 @@ internal fun <T> Choices(
 ) {
     Column(Modifier.padding(horizontal = padding, vertical = 8.dp)) {
         Text(label, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyLarge)
-        // 底轨：一组分段控件共用一条轨道，选中药丸在轨内，未选中段也看得出是同一组
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        Row(
+            Modifier.fillMaxWidth()
+                .androidx.compose.foundation.selection.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            Row(
-                Modifier.padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-                options.forEachIndexed { index, option ->
-                    ConnectedToggleButton(
-                        label = text(option),
-                        checked = option == selected,
-                        index = index,
-                        lastIndex = options.lastIndex,
-                        modifier = Modifier.weight(1f),
-                    ) { onSelect(option) }
+            options.forEachIndexed { index, option ->
+                ToggleButton(
+                    checked = option == selected,
+                    onCheckedChange = { onSelect(option) },
+                    modifier = Modifier.weight(1f).semantics {
+                        role = androidx.compose.ui.semantics.Role.RadioButton
+                    },
+                    shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                ) {
+                    Text(text(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1746,7 +1754,7 @@ internal fun androidx.compose.material3.ButtonGroupScope.toggleIconItem(
 )
 
 /**
- * 连接式分段按钮（ConnectedTabs 与设置 Choices 共用）：高度、内边距、字号、
+ * 连接式分段按钮（ConnectedTabs 页签用；设置单选已改官方连接式按钮组默认）：高度、内边距、字号、
  * 选中/未选中色走 [TabTokens]，与胶囊页签、FilterChip 页签同一套令牌；
  * 首尾外侧全圆角、中间小圆角是连接式按钮组的官方形状，涟漪按形状裁剪。
  */
