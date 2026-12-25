@@ -12,7 +12,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
@@ -103,33 +102,18 @@ internal data class GallerySharedKey(val owner: String, val index: Int)
 
 internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owner, index)
 
-// ImageMorph 数值（MorphDimens）：开 500ms、关 400ms，emphasized 曲线
-// CubicBezier(0.2,0,0,1)；圆角上升 200ms；chrome 宽度分数 0.65 起淡入，
-// 定时淡入 1000ms、淡出 120ms；backdrop 关闭过半消失；gate 启动超时 300ms。
-internal const val GALLERY_MORPH_OPEN_MS = 500
-internal const val GALLERY_MORPH_CLOSE_MS = 400
-internal const val GALLERY_MORPH_RISE_MS = 200
+// 时长（林原定）：形变开/关统一 250ms，emphasized 曲线
+// CubicBezier(0.2,0,0,1)；查看器淡入淡出统一 125ms；chrome 宽度分数
+// 0.65 起几何淡入；backdrop 关闭过半消失；gate 启动超时 250ms。
+internal const val GALLERY_MORPH_MS = 250
+internal const val GALLERY_FADE_MS = 125
 internal const val GALLERY_CHROME_START_WIDTH = 0.65f
-internal const val GALLERY_CHROME_FADE_IN_MS = 1000
-internal const val GALLERY_CHROME_FADE_OUT_MS = 120
 internal const val GALLERY_BACKDROP_EXIT_FRACTION = 0.5f
-internal const val GALLERY_MORPH_GATE_TIMEOUT_MS = 300L
+internal const val GALLERY_MORPH_GATE_TIMEOUT_MS = 250L
 internal val GalleryMorphEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** 开长关短：目标面积更大是打开（源→fitted 矩形），更小是关闭。
- * 用面积不用宽度：竖图 fitted 宽度可能小于封面源宽，宽度判定会把
- * 打开误判成关闭时长。 */
-internal fun galleryMorphDurationMs(opening: Boolean): Int =
-    if (opening) GALLERY_MORPH_OPEN_MS else GALLERY_MORPH_CLOSE_MS
-
-internal fun galleryMorphOpening(initialBounds: Rect, targetBounds: Rect): Boolean =
-    targetBounds.width * targetBounds.height > initialBounds.width * initialBounds.height
-
-private val GalleryBoundsTransform = BoundsTransform { initialBounds, targetBounds ->
-    tween<Rect>(
-        galleryMorphDurationMs(galleryMorphOpening(initialBounds, targetBounds)),
-        easing = GalleryMorphEasing,
-    )
+private val GalleryBoundsTransform = BoundsTransform { _, _ ->
+    tween<Rect>(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
 }
 
 /**
@@ -159,34 +143,20 @@ internal fun galleryFittedSize(
 internal val GalleryEnterTransition: EnterTransition = EnterTransition.None
 internal val GalleryExitTransition: ExitTransition = ExitTransition.None
 
-/** 分组网格壳层淡变（非照片形变）：线性 250ms，沿用 asplayer 既有数值。 */
+/** 分组网格壳层淡变：与查看器淡入淡出统一 125ms 线性。 */
 internal val GalleryShellEnterTransition =
-    fadeIn(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
+    fadeIn(tween(GALLERY_FADE_MS, easing = LinearEasing))
 internal val GalleryShellExitTransition =
-    fadeOut(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
+    fadeOut(tween(GALLERY_FADE_MS, easing = LinearEasing))
 
 /** 圆角成对：每端向对方静止圆角旅行，中途相遇。 */
 internal fun galleryCounterpartRadius(counterpart: Dp): Dp = counterpart
 
-/** 上升圆角快跑 200ms，下降圆角骑打开 bounds 500ms（MorphCornerRadius）。 */
-internal fun galleryRadiusDurationMs(entering: Boolean, rest: Dp, counterpart: Dp): Int {
-    val toward = if (entering) rest else counterpart
-    val from = if (entering) counterpart else rest
-    return if (toward > from) GALLERY_MORPH_RISE_MS else GALLERY_MORPH_OPEN_MS
-}
+/** 成对圆角与形变同速 250ms，两端中途相遇。 */
+internal fun galleryRadiusDurationMs(): Int = GALLERY_MORPH_MS
 
-internal fun galleryRadiusSpec(
-    entering: Boolean,
-    rest: Dp,
-    counterpart: Dp,
-): FiniteAnimationSpec<Dp> {
-    val duration = galleryRadiusDurationMs(entering, rest, counterpart)
-    return if (duration == GALLERY_MORPH_RISE_MS) {
-        tween(duration, easing = LinearOutSlowInEasing)
-    } else {
-        tween(duration, easing = GalleryMorphEasing)
-    }
-}
+internal fun galleryRadiusSpec(): FiniteAnimationSpec<Dp> =
+    tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
 
 /**
  * isMatchFound 首帧为 false：到达端先画 preMorph 圆角，匹配落地后才用
@@ -215,11 +185,7 @@ private fun rememberGalleryCornerRadius(
     val transition = scope.transition
     val animated = transition.animateDp(
         transitionSpec = {
-            galleryRadiusSpec(
-                entering = targetState == EnterExitState.Visible,
-                rest = rest,
-                counterpart = counterpart,
-            )
+            galleryRadiusSpec()
         },
         label = "galleryMorphRadius",
     ) { state ->
@@ -328,7 +294,7 @@ internal class GalleryMorphGateState {
 /**
  * MorphGate：打开/关闭串行。gate 在请求本身关闭（isTransitionActive 要
  * 目标组合后一两帧才 true），形变中请求排队等落地；不启动形变的请求
- * 300ms 超时释放。中断共享转场会给同 key 留多余条目、后续留残影副本，
+ * 250ms 超时释放。中断共享转场会给同 key 留多余条目、后续留残影副本，
  * 串行避免之。
  */
 @Composable
@@ -361,7 +327,7 @@ internal fun rememberGalleryMorphGate(
 
 /**
  * 源端/查看器根容器共用 sharedBounds（ImageMorph morphRadiusBounds）：
- * enter/exit None、RemeasureToBounds、开长关短、动态圆角 OverlayClip、
+ * enter/exit None、RemeasureToBounds、形变 250ms、动态圆角 OverlayClip、
  * graphicsLayer 读半径裁剪（不触发重组）。无共享作用域时原样返回。
  * 查看器端 overlayZIndex=1 在源端之上，关闭时新组合的源不盖缩回的查看器。
  */
@@ -533,15 +499,12 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
 ) {
     // stagedChrome（ImageMorph MorphDetail）：backdrop 与共享节点是兄弟，
     // alpha 不挂共享节点祖先；backdrop 跟 bounds 进度（关闭过半消失），
-    // 顶栏几何 alpha（根容器宽度分数）× 定时淡入1000/淡出120。
+    // 顶栏几何 alpha（根容器宽度分数）× 定时淡入淡出125。
     // 非 staged（分组网格）沿用壳层线性淡变。
     val transition = this.transition
     val progress = transition.animateFloat(
         transitionSpec = {
-            tween(
-                galleryMorphDurationMs(targetState == EnterExitState.Visible),
-                easing = GalleryMorphEasing,
-            )
+            tween(GALLERY_FADE_MS, easing = GalleryMorphEasing)
         },
         label = "galleryMorphProgress",
     ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
@@ -562,8 +525,8 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     }
     val topBarFade = if (stagedChrome) {
         Modifier.animateEnterExit(
-            enter = fadeIn(tween(GALLERY_CHROME_FADE_IN_MS, easing = GalleryMorphEasing)),
-            exit = fadeOut(tween(GALLERY_CHROME_FADE_OUT_MS, easing = LinearEasing)),
+            enter = fadeIn(tween(GALLERY_FADE_MS, easing = GalleryMorphEasing)),
+            exit = fadeOut(tween(GALLERY_FADE_MS, easing = LinearEasing)),
             label = "galleryChromeFade",
         ).graphicsLayer {
             alpha = galleryChromeAlpha(chromeFraction?.fraction?.floatValue ?: 1f)

@@ -1,11 +1,9 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.animation.EnterExitState
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
-import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_CLOSE_MS
-import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_OPEN_MS
-import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_RISE_MS
+import com.nlhaiuy.asplayer.ui.GALLERY_FADE_MS
+import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_MS
 import com.nlhaiuy.asplayer.ui.GalleryGridState
 import com.nlhaiuy.asplayer.ui.GalleryHostState
 import com.nlhaiuy.asplayer.ui.GalleryMorphGateState
@@ -15,8 +13,6 @@ import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.galleryBackdropAlpha
 import com.nlhaiuy.asplayer.ui.galleryChromeAlpha
 import com.nlhaiuy.asplayer.ui.galleryFittedSize
-import com.nlhaiuy.asplayer.ui.galleryMorphOpening
-import com.nlhaiuy.asplayer.ui.galleryMorphDurationMs
 import com.nlhaiuy.asplayer.ui.galleryRadiusDurationMs
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
 import com.nlhaiuy.asplayer.ui.resolveGalleryRadius
@@ -28,8 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ImageMorph 机制纯函数：同 key、开长关短、圆角成对、chrome/backdrop
- * alpha、morph gate 排队。数值照 compose-lab MorphDimens。
+ * ImageMorph 机制纯函数：同 key、形变/淡变时长、圆角成对、
+ * chrome/backdrop alpha、morph gate 排队。时长林原定 250/125。
  */
 class GalleryStripTest {
     @Test
@@ -40,11 +36,9 @@ class GalleryStripTest {
     }
 
     @Test
-    fun morphOpensLongerThanItCloses() {
-        assertEquals(500, GALLERY_MORPH_OPEN_MS)
-        assertEquals(400, GALLERY_MORPH_CLOSE_MS)
-        assertEquals(GALLERY_MORPH_OPEN_MS, galleryMorphDurationMs(opening = true))
-        assertEquals(GALLERY_MORPH_CLOSE_MS, galleryMorphDurationMs(opening = false))
+    fun morphAndFadeDurations() {
+        assertEquals(250, GALLERY_MORPH_MS)
+        assertEquals(125, GALLERY_FADE_MS)
     }
 
     @Test
@@ -82,36 +76,10 @@ class GalleryStripTest {
         assertEquals(360f to 800f, galleryFittedSize(360f, 800f, Float.NaN))
     }
 
-    @Test
-    fun morphOpeningJudgedByAreaNotWidth() {
-        // 封面源 360x270 打开到 3:4 竖图 fitted 360x480：宽不变面积变大
-        assertTrue(galleryMorphOpening(Rect(0f, 0f, 360f, 270f), Rect(0f, 160f, 360f, 640f)))
-        // 关闭反向
-        assertFalse(galleryMorphOpening(Rect(0f, 160f, 360f, 640f), Rect(0f, 0f, 360f, 270f)))
-        // 条源 104x104 打开到 4:3 fitted 360x270
-        assertTrue(galleryMorphOpening(Rect(0f, 0f, 104f, 104f), Rect(0f, 265f, 360f, 535f)))
-    }
 
     @Test
-    fun pairedCornersRiseFastAndFallWithOpen() {
-        // 关闭：源端进入 0→12 上升、查看器退出 0→12 上升，都快跑
-        assertEquals(
-            GALLERY_MORPH_RISE_MS,
-            galleryRadiusDurationMs(entering = true, rest = 12.dp, counterpart = 0.dp),
-        )
-        assertEquals(
-            GALLERY_MORPH_RISE_MS,
-            galleryRadiusDurationMs(entering = false, rest = 0.dp, counterpart = 12.dp),
-        )
-        // 打开：源端退出 12→0 下降、查看器进入 12→0 下降，骑打开 bounds
-        assertEquals(
-            GALLERY_MORPH_OPEN_MS,
-            galleryRadiusDurationMs(entering = false, rest = 12.dp, counterpart = 0.dp),
-        )
-        assertEquals(
-            GALLERY_MORPH_OPEN_MS,
-            galleryRadiusDurationMs(entering = true, rest = 0.dp, counterpart = 12.dp),
-        )
+    fun pairedCornersMatchMorphDuration() {
+        assertEquals(GALLERY_MORPH_MS, galleryRadiusDurationMs())
     }
 
     @Test
