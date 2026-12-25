@@ -149,13 +149,13 @@ import androidx.compose.ui.res.stringResource
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null, background: Boolean = true) {
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null) {
     // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字。
     // 无障碍（审计 51）：description 非空时整标合并为一个语义节点读它
     // （如「本地字幕」，光读「本地」不知道是什么），图标本身恒装饰性 null。
     androidx.compose.foundation.layout.Row(
         modifier.height(18.dp).clip(RoundedCornerShape(6.dp))
-            .then(if (background) Modifier.background(Color.Black.copy(alpha = 0.32f)) else Modifier)
+            .background(Color.Black.copy(alpha = 0.32f))
             .then(
                 if (description != null) Modifier.semantics(mergeDescendants = true) {
                     contentDescription = description
@@ -303,12 +303,12 @@ fun kindIcon(kind: String): Int? = when (kind) {
 }
 
 /**
- * 封面底部文字渐变遮罩（作品卡 RJ/指标行、继续收听、系列卡共用）：
+ * 封面底部文字渐变遮罩（继续收听、系列卡两行文字叠加层共用；
+ * 作品卡四角是药丸小色块，不用渐变）：
  * 总高 72dp，底部黑 60%，往上渐变到透明。
  * 数值来源：Material Imagery 文字保护示例为 60% 黑渐变、暗遮罩理想
  * 20%–40% 且按环境取；WCAG 小字对比度 4.5:1 在纯白封面上要求文字处
- * 黑遮罩至少约 54%。RJ/指标行顶边在距底 26dp（8dp 边距+18dp 行高），
- * 即 46/72≈0.639 处 alpha 0.575，行内往下更高，满足下限。
+ * 黑遮罩至少约 54%，底部文字行在此曲线下段、alpha 接近 60%，满足下限。
  * 曲线不用「线性渐变+平台」两段式：旧停靠 0.556 处斜率由 1.5%/dp
  * 突变为 0，交界形成 Mach 带暗线（真机反馈）。现按斜率梯形曲线采样
  * 多停靠点：斜率在 0–0.20 渐升、0.20–0.45 恒定、0.45–0.75 渐降到 0，
