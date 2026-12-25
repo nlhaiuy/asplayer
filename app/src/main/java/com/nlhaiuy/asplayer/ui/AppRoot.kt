@@ -388,6 +388,9 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
 
     // 字体大小档位在 AppTheme 里缩放 typography 令牌（弹窗窗口不继承 LocalDensity 覆盖）
     Surface(Modifier.fillMaxSize()) {
+        // 共享作用域包住根 Box 全部内容：层级顺序页面 < 迷你栏 < 查看器/网格，
+        // 网格打开时透明迷你栏不再压在网格上吞底部点击（禁用态仍占触摸命中）。
+        SharedTransitionLayout(Modifier.fillMaxSize()) shared@{
         Box(
             Modifier.fillMaxSize().onSizeChanged { size ->
                 if (expandedBoundPx[0] != size.height) {
@@ -397,9 +400,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             },
         ) {
                 BottomInsetProvider(sheet, clearance, navigation, enabled = navigator.top != PickerKey) {
-                    SharedTransitionLayout(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
-                        LocalSharedScope provides this,
+                        LocalSharedScope provides this@shared,
                         LocalCardOrigins provides cardOrigins,
                         LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
@@ -528,10 +530,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                         },
                     )
                     NavContent(backStack, entries, instantTransition)
-                    // 查看器/网格 AnimatedContent 宿主：同窗口、页面之上，
-                    // 与源端读同一状态同帧翻转，共享飞行落点在此配对
-                    GalleryHost(galleryHost)
-                    }
                     }
                 }
 
@@ -612,8 +610,18 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     }
                 }
 
+                // 查看器/网格 AnimatedContent 宿主：迷你栏之上最后组合，
+                // 与源端读同一状态同帧翻转，共享飞行落点在此配对
+                CompositionLocalProvider(
+                    LocalSharedScope provides this@shared,
+                    LocalGalleryHost provides galleryHost,
+                ) {
+                    GalleryHost(galleryHost)
+                }
+
                 // 分区菜单的整屏遮罩：放在迷你栏之上、所有页面内容之后，只画不拦截触摸
                 MenuScrimOverlay(menuScrim)
+        }
         }
     }
 
