@@ -1,7 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.ui.centerScrollOffset
-import com.nlhaiuy.asplayer.ui.galleryPageSharedEnabled
+import com.nlhaiuy.asplayer.ui.galleryViewerSharedIndex
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
 import com.nlhaiuy.asplayer.ui.isItemFullyVisible
 import org.junit.Assert.assertEquals
@@ -12,7 +12,7 @@ import org.junit.Test
 
 /**
  * 详情缩略图条跟随查看器翻页：LazyRow animateScrollToItem 居中偏移
- * （首尾钳制由框架做），以及共享元素键与当前页启用判定。
+ * （首尾钳制由框架做），以及共享元素键与查看器根容器落点下标。
  * 以 thumbSize 104dp、密度 3（thumb 312px）、视口 1080px 为例。
  */
 class GalleryStripTest {
@@ -61,11 +61,13 @@ class GalleryStripTest {
     }
 
     @Test
-    fun onlyCurrentPageAlwaysEnabled() {
-        // 当前页常开配对：稳态打开也启用，点开/返回显隐变化立即接管
-        assertTrue(galleryPageSharedEnabled(page = 2, currentPage = 2))
-        // 相邻页禁用防串扰
-        assertFalse(galleryPageSharedEnabled(page = 3, currentPage = 2))
-        assertFalse(galleryPageSharedEnabled(page = 1, currentPage = 2))
+    fun viewerRootKeyFollowsSettledPage() {
+        // 根容器 key 只跟已落定页：翻页后关闭缩回当前张，相邻页不配对
+        assertEquals(2, galleryViewerSharedIndex(settledPage = 2, pageCount = 5))
+        assertEquals(0, galleryViewerSharedIndex(settledPage = 0, pageCount = 5))
+        assertEquals(4, galleryViewerSharedIndex(settledPage = 4, pageCount = 5))
+        // 页数变化/空列表时钳到合法下标，根容器键不越界
+        assertEquals(4, galleryViewerSharedIndex(settledPage = 9, pageCount = 5))
+        assertEquals(0, galleryViewerSharedIndex(settledPage = 3, pageCount = 0))
     }
 }

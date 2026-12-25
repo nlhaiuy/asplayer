@@ -6,7 +6,6 @@ import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.tween
@@ -88,10 +87,12 @@ import me.saket.telephoto.zoomable.rememberZoomableState
  * 不支持共享元素互通），而是注册到 AppRoot 的同窗口覆盖层宿主，详情留在
  * 下面不退出组合，滚动位置与缩略图条跟随状态都不丢。源端（封面/整条
  * 缩略图/整网格）在查看器打开期间隐藏（AnimatedVisibility 退出），与查看器
- * 当前页同键 sharedBounds 常开配对：点开从源位置放大，翻页后关掉缩回当前张。
- * sharedBounds 而非 sharedElement：缩略图方形 Crop、查看器 Fit，视觉内容不同，
- * 靠 enter/exit 交叉淡变 + scaleToBounds(Crop) 做裁剪插值（官方对 ContentScale
- * 不自动动画的推荐替代）。时长/曲线与卡片↔详情共用 250ms emphasized decelerate。
+ * 页面根容器同键 sharedBounds 常开配对：点开根容器从源位置扩到全屏，翻页
+ * 后关掉缩回当前张。Pager/Telephoto 只在根容器内部，不参与共享边界计算，
+ * 页面偏移与缩放视口不混入落点。sharedBounds 而非 sharedElement：源端与
+ * 查看器页面视觉内容不同，靠 enter/exit 交叉淡变 + 官方默认 FillWidth
+ * 容器形变（Pokedex/SSCompose 示例同形态）。时长/曲线与卡片↔详情共用
+ * 250ms emphasized decelerate，是 asplayer 既有数值而非示例默认。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -100,14 +101,13 @@ internal data class GallerySharedKey(val owner: String, val index: Int)
 internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owner, index)
 
 /**
- * 查看器页是否启用共享：当前页常开配对，稳态打开也保持启用，
- * 点开/返回的显隐变化一发生就由共享系统接管，不先露最终尺寸。
- * 相邻页禁用防与源端同键串扰（与卡片页签 isEnabled 策略一致）。
- * 翻页不误飞行靠源端整条/整网格在打开期间保持隐藏（见 ImageStrip
+ * 查看器页面根容器的共享下标：只跟 Pager 已落定页，翻页落定后根容器
+ * 换到当前张的键，关闭时缩回当前张；相邻页在根容器内部，不单独配对。
+ * 翻页不误飞行靠源端整条/整网格/封面在打开期间保持隐藏（见 ImageStrip
  * 与分组网格），不在这里按转场状态动态开关。
  */
-internal fun galleryPageSharedEnabled(page: Int, currentPage: Int): Boolean =
-    page == currentPage
+internal fun galleryViewerSharedIndex(settledPage: Int, pageCount: Int): Int =
+    settledPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
 
 /** animateScrollToItem 居中偏移：负值把条目从视口起始边推向居中，首尾由框架钳制。 */
 internal fun centerScrollOffset(viewportPx: Int, itemPx: Int): Int =
@@ -124,8 +124,6 @@ internal fun isItemFullyVisible(offsetPx: Int, sizePx: Int, viewportPx: Int): Bo
 private val GalleryBoundsTransform = BoundsTransform { _, _ ->
     tween<Rect>(SHARED_BOUNDS_MS, easing = EmphasizedEnd)
 }
-private val GalleryResizeMode =
-    SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop, Alignment.Center)
 
 /*
  * 源缩略图的 AnimatedVisibility 必须有真实 enter/exit 转场（官方
@@ -133,7 +131,7 @@ private val GalleryResizeMode =
  * 源端瞬间移除、两端配不上对（v2.0.904 真机「没有看到」根源）。
  * 覆盖层则相反：父级 AnimatedVisibility 不做整层淡变（enter/exit=None，
  * 官方 animateEnterExit 接法），只让背景/顶栏/网格用 animateEnterExit
- * 单独淡变，飞行图片不淡。v2.0.907 整层 fadeIn(250ms emphasized
+ * 单独淡变，页面根容器走共享形变。v2.0.907 整层 fadeIn(250ms emphasized
  * decelerate) 前段过快：16ms 背景已 51% 不透明、50ms 78%，飞行
  * bounds 同曲线 16ms 已走完 51%，点开时详情上下文被背景迅速盖住、
  * 飞行前半程在首帧内完成，一眼看过去像没转场；返回时背景淡出
@@ -152,14 +150,14 @@ internal val GalleryShellEnterTransition =
 internal val GalleryShellExitTransition =
     fadeOut(tween(SHARED_BOUNDS_MS, easing = LinearEasing))
 
-/** 源端/查看器页共用的 sharedBounds 修饰。无共享作用域时原样返回（降级淡入淡出）。
+/** 源端/查看器页面根容器共用的 sharedBounds 修饰。无共享作用域时原样返回
+ * （降级淡入淡出）。resizeMode 省略，用官方默认 FillWidth 容器形变；
  * placeholderSize 用官方默认 ContentSize：父布局不逐帧按动画尺寸重测。 */
 @Composable
 internal fun Modifier.gallerySharedBounds(
     owner: String?,
     index: Int,
     scope: AnimatedVisibilityScope,
-    enabled: Boolean,
     corner: Dp,
 ): Modifier {
     val shared = LocalSharedScope.current
@@ -169,13 +167,13 @@ internal fun Modifier.gallerySharedBounds(
         base.sharedBounds(
             sharedContentState = rememberSharedContentState(
                 key = gallerySharedKey(owner, index),
-                config = sharedConfig(enabled),
             ),
             animatedVisibilityScope = scope,
             enter = fadeIn(detailFadeSpec()),
             exit = fadeOut(detailFadeSpec()),
             boundsTransform = GalleryBoundsTransform,
-            resizeMode = GalleryResizeMode,
+            // resizeMode 省略 = 官方默认 scaleToBounds(FillWidth, Center)：
+            // 根容器按宽度形变，Fit 图片不被裁成屏幕比例
             // 飞行全程在共享覆盖层最上层渲染（与卡片↔详情顶栏同层级
             // 2f）：不受父级淡变/裁剪，点开返回都一眼可见
             renderInOverlayDuringTransition = true,
@@ -262,17 +260,19 @@ internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
 
 /**
  * 全屏覆盖层壳：与旧 FullscreenDialog 同外观（surface 背景、居中标题、右上关闭、
- * statusBarsPadding），但在主窗口内。背景与顶栏随覆盖层转场淡变，图片本身
- * 走共享飞行不淡。返回键由内容自己接（Nav3Back），壳只管关闭按钮。
+ * statusBarsPadding），但在主窗口内。背景与顶栏随覆盖层转场单独淡变，不进
+ * 共享边界；查看器把共享修饰挂在内容根容器上做页面形变。返回键由内容
+ * 自己接（Nav3Back），壳只管关闭按钮。
  */
 @Composable
 private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     title: String,
     onClose: () -> Unit,
+    contentModifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     // 背景/顶栏用 animateEnterExit 单独线性淡变（官方接法），不随
-    // 父级整层淡变；飞行图片在共享覆盖层渲染、全程不透明在最上层。
+    // 父级整层淡变，也不进共享边界；内容根容器在共享覆盖层最上层形变。
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.animateEnterExit(
@@ -282,7 +282,9 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
             ).fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface),
         )
-        content()
+        Box(contentModifier.fillMaxSize()) {
+            content()
+        }
         Row(
             Modifier.align(Alignment.TopCenter)
                 .animateEnterExit(
@@ -322,7 +324,7 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
  * （单一来源在调用方）：条用官方 animateScrollToItem 动画滚到那张居中
  * （不描边高亮），关掉查看器回到详情时已停在当前图位置，也是共享转场落点。
  * 查看器打开期间整条隐藏（背景盖住）：翻页时源端不逐张切换显隐，
- * 查看器当前页常开配对也不会误飞行；关闭时整条淡入、当前张飞行落点。
+ * 查看器根容器换键也不会误飞行；关闭时整条淡入、当前张为缩回落点。
  */
 @Composable
 internal fun ImageStrip(
@@ -364,7 +366,7 @@ internal fun ImageStrip(
                 ) {
                     Box(
                         Modifier.fillMaxSize()
-                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, enabled = true, corner = 12.dp)
+                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, corner = 12.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             // 当前张不描边高亮（林原要求），只留无障碍 selected 语义
@@ -433,6 +435,15 @@ internal fun ImageViewer(
         FullscreenOverlayShell(
             title = "${pager.currentPage + 1} / ${urls.size}",
             onClose = ::requestClose,
+            // 共享边界挂查看器页面根容器（全屏 Box，坐标原点固定），
+            // key 跟已落定页：点开从源位置扩到全屏，翻页后关掉缩回当前张。
+            // Pager 页内不挂共享，页面偏移/相邻页不参与配对。
+            contentModifier = Modifier.gallerySharedBounds(
+                sharedOwner,
+                galleryViewerSharedIndex(pager.settledPage, urls.size),
+                scope,
+                corner = 0.dp,
+            ),
         ) {
             // beyondViewportPageCount = 1 与 Telephoto 官方示例一致：相邻页保持
             // 组合，翻页时图片已就绪，非当前页的缩放重置也能及时执行。
@@ -448,13 +459,6 @@ internal fun ImageViewer(
                     ZoomableImage(
                         url,
                         isActivePage = !shouldResetZoomOnPageChange(pager.settledPage, page),
-                        modifier = Modifier.gallerySharedBounds(
-                            sharedOwner,
-                            page,
-                            scope,
-                            enabled = galleryPageSharedEnabled(page, pager.settledPage),
-                            corner = 0.dp,
-                        ),
                         externalResetting = closingReset && page == pager.settledPage,
                         onZoomState = { activeZoomState = it },
                     )
@@ -723,7 +727,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                     state = gridState,
                     columns = GridCells.Fixed(3),
                     // 网格内容随壳层线性淡变；查看器打开期间整网格源端隐藏，
-                    // 翻页不逐张切换显隐，常开配对不误飞行
+                    // 翻页不逐张切换显隐，根容器换键不误飞行
                     modifier = with(overlayScope) {
                         Modifier.animateEnterExit(
                             enter = GalleryShellEnterTransition,
@@ -746,7 +750,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                             ) {
                                 Box(
                                     Modifier.fillMaxSize()
-                                        .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, enabled = true, corner = 8.dp)
+                                        .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, corner = 8.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(MaterialTheme.colorScheme.secondaryContainer)
                                         .then(
