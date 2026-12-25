@@ -2,28 +2,21 @@ package com.nlhaiuy.asplayer
 
 import androidx.compose.ui.geometry.Offset
 import com.nlhaiuy.asplayer.ui.DOUBLE_TAP_ZOOM_FACTOR
-import com.nlhaiuy.asplayer.ui.MAX_RUBBER_BAND_ZOOM
 import com.nlhaiuy.asplayer.ui.MAX_ZOOM_FACTOR
-import com.nlhaiuy.asplayer.ui.MIN_RUBBER_BAND_ZOOM
 import com.nlhaiuy.asplayer.ui.doubleTapShouldReset
-import com.nlhaiuy.asplayer.ui.galleryCloseClipExpandPx
 import com.nlhaiuy.asplayer.ui.galleryCloseOffset
 import com.nlhaiuy.asplayer.ui.galleryCloseScale
-import com.nlhaiuy.asplayer.ui.galleryZoomAnchoredOffset
-import com.nlhaiuy.asplayer.ui.galleryZoomClampOffset
-import com.nlhaiuy.asplayer.ui.galleryZoomDoubleTapOffset
 import com.nlhaiuy.asplayer.ui.galleryZoomIsTransformed
-import com.nlhaiuy.asplayer.ui.galleryZoomMaxOffset
-import com.nlhaiuy.asplayer.ui.galleryZoomRubberBandOffset
-import com.nlhaiuy.asplayer.ui.galleryZoomRubberBandScale
+import com.nlhaiuy.asplayer.ui.galleryZoomTranslation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 一张图缩放变换数学：双击适配大小 2.5 倍、捏合上限 5 倍、质心锚定、
- * 平移钳制/橡皮筋、放大直接关闭同一变换收到源缩略图。
+ * 一张图缩放变换数学：Telephoto contentTransformation 换算到唯一
+ * 图片节点、双击适配大小 2.5 倍、捏合上限 5 倍、放大直接关闭同一
+ * 变换收到源缩略图。手势本体（捏合/惯性/橡皮筋）是 Telephoto 的。
  */
 class GalleryZoomTest {
     @Test
@@ -42,98 +35,40 @@ class GalleryZoomTest {
     }
 
     @Test
-    fun rubberBandScaleCompressesBeyondBounds() {
-        assertEquals(1f, galleryZoomRubberBandScale(1f), 0.001f)
-        assertEquals(2.5f, galleryZoomRubberBandScale(2.5f), 0.001f)
-        assertEquals(5f, galleryZoomRubberBandScale(5f), 0.001f)
-        // 界外只显示 35% 并封顶
-        assertEquals(5.35f, galleryZoomRubberBandScale(6f), 0.001f)
-        assertEquals(MAX_RUBBER_BAND_ZOOM, galleryZoomRubberBandScale(20f), 0.001f)
-        assertEquals(0.825f, galleryZoomRubberBandScale(0.5f), 0.001f)
-        assertEquals(MIN_RUBBER_BAND_ZOOM, galleryZoomRubberBandScale(0.1f), 0.001f)
-        assertEquals(1f, galleryZoomRubberBandScale(Float.NaN), 0.001f)
-    }
-
-    @Test
-    fun maxOffsetAlignsImageEdgeWithScreenEdge() {
-        // 横图 fitted 1080x810、视口 1080x2400：2.5 倍后横向可平移
-        // (2700-1080)/2=810，纵向内容 2025<2400 不许平移
-        val max = galleryZoomMaxOffset(2.5f, 1080f, 810f, 1080f, 2400f)
-        assertEquals(810f, max.x, 0.001f)
-        assertEquals(0f, max.y, 0.001f)
-        // 竖图 fitted 900x2400、5 倍：两轴都可平移
-        val tall = galleryZoomMaxOffset(5f, 900f, 2400f, 1080f, 2400f)
-        assertEquals(1710f, tall.x, 0.001f)
-        assertEquals(4800f, tall.y, 0.001f)
-        // 未放大不许平移
+    fun translationMatchesTelephotoMapping() {
+        // 静止恒等：scale=1、offset=0 不平移
         assertEquals(
             Offset.Zero,
-            galleryZoomMaxOffset(1f, 1080f, 810f, 1080f, 2400f),
+            galleryZoomTranslation(Offset.Zero, Offset(0f, 600f), 1f),
         )
-    }
-
-    @Test
-    fun clampAndRubberBandOffset() {
-        val clamped = galleryZoomClampOffset(
-            Offset(1000f, -100f), 2.5f, 1080f, 810f, 1080f, 2400f,
+        // 横图 fitted 左上 (0,600)、放大 2.5、Telephoto offset (-100,200)：
+        // translation = offset + fittedTopLeft*1.5 = (-100, 1100)
+        assertEquals(
+            Offset(-100f, 1100f),
+            galleryZoomTranslation(Offset(-100f, 200f), Offset(0f, 600f), 2.5f),
         )
-        assertEquals(810f, clamped.x, 0.001f)
-        assertEquals(0f, clamped.y, 0.001f)
-        // 界外 190px 只显示 35%：810+66.5
-        val rubber = galleryZoomRubberBandOffset(
-            Offset(1000f, 0f), 2.5f, 1080f, 810f, 1080f, 2400f,
+        // 竖图 fitted 左上 (90,0)、放大 5、offset (-300,-400)：
+        // translation = (-300+360, -400) = (60,-400)
+        assertEquals(
+            Offset(60f, -400f),
+            galleryZoomTranslation(Offset(-300f, -400f), Offset(90f, 0f), 5f),
         )
-        assertEquals(876.5f, rubber.x, 0.001f)
-        assertEquals(0f, rubber.y, 0.001f)
-    }
-
-    @Test
-    fun anchoredOffsetKeepsCentroidPointStill() {
-        // 质心在中心右 200px、未平移，1→2.5 倍：锚定平移 -300，
-        // 质心下图片点缩放前后屏幕位置不变
-        val offset = galleryZoomAnchoredOffset(
-            centroid = Offset(200f, 0f),
-            pan = Offset.Zero,
-            oldScale = 1f,
-            newScale = 2.5f,
-            oldOffset = Offset.Zero,
+        // 节点内点映射与 Telephoto 一致：fittedTopLeft+scale*q+translation
+        // == scale*(fittedTopLeft+q)+offset
+        val topLeft = Offset(0f, 600f)
+        val offset = Offset(-100f, 200f)
+        val scale = 2.5f
+        val q = Offset(540f, 405f)
+        val viaNode = topLeft + q * scale +
+            galleryZoomTranslation(offset, topLeft, scale)
+        val viaTelephoto = (topLeft + q) * scale + offset
+        assertEquals(viaTelephoto.x, viaNode.x, 0.001f)
+        assertEquals(viaTelephoto.y, viaNode.y, 0.001f)
+        // 非法倍数按 1 处理
+        assertEquals(
+            Offset(10f, 20f),
+            galleryZoomTranslation(Offset(10f, 20f), Offset(0f, 600f), Float.NaN),
         )
-        assertEquals(-300f, offset.x, 0.001f)
-        assertEquals(0f, offset.y, 0.001f)
-        // 带 pan：质心从 180 移到 200，倍数不变则平移跟随 pan
-        val panned = galleryZoomAnchoredOffset(
-            centroid = Offset(200f, 50f),
-            pan = Offset(20f, 50f),
-            oldScale = 2f,
-            newScale = 2f,
-            oldOffset = Offset(10f, 0f),
-        )
-        assertEquals(30f, panned.x, 0.001f)
-        assertEquals(50f, panned.y, 0.001f)
-    }
-
-    @Test
-    fun doubleTapOffsetAnchorsAndClamps() {
-        // 点右边缘放大：锚定平移 -810 恰为钳制上限
-        val edge = galleryZoomDoubleTapOffset(
-            tap = Offset(540f, 0f),
-            currentScale = 1f,
-            targetScale = 2.5f,
-            currentOffset = Offset.Zero,
-            contentWidth = 1080f, contentHeight = 810f,
-            viewportWidth = 1080f, viewportHeight = 2400f,
-        )
-        assertEquals(-810f, edge.x, 0.001f)
-        // 点中心放大不平移
-        val center = galleryZoomDoubleTapOffset(
-            tap = Offset.Zero,
-            currentScale = 1f,
-            targetScale = 2.5f,
-            currentOffset = Offset.Zero,
-            contentWidth = 1080f, contentHeight = 810f,
-            viewportWidth = 1080f, viewportHeight = 2400f,
-        )
-        assertEquals(Offset.Zero, center)
     }
 
     @Test
@@ -160,36 +95,6 @@ class GalleryZoomTest {
                     assertTrue(current >= previous && current <= 1f)
                 }
                 previous = current
-            }
-        }
-    }
-
-    @Test
-    fun closeClipExpandCoversOverflowAndLandsOnSource() {
-        val scale = 2.5f
-        val offset = Offset(-200f, 100f)
-        for ((width, height) in listOf(
-            360f to 270f,
-            312f to 312f,
-            340f to 340f,
-            270f to 480f,
-        )) {
-            val startExpand = galleryCloseClipExpandPx(width, height, scale, offset, 1f)
-            val overflowX = width * (2.5f - 1f) / 2f + 200f
-            val overflowY = height * (2.5f - 1f) / 2f + 100f
-            assertEquals(maxOf(overflowX, overflowY), startExpand, 0.001f)
-            assertEquals(
-                0f,
-                galleryCloseClipExpandPx(width, height, scale, offset, 0f),
-                0.001f,
-            )
-            var previous = startExpand
-            for (step in 1..10) {
-                val expand = galleryCloseClipExpandPx(
-                    width, height, scale, offset, 1f - step / 10f,
-                )
-                assertTrue(expand <= previous)
-                previous = expand
             }
         }
     }

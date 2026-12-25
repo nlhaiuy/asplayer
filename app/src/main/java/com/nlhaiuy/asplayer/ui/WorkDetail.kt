@@ -212,18 +212,16 @@ internal fun WorkDetailPage(
                     if (galleryHost != null && galleryHost.viewer == null) {
                         val first = shown ?: cover
                         val total = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct().size
-                        galleryHost.requestMorph {
-                            galleryHost.openViewer(
-                                GalleryViewerState(
-                                    owner = coverOwner,
-                                    index = 0,
-                                    url = first,
-                                    total = total,
-                                    sourceCorner = 20.dp,
-                                    aspectRatio = aspectRatio,
-                                ),
-                            )
-                        }
+                        galleryHost.openViewer(
+                            GalleryViewerState(
+                                owner = coverOwner,
+                                index = 0,
+                                url = first,
+                                total = total,
+                                sourceCorner = 20.dp,
+                                aspectRatio = aspectRatio,
+                            ),
+                        )
                     }
                 } else null,
             )
@@ -269,18 +267,16 @@ internal fun WorkDetailPage(
                                 sharedOwner = illustOwner,
                             ) { index, aspectRatio ->
                                 if (galleryHost != null && galleryHost.viewer == null) {
-                                    galleryHost.requestMorph {
-                                        galleryHost.openViewer(
-                                            GalleryViewerState(
-                                                owner = illustOwner,
-                                                index = index,
-                                                url = illust.images[index],
-                                                total = illust.images.size,
-                                                sourceCorner = 12.dp,
-                                                aspectRatio = aspectRatio,
-                                            ),
-                                        )
-                                    }
+                                    galleryHost.openViewer(
+                                        GalleryViewerState(
+                                            owner = illustOwner,
+                                            index = index,
+                                            url = illust.images[index],
+                                            total = illust.images.size,
+                                            sourceCorner = 12.dp,
+                                            aspectRatio = aspectRatio,
+                                        ),
+                                    )
                                 }
                             }
                         }

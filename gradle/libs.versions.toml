@@ -37,6 +37,7 @@ color-utilities = "6.1.0"
 profileinstaller = "1.4.1"
 navigationevent = "1.2.0"
 reorderable = "3.1.0"
+telephoto = "0.19.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom-alpha", version.ref = "compose-bom" }
@@ -83,6 +84,7 @@ color-utilities = { module = "com.materialkolor:material-color-utilities", versi
 junit = { module = "junit:junit", version.ref = "junit" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+telephoto-zoomable = { module = "me.saket.telephoto:zoomable", version.ref = "telephoto" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
