@@ -2,13 +2,6 @@
 
 本应用使用了以下第三方开源组件，均按其许可证使用：
 
-## Telephoto 0.19.0
-
-- 图片查看器缩放/平移/超大图子采样：`me.saket.telephoto:zoomable-image-coil3`
-- 项目：https://github.com/saket/telephoto
-- 版权：Copyright Saket Narayan 及贡献者
-- 许可证：Apache License 2.0
-
 ## Reorderable
 
 - 播放队列拖拽排序：`sh.calvin.reorderable:reorderable`

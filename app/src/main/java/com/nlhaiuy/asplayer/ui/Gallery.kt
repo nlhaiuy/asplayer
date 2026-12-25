@@ -8,17 +8,25 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.splineBasedDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +59,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,14 +72,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -79,18 +92,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.FileTree
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import me.saket.telephoto.zoomable.DynamicZoomSpec
-import me.saket.telephoto.zoomable.EnabledZoomGestures
-import me.saket.telephoto.zoomable.OverzoomEffect
-import me.saket.telephoto.zoomable.ZoomSpec
-import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
-import me.saket.telephoto.zoomable.rememberZoomableImageState
-import me.saket.telephoto.zoomable.rememberZoomableState
+import kotlinx.coroutines.launch
 
 /*
  * 图片查看器共享元素转场，照 compose-lab ImageMorph（MIT）本体机制：
@@ -106,32 +113,34 @@ import me.saket.telephoto.zoomable.rememberZoomableState
  * fitted 矩形（居中），不是全屏：形变中图片 Crop 填动画矩形、裁剪
  * 比例逐帧滑动，落地矩形与图片同比例即完整显示整图，上下/左右留背景。
  *
- * 缩放对照（Telephoto 0.19.0，AGENTS 组件库清单）：
- * 数值：双击适配大小 2.5 倍、捏合上限适配大小 5 倍、形变 250ms、
- * 淡变 125ms；库的 zoomTo/ZoomSpec.maximum 是相对原图绝对倍数，
- * userZoom 才是相对适配大小，换算见下方纯函数与单测（400/560/1200/
- * 3000px）。状态流：形变期只有 fitted 共享节点（RemoteImage Crop），
- * 落地后才组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何），
- * 共享图在缩放图显示后隐藏防边缘透出；形变途中无缩放手势。前提：
- * 共享节点不挂全屏视口（v2.0.909 根源），缩放视口全屏裁剪、放大可铺满屏幕；
- * 同 cacheKey/解码框命中已解码图，子采样从磁盘原图补清晰度。
- * 差异：无翻页故无 Pager 仲裁/非当前页重置；双击复原期关平移防与
- * 还原动画打架。自测：四入口打开返回、双击点位放大/还原、捏合中心/
- * 上限、拖动惯性、放大后边缘返回与 ×。
+ * 缩放选型对照（2026-12-25 先申报结构前提，再选组件）：
+ * 候选逐项核源码：ZoomImage 1.7.0 变换可读、方法可控、子采样全，
+ * 但容器尺寸同时决定手势区/平移边界/tile 可见区，容器=fitted 则
+ * 放大锁在 fitted 内、容器=全屏则 sharedBounds 不是 fitted 矩形，
+ * 且变换不可直写、动画时钟不与 boundsTransform 同步；landscapist
+ * zoomable 同为容器插件，fling/橡皮筋/程序化重置未证实；usuiat
+ * Zoomable 是 Modifier 形态、默认双击 2.5/上限 5/fling 齐全且能同
+ * 节点溢出，但无子采样、平移边界按 fitted layoutSize 算会越过屏幕
+ * 边露空、offset 不可直写；Telephoto 全屏视口与 fitted 共享节点
+ * 结构冲突，此前靠两层接力绕开，bug 多源于接力时序。结论：没有
+ * 现成组件同时满足同节点 fitted 形变+放大全屏裁剪+子采样，故用
+ * foundation 底层手势件（calculateZoom/Pan/Centroid、VelocityTracker）
+ * 组装一张图，不再两层接力冒充。
  *
- * 放大直接关闭对照（谷歌相册式，还原目标就是源缩略图）：
- * 数值：一段 250ms，形变曲线 CubicBezier(0.2,0,0,1) 统一驱动共享
- * 边界、内部缩放倍数、平移、裁剪扩张量与成对圆角；淡变仍 125ms。
- * 状态流：关闭帧快照 Telephoto 的 userZoom/offset，同一帧撤缩放层、
- * 共享节点图片带同一变换接管（起帧几何不变），随形变进度把倍数收到
- * 1、平移收到 0，落点即源矩形的 Crop 缩略图；不经完整显示、不等待
- * resetZoom。双击还原仍回完整显示（查看器内手势不变）。前提：共享
- * 节点仍是 fitted 矩形不挂全屏视口，源位置/尺寸/圆角由共享配对给
- * 出不另捕坐标；关闭期本地裁剪放开、OverlayClip 按变换溢出量扩张，
- * 否则放大图会被 fitted 边界切掉。差异：接管图是已解码大图而非
- * Telephoto 子采样瓦片，几何不跳、清晰度可能略降；比例未知时落点
- * 仍是既有全屏 Fit 兜底几何。自测：放大平移到角落后边缘返回/×
- * 直接缩回无跳变、未放大关闭不回归、四入口落点。
+ * 一张图结构：唯一图片节点挂 fitted 矩形 sharedBounds，内部
+ * graphicsLayer 倍数/平移变换；打开形变、稳态缩放、放大直接缩回
+ * 源缩略图同一节点同一变换。数值：双击适配大小 2.5 倍点哪放大哪、
+ * 再双击还原完整显示，捏合中心上限 5 倍，形变 250ms、淡变 125ms。
+ * 状态流：scale/offset 两个 Animatable 是唯一变换状态；形变期手势
+ * 面禁用，落地启用；关闭锁手势、取消动画，形变进度把倍数收到 1、
+ * 平移收到 0，落点即源矩形 Crop 缩略图，不经完整显示、不等待。
+ * 前提：fitted 祖先不裁剪，稳态放大溢出铺满屏幕（窗口裁边）；
+ * 形变期 OverlayClip 按实时变换溢出量扩张。差异/代价：无真子采样，
+ * 首次放大时同一节点换 2 倍线性解码框高清请求（placeholder 垫底、
+ * 几何不动，内存封顶约屏框 4 倍面积），5 倍下超大图仍会软；
+ * 手感数值（橡皮筋阻力、动画时长）为自选，须真机对。自测：四入口
+ * 打开返回、双击点位放大/还原、捏合中心/上限、拖动惯性、放大后
+ * 边缘返回与 × 直接缩回。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -642,108 +651,173 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     }
 }
 
-/** 双击目标倍数：适配大小（userZoom=1）的 2.5 倍，点哪放大哪。 */
+/** 双击目标倍数：适配大小（scale=1）的 2.5 倍，点哪放大哪。 */
 internal const val DOUBLE_TAP_ZOOM_FACTOR = 2.5f
 
 /** 捏合最大倍数：适配大小的 5 倍。 */
 internal const val MAX_ZOOM_FACTOR = 5f
 
-/** 已放大到双击目标或以上时双击还原，否则放大到目标。入参 userZoom。 */
-internal fun doubleTapShouldReset(currentUserZoom: Float): Boolean =
-    currentUserZoom.isFinite() && currentUserZoom >= DOUBLE_TAP_ZOOM_FACTOR - 0.05f
+/** 缩小橡皮筋下限：捏合可暂时缩到适配大小的 0.65 倍，松手回 1。 */
+internal const val MIN_RUBBER_BAND_ZOOM = 0.65f
+
+/** 放大橡皮筋上限：捏合可暂时冲到 5.6 倍，松手回 5。 */
+internal const val MAX_RUBBER_BAND_ZOOM = 5.6f
+
+/** 越界阻力：超出边界的部分只显示 35%（自选数值，真机对）。 */
+internal const val GALLERY_ZOOM_RUBBER_BAND_RESISTANCE = 0.35f
+
+/** 已放大到双击目标或以上时双击还原，否则放大到目标。 */
+internal fun doubleTapShouldReset(currentScale: Float): Boolean =
+    currentScale.isFinite() && currentScale >= DOUBLE_TAP_ZOOM_FACTOR - 0.05f
+
+/** 倍数橡皮筋：界内原样，界外按阻力压缩并封顶。纯逻辑，可测。 */
+internal fun galleryZoomRubberBandScale(scale: Float): Float = when {
+    !scale.isFinite() -> 1f
+    scale > MAX_ZOOM_FACTOR -> minOf(
+        MAX_RUBBER_BAND_ZOOM,
+        MAX_ZOOM_FACTOR + (scale - MAX_ZOOM_FACTOR) *
+            GALLERY_ZOOM_RUBBER_BAND_RESISTANCE,
+    )
+    scale < 1f -> maxOf(
+        MIN_RUBBER_BAND_ZOOM,
+        1f + (scale - 1f) * GALLERY_ZOOM_RUBBER_BAND_RESISTANCE,
+    )
+    else -> scale
+}
 
 /**
- * Telephoto zoomTo/ZoomSpec.maximum 的 factor 相对原图绝对倍数，
- * userZoom 相对适配大小。双击传目标倍数 × 初始适配倍数
- * （initialScale=适配尺寸/原图尺寸），不同分辨率实际倍数一致；
- * initialScale 未就绪时退回目标倍数本身。不用 zoomBy（库内基准问题）。
+ * 平移钳制：内容矩形（fitted 尺寸）放大后超出视口的部分各半即最大
+ * 平移，图片边缘对齐屏幕边缘为止；内容未超出视口的轴不许平移。
+ * 纯逻辑，可测。
  */
-internal fun doubleTapZoomToFactor(initialScale: Float): Float {
-    val scale = initialScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-    return DOUBLE_TAP_ZOOM_FACTOR * scale
+internal fun galleryZoomMaxOffset(
+    scale: Float,
+    contentWidth: Float,
+    contentHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+): Offset {
+    val s = if (scale.isFinite()) scale else 1f
+    return Offset(
+        maxOf(0f, (contentWidth * s - viewportWidth) / 2f),
+        maxOf(0f, (contentHeight * s - viewportHeight) / 2f),
+    )
 }
 
-/** 初始适配倍数 = 适配后长边 / 原图长边（与库 recommend 同算法）。 */
-internal fun initialScaleFactor(scaledMaxDimension: Float, unscaledMaxDimension: Float): Float =
-    if (scaledMaxDimension.isFinite() && unscaledMaxDimension.isFinite() &&
-        scaledMaxDimension > 0f && unscaledMaxDimension > 0f
-    ) {
-        scaledMaxDimension / unscaledMaxDimension
-    } else {
-        1f
+internal fun galleryZoomClampOffset(
+    offset: Offset,
+    scale: Float,
+    contentWidth: Float,
+    contentHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+): Offset {
+    val max = galleryZoomMaxOffset(
+        scale, contentWidth, contentHeight, viewportWidth, viewportHeight,
+    )
+    return Offset(
+        offset.x.coerceIn(-max.x, max.x),
+        offset.y.coerceIn(-max.y, max.y),
+    )
+}
+
+/** 平移橡皮筋：界内原样，界外按阻力压缩。纯逻辑，可测。 */
+internal fun galleryZoomRubberBandOffset(
+    offset: Offset,
+    scale: Float,
+    contentWidth: Float,
+    contentHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+): Offset {
+    val max = galleryZoomMaxOffset(
+        scale, contentWidth, contentHeight, viewportWidth, viewportHeight,
+    )
+    fun axis(value: Float, limit: Float): Float = when {
+        value > limit -> limit + (value - limit) *
+            GALLERY_ZOOM_RUBBER_BAND_RESISTANCE
+        value < -limit -> -limit + (value + limit) *
+            GALLERY_ZOOM_RUBBER_BAND_RESISTANCE
+        else -> value
     }
-
-/** 捏合上限绝对倍数 = 初始适配倍数 × 5，换算回 userZoom 恒为 5。 */
-internal fun maxZoomFactorForInitialScale(initialScale: Float): Float {
-    val scale = initialScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-    return MAX_ZOOM_FACTOR * scale
+    return Offset(axis(offset.x, max.x), axis(offset.y, max.y))
 }
 
-/** 放大关闭快照：关闭帧的倍数与平移（px），共享节点图片同变换接管。 */
-internal data class GalleryDirectCloseSnapshot(
-    val userZoom: Float,
-    val offsetX: Float,
-    val offsetY: Float,
+/**
+ * 质心锚定：手势质心（相对视口中心）下的图片点在缩放前后保持同一
+ * 屏幕位置。centroid 为当前质心、pan 为本帧质心位移，倍数用橡皮筋
+ * 后的实际值。纯逻辑，可测。
+ */
+internal fun galleryZoomAnchoredOffset(
+    centroid: Offset,
+    pan: Offset,
+    oldScale: Float,
+    newScale: Float,
+    oldOffset: Offset,
+): Offset {
+    if (!oldScale.isFinite() || oldScale <= 0f ||
+        !newScale.isFinite() || newScale <= 0f
+    ) {
+        return oldOffset
+    }
+    val ratio = newScale / oldScale
+    return centroid - (centroid - pan - oldOffset) * ratio
+}
+
+/** 双击目标平移：点按位置（相对视口中心）锚定并钳制。纯逻辑。 */
+internal fun galleryZoomDoubleTapOffset(
+    tap: Offset,
+    currentScale: Float,
+    targetScale: Float,
+    currentOffset: Offset,
+    contentWidth: Float,
+    contentHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+): Offset = galleryZoomClampOffset(
+    galleryZoomAnchoredOffset(tap, Offset.Zero, currentScale, targetScale, currentOffset),
+    targetScale, contentWidth, contentHeight, viewportWidth, viewportHeight,
 )
 
-/** 是否走放大直接关闭：放大/缩小橡皮筋/平移过才需要变换接管。 */
-internal fun shouldDirectCloseFromZoom(
-    userZoom: Float,
-    offsetX: Float,
-    offsetY: Float,
-): Boolean =
-    userZoom.isFinite() && offsetX.isFinite() && offsetY.isFinite() &&
-        (kotlin.math.abs(userZoom - 1f) > 0.01f ||
-            kotlin.math.abs(offsetX) > 1f || kotlin.math.abs(offsetY) > 1f)
-
 /**
- * 直接关闭统一进度：progress 为形变进度（1=查看器稳态，0=源落点，
- * 已按形变曲线缓动）。倍数收到 1、平移收到 0，起帧与 Telephoto
- * 显示几何一致，落帧即源矩形 Crop 缩略图。纯逻辑，可测。
+ * 关闭统一进度：progress 为形变进度（1=查看器稳态，0=源落点，已按
+ * 形变曲线缓动）。同一节点的倍数收到 1、平移收到 0，落帧即源矩形
+ * Crop 缩略图。纯逻辑，可测。
  */
-internal fun galleryDirectCloseScale(
-    snapshot: GalleryDirectCloseSnapshot,
-    progress: Float,
-): Float {
+internal fun galleryCloseScale(scale: Float, progress: Float): Float {
     val p = progress.coerceIn(0f, 1f)
-    return 1f + (snapshot.userZoom - 1f) * p
+    val s = if (scale.isFinite()) scale else 1f
+    return 1f + (s - 1f) * p
 }
 
-internal fun galleryDirectCloseOffsetX(
-    snapshot: GalleryDirectCloseSnapshot,
-    progress: Float,
-): Float = snapshot.offsetX * progress.coerceIn(0f, 1f)
-
-internal fun galleryDirectCloseOffsetY(
-    snapshot: GalleryDirectCloseSnapshot,
-    progress: Float,
-): Float = snapshot.offsetY * progress.coerceIn(0f, 1f)
+internal fun galleryCloseOffset(offset: Offset, progress: Float): Offset =
+    offset * progress.coerceIn(0f, 1f)
 
 /**
- * OverlayClip 扩张量：恰好包住变换后图片的溢出（边界半宽×(倍数-1)
+ * OverlayClip 扩张量：恰好包住变换后图片的溢出（边界半宽×|倍数-1|
  * + 平移量），起帧包住整张放大图，落帧为 0 收回源边界。纯逻辑。
  */
-internal fun galleryDirectCloseClipExpandPx(
+internal fun galleryCloseClipExpandPx(
     boundsWidth: Float,
     boundsHeight: Float,
-    snapshot: GalleryDirectCloseSnapshot,
+    scale: Float,
+    offset: Offset,
     progress: Float,
 ): Float {
-    val scale = galleryDirectCloseScale(snapshot, progress)
-    val overflowX = boundsWidth * kotlin.math.abs(scale - 1f) / 2f +
-        kotlin.math.abs(galleryDirectCloseOffsetX(snapshot, progress))
-    val overflowY = boundsHeight * kotlin.math.abs(scale - 1f) / 2f +
-        kotlin.math.abs(galleryDirectCloseOffsetY(snapshot, progress))
+    val effectiveScale = galleryCloseScale(scale, progress)
+    val effectiveOffset = galleryCloseOffset(offset, progress)
+    val overflowX = boundsWidth * kotlin.math.abs(effectiveScale - 1f) / 2f +
+        kotlin.math.abs(effectiveOffset.x)
+    val overflowY = boundsHeight * kotlin.math.abs(effectiveScale - 1f) / 2f +
+        kotlin.math.abs(effectiveOffset.y)
     return maxOf(overflowX, overflowY)
 }
 
-/** 手势开关：关闭期全关；双击复原期只留缩放（捏合可打断）；平时缩放+平移。 */
-internal fun galleryZoomGestures(closing: Boolean, resetting: Boolean): EnabledZoomGestures =
-    when {
-        closing -> EnabledZoomGestures.None
-        resetting -> EnabledZoomGestures.ZoomOnly
-        else -> EnabledZoomGestures.ZoomAndPan
-    }
+/** 是否已变换：放大/缩小橡皮筋/平移过才需要放开裁剪。 */
+internal fun galleryZoomIsTransformed(scale: Float, offset: Offset): Boolean =
+    scale.isFinite() && offset.x.isFinite() && offset.y.isFinite() &&
+        (kotlin.math.abs(scale - 1f) > 0.01f ||
+            kotlin.math.abs(offset.x) > 1f || kotlin.math.abs(offset.y) > 1f)
 
 /**
  * 作品里的插图：一排可横向滚动的缩略图，点一张进入单图全屏查看。
@@ -796,13 +870,13 @@ internal fun ImageStrip(
  * 壳层 surface 背景。比例未知（源图未加载完）时整场走全屏 Fit 兜底，
  * 不中途切换几何，避免跳变。
  *
- * 缩放层与形变层分工：形变期只有 fitted 共享节点，无缩放手势；落地
- * 后组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何、同
- * cacheKey/解码框），双击 2.5 倍点哪放大哪、捏合上限 5 倍、拖动
- * 惯性、越界橡皮筋、子采样。共享节点不挂全屏视口，避免 v2.0.909
- * 全屏边界裁切/偏移。放大关闭不先 resetZoom：关闭帧快照倍数/平移，
- * 同一帧撤缩放层、共享节点图片带同一变换接管，一段 250ms 形变把
- * 边界/倍数/平移/裁剪/圆角同步收到源缩略图，不经完整显示。
+ * 一张图承担形变与缩放：唯一图片节点挂 fitted sharedBounds，内部
+ * graphicsLayer 倍数/平移变换由 scale/offset 两个 Animatable 持有；
+ * 全屏透明手势面只收手势不画图。形变期手势禁用，落地启用双击
+ * 2.5 倍点哪放大哪/再双击还原、捏合中心上限 5 倍、拖动惯性、
+ * 越界橡皮筋。放大关闭不先还原：锁手势、取消动画，同一节点随
+ * 形变进度把倍数/平移收到源缩略图，不经完整显示。首次放大时同一
+ * 节点换 2 倍线性解码框（无真子采样，见文件头对照）。
  * 本函数只在宿主 AnimatedContent 的查看器端组合，scope 即其
  * AnimatedVisibilityScope；退出内容由 AnimatedContent 保留到转场结束。
  */
@@ -814,44 +888,32 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     val scope = this
     val chromeFraction = remember { GalleryWidthFraction() }
     val shared = LocalSharedScope.current
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
     // 退出途中本内容仍组合，但返回键只认当前目标状态，避免重复关闭
     val isTarget = host.viewer == viewer
-    // 缩放状态：DynamicZoomSpec 必须 remember 住，逐次新建会让库内
-    // 状态失效。捏合上限按初始适配倍数换算到适配大小 5 倍。
-    val zoomSpec = remember(viewer.url) {
-        DynamicZoomSpec { inputs ->
-            val initialScale = initialScaleFactor(
-                scaledMaxDimension = inputs.scaledContentBounds.size.maxDimension,
-                unscaledMaxDimension = inputs.unscaledContentSize.maxDimension,
-            )
-            ZoomSpec(
-                maxZoomFactor = maxZoomFactorForInitialScale(initialScale),
-                overzoomEffect = OverzoomEffect.RubberBanding,
-            )
-        }
-    }
-    val zoomableState = rememberZoomableState(zoomSpec = zoomSpec)
-    val zoomImageState = rememberZoomableImageState(zoomableState)
-    // 形变落地才组合缩放层；关闭流程开始后不再组合，避免关闭排队
-    // 期间缩放层闪现。closing 同时锁住重复关闭与缩放手势。
-    var zoomReady by remember(viewer) { mutableStateOf(false) }
+    // 唯一变换状态：scale=1 为完整显示，offset 为相对视口中心的平移 px
+    val scaleAnim = remember(viewer) { Animatable(1f) }
+    val offsetAnim = remember(viewer) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var animationJob by remember(viewer) { mutableStateOf<Job?>(null) }
+    // 形变落地才启用手势；关闭流程开始后锁住，避免形变被手势干扰
+    var gesturesReady by remember(viewer) { mutableStateOf(false) }
     var closing by remember(viewer) { mutableStateOf(false) }
-    var resetting by remember(viewer) { mutableStateOf(false) }
-    // 放大直接关闭快照：非空时共享节点图片带变换接管、裁剪扩张
-    var directClose by remember(viewer) {
-        mutableStateOf<GalleryDirectCloseSnapshot?>(null)
-    }
+    // 首次放大换高清解码框（同一节点、placeholder 垫底、几何不动）
+    var hiRes by remember(viewer) { mutableStateOf(false) }
+    // 加载后比例只用于未知比例模式的平移钳制，不改节点几何
+    var loadedAspectRatio by remember(viewer) { mutableStateOf<Float?>(null) }
     // 形变统一进度（1=稳态，0=源落点），与 boundsTransform 同规格，
-    // 直接关闭的倍数/平移/裁剪扩张都由它驱动，同步不跳变
+    // 关闭的倍数/平移/裁剪扩张都由它驱动，同步不跳变
     val morphProgress = scope.transition.animateFloat(
         transitionSpec = {
             tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
         },
-        label = "galleryDirectCloseProgress",
+        label = "galleryCloseProgress",
     ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
     LaunchedEffect(viewer, shared) {
         if (shared == null) {
-            if (host.viewer == viewer && !closing) zoomReady = true
+            if (host.viewer == viewer && !closing) gesturesReady = true
         } else {
             // 等共享转场真正开始再等它结束（isTransitionActive 要目标
             // 组合后一两帧才 true）；600ms 兜底，形变本身 250ms。
@@ -863,21 +925,19 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 if (sawActive && !shared.isTransitionActive) break
                 if (now - startedAt >= 600L) break
             }
-            if (host.viewer == viewer && !closing) zoomReady = true
+            if (host.viewer == viewer && !closing) gesturesReady = true
         }
+    }
+    fun cancelZoomAnimation() {
+        animationJob?.cancel()
+        animationJob = null
     }
     fun requestClose() {
         if (closing) return
         closing = true
-        val transformation = zoomableState.contentTransformation
-        val userZoom = transformation.scaleMetadata.userZoom
-        val offset = transformation.offset
-        if (zoomReady && shouldDirectCloseFromZoom(userZoom, offset.x, offset.y)) {
-            // 放大直接关闭：快照变换、同一帧撤缩放层，共享节点图片
-            // 带同一变换接管，形变一段缩回源缩略图，不等还原
-            directClose = GalleryDirectCloseSnapshot(userZoom, offset.x, offset.y)
-        }
-        zoomReady = false
+        gesturesReady = false
+        cancelZoomAnimation()
+        // 同一节点随形变进度直接缩回源缩略图，不先还原、不等待
         host.requestMorph { host.closeViewer() }
     }
     Nav3Back(enabled = isTarget) { requestClose() }
@@ -885,18 +945,6 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 加载完成不切换，避免目标边界中途跳变
     val aspectRatio = remember(viewer) { viewer.aspectRatio }
     val decodeSize = rememberLargeImageDecodeSize()
-    val context = LocalContext.current
-    // 与形变层同解码框、同缓存键：缩放层首帧命中已解码图不空白，
-    // 子采样从磁盘缓存原图分块补清晰度（库会强制写磁盘缓存）。
-    val zoomRequest = remember(viewer.url, context, decodeSize) {
-        ImageRequest.Builder(context)
-            .data(viewer.url)
-            .size(decodeSize.width, decodeSize.height)
-            .crossfade(false)
-            .memoryCacheKey(viewer.url)
-            .placeholderMemoryCacheKey(viewer.url)
-            .build()
-    }
     FullscreenOverlayShell(
         title = "${viewer.index + 1} / ${viewer.total}",
         onClose = ::requestClose,
@@ -909,6 +957,50 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 maxHeight.value,
                 aspectRatio,
             )
+            val viewportWidthPx = with(density) { maxWidth.toPx() }
+            val viewportHeightPx = with(density) { maxHeight.toPx() }
+            // 内容矩形：已知比例即 fitted；未知比例节点全屏、图 Fit 留白，
+            // 按加载后比例算内容矩形钳制平移，比例未到时按全屏钳制
+            val (contentWidthPx, contentHeightPx) = if (aspectRatio != null) {
+                with(density) { fittedWidth.dp.toPx() to fittedHeight.dp.toPx() }
+            } else {
+                val (w, h) = galleryFittedSize(
+                    maxWidth.value, maxHeight.value, loadedAspectRatio,
+                )
+                with(density) { w.dp.toPx() to h.dp.toPx() }
+            }
+            // 视口/内容尺寸变化（旋转）后重新钳制平移，不让图拖离中心
+            LaunchedEffect(contentWidthPx, contentHeightPx, viewportWidthPx, viewportHeightPx) {
+                if (!closing) {
+                    offsetAnim.snapTo(
+                        galleryZoomClampOffset(
+                            offsetAnim.value, scaleAnim.value,
+                            contentWidthPx, contentHeightPx,
+                            viewportWidthPx, viewportHeightPx,
+                        ),
+                    )
+                }
+            }
+            fun animateZoomTo(targetScale: Float, targetOffset: Offset) {
+                cancelZoomAnimation()
+                if (targetScale > 1f) hiRes = true
+                animationJob = coroutineScope.launch {
+                    coroutineScope {
+                        launch {
+                            scaleAnim.animateTo(
+                                targetScale,
+                                tween(250, easing = GalleryMorphEasing),
+                            )
+                        }
+                        launch {
+                            offsetAnim.animateTo(
+                                targetOffset,
+                                tween(250, easing = GalleryMorphEasing),
+                            )
+                        }
+                    }
+                }
+            }
             Box(
                 Modifier.size(fittedWidth.dp, fittedHeight.dp)
                     .gallerySharedBounds(
@@ -922,40 +1014,36 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                         preMorphCorner = viewer.sourceCorner,
                         overlayZIndex = 1f,
                         overlayClipExpandPx = { bounds ->
-                            directClose?.let { snapshot ->
-                                galleryDirectCloseClipExpandPx(
-                                    bounds.width,
-                                    bounds.height,
-                                    snapshot,
-                                    morphProgress.value,
-                                )
-                            } ?: 0f
+                            galleryCloseClipExpandPx(
+                                bounds.width,
+                                bounds.height,
+                                scaleAnim.value,
+                                offsetAnim.value,
+                                morphProgress.value,
+                            )
                         },
-                        localClip = { directClose == null },
+                        localClip = {
+                            !galleryZoomIsTransformed(
+                                galleryCloseScale(scaleAnim.value, morphProgress.value),
+                                galleryCloseOffset(offsetAnim.value, morphProgress.value),
+                            )
+                        },
                     ).galleryWidthFraction(chromeFraction),
             ) {
-                // 同缓存键 url：首帧命中源端已解码图，不空白（两端同一
-                // painter 的等价处理）。fitted 模式 Crop 填动画矩形、
-                // 裁剪滑动到落地完整显示；未知比例模式 Fit 完整显示。
-                // 缩放图显示后隐藏本层，防放大平移时 fitted 图边缘透出。
-                val zoomDisplayed = zoomReady &&
-                    (zoomImageState.isImageDisplayed || zoomImageState.isPlaceholderDisplayed)
+                // 唯一一张图：同缓存键 url 首帧命中源端已解码图；
+                // fitted 模式 Crop 填动画矩形、裁剪滑动到落地完整显示，
+                // 未知比例模式 Fit。内部变换即缩放本身，放大溢出
+                // fitted 边界铺满屏幕（祖先不裁剪、窗口裁边）。
                 RemoteImage(
                     viewer.url,
                     Modifier.fillMaxSize().graphicsLayer {
-                        alpha = if (zoomDisplayed) 0f else 1f
-                        // 放大直接关闭接管变换：起帧与 Telephoto 显示
-                        // 几何一致，随形变进度收到源缩略图
-                        directClose?.let { snapshot ->
-                            val progress = morphProgress.value
-                            val scale = galleryDirectCloseScale(snapshot, progress)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX =
-                                galleryDirectCloseOffsetX(snapshot, progress)
-                            translationY =
-                                galleryDirectCloseOffsetY(snapshot, progress)
-                        }
+                        val progress = morphProgress.value
+                        val scale = galleryCloseScale(scaleAnim.value, progress)
+                        val offset = galleryCloseOffset(offsetAnim.value, progress)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
                     },
                     contentScale = if (aspectRatio != null) {
                         ContentScale.Crop
@@ -963,40 +1051,165 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                         ContentScale.Fit
                     },
                     crossfade = false,
-                    cacheKey = viewer.url,
-                    decodeSize = decodeSize,
+                    cacheKey = if (hiRes) "${viewer.url}#zoom" else viewer.url,
+                    placeholderKey = viewer.url,
+                    decodeSize = if (hiRes) {
+                        androidx.compose.ui.unit.IntSize(
+                            decodeSize.width * 2, decodeSize.height * 2,
+                        )
+                    } else {
+                        decodeSize
+                    },
                     description = stringResource(R.string.gallery_max_y_1),
+                    onAspectRatio = { loadedAspectRatio = it },
                 )
             }
-            if (zoomReady) {
-                // 全屏缩放视口：未放大 Fit 完整显示与 fitted 矩形同几何，
-                // 放大后裁剪范围全屏、图片可铺满屏幕平移查看。
-                ZoomableAsyncImage(
-                    model = zoomRequest,
-                    contentDescription = stringResource(R.string.gallery_max_y_1),
-                    gestures = galleryZoomGestures(closing = closing, resetting = resetting),
-                    state = zoomImageState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    clipToBounds = true,
-                    onDoubleClick = { state, centroid ->
-                        val metadata = state.contentTransformation.scaleMetadata
-                        if (doubleTapShouldReset(metadata.userZoom)) {
-                            resetting = true
-                            try {
-                                state.resetZoom()
-                            } finally {
-                                resetting = false
-                            }
-                        } else {
-                            state.zoomTo(
-                                zoomFactor = doubleTapZoomToFactor(metadata.initialScale.scaleX),
-                                centroid = centroid,
+            // 全屏透明手势面：只收手势不画图，留白区双击/捏合也响应；
+            // 形变期与关闭期禁用，不消费事件落到背景/顶栏
+            val gesturesEnabled = gesturesReady && !closing && isTarget
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(gesturesEnabled, viewer) {
+                        if (!gesturesEnabled) return@pointerInput
+                        detectTapGestures(
+                            onDoubleTap = { tap ->
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                if (doubleTapShouldReset(scaleAnim.value)) {
+                                    animateZoomTo(1f, Offset.Zero)
+                                } else {
+                                    animateZoomTo(
+                                        DOUBLE_TAP_ZOOM_FACTOR,
+                                        galleryZoomDoubleTapOffset(
+                                            tap - center,
+                                            scaleAnim.value,
+                                            DOUBLE_TAP_ZOOM_FACTOR,
+                                            offsetAnim.value,
+                                            contentWidthPx, contentHeightPx,
+                                            viewportWidthPx, viewportHeightPx,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(
+                        gesturesEnabled, viewer,
+                        contentWidthPx, contentHeightPx,
+                        viewportWidthPx, viewportHeightPx,
+                    ) {
+                        if (!gesturesEnabled) return@pointerInput
+                        awaitEachGesture {
+                            val firstDown = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
                             )
+                            cancelZoomAnimation()
+                            offsetAnim.updateBounds(null, null)
+                            val velocityTracker = VelocityTracker()
+                            velocityTracker.addPosition(
+                                firstDown.uptimeMillis, firstDown.position,
+                            )
+                            var transformed = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                val isPinch = pressed.size >= 2
+                                val isPan = pressed.size == 1 &&
+                                    scaleAnim.value > 1.01f &&
+                                    panChange != Offset.Zero
+                                if (isPinch && zoomChange != 1f) {
+                                    transformed = true
+                                    hiRes = true
+                                    val center = Offset(
+                                        size.width / 2f, size.height / 2f,
+                                    )
+                                    val oldScale = scaleAnim.value
+                                    val newScale = galleryZoomRubberBandScale(
+                                        oldScale * zoomChange,
+                                    )
+                                    val anchored = galleryZoomAnchoredOffset(
+                                        centroid - center,
+                                        panChange,
+                                        oldScale,
+                                        newScale,
+                                        offsetAnim.value,
+                                    )
+                                    val newOffset = galleryZoomRubberBandOffset(
+                                        anchored, newScale,
+                                        contentWidthPx, contentHeightPx,
+                                        viewportWidthPx, viewportHeightPx,
+                                    )
+                                    scaleAnim.snapTo(newScale)
+                                    offsetAnim.snapTo(newOffset)
+                                    event.changes.forEach { it.consume() }
+                                } else if (isPan) {
+                                    transformed = true
+                                    velocityTracker.addPosition(
+                                        pressed[0].uptimeMillis,
+                                        pressed[0].position,
+                                    )
+                                    offsetAnim.snapTo(
+                                        galleryZoomRubberBandOffset(
+                                            offsetAnim.value + panChange,
+                                            scaleAnim.value,
+                                            contentWidthPx, contentHeightPx,
+                                            viewportWidthPx, viewportHeightPx,
+                                        ),
+                                    )
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                            if (!transformed || closing) return@awaitEachGesture
+                            // 松手结算：倍数越界回界内，平移越界回界内，
+                            // 界内单指拖动带惯性滑行到边界
+                            val scale = scaleAnim.value
+                            val clampedOffset = galleryZoomClampOffset(
+                                offsetAnim.value, scale.coerceIn(1f, MAX_ZOOM_FACTOR),
+                                contentWidthPx, contentHeightPx,
+                                viewportWidthPx, viewportHeightPx,
+                            )
+                            when {
+                                scale < 1f -> animateZoomTo(1f, Offset.Zero)
+                                scale > MAX_ZOOM_FACTOR ->
+                                    animateZoomTo(MAX_ZOOM_FACTOR, clampedOffset)
+                                offsetAnim.value != clampedOffset ->
+                                    animateZoomTo(scale, clampedOffset)
+                                scale > 1.01f -> {
+                                    val velocity = velocityTracker.calculateVelocity()
+                                    val speed = kotlin.math.hypot(
+                                        velocity.x, velocity.y,
+                                    )
+                                    if (speed > 50f) {
+                                        val max = galleryZoomMaxOffset(
+                                            scale,
+                                            contentWidthPx, contentHeightPx,
+                                            viewportWidthPx, viewportHeightPx,
+                                        )
+                                        cancelZoomAnimation()
+                                        animationJob = coroutineScope.launch {
+                                            offsetAnim.updateBounds(
+                                                Offset(-max.x, -max.y),
+                                                Offset(max.x, max.y),
+                                            )
+                                            try {
+                                                offsetAnim.animateDecay(
+                                                    Offset(velocity.x, velocity.y),
+                                                    splineBasedDecay(this@pointerInput),
+                                                )
+                                            } finally {
+                                                offsetAnim.updateBounds(null, null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     },
-                )
-            }
+            )
         }
     }
 }
