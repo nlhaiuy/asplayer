@@ -55,24 +55,6 @@ enum class GlobalThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
     COVER(R.string.theme_global_cover),
 }
 
-/**
- * 调色板风格（Material 官方九种 PaletteStyle + 自适应）。
- * AUTO 为现行语义：按种子 chroma 在 Monochrome/Neutral/TonalSpot 间自适应；
- * 其余九种固定风格，作用于固定种子色与封面取色生成，壁纸动态色不受影响。
- */
-enum class PaletteStyleSetting(@androidx.annotation.StringRes val labelRes: Int) {
-    AUTO(R.string.theme_palette_auto),
-    TONAL_SPOT(R.string.theme_palette_tonal_spot),
-    NEUTRAL(R.string.theme_palette_neutral),
-    VIBRANT(R.string.theme_palette_vibrant),
-    EXPRESSIVE(R.string.theme_palette_expressive),
-    CONTENT(R.string.theme_palette_content),
-    FIDELITY(R.string.theme_palette_fidelity),
-    FRUIT_SALAD(R.string.theme_palette_fruit_salad),
-    RAINBOW(R.string.theme_palette_rainbow),
-    MONOCHROME(R.string.theme_palette_monochrome),
-}
-
 /** 播放器（播放页+迷你栏）主题色来源，独立于全局：跟随全局或始终封面取色。 */
 enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
     FOLLOW_GLOBAL(R.string.theme_player_follow),
@@ -80,19 +62,30 @@ enum class PlayerThemeSource(@androidx.annotation.StringRes val labelRes: Int) {
 }
 
 /**
- * 种子色板回退 Material 800 档：v2.0.895–898 存下的 500 值映射回同色系 800，
- * 选中态与实际主题色保持一致；非 500 色板值原样保留。下次写设置时落盘新值。
+ * 种子色板定案 Radix Colors step 9 十四色（2026-12-26 林原选定）。
+ * 色值出处与许可证见 THIRD_PARTY_NOTICES.md；设置页色圆与旧存档迁移共用此表。
  */
-internal fun migrateSeedColor(argb: Int): Int = when (argb) {
-    0xFF9C27B0.toInt() -> 0xFF6750A4.toInt() // 紫
-    0xFF2196F3.toInt() -> 0xFF1565C0.toInt() // 蓝
-    0xFF00BCD4.toInt() -> 0xFF00838F.toInt() // 青
-    0xFF4CAF50.toInt() -> 0xFF2E7D32.toInt() // 绿
-    0xFFFF9800.toInt() -> 0xFFE65100.toInt() // 橙
-    0xFFF44336.toInt() -> 0xFFC62828.toInt() // 红
-    0xFFE91E63.toInt() -> 0xFFAD1457.toInt() // 粉
-    0xFF607D8B.toInt() -> 0xFF546E7A.toInt() // 灰蓝
-    else -> argb
+internal val RADIX_SEED_COLORS: List<Int> = listOf(
+    0xFFE54D2E.toInt(), 0xFFE5484D.toInt(), 0xFFE93D82.toInt(), 0xFFD6409F.toInt(),
+    0xFF8E4EC6.toInt(), 0xFF6E56CF.toInt(), 0xFF5B5BD6.toInt(), 0xFF3E63DD.toInt(),
+    0xFF0090FF.toInt(), 0xFF00A2C7.toInt(), 0xFF12A594.toInt(), 0xFF30A46C.toInt(),
+    0xFFF76B15.toInt(), 0xFFFFB224.toInt(),
+)
+
+/**
+ * 旧存档种子迁移：不在 Radix 集内的旧色（Material 八色、500 档、
+ * Tailwind/Catppuccin 测试值）按 RGB 距离映射到最接近的 Radix 色，
+ * 选中态与实际主题色保持一致；下次写设置时落盘新值。
+ */
+internal fun migrateSeedColor(argb: Int): Int {
+    if (argb in RADIX_SEED_COLORS) return argb
+    fun dist(c: Int): Int {
+        val dr = ((argb shr 16) and 0xFF) - ((c shr 16) and 0xFF)
+        val dg = ((argb shr 8) and 0xFF) - ((c shr 8) and 0xFF)
+        val db = (argb and 0xFF) - (c and 0xFF)
+        return dr * dr + dg * dg + db * db
+    }
+    return RADIX_SEED_COLORS.minByOrNull { dist(it) } ?: RADIX_SEED_COLORS[5]
 }
 
 /** 全应用字体大小档位：乘在系统 fontScale 之上，经 LocalDensity 全局生效。 */
@@ -122,11 +115,9 @@ data class Settings(
     /** 全局主题色来源（默认封面取色，等价旧版封面取色开）。 */
     val globalTheme: GlobalThemeSource = GlobalThemeSource.COVER,
     /** 固定种子色 ARGB（全局主题选种子色时生效）。 */
-    val seedColor: Int = 0xFF6750A4.toInt(),
+    val seedColor: Int = 0xFF6E56CF.toInt(), // Radix Violet
     /** 播放器主题色来源（默认跟随全局，等价旧版行为）。 */
     val playerTheme: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
-    /** 调色板风格（默认自适应=现行语义；固定风格作用于种子色与封面取色）。 */
-    val paletteStyle: PaletteStyleSetting = PaletteStyleSetting.AUTO,
     /** 在线字幕源（默认开）：关=不刷新索引/不下载/徽标筛选不计在线/播放不取在线，已缓存保留。 */
     val onlineSubtitles: Boolean = true,
 )
@@ -401,9 +392,6 @@ class Store(context: Context) {
                 playerTheme = PlayerThemeSource.entries.getOrElse(
                     prefs.getInt("playerTheme", 0).coerceAtMost(PlayerThemeSource.entries.lastIndex),
                 ) { d.playerTheme },
-                paletteStyle = PaletteStyleSetting.entries.getOrElse(
-                    prefs.getInt("paletteStyle", 0).coerceAtMost(PaletteStyleSetting.entries.lastIndex),
-                ) { d.paletteStyle },
                 onlineSubtitles = prefs.getBoolean("onlineSubtitles", d.onlineSubtitles),
             )
         }
@@ -425,7 +413,7 @@ class Store(context: Context) {
             it[intPreferencesKey("playerTheme")] = v.playerTheme.ordinal
             // 降级兼容：旧版只认封面取色开关，按全局来源回写
             it[booleanPreferencesKey("coverColor")] = v.globalTheme == GlobalThemeSource.COVER
-            it[intPreferencesKey("paletteStyle")] = v.paletteStyle.ordinal
+            it.remove(intPreferencesKey("paletteStyle")) // 调色板风格已删，清旧键
             it[booleanPreferencesKey("onlineSubtitles")] = v.onlineSubtitles
             // 已删设置字段的旧存档键（审计 32/33）：写设置时一并清掉，不留残留
             it.remove(booleanPreferencesKey("resume"))

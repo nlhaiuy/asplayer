@@ -133,31 +133,14 @@ internal suspend fun loadCoverSeed(context: Context, coverUri: String): Int? {
 /**
  * 种子色 → SPEC_2025 scheme：MaterialKolor dynamicColorScheme 生成，
  * style 按种子 chroma 自适应（见 [coverSchemeStyle]），contrastLevel 0
- * 与旧手工映射的 DynamicScheme contrast 参数一致。八个固定种子色与
+ * 与旧手工映射的 DynamicScheme contrast 参数一致。Radix 固定种子色与
  * 封面种子共用这一条路（Theme.kt 调用）。
  */
-internal fun coverColorScheme(
-    seedArgb: Int,
-    dark: Boolean,
-    styleSetting: com.nlhaiuy.asplayer.data.PaletteStyleSetting =
-        com.nlhaiuy.asplayer.data.PaletteStyleSetting.AUTO,
-): ColorScheme =
+internal fun coverColorScheme(seedArgb: Int, dark: Boolean): ColorScheme =
     dynamicColorScheme(
         seedColor = Color(seedArgb),
         isDark = dark,
-        style = when (styleSetting) {
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.AUTO ->
-                coverSchemeStyle(Hct.fromInt(seedArgb).chroma)
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.TONAL_SPOT -> PaletteStyle.TonalSpot
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.NEUTRAL -> PaletteStyle.Neutral
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.VIBRANT -> PaletteStyle.Vibrant
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.EXPRESSIVE -> PaletteStyle.Expressive
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.CONTENT -> PaletteStyle.Content
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.FIDELITY -> PaletteStyle.Fidelity
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.FRUIT_SALAD -> PaletteStyle.FruitSalad
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.RAINBOW -> PaletteStyle.Rainbow
-            com.nlhaiuy.asplayer.data.PaletteStyleSetting.MONOCHROME -> PaletteStyle.Monochrome
-        },
+        style = coverSchemeStyle(Hct.fromInt(seedArgb).chroma),
         contrastLevel = 0.0,
         specVersion = ColorSpec.SpecVersion.SPEC_2025,
     )

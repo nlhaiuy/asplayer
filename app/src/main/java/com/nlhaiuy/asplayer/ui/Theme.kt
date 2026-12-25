@@ -151,10 +151,8 @@ fun AppTheme(
     fontScale: Float = 1f,
     coverSeed: Int? = null,
     globalSource: GlobalThemeSource = GlobalThemeSource.COVER,
-    seedColor: Int = 0xFF6750A4.toInt(),
+    seedColor: Int = 0xFF6E56CF.toInt(),
     playerSource: PlayerThemeSource = PlayerThemeSource.FOLLOW_GLOBAL,
-    paletteStyle: com.nlhaiuy.asplayer.data.PaletteStyleSetting =
-        com.nlhaiuy.asplayer.data.PaletteStyleSetting.AUTO,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -172,11 +170,11 @@ fun AppTheme(
             else -> expressiveLightColorScheme()
         }
     }
-    val coverScheme = remember(coverSeed, dark, paletteStyle) {
-        coverSeed?.let { coverColorScheme(it, dark, paletteStyle) }
+    val coverScheme = remember(coverSeed, dark) {
+        coverSeed?.let { coverColorScheme(it, dark) }
     }
-    val seedScheme = remember(seedColor, dark, paletteStyle) {
-        coverColorScheme(seedColor, dark, paletteStyle)
+    val seedScheme = remember(seedColor, dark) {
+        coverColorScheme(seedColor, dark)
     }
     val globalTarget: ColorScheme = when (globalSource) {
         GlobalThemeSource.WALLPAPER -> wallpaper
