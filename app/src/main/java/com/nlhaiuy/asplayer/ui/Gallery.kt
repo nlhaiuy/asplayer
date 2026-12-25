@@ -15,7 +15,8 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.splineBasedDecay
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.splineBasedDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -131,7 +132,7 @@ import kotlinx.coroutines.launch
  * graphicsLayer 倍数/平移变换；打开形变、稳态缩放、放大直接缩回
  * 源缩略图同一节点同一变换。数值：双击适配大小 2.5 倍点哪放大哪、
  * 再双击还原完整显示，捏合中心上限 5 倍，形变 250ms、淡变 125ms。
- * 状态流：scale/offset 两个 Animatable 是唯一变换状态；形变期手势
+ * 状态流：scale/offset 两个状态是唯一变换状态；形变期手势
  * 面禁用，落地启用；关闭锁手势、取消动画，形变进度把倍数收到 1、
  * 平移收到 0，落点即源矩形 Crop 缩略图，不经完整显示、不等待。
  * 前提：fitted 祖先不裁剪，稳态放大溢出铺满屏幕（窗口裁边）；
@@ -871,7 +872,7 @@ internal fun ImageStrip(
  * 不中途切换几何，避免跳变。
  *
  * 一张图承担形变与缩放：唯一图片节点挂 fitted sharedBounds，内部
- * graphicsLayer 倍数/平移变换由 scale/offset 两个 Animatable 持有；
+ * graphicsLayer 倍数/平移变换由 scale/offset 两个状态持有；
  * 全屏透明手势面只收手势不画图。形变期手势禁用，落地启用双击
  * 2.5 倍点哪放大哪/再双击还原、捏合中心上限 5 倍、拖动惯性、
  * 越界橡皮筋。放大关闭不先还原：锁手势、取消动画，同一节点随
@@ -893,8 +894,8 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 退出途中本内容仍组合，但返回键只认当前目标状态，避免重复关闭
     val isTarget = host.viewer == viewer
     // 唯一变换状态：scale=1 为完整显示，offset 为相对视口中心的平移 px
-    val scaleAnim = remember(viewer) { Animatable(1f) }
-    val offsetAnim = remember(viewer) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val scaleState = remember(viewer) { mutableFloatStateOf(1f) }
+    val offsetState = remember(viewer) { mutableStateOf(Offset.Zero) }
     var animationJob by remember(viewer) { mutableStateOf<Job?>(null) }
     // 形变落地才启用手势；关闭流程开始后锁住，避免形变被手势干扰
     var gesturesReady by remember(viewer) { mutableStateOf(false) }
@@ -972,12 +973,10 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
             // 视口/内容尺寸变化（旋转）后重新钳制平移，不让图拖离中心
             LaunchedEffect(contentWidthPx, contentHeightPx, viewportWidthPx, viewportHeightPx) {
                 if (!closing) {
-                    offsetAnim.snapTo(
-                        galleryZoomClampOffset(
-                            offsetAnim.value, scaleAnim.value,
-                            contentWidthPx, contentHeightPx,
-                            viewportWidthPx, viewportHeightPx,
-                        ),
+                    offsetState.value = galleryZoomClampOffset(
+                        offsetState.value, scaleState.floatValue,
+                        contentWidthPx, contentHeightPx,
+                        viewportWidthPx, viewportHeightPx,
                     )
                 }
             }
@@ -987,16 +986,17 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 animationJob = coroutineScope.launch {
                     coroutineScope {
                         launch {
-                            scaleAnim.animateTo(
+                            Animatable(scaleState.floatValue).animateTo(
                                 targetScale,
                                 tween(250, easing = GalleryMorphEasing),
-                            )
+                            ) { scaleState.floatValue = value }
                         }
                         launch {
-                            offsetAnim.animateTo(
-                                targetOffset,
-                                tween(250, easing = GalleryMorphEasing),
-                            )
+                            Animatable(offsetState.value, Offset.VectorConverter)
+                                .animateTo(
+                                    targetOffset,
+                                    tween(250, easing = GalleryMorphEasing),
+                                ) { offsetState.value = value }
                         }
                     }
                 }
@@ -1017,15 +1017,15 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                             galleryCloseClipExpandPx(
                                 bounds.width,
                                 bounds.height,
-                                scaleAnim.value,
-                                offsetAnim.value,
+                                scaleState.floatValue,
+                                offsetState.value,
                                 morphProgress.value,
                             )
                         },
                         localClip = {
                             !galleryZoomIsTransformed(
-                                galleryCloseScale(scaleAnim.value, morphProgress.value),
-                                galleryCloseOffset(offsetAnim.value, morphProgress.value),
+                                galleryCloseScale(scaleState.floatValue, morphProgress.value),
+                                galleryCloseOffset(offsetState.value, morphProgress.value),
                             )
                         },
                     ).galleryWidthFraction(chromeFraction),
@@ -1038,8 +1038,8 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                     viewer.url,
                     Modifier.fillMaxSize().graphicsLayer {
                         val progress = morphProgress.value
-                        val scale = galleryCloseScale(scaleAnim.value, progress)
-                        val offset = galleryCloseOffset(offsetAnim.value, progress)
+                        val scale = galleryCloseScale(scaleState.floatValue, progress)
+                        val offset = galleryCloseOffset(offsetState.value, progress)
                         scaleX = scale
                         scaleY = scale
                         translationX = offset.x
@@ -1074,16 +1074,16 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                         detectTapGestures(
                             onDoubleTap = { tap ->
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                if (doubleTapShouldReset(scaleAnim.value)) {
+                                if (doubleTapShouldReset(scaleState.floatValue)) {
                                     animateZoomTo(1f, Offset.Zero)
                                 } else {
                                     animateZoomTo(
                                         DOUBLE_TAP_ZOOM_FACTOR,
                                         galleryZoomDoubleTapOffset(
                                             tap - center,
-                                            scaleAnim.value,
+                                            scaleState.floatValue,
                                             DOUBLE_TAP_ZOOM_FACTOR,
-                                            offsetAnim.value,
+                                            offsetState.value,
                                             contentWidthPx, contentHeightPx,
                                             viewportWidthPx, viewportHeightPx,
                                         ),
@@ -1104,7 +1104,6 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                 pass = PointerEventPass.Initial,
                             )
                             cancelZoomAnimation()
-                            offsetAnim.updateBounds(null, null)
                             val velocityTracker = VelocityTracker()
                             velocityTracker.addPosition(
                                 firstDown.uptimeMillis, firstDown.position,
@@ -1119,7 +1118,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                 val centroid = event.calculateCentroid(useCurrent = true)
                                 val isPinch = pressed.size >= 2
                                 val isPan = pressed.size == 1 &&
-                                    scaleAnim.value > 1.01f &&
+                                    scaleState.floatValue > 1.01f &&
                                     panChange != Offset.Zero
                                 if (isPinch && zoomChange != 1f) {
                                     transformed = true
@@ -1127,7 +1126,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                     val center = Offset(
                                         size.width / 2f, size.height / 2f,
                                     )
-                                    val oldScale = scaleAnim.value
+                                    val oldScale = scaleState.floatValue
                                     val newScale = galleryZoomRubberBandScale(
                                         oldScale * zoomChange,
                                     )
@@ -1136,15 +1135,15 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                         panChange,
                                         oldScale,
                                         newScale,
-                                        offsetAnim.value,
+                                        offsetState.value,
                                     )
                                     val newOffset = galleryZoomRubberBandOffset(
                                         anchored, newScale,
                                         contentWidthPx, contentHeightPx,
                                         viewportWidthPx, viewportHeightPx,
                                     )
-                                    scaleAnim.snapTo(newScale)
-                                    offsetAnim.snapTo(newOffset)
+                                    scaleState.floatValue = newScale
+                                    offsetState.value = newOffset
                                     event.changes.forEach { it.consume() }
                                 } else if (isPan) {
                                     transformed = true
@@ -1152,13 +1151,11 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                         pressed[0].uptimeMillis,
                                         pressed[0].position,
                                     )
-                                    offsetAnim.snapTo(
-                                        galleryZoomRubberBandOffset(
-                                            offsetAnim.value + panChange,
-                                            scaleAnim.value,
-                                            contentWidthPx, contentHeightPx,
-                                            viewportWidthPx, viewportHeightPx,
-                                        ),
+                                    offsetState.value = galleryZoomRubberBandOffset(
+                                        offsetState.value + panChange,
+                                        scaleState.floatValue,
+                                        contentWidthPx, contentHeightPx,
+                                        viewportWidthPx, viewportHeightPx,
                                     )
                                     event.changes.forEach { it.consume() }
                                 }
@@ -1166,9 +1163,9 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                             if (!transformed || closing) return@awaitEachGesture
                             // 松手结算：倍数越界回界内，平移越界回界内，
                             // 界内单指拖动带惯性滑行到边界
-                            val scale = scaleAnim.value
+                            val scale = scaleState.floatValue
                             val clampedOffset = galleryZoomClampOffset(
-                                offsetAnim.value, scale.coerceIn(1f, MAX_ZOOM_FACTOR),
+                                offsetState.value, scale.coerceIn(1f, MAX_ZOOM_FACTOR),
                                 contentWidthPx, contentHeightPx,
                                 viewportWidthPx, viewportHeightPx,
                             )
@@ -1176,7 +1173,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                 scale < 1f -> animateZoomTo(1f, Offset.Zero)
                                 scale > MAX_ZOOM_FACTOR ->
                                     animateZoomTo(MAX_ZOOM_FACTOR, clampedOffset)
-                                offsetAnim.value != clampedOffset ->
+                                offsetState.value != clampedOffset ->
                                     animateZoomTo(scale, clampedOffset)
                                 scale > 1.01f -> {
                                     val velocity = velocityTracker.calculateVelocity()
@@ -1191,18 +1188,18 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                                         )
                                         cancelZoomAnimation()
                                         animationJob = coroutineScope.launch {
-                                            offsetAnim.updateBounds(
+                                            val decay = Animatable(
+                                                offsetState.value,
+                                                Offset.VectorConverter,
+                                            )
+                                            decay.updateBounds(
                                                 Offset(-max.x, -max.y),
                                                 Offset(max.x, max.y),
                                             )
-                                            try {
-                                                offsetAnim.animateDecay(
-                                                    Offset(velocity.x, velocity.y),
-                                                    splineBasedDecay(this@pointerInput),
-                                                )
-                                            } finally {
-                                                offsetAnim.updateBounds(null, null)
-                                            }
+                                            decay.animateDecay(
+                                                Offset(velocity.x, velocity.y),
+                                                splineBasedDecay(density),
+                                            ) { offsetState.value = value }
                                         }
                                     }
                                 }
