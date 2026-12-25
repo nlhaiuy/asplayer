@@ -33,10 +33,10 @@ public class KeyGenCoreTest {
         assertEquals(certificate.getSubjectX500Principal(),
                 certificate.getIssuerX500Principal());
         certificate.verify(certificate.getPublicKey());
-        assertEquals("EC", certificate.getPublicKey().getAlgorithm());
-        assertEquals("SHA384withECDSA", certificate.getSigAlgName());
-        assertEquals(384, ((java.security.interfaces.ECKey)
-                certificate.getPublicKey()).getParams().getCurve().getField().getFieldSize());
+        assertEquals("RSA", certificate.getPublicKey().getAlgorithm());
+        assertEquals("SHA256withRSA", certificate.getSigAlgName());
+        assertEquals(KeyGenCore.KEY_SIZE, ((java.security.interfaces.RSAPublicKey)
+                certificate.getPublicKey()).getModulus().bitLength());
 
         long validityDays = TimeUnit.MILLISECONDS.toDays(
                 certificate.getNotAfter().getTime()

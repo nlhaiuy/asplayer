@@ -52,5 +52,5 @@ jobs:
           gh release create "keygen-${{ github.run_number }}" dist/asplayer-keygen.apk \
             --target "$GITHUB_SHA" \
             --title "密钥生成器 keygen-${{ github.run_number }}" \
-            --notes "本机生成 asplayer 签名密钥（EC P-384 · PKCS12 .p12 · 有效期 10000 天）。无网络权限，密钥不离开设备。生成器本身为 CI debug 签名。" \
+            --notes "本机生成 asplayer 签名密钥（RSA 4096 · PKCS12 .p12 · 有效期 10000 天）。无网络权限，密钥不离开设备。生成器本身为 CI debug 签名。" \
             --prerelease
