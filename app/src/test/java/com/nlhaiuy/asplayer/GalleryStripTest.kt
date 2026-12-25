@@ -16,6 +16,7 @@ import com.nlhaiuy.asplayer.ui.galleryCenterScrollOffset
 import com.nlhaiuy.asplayer.ui.galleryClampPage
 import com.nlhaiuy.asplayer.ui.galleryGridCellDp
 import com.nlhaiuy.asplayer.ui.galleryItemFullyVisible
+import com.nlhaiuy.asplayer.ui.galleryCellPx
 import com.nlhaiuy.asplayer.ui.galleryThumbDecodePx
 import com.nlhaiuy.asplayer.ui.resolveGalleryRadius
 import org.junit.Assert.assertEquals
@@ -157,14 +158,18 @@ class GalleryStripTest {
 
     @Test
     fun thumbDecodePxCoversCell() {
-        // 插画条 104dp、density 3：312px；网格 412dp 屏格宽约126.7dp
-        assertEquals(312, galleryThumbDecodePx(104f, 3f))
-        assertEquals(288, galleryThumbDecodePx(96f, 3f))
-        assertEquals(156, galleryThumbDecodePx(52f, 3f))
+        // 格子实际像素：插画条 104dp、density 3 为 312px；网格 412dp 屏格宽约126.7dp
+        assertEquals(312, galleryCellPx(104f, 3f))
         assertEquals(380f / 3f, galleryGridCellDp(412f), 0.01f)
-        assertEquals(380, galleryThumbDecodePx(galleryGridCellDp(412f), 3f))
-        assertEquals(1, galleryThumbDecodePx(0f, 3f))
-        assertEquals(1, galleryThumbDecodePx(104f, Float.NaN))
+        assertEquals(380, galleryCellPx(galleryGridCellDp(412f), 3f))
+        assertEquals(1, galleryCellPx(0f, 3f))
+        assertEquals(1, galleryCellPx(104f, Float.NaN))
+        // 解码边长 = 格子像素 2 倍超采样（条/本地/52dp 分组预览/网格同原则）
+        assertEquals(624, galleryThumbDecodePx(104f, 3f))
+        assertEquals(576, galleryThumbDecodePx(96f, 3f))
+        assertEquals(312, galleryThumbDecodePx(52f, 3f))
+        assertEquals(760, galleryThumbDecodePx(galleryGridCellDp(412f), 3f))
+        assertEquals(2, galleryThumbDecodePx(0f, 3f))
     }
 
     @Test

@@ -258,14 +258,19 @@ internal fun galleryFittedSize(
     return width to width / aspectRatio
 }
 
-/** 方形缩略图解码边长：格子 dp 按 density 换实际像素，向上取整
- * 保证覆盖式解码短边不小于格子。纯逻辑，可测。 */
-internal fun galleryThumbDecodePx(cellDp: Float, density: Float): Int {
+/** 方形格子实际像素边长：格子 dp 按 density 换算，向上取整。纯逻辑，可测。 */
+internal fun galleryCellPx(cellDp: Float, density: Float): Int {
     if (cellDp <= 0f || density <= 0f || !cellDp.isFinite() || !density.isFinite()) {
         return 1
     }
     return ceil(cellDp * density).toInt().coerceAtLeast(1)
 }
+
+/** 方形缩略图解码边长：格子实际像素的 2 倍超采样。927 按格子像素
+ * 精确解码无余量，大图直缩到格子尺寸细线（头发/眼镜）走样出锯齿；
+ * 2 倍解码后绘制缩小一半，Medium 过滤的 mipmap 生效平滑。纯逻辑，可测。 */
+internal fun galleryThumbDecodePx(cellDp: Float, density: Float): Int =
+    galleryCellPx(cellDp, density) * 2
 
 /** 三列网格格宽 dp：全屏宽减左右 padding 8+8 与列间距 8*2。 */
 internal fun galleryGridCellDp(screenWidthDp: Float): Float =
@@ -1526,7 +1531,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
             info.viewportStartOffset, info.viewportEndOffset,
         )
         if (!fullyVisible) {
-            val cellPx = galleryThumbDecodePx(
+            val cellPx = galleryCellPx(
                 galleryGridCellDp(configuration.screenWidthDp.toFloat()),
                 density.density,
             )

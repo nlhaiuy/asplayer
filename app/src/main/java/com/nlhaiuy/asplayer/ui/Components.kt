@@ -349,8 +349,15 @@ internal fun RemoteImage(
     /** 解码尺寸上限（像素，矩形）；大图传统一解码框，优先于 [decodePx]。 */
     decodeSize: androidx.compose.ui.unit.IntSize? = null,
     /** 方形 Crop 缩略图覆盖式解码：Scale.FILL 使解码图两边至少盖住
-     * decodePx 方格（装入式解码横图短边不足、Crop 放大出锯齿），
-     * 绘制过滤提中档。缓存键不变，形变几何不动。 */
+     * decodePx 方格（装入式解码横图短边不足、Crop 放大出锯齿）；
+     * decodePx 传格子像素 2 倍超采样（见 galleryThumbDecodePx），
+     * Precision.EXACT 保证真解到该边长（INEXACT 采样取整会 undershoot
+     * 且不放大），绘制过滤中档（mipmap 在 2 倍缩小时平滑细线；
+     * High 双三次滚动绘制成本高、收益小，不取）。缓存键不变，
+     * 形变几何不动。同键与查看器大图请求共存：查看器 INEXACT 大请求
+     * 不接受缩略图小图、会再解大图并反写同键；关闭后缩略图 EXACT
+     * 不接受大图、从磁盘缓存再解缩略图反写——开/关各多一次磁盘解码，
+     * 无网络请求，placeholder 仍命中缩略图不闪。 */
     thumbnailCover: Boolean = false,
     /** 无障碍描述（审计 51）：卡片封面旁有标题文字、属装饰性，默认 null；
      * 详情封面/看图等图片本身是内容时由调用方给描述。 */
