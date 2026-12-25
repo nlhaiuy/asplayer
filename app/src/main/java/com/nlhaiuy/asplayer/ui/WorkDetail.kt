@@ -211,13 +211,12 @@ internal fun WorkDetailPage(
                     // 打开同步写宿主单状态，源端与查看器端同帧翻转
                     if (galleryHost != null && galleryHost.viewer == null) {
                         val first = shown ?: cover
-                        val total = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct().size
+                        // 封面单张：兜底图不是序列，不翻页、不并入插画
                         galleryHost.openViewer(
                             GalleryViewerState(
                                 owner = coverOwner,
                                 index = 0,
-                                url = first,
-                                total = total,
+                                urls = listOf(first),
                                 sourceCorner = 20.dp,
                                 aspectRatio = aspectRatio,
                             ),
@@ -271,8 +270,7 @@ internal fun WorkDetailPage(
                                         GalleryViewerState(
                                             owner = illustOwner,
                                             index = index,
-                                            url = illust.images[index],
-                                            total = illust.images.size,
+                                            urls = illust.images,
                                             sourceCorner = 12.dp,
                                             aspectRatio = aspectRatio,
                                         ),

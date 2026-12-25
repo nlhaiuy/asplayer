@@ -135,6 +135,9 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
+import androidx.compose.ui.graphics.FilterQuality
 import com.nlhaiuy.asplayer.core.CoverResolutions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -345,6 +348,10 @@ internal fun RemoteImage(
     decodePx: Int? = null,
     /** 解码尺寸上限（像素，矩形）；大图传统一解码框，优先于 [decodePx]。 */
     decodeSize: androidx.compose.ui.unit.IntSize? = null,
+    /** 方形 Crop 缩略图覆盖式解码：Scale.FILL 使解码图两边至少盖住
+     * decodePx 方格（装入式解码横图短边不足、Crop 放大出锯齿），
+     * 绘制过滤提中档。缓存键不变，形变几何不动。 */
+    thumbnailCover: Boolean = false,
     /** 无障碍描述（审计 51）：卡片封面旁有标题文字、属装饰性，默认 null；
      * 详情封面/看图等图片本身是内容时由调用方给描述。 */
     description: String? = null,
@@ -356,12 +363,16 @@ internal fun RemoteImage(
     // 请求只随参数变化重建：逐卡重组不再新建 ImageRequest（审计 15），
     // AsyncImage 也不会因 model 换实例重走一遍请求比对
     val context = LocalContext.current
-    val request = remember(context, uri, decodePx, decodeSize, crossfade, cacheKey, placeholderKey) {
+    val request = remember(context, uri, decodePx, decodeSize, thumbnailCover, crossfade, cacheKey, placeholderKey) {
         ImageRequest.Builder(context)
             .data(uri)
             .apply {
                 if (decodeSize != null) size(decodeSize.width, decodeSize.height)
                 else if (decodePx != null) size(decodePx, decodePx)
+                if (thumbnailCover) {
+                    scale(Scale.FILL)
+                    precision(Precision.EXACT)
+                }
             }
             .crossfade(crossfade)
             .memoryCacheKey(cacheKey)
@@ -373,6 +384,11 @@ internal fun RemoteImage(
         contentDescription = description,
         modifier = modifier,
         contentScale = contentScale,
+        filterQuality = if (thumbnailCover) {
+            FilterQuality.Medium
+        } else {
+            FilterQuality.Low
+        },
         onSuccess = { state ->
             val image = state.result.image
             if (image.width > 0 && image.height > 0) {

@@ -12,6 +12,11 @@ import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.galleryFittedSize
 import com.nlhaiuy.asplayer.ui.galleryRadiusDurationMs
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
+import com.nlhaiuy.asplayer.ui.galleryCenterScrollOffset
+import com.nlhaiuy.asplayer.ui.galleryClampPage
+import com.nlhaiuy.asplayer.ui.galleryGridCellDp
+import com.nlhaiuy.asplayer.ui.galleryItemFullyVisible
+import com.nlhaiuy.asplayer.ui.galleryThumbDecodePx
 import com.nlhaiuy.asplayer.ui.resolveGalleryRadius
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,14 +122,20 @@ class GalleryStripTest {
     fun hostSingleStateOpenCloseSameFlip() {
         val host = GalleryHostState()
         assertFalse(host.anyVisible)
-        val viewer = GalleryViewerState("illust-a", 2, "u2", 5, 12.dp)
+        val viewer = GalleryViewerState("illust-a", 2, listOf("u0", "u1", "u2", "u3", "u4"), 12.dp)
         host.openViewer(viewer)
         // 源端与宿主读同一状态：打开即同帧隐藏同 owner 源端
         assertTrue(host.isViewerOpen("illust-a"))
         assertFalse(host.isViewerOpen("cover-a"))
         assertTrue(host.anyVisible)
+        assertEquals(2, host.viewerIndex)
+        host.updateViewerIndex(4)
+        assertEquals(4, host.viewerIndex)
+        host.updateViewerIndex(99)
+        assertEquals(4, host.viewerIndex)
         host.closeViewer()
         assertNull(host.viewer)
+        assertNull(host.viewerIndex)
         assertFalse(host.isViewerOpen("illust-a"))
         assertFalse(host.anyVisible)
     }
@@ -134,7 +145,7 @@ class GalleryStripTest {
         val host = GalleryHostState()
         val grid = GalleryGridState("gallery-a", FileTree.ImageGroup("f", UiText.Raw("g"), listOf("u0", "u1")))
         host.openGrid(grid)
-        host.openViewer(GalleryViewerState("gallery-a", 1, "u1", 2, 8.dp))
+        host.openViewer(GalleryViewerState("gallery-a", 1, listOf("u0", "u1"), 8.dp))
         assertEquals(grid, host.grid)
         host.closeViewer()
         // 关查看器不关网格，缩回网格当前张
@@ -142,5 +153,38 @@ class GalleryStripTest {
         assertTrue(host.anyVisible)
         host.closeGrid()
         assertFalse(host.anyVisible)
+    }
+
+    @Test
+    fun thumbDecodePxCoversCell() {
+        // 插画条 104dp、density 3：312px；网格 412dp 屏格宽约126.7dp
+        assertEquals(312, galleryThumbDecodePx(104f, 3f))
+        assertEquals(288, galleryThumbDecodePx(96f, 3f))
+        assertEquals(156, galleryThumbDecodePx(52f, 3f))
+        assertEquals(380f / 3f, galleryGridCellDp(412f), 0.01f)
+        assertEquals(380, galleryThumbDecodePx(galleryGridCellDp(412f), 3f))
+        assertEquals(1, galleryThumbDecodePx(0f, 3f))
+        assertEquals(1, galleryThumbDecodePx(104f, Float.NaN))
+    }
+
+    @Test
+    fun followScrollDecision() {
+        // 完整可见不滚；部分可见/屏外滚
+        assertTrue(galleryItemFullyVisible(100, 312, 0, 1080))
+        assertTrue(galleryItemFullyVisible(768, 312, 0, 1080))
+        assertFalse(galleryItemFullyVisible(800, 312, 0, 1080))
+        assertFalse(galleryItemFullyVisible(-50, 312, 0, 1080))
+        assertFalse(galleryItemFullyVisible(2000, 312, 0, 1080))
+        // 居中 offset 为负：(1080-312)/2=384
+        assertEquals(-384, galleryCenterScrollOffset(1080, 312))
+        assertEquals(0, galleryCenterScrollOffset(300, 312))
+    }
+
+    @Test
+    fun clampPageBounds() {
+        assertEquals(0, galleryClampPage(-1, 5))
+        assertEquals(4, galleryClampPage(9, 5))
+        assertEquals(2, galleryClampPage(2, 5))
+        assertEquals(0, galleryClampPage(3, 0))
     }
 }
