@@ -54,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -78,9 +80,19 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.FileTree
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import me.saket.telephoto.zoomable.DynamicZoomSpec
+import me.saket.telephoto.zoomable.EnabledZoomGestures
+import me.saket.telephoto.zoomable.OverzoomEffect
+import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
 
 /*
  * 图片查看器共享元素转场，照 compose-lab ImageMorph（MIT）本体机制：
@@ -95,6 +107,20 @@ import kotlinx.coroutines.flow.first
  * 查看器单图形态，无翻页落点跟随。查看器目标边界是图片完整显示的
  * fitted 矩形（居中），不是全屏：形变中图片 Crop 填动画矩形、裁剪
  * 比例逐帧滑动，落地矩形与图片同比例即完整显示整图，上下/左右留背景。
+ *
+ * 缩放对照（Telephoto 0.19.0，AGENTS 组件库清单）：
+ * 数值：双击适配大小 2.5 倍、捏合上限适配大小 5 倍、形变 250ms、
+ * 淡变 125ms；库的 zoomTo/ZoomSpec.maximum 是相对原图绝对倍数，
+ * userZoom 才是相对适配大小，换算见下方纯函数与单测（400/560/1200/
+ * 3000px）。状态流：形变期只有 fitted 共享节点（RemoteImage Crop），
+ * 落地后才组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何），
+ * 共享图在缩放图显示后隐藏防边缘透出；关闭先 resetZoom 还原、撤缩放
+ * 层、再经 MorphGate 缩回，形变途中无缩放手势。前提：共享节点不挂
+ * 全屏视口（v2.0.909 根源），缩放视口全屏裁剪、放大可铺满屏幕；
+ * 同 cacheKey/解码框命中已解码图，子采样从磁盘原图补清晰度。
+ * 差异：无翻页故无 Pager 仲裁/非当前页重置；双击复原期关平移防与
+ * 还原动画打架，关闭还原期全关手势。自测：四入口打开返回、双击点位
+ * 放大/还原、捏合中心/上限、拖动惯性、放大后边缘返回与 ×。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -582,6 +608,55 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     }
 }
 
+/** 双击目标倍数：适配大小（userZoom=1）的 2.5 倍，点哪放大哪。 */
+internal const val DOUBLE_TAP_ZOOM_FACTOR = 2.5f
+
+/** 捏合最大倍数：适配大小的 5 倍。 */
+internal const val MAX_ZOOM_FACTOR = 5f
+
+/** 已放大到双击目标或以上时双击还原，否则放大到目标。入参 userZoom。 */
+internal fun doubleTapShouldReset(currentUserZoom: Float): Boolean =
+    currentUserZoom.isFinite() && currentUserZoom >= DOUBLE_TAP_ZOOM_FACTOR - 0.05f
+
+/**
+ * Telephoto zoomTo/ZoomSpec.maximum 的 factor 相对原图绝对倍数，
+ * userZoom 相对适配大小。双击传目标倍数 × 初始适配倍数
+ * （initialScale=适配尺寸/原图尺寸），不同分辨率实际倍数一致；
+ * initialScale 未就绪时退回目标倍数本身。不用 zoomBy（库内基准问题）。
+ */
+internal fun doubleTapZoomToFactor(initialScale: Float): Float {
+    val scale = initialScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+    return DOUBLE_TAP_ZOOM_FACTOR * scale
+}
+
+/** 初始适配倍数 = 适配后长边 / 原图长边（与库 recommend 同算法）。 */
+internal fun initialScaleFactor(scaledMaxDimension: Float, unscaledMaxDimension: Float): Float =
+    if (scaledMaxDimension.isFinite() && unscaledMaxDimension.isFinite() &&
+        scaledMaxDimension > 0f && unscaledMaxDimension > 0f
+    ) {
+        scaledMaxDimension / unscaledMaxDimension
+    } else {
+        1f
+    }
+
+/** 捏合上限绝对倍数 = 初始适配倍数 × 5，换算回 userZoom 恒为 5。 */
+internal fun maxZoomFactorForInitialScale(initialScale: Float): Float {
+    val scale = initialScale.takeIf { it.isFinite() && it > 0f } ?: 1f
+    return MAX_ZOOM_FACTOR * scale
+}
+
+/** 关闭前是否需要先还原：放大过才 reset，未放大直接缩回。 */
+internal fun shouldResetZoomBeforeClose(userZoom: Float): Boolean =
+    userZoom.isFinite() && userZoom > 1.01f
+
+/** 手势开关：关闭还原期全关；双击复原期只留缩放（捏合可打断）；平时缩放+平移。 */
+internal fun galleryZoomGestures(closing: Boolean, resetting: Boolean): EnabledZoomGestures =
+    when {
+        closing -> EnabledZoomGestures.None
+        resetting -> EnabledZoomGestures.ZoomOnly
+        else -> EnabledZoomGestures.ZoomAndPan
+    }
+
 /**
  * 作品里的插图：一排可横向滚动的缩略图，点一张进入单图全屏查看。
  * LazyRow 懒加载（张数无界只组合可见项）；点开的那张本就已组合，
@@ -628,13 +703,19 @@ internal fun ImageStrip(
 
 /**
  * 全屏看图内容，单图形态：点哪张开哪张，完整显示整图，关闭缩回原位。
- * 无 Pager 翻页、无缩放/平移视口。共享目标是居中的 fitted 矩形：
- * 形变中图片 Crop 填动画矩形、裁剪比例逐帧滑动到图片比例，落地即
- * 完整显示，矩形外是壳层 surface 背景。比例未知（源图未加载完）时
- * 整场走全屏 Fit 兜底，不中途切换几何，避免跳变。
+ * 无 Pager 翻页。共享目标是居中的 fitted 矩形：形变中图片 Crop 填
+ * 动画矩形、裁剪比例逐帧滑动到图片比例，落地即完整显示，矩形外是
+ * 壳层 surface 背景。比例未知（源图未加载完）时整场走全屏 Fit 兜底，
+ * 不中途切换几何，避免跳变。
+ *
+ * 缩放层与形变层分工：形变期只有 fitted 共享节点，无缩放手势；落地
+ * 后组合全屏 Telephoto 视口（Fit，未放大与 fitted 矩形同几何、同
+ * cacheKey/解码框），双击 2.5 倍点哪放大哪、捏合上限 5 倍、拖动
+ * 惯性、越界橡皮筋、子采样。共享节点不挂全屏视口，避免 v2.0.909
+ * 全屏边界裁切/偏移。关闭时放大过先 resetZoom 还原、撤缩放层，
+ * 再经 MorphGate 缩回原位，不带倍数形变、不跳变。
  * 本函数只在宿主 AnimatedContent 的查看器端组合，scope 即其
- * AnimatedVisibilityScope；关闭经 gate 同步清单状态，退出内容由
- * AnimatedContent 保留到共享转场结束。
+ * AnimatedVisibilityScope；退出内容由 AnimatedContent 保留到转场结束。
  */
 @Composable
 private fun AnimatedVisibilityScope.ImageViewerContent(
@@ -643,15 +724,84 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
 ) {
     val scope = this
     val chromeFraction = remember { GalleryWidthFraction() }
+    val shared = LocalSharedScope.current
+    val coroutineScope = rememberCoroutineScope()
     // 退出途中本内容仍组合，但返回键只认当前目标状态，避免重复关闭
     val isTarget = host.viewer == viewer
+    // 缩放状态：DynamicZoomSpec 必须 remember 住，逐次新建会让库内
+    // 状态失效。捏合上限按初始适配倍数换算到适配大小 5 倍。
+    val zoomSpec = remember(viewer.url) {
+        DynamicZoomSpec { inputs ->
+            val initialScale = initialScaleFactor(
+                scaledMaxDimension = inputs.scaledContentBounds.size.maxDimension,
+                unscaledMaxDimension = inputs.unscaledContentSize.maxDimension,
+            )
+            ZoomSpec(
+                maxZoomFactor = maxZoomFactorForInitialScale(initialScale),
+                overzoomEffect = OverzoomEffect.RubberBanding,
+            )
+        }
+    }
+    val zoomableState = rememberZoomableState(zoomSpec = zoomSpec)
+    val zoomImageState = rememberZoomableImageState(zoomableState)
+    // 形变落地才组合缩放层；关闭流程开始后不再组合，避免关闭排队
+    // 期间缩放层闪现。closing 同时锁住重复关闭与缩放手势。
+    var zoomReady by remember(viewer) { mutableStateOf(false) }
+    var closing by remember(viewer) { mutableStateOf(false) }
+    var resetting by remember(viewer) { mutableStateOf(false) }
+    LaunchedEffect(viewer, shared) {
+        if (shared == null) {
+            if (host.viewer == viewer && !closing) zoomReady = true
+        } else {
+            // 等共享转场真正开始再等它结束（isTransitionActive 要目标
+            // 组合后一两帧才 true）；600ms 兜底，形变本身 250ms。
+            val startedAt = withFrameMillis { it }
+            var sawActive = false
+            while (true) {
+                val now = withFrameMillis { it }
+                if (shared.isTransitionActive) sawActive = true
+                if (sawActive && !shared.isTransitionActive) break
+                if (now - startedAt >= 600L) break
+            }
+            if (host.viewer == viewer && !closing) zoomReady = true
+        }
+    }
     fun requestClose() {
-        host.requestMorph { host.closeViewer() }
+        if (closing) return
+        closing = true
+        val userZoom = zoomableState.contentTransformation.scaleMetadata.userZoom
+        if (zoomReady && shouldResetZoomBeforeClose(userZoom)) {
+            // 放大状态关闭：先还原缩放（手势已全关），再撤缩放层缩回
+            coroutineScope.launch {
+                try {
+                    zoomableState.resetZoom()
+                } finally {
+                    zoomReady = false
+                    host.requestMorph { host.closeViewer() }
+                }
+            }
+        } else {
+            zoomReady = false
+            host.requestMorph { host.closeViewer() }
+        }
     }
     Nav3Back(enabled = isTarget) { requestClose() }
     // 几何整场锁定：比例已知走 fitted 矩形，未知走全屏 Fit，
     // 加载完成不切换，避免目标边界中途跳变
     val aspectRatio = remember(viewer) { viewer.aspectRatio }
+    val decodeSize = rememberLargeImageDecodeSize()
+    val context = LocalContext.current
+    // 与形变层同解码框、同缓存键：缩放层首帧命中已解码图不空白，
+    // 子采样从磁盘缓存原图分块补清晰度（库会强制写磁盘缓存）。
+    val zoomRequest = remember(viewer.url, context, decodeSize) {
+        ImageRequest.Builder(context)
+            .data(viewer.url)
+            .size(decodeSize.width, decodeSize.height)
+            .crossfade(false)
+            .memoryCacheKey(viewer.url)
+            .placeholderMemoryCacheKey(viewer.url)
+            .build()
+    }
     FullscreenOverlayShell(
         title = "${viewer.index + 1} / ${viewer.total}",
         onClose = ::requestClose,
@@ -681,9 +831,14 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 // 同缓存键 url：首帧命中源端已解码图，不空白（两端同一
                 // painter 的等价处理）。fitted 模式 Crop 填动画矩形、
                 // 裁剪滑动到落地完整显示；未知比例模式 Fit 完整显示。
+                // 缩放图显示后隐藏本层，防放大平移时 fitted 图边缘透出。
+                val zoomDisplayed = zoomReady &&
+                    (zoomImageState.isImageDisplayed || zoomImageState.isPlaceholderDisplayed)
                 RemoteImage(
                     viewer.url,
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = if (zoomDisplayed) 0f else 1f
+                    },
                     contentScale = if (aspectRatio != null) {
                         ContentScale.Crop
                     } else {
@@ -691,8 +846,37 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                     },
                     crossfade = false,
                     cacheKey = viewer.url,
-                    decodeSize = rememberLargeImageDecodeSize(),
+                    decodeSize = decodeSize,
                     description = stringResource(R.string.gallery_max_y_1),
+                )
+            }
+            if (zoomReady) {
+                // 全屏缩放视口：未放大 Fit 完整显示与 fitted 矩形同几何，
+                // 放大后裁剪范围全屏、图片可铺满屏幕平移查看。
+                ZoomableAsyncImage(
+                    model = zoomRequest,
+                    contentDescription = stringResource(R.string.gallery_max_y_1),
+                    gestures = galleryZoomGestures(closing = closing, resetting = resetting),
+                    state = zoomImageState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    clipToBounds = true,
+                    onDoubleClick = { state, centroid ->
+                        val metadata = state.contentTransformation.scaleMetadata
+                        if (doubleTapShouldReset(metadata.userZoom)) {
+                            resetting = true
+                            try {
+                                state.resetZoom()
+                            } finally {
+                                resetting = false
+                            }
+                        } else {
+                            state.zoomTo(
+                                zoomFactor = doubleTapZoomToFactor(metadata.initialScale.scaleX),
+                                centroid = centroid,
+                            )
+                        }
+                    },
                 )
             }
         }
