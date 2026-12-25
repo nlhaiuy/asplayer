@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
@@ -736,20 +737,38 @@ private suspend fun resolveGallerySubSamplingSource(
 }
 
 /**
+ * 查看器内容报告尺寸恒为 fitted，与测量约束无关。scaleToBounds
+ * 在转场首帧用目标（源方形格）约束 lookahead 重测内容：若内容
+ * 跟着约束报告方形，放大画面会先被裁成方形再缩放（v2.0.923
+ * 真机）。锁定 fitted 后稳定布局不变，bounds 形变只做图形缩放，
+ * 放大溢出随 bounds 同步收回。纯逻辑，可测。
+ */
+internal fun galleryViewerContentSize(
+    fittedSize: IntSize,
+    lookaheadMaxSize: IntSize,
+): IntSize = fittedSize
+
+/**
  * 自定义 layout 原型：外层报告 fitted 尺寸（sharedBounds 边界），
  * 内层按全屏 viewport 测量、偏移 -fittedTopLeft 放置，使
  * SubSamplingImage 的 onSizeChanged 拿到全屏、tile 按全屏判断，
  * 放大溢出留白区 tile 齐全。溢出裁剪由外层 sharedBounds 的
  * clipEnabled 控制（未放大裁到 fitted 圆角，放大放开）。
+ * 报告尺寸锁定 fitted，不随 lookahead 目标约束变（见上）。
  */
 private fun Modifier.galleryFullViewportLayout(
     viewportSize: IntSize,
+    fittedSize: IntSize,
     fittedTopLeft: Offset,
 ): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(
         Constraints.fixed(viewportSize.width, viewportSize.height),
     )
-    layout(constraints.maxWidth, constraints.maxHeight) {
+    val reported = galleryViewerContentSize(
+        fittedSize,
+        IntSize(constraints.maxWidth, constraints.maxHeight),
+    )
+    layout(reported.width, reported.height) {
         placeable.place(
             IntOffset(
                 -fittedTopLeft.x.roundToInt(),
@@ -1113,10 +1132,16 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                     val activeSubSampling = subSampling?.takeIf { subSamplingActive }
                     if (activeSubSampling != null) {
                         Box(
-                            Modifier.fillMaxSize().galleryFullViewportLayout(
+                            Modifier.requiredSize(
+                                fittedWidth.dp, fittedHeight.dp,
+                            ).galleryFullViewportLayout(
                                 viewportSize = IntSize(
                                     viewportWidthPx.roundToInt(),
                                     viewportHeightPx.roundToInt(),
+                                ),
+                                fittedSize = IntSize(
+                                    fittedWidthPx.roundToInt(),
+                                    fittedHeightPx.roundToInt(),
                                 ),
                                 fittedTopLeft = fittedTopLeft,
                             ),
@@ -1136,7 +1161,9 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                     } else {
                         RemoteImage(
                             viewer.url,
-                            Modifier.fillMaxSize().graphicsLayer {
+                            Modifier.requiredSize(
+                                fittedWidth.dp, fittedHeight.dp,
+                            ).graphicsLayer {
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 val progress = morphProgress.value
                                 val snapshot = closeSnapshot

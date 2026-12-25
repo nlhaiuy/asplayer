@@ -1,12 +1,14 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import com.nlhaiuy.asplayer.ui.DOUBLE_TAP_ZOOM_FACTOR
 import com.nlhaiuy.asplayer.ui.MAX_ZOOM_FACTOR
 import com.nlhaiuy.asplayer.ui.doubleTapShouldReset
 import com.nlhaiuy.asplayer.ui.galleryCloseOffset
 import com.nlhaiuy.asplayer.ui.galleryCloseScale
 import com.nlhaiuy.asplayer.ui.galleryZoomIsTransformed
+import com.nlhaiuy.asplayer.ui.galleryViewerContentSize
 import com.nlhaiuy.asplayer.ui.galleryZoomTranslation
 import com.nlhaiuy.asplayer.ui.galleryCloseTargetOffset
 import com.nlhaiuy.asplayer.ui.galleryCloseTargetUserZoom
@@ -165,6 +167,25 @@ class GalleryZoomTest {
         assertEquals(
             targetOffset,
             galleryZoomCentroidForTargetOffset(currentOffset, targetOffset, 1f),
+        )
+    }
+
+    @Test
+    fun viewerContentSizeIgnoresLookaheadTarget() {
+        // 关闭首帧 scaleToBounds 用源方形格约束 lookahead 重测：
+        // 内容报告尺寸必须仍是 fitted，否则放大画面先裁成方形
+        val fitted = IntSize(1080, 810)
+        assertEquals(
+            fitted,
+            galleryViewerContentSize(fitted, IntSize(312, 312)),
+        )
+        // 打开/稳态约束为 fitted 本身时不变
+        assertEquals(fitted, galleryViewerContentSize(fitted, fitted))
+        // 竖图 fitted、方形目标同理
+        val portrait = IntSize(900, 2400)
+        assertEquals(
+            portrait,
+            galleryViewerContentSize(portrait, IntSize(312, 312)),
         )
     }
 }
