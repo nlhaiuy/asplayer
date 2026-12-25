@@ -1197,9 +1197,10 @@ internal fun SectionTitle(text: String, top: Dp = 16.dp, bottom: Dp = 8.dp, star
 }
 
 @Composable
-internal fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String?, content: @Composable () -> Unit) {
     Column {
-        SectionTitle(title)
+        // title 为 null 时不画组标题（页标题已说明，如字幕包明细表）
+        if (title != null) SectionTitle(title)
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { content() }
         }

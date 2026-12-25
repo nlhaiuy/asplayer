@@ -753,6 +753,15 @@
     <string name="subpack_table_total">总计</string>
     <string name="subpack_delete_all">全部删除</string>
     <string name="subpack_delete_all_confirm">删除全部 %1$d 个本地字幕包（共 %2$d 部 · 占用 %3$s）？在线字幕缓存不受影响。</string>
-    <string name="subpack_import_counts">最近导入：丢弃 %1$d · 加密 %2$d · 失败 %3$d · 未变化 %4$d</string>
+    <string name="subpack_count_dropped">无编号丢弃 %1$d</string>
+    <string name="subpack_count_encrypted">加密跳过 %1$d</string>
+    <string name="subpack_count_failed">读取失败 %1$d</string>
+    <string name="subpack_count_unchanged">未变化跳过 %1$d</string>
+    <string name="subpack_failure_dropped">无编号丢弃</string>
+    <string name="subpack_failure_encrypted">加密跳过</string>
+    <string name="subpack_failure_read">读取失败</string>
+    <string name="subpack_failure_inner">内层包读取失败：%1$s</string>
+    <string name="subpack_failure_detail">失败明细 %1$d 项</string>
+    <string name="subpack_failure_more">另有 %1$d 项未列出</string>
     <string name="subpack_import_failed_summary">导入失败，详情见字幕包明细</string>
 </resources>

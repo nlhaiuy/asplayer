@@ -1,6 +1,10 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.OnlineSubRules
+import com.nlhaiuy.asplayer.data.SubpackFailure
+import com.nlhaiuy.asplayer.data.SubpackImportRow
+import com.nlhaiuy.asplayer.data.decodeSubpackImportRows
+import com.nlhaiuy.asplayer.data.encodeSubpackImportRows
 import com.nlhaiuy.asplayer.core.SubpackRules
 import com.nlhaiuy.asplayer.core.Subtitles
 import com.nlhaiuy.asplayer.core.SubtitleSelection
@@ -272,5 +276,27 @@ assertTrue(SubpackRules.isHalfImportedPack("local", works = 0, rowCount = 10))
 assertFalse(SubpackRules.isHalfImportedPack("local", works = 0, rowCount = 0))
 assertFalse(SubpackRules.isHalfImportedPack("local", works = 3, rowCount = 10))
 assertFalse(SubpackRules.isHalfImportedPack("online-ai", works = 0, rowCount = 10))
+}
+
+@Test
+fun lastImportRowsRoundTripWithFailures() {
+// 最近导入结果持久化往返：计数、整包错误、逐项失败明细都不丢
+val rows = listOf(
+SubpackImportRow(
+name = "RJ01060773.zip", works = 1, files = 11,
+dropped = 5, encrypted = 0, failed = 1, unchanged = 2,
+failures = listOf(
+SubpackFailure("无编号/01.lrc", "无编号丢弃"),
+SubpackFailure("RJ01060773/02.lrc", "读取失败"),
+),
+),
+SubpackImportRow(name = "坏包.zip", error = "导入失败：无法读取压缩包"),
+)
+assertEquals(rows, decodeSubpackImportRows(encodeSubpackImportRows(rows)))
+// 旧档缺 failures 字段、坏行跳过，不整份丢
+assertEquals(
+listOf(SubpackImportRow(name = "a.zip", works = 2)),
+decodeSubpackImportRows("""[{"name":"a.zip","works":2},{"works":9}]"""),
+)
 }
 }

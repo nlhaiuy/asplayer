@@ -11,6 +11,7 @@ import com.nlhaiuy.asplayer.core.SubpackChoice
 import com.nlhaiuy.asplayer.core.SubpackRules
 import com.nlhaiuy.asplayer.core.SubtitleSelection
 import com.nlhaiuy.asplayer.core.Track
+import com.nlhaiuy.asplayer.core.list
 import com.nlhaiuy.asplayer.core.long
 import com.nlhaiuy.asplayer.core.obj
 import com.nlhaiuy.asplayer.core.str
@@ -18,6 +19,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.Semaphore
@@ -50,7 +52,18 @@ data class SubpackInfo(
     val files: Int = 0,
 )
 
-/** 最近一次导入的逐包结果（明细表计数列）；[error] 非空为整包失败，计数无效。 */
+/** 导入失败/丢弃的逐项明细：条目路径与原因分类，明细表在对应包行下展开。 */
+data class SubpackFailure(
+    val name: String,
+    val reason: String,
+)
+
+/**
+ * 最近一次导入的逐包结果（明细表计数与失败明细）；[error] 非空为整包失败，计数无效。
+ * 结果持久化到 filesDir（见 SubpackRepository.lastImportFile），重启后明细表仍能看到
+ * 上次导入的失败项，不只活在内存里。[failures] 逐项有上限（计数仍精确），
+ * 超出部分由界面按计数差提示未列出项数。
+ */
 data class SubpackImportRow(
     val name: String,
     val works: Int = 0,
@@ -60,7 +73,45 @@ data class SubpackImportRow(
     val failed: Int = 0,
     val unchanged: Int = 0,
     val error: String? = null,
+    val failures: List<SubpackFailure> = emptyList(),
 )
+
+/** 最近一次导入结果的 JSON 编解码（纯函数，单测锁定往返与坏档容错）。 */
+internal fun encodeSubpackImportRows(rows: List<SubpackImportRow>): String =
+    Json.write(rows.map { row ->
+        mapOf(
+            "name" to row.name,
+            "works" to row.works,
+            "files" to row.files,
+            "dropped" to row.dropped,
+            "encrypted" to row.encrypted,
+            "failed" to row.failed,
+            "unchanged" to row.unchanged,
+            "error" to row.error,
+            "failures" to row.failures.map { mapOf("name" to it.name, "reason" to it.reason) },
+        )
+    })
+
+internal fun decodeSubpackImportRows(text: String): List<SubpackImportRow> =
+    Json.parse(text).list().mapNotNull { item ->
+        val row = item.obj() ?: return@mapNotNull null
+        val name = row.str("name") ?: return@mapNotNull null
+        SubpackImportRow(
+            name = name,
+            works = row.long("works").toInt(),
+            files = row.long("files").toInt(),
+            dropped = row.long("dropped").toInt(),
+            encrypted = row.long("encrypted").toInt(),
+            failed = row.long("failed").toInt(),
+            unchanged = row.long("unchanged").toInt(),
+            error = row.str("error"),
+            failures = row["failures"].list().mapNotNull { f ->
+                val failure = f.obj() ?: return@mapNotNull null
+                val failureName = failure.str("name") ?: return@mapNotNull null
+                SubpackFailure(failureName, failure.str("reason").orEmpty())
+            },
+        )
+    }
 
 /** 字幕包状态：包列表、总部数、总占用、已导入编号集、导入进度与最近一次结果。 */
 data class SubpackState(
@@ -217,6 +268,7 @@ class SubpackRepository(
     @Volatile
     private var indexCheckedAt: Long = 0L
 
+    private val lastImportFile = File(app.filesDir, "subpack-last-import.json")
     private val indexFile = File(app.filesDir, "online-subs-index.json")
     private val indexMetaFile = File(app.filesDir, "online-subs-meta.json")
 
@@ -259,6 +311,7 @@ class SubpackRepository(
         scope.launch(Dispatchers.IO) {
             // 上次导入若中途被杀，延迟重建的索引可能缺失，启动时补齐。
             createIndexes()
+            loadLastImport()
             loadIndexCache()
             refresh()
             // 启动孤儿回收（审计 4）：清暂存残留行、旧版半成品包与
@@ -733,6 +786,13 @@ class SubpackRepository(
                 if (kind != "local") emptyList() else deletePackRows(listOf(id))
             }
             deleteUnreferencedFiles(paths)
+            // 被删包的导入结果行一并去掉，明细表不留对不上包的失败明细
+            val deletedName = _state.value.packs.firstOrNull { it.id == id }?.name
+            if (deletedName != null && _state.value.lastImport.any { it.name == deletedName }) {
+                val rows = _state.value.lastImport.filter { it.name != deletedName }
+                _state.update { it.copy(lastImport = rows) }
+                saveLastImport(rows)
+            }
             refresh()
         }
     }
@@ -750,6 +810,7 @@ class SubpackRepository(
             }
             deleteUnreferencedFiles(paths)
             _state.update { it.copy(message = null, lastImport = emptyList()) }
+            saveLastImport(emptyList())
             refresh()
         }
     }
@@ -852,6 +913,7 @@ class SubpackRepository(
                         rows += SubpackImportRow(
                             file.name, outcome.works.size, outcome.files,
                             outcome.dropped, outcome.encrypted, outcome.failed, outcome.unchanged,
+                            failures = outcome.failures,
                         )
                     }
                 }.onFailure { e ->
@@ -876,6 +938,7 @@ class SubpackRepository(
             // 字幕包页只留一行汇总；逐包结果与失败原因进明细表
             val message = summary ?: app.getString(R.string.subpack_import_failed_summary)
             _state.update { it.copy(importing = null, message = message, lastImport = rows) }
+            saveLastImport(rows)
             refresh()
         }
     }
@@ -889,7 +952,25 @@ class SubpackRepository(
         val failed = AtomicInteger()
         /** 增量跳过：内容未变的内层包/字幕文件数。 */
         val unchanged = AtomicInteger()
+        /** 失败/丢弃逐项（并行累加）：只留前 [MAX_FAILURE_DETAILS] 项，计数不受上限影响。 */
+        val failures = ConcurrentLinkedQueue<SubpackFailure>()
+        private val failureCount = AtomicInteger()
+
+        fun recordFailure(name: String, reason: String) {
+            if (failureCount.incrementAndGet() <= MAX_FAILURE_DETAILS) {
+                failures += SubpackFailure(name, reason)
+            }
+        }
     }
+
+    /** 待归因的解压错误：产出计数、深度、所在包路径、原生错误与加密原始值。 */
+    private class PendingError(
+        val counter: FileCounter,
+        val depth: Int,
+        val contextName: String,
+        val error: String,
+        val encryptedRaw: Int,
+    )
 
     /** 本包及子包产出文件计数（错误归因）：子计数向父级传播。 */
     private class FileCounter(private val parent: FileCounter? = null) {
@@ -943,7 +1024,7 @@ class SubpackRepository(
         private val futures = mutableListOf<Future<*>>()
         val firstError = AtomicReference<Exception?>(null)
         /** 待归因的解压错误：并行子任务未完成时产出数未定，排空后再判定。 */
-        val pendingErrors = mutableListOf<Triple<FileCounter, Int, Pair<String, Int>>>()
+        val pendingErrors = mutableListOf<PendingError>()
 
         val cacheLock = Any()
         /** 内层包哈希 -> 该包字幕行（按编号+文件名去重）。 */
@@ -1098,6 +1179,7 @@ class SubpackRepository(
         val failed: Int = 0,
         val unchanged: Int = 0,
         val error: String? = null,
+        val failures: List<SubpackFailure> = emptyList(),
     )
 
     private fun importBlocking(file: File): ImportOutcome {
@@ -1123,6 +1205,7 @@ class SubpackRepository(
             encrypted = stats.encrypted.get(),
             failed = stats.failed.get(),
             unchanged = stats.unchanged.get(),
+            failures = stats.failures.toList(),
         )
     }
 
@@ -1211,15 +1294,26 @@ class SubpackRepository(
             }
             importArchive(paths, contextName, session, depth = 0, srcHash = "", FileCounter())
             session.drain()
-            for ((counter, depth, errorAndRaw) in session.pendingErrors) {
-                if (counter.count.get() > 0) continue
-                val (error, encryptedRaw) = errorAndRaw
+            for (pending in session.pendingErrors) {
+                if (pending.counter.count.get() > 0) continue
                 when {
                     // 条目头加密时读不出任何条目，整包值此时才可信
-                    SubpackRules.isEncryptedArchive(encryptedRaw) ->
+                    SubpackRules.isEncryptedArchive(pending.encryptedRaw) -> {
                         stats.encrypted.incrementAndGet()
-                    depth == 0 -> error(app.getString(R.string.subpack_repository_src_1, error))
-                    else -> stats.failed.incrementAndGet()
+                        stats.recordFailure(
+                            pending.contextName,
+                            app.getString(R.string.subpack_failure_encrypted),
+                        )
+                    }
+                    pending.depth == 0 ->
+                        error(app.getString(R.string.subpack_repository_src_1, pending.error))
+                    else -> {
+                        stats.failed.incrementAndGet()
+                        stats.recordFailure(
+                            pending.contextName,
+                            app.getString(R.string.subpack_failure_inner, pending.error),
+                        )
+                    }
                 }
             }
             session.flush()
@@ -1264,6 +1358,7 @@ class SubpackRepository(
                 val entryName = entryPath.substringAfterLast('/').substringAfterLast('\\')
                 if (entry.encrypted) {
                     stats.encrypted.incrementAndGet()
+                    stats.recordFailure(entryPath, app.getString(R.string.subpack_failure_encrypted))
                     drain(handle, buffer)
                     continue
                 }
@@ -1272,6 +1367,7 @@ class SubpackRepository(
                 val head = readHead(handle, buffer)
                 if (head == null) {
                     stats.failed.incrementAndGet()
+                    stats.recordFailure(entryPath, app.getString(R.string.subpack_failure_read))
                     continue
                 }
                 val kind = SubpackRules.archiveKind(head)
@@ -1283,6 +1379,9 @@ class SubpackRepository(
                             val hash = copyEntry(handle, buffer, head, temp)
                             if (hash == null) {
                                 stats.failed.incrementAndGet()
+                                stats.recordFailure(
+                                    entryPath, app.getString(R.string.subpack_failure_read),
+                                )
                             } else {
                                 val innerContext = "$contextName/$entryPath"
                                 val innerCounter = FileCounter(localFiles)
@@ -1319,6 +1418,9 @@ class SubpackRepository(
                         val code = SubpackRules.codeOf(entryPath) ?: SubpackRules.codeOf(contextName)
                         if (code == null) {
                             stats.dropped.incrementAndGet()
+                            stats.recordFailure(
+                                entryPath, app.getString(R.string.subpack_failure_dropped),
+                            )
                             drain(handle, buffer)
                         } else {
                             // 扩展名伪装/缺失：按内容推断补上，播放解析靠扩展名分流
@@ -1327,7 +1429,7 @@ class SubpackRepository(
                             } else {
                                 "$entryName.${SubpackRules.subtitleKind(head)}"
                             }
-                            saveSubtitle(handle, buffer, head, code, name, session, srcHash, localFiles)
+                            saveSubtitle(handle, buffer, head, code, name, entryPath, session, srcHash, localFiles)
                         }
                     }
                     else -> drain(handle, buffer)
@@ -1338,8 +1440,9 @@ class SubpackRepository(
                 // 归因延到并行任务排空后：此刻子包可能还没产出文件，
                 // 立刻按产出数判定会把成功误判成失败/整包不可读。
                 synchronized(session.pendingErrors) {
-                    session.pendingErrors += Triple(
-                        localFiles, depth, error to ArchiveNative.nativeEncryptedRaw(handle),
+                    session.pendingErrors += PendingError(
+                        localFiles, depth, contextName, error,
+                        ArchiveNative.nativeEncryptedRaw(handle),
                     )
                 }
             }
@@ -1410,6 +1513,7 @@ class SubpackRepository(
         head: ByteArray,
         code: String,
         name: String,
+        entryPath: String,
         session: ImportSession,
         srcHash: String,
         localFiles: FileCounter,
@@ -1418,6 +1522,7 @@ class SubpackRepository(
         val bytes = readEntry(handle, buffer, head)
         if (bytes == null) {
             stats.failed.incrementAndGet()
+            stats.recordFailure(entryPath, app.getString(R.string.subpack_failure_read))
             return
         }
         val text = SubpackRules.decodeText(bytes)
@@ -1536,6 +1641,31 @@ class SubpackRepository(
     }
 
     // ---- 在线字幕源：索引与按需下载 ----
+
+    /** 启动读最近一次导入结果：失败明细重启后仍在明细表；坏档当没记录，不堵启动。 */
+    private fun loadLastImport() {
+        val rows = runCatching {
+            if (lastImportFile.isFile) decodeSubpackImportRows(lastImportFile.readText(Charsets.UTF_8))
+            else emptyList()
+        }.getOrDefault(emptyList())
+        if (rows.isNotEmpty()) _state.update { it.copy(lastImport = rows) }
+    }
+
+    /** 持久化最近一次导入结果：临时文件写完改名，读者不见写一半的；空列表删档。 */
+    private fun saveLastImport(rows: List<SubpackImportRow>) {
+        runCatching {
+            if (rows.isEmpty()) {
+                lastImportFile.delete()
+            } else {
+                val temp = File(app.filesDir, "subpack-last-import.json.tmp")
+                temp.writeText(encodeSubpackImportRows(rows), Charsets.UTF_8)
+                if (!temp.renameTo(lastImportFile)) {
+                    lastImportFile.writeText(encodeSubpackImportRows(rows), Charsets.UTF_8)
+                    temp.delete()
+                }
+            }
+        }
+    }
 
     /** 启动读索引缓存：原文文件 + meta（ETag/检查时间），解析失败当没缓存。 */
     private fun loadIndexCache() {
@@ -1875,6 +2005,8 @@ class SubpackRepository(
         const val BATCH_SIZE = 2000
         /** 并行内层包在途上限（临时文件数）。 */
         const val MAX_INFLIGHT = 32
+        /** 失败明细逐项保留上限（每包）：计数精确，超出项数界面按差值提示。 */
+        const val MAX_FAILURE_DETAILS = 200
         /** 在线索引大小上限（实测约 300KB，防异常膨胀）。 */
         const val MAX_INDEX_BYTES = 8 * 1024 * 1024
         /** 在线单部 zip 大小上限（实测十几 KB 量级，多轨大包留足余量）。 */
