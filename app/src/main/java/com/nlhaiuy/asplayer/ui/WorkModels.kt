@@ -3,6 +3,10 @@ package com.nlhaiuy.asplayer.ui
 import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.CoverMetric
 import com.nlhaiuy.asplayer.core.CoverMetricKind
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -65,9 +69,13 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
         } else if (model.hasSubtitle) {
             CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.badge_site_subtitle))
         }
-        model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-        // 右下：指标是逐作数值，优先；无指标可显时才画来源标（EMOE 来源筛选回声）
         val metric = model.metric
+        // RJ/指标行去掉小色块，改底部渐变遮罩（规范见 CoverScrimBrush）；左上年龄、右上字幕小色块不在本次范围
+        if (model.code != null || metric != null || model.sourceTag != null) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp).background(CoverScrimBrush))
+        }
+        model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp), background = false) }
+        // 右下：指标是逐作数值，优先；无指标可显时才画来源标（EMOE 来源筛选回声）
         if (metric != null) {
             CoverTag(
                 metric.text,
@@ -78,6 +86,7 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
                     CoverMetricKind.Duration -> R.drawable.ic_schedule_rounded_fill0
                     CoverMetricKind.Date -> null
                 },
+                background = false,
                 description = stringResource(
                     when (metric.kind) {
                         CoverMetricKind.Downloads -> R.string.cover_metric_downloads_desc
@@ -89,7 +98,7 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
                 ),
             )
         } else {
-            model.sourceTag?.let { CoverTag(it.text(), Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
+            model.sourceTag?.let { CoverTag(it.text(), Modifier.align(Alignment.BottomEnd).padding(8.dp), background = false) }
         }
     }
 }

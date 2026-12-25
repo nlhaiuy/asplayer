@@ -149,12 +149,13 @@ import androidx.compose.ui.res.stringResource
 
 /** 盖在封面上的小标签：半透明弱化，不抢封面（编号左下、年龄左上、字幕右上）。 */
 @Composable
-fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null) {
+fun CoverTag(text: String?, modifier: Modifier = Modifier, icon: Int? = null, description: String? = null, background: Boolean = true) {
     // 封面上的标签统一高度、圆角和底色，带图标的与纯文字的一致；极淡底 + 纯白字。
     // 无障碍（审计 51）：description 非空时整标合并为一个语义节点读它
     // （如「本地字幕」，光读「本地」不知道是什么），图标本身恒装饰性 null。
     androidx.compose.foundation.layout.Row(
-        modifier.height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.32f))
+        modifier.height(18.dp).clip(RoundedCornerShape(6.dp))
+            .then(if (background) Modifier.background(Color.Black.copy(alpha = 0.32f)) else Modifier)
             .then(
                 if (description != null) Modifier.semantics(mergeDescendants = true) {
                     contentDescription = description
@@ -301,9 +302,18 @@ fun kindIcon(kind: String): Int? = when (kind) {
     else -> null
 }
 
-/** 封面底部标题渐变遮罩（继续收听/系列卡共用）：常量 Brush 提顶层，逐卡重组不新建（审计 15）。 */
+/**
+ * 封面底部文字渐变遮罩（作品卡 RJ/指标行、继续收听、系列卡共用）：
+ * 总高 72dp，底部 32dp 平台黑 60%，往上渐变到透明。
+ * 数值来源：Material Imagery 文字保护示例为 60% 黑渐变、暗遮罩理想
+ * 20%–40% 且按环境取；WCAG 小字对比度 4.5:1 在纯白封面上要求文字处
+ * 黑遮罩至少约 54%，故平台取 60% 覆盖文字行。常量 Brush 提顶层，
+ * 逐卡重组不新建（审计 15）。停靠按 72dp 高换算：40/72≈0.556。
+ */
 internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
-    listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+    0f to Color.Transparent,
+    0.556f to Color.Black.copy(alpha = 0.60f),
+    1f to Color.Black.copy(alpha = 0.60f),
 )
 
 /**

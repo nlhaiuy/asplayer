@@ -555,12 +555,12 @@ internal fun SeriesSection(
                             }
                             // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
                             Box(
-                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 72.dp)
                                     .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
                                     .background(CoverScrimBrush)
                                     .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
                             ) {
-                                Column {
+                                Column(Modifier.align(Alignment.BottomStart)) {
                                     Text(
                                         work.title,
                                         Modifier.sharedTitle(seriesLocals, targetCoverKey, detail = false),
