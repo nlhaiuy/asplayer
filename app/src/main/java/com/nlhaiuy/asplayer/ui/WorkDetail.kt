@@ -23,10 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -202,43 +198,34 @@ internal fun WorkDetailPage(
         listState = listState,
     ) {
         item(key = "detail-cover", contentType = "detail-cover") {
-            var coverViewer by remember(coverKey) { mutableStateOf<String?>(null) }
-            var coverViewerVisible by remember(coverKey) { mutableStateOf(false) }
-            val coverOverlay = LocalGalleryOverlay.current
+            val galleryHost = LocalGalleryHost.current
+            val coverOwner = "cover-$coverKey"
             DetailCover(
                 cover, coverKey, modifier.fillMaxWidth().padding(top = 4.dp),
                 placeholder = coverPlaceholder, fallbacks = coverFallbacks,
-                viewerOpen = coverViewerVisible,
+                viewerOpen = galleryHost?.isViewerOpen(coverOwner) == true,
                 viewerIndex = 0,
-                sharedOwner = "cover-$coverKey",
+                sharedOwner = coverOwner,
                 onClick = if (cover != null) { shown ->
-                    if (!coverViewerVisible) {
-                        val open = {
-                            coverViewer = shown ?: cover
-                            coverViewerVisible = true
+                    // 查看器单图就是详情正在显示的那张（兜底图也一样）；
+                    // 打开同步写宿主单状态，源端与查看器端同帧翻转
+                    if (galleryHost != null && galleryHost.viewer == null) {
+                        val first = shown ?: cover
+                        val total = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct().size
+                        galleryHost.requestMorph {
+                            galleryHost.openViewer(
+                                GalleryViewerState(
+                                    owner = coverOwner,
+                                    index = 0,
+                                    url = first,
+                                    total = total,
+                                    sourceCorner = 20.dp,
+                                ),
+                            )
                         }
-                        if (coverOverlay != null) coverOverlay.requestMorph(open) else open()
                     }
                 } else null,
             )
-            coverViewer?.let { first ->
-                // 查看器单图就是详情正在显示的那张（兜底图也一样）；
-                // 数据保留到共享缩回动画结束再清
-                val covers = (listOf(first) + listOfNotNull(cover) + coverFallbacks).distinct()
-                ImageViewer(
-                    covers,
-                    0,
-                    visible = coverViewerVisible,
-                    sharedOwner = "cover-$coverKey",
-                    sourceCorner = 20.dp,
-                    onClose = { coverViewerVisible = false },
-                    onExited = {
-                        if (!coverViewerVisible) {
-                            coverViewer = null
-                        }
-                    },
-                )
-            }
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -269,42 +256,32 @@ internal fun WorkDetailPage(
                 DetailChipsSection(stringResource(R.string.work_detail_covers_2), editions)
                 DetailChipsSection(stringResource(DetailTitles.TAG_RES), tags)
                 if (illust != null && (illust.names.isNotEmpty() || illust.imageCount > 0)) {
-                    var viewer by remember(coverKey) { mutableStateOf<Int?>(null) }
-                    var viewerVisible by remember(coverKey) { mutableStateOf(false) }
-                    val illustOverlay = LocalGalleryOverlay.current
+                    val galleryHost = LocalGalleryHost.current
+                    val illustOwner = "illust-$coverKey"
                     IllustSection(stringResource(DetailTitles.ILLUST_RES).let { if (illust.imageCount == 0) it else "$it · ${illust.imageCount}" }, illust.names, illust.onName) {
                         if (illust.imageGroups.isNotEmpty()) {
                             ImageGroupsSection(illust.imageGroups)
                         } else if (illust.images.isNotEmpty()) {
                             ImageStrip(
                                 illust.images,
-                                viewerOpen = viewerVisible,
-                                sharedOwner = "illust-$coverKey",
-                            ) {
-                                if (!viewerVisible) {
-                                    val open = {
-                                        viewer = it
-                                        viewerVisible = true
-                                    }
-                                    if (illustOverlay != null) {
-                                        illustOverlay.requestMorph(open)
-                                    } else {
-                                        open()
+                                viewerOpen = galleryHost?.isViewerOpen(illustOwner) == true,
+                                sharedOwner = illustOwner,
+                            ) { index ->
+                                if (galleryHost != null && galleryHost.viewer == null) {
+                                    galleryHost.requestMorph {
+                                        galleryHost.openViewer(
+                                            GalleryViewerState(
+                                                owner = illustOwner,
+                                                index = index,
+                                                url = illust.images[index],
+                                                total = illust.images.size,
+                                                sourceCorner = 12.dp,
+                                            ),
+                                        )
                                     }
                                 }
                             }
                         }
-                    }
-                    viewer?.let { start ->
-                        ImageViewer(
-                            illust.images,
-                            start,
-                            visible = viewerVisible,
-                            sharedOwner = "illust-$coverKey",
-                            sourceCorner = 12.dp,
-                            onClose = { viewerVisible = false },
-                            onExited = { if (!viewerVisible) viewer = null },
-                        )
                     }
                 }
             }

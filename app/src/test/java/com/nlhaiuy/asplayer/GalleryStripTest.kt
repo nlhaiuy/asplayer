@@ -5,7 +5,12 @@ import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_CLOSE_MS
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_OPEN_MS
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_RISE_MS
+import com.nlhaiuy.asplayer.ui.GalleryGridState
+import com.nlhaiuy.asplayer.ui.GalleryHostState
 import com.nlhaiuy.asplayer.ui.GalleryMorphGateState
+import com.nlhaiuy.asplayer.ui.GalleryViewerState
+import com.nlhaiuy.asplayer.core.FileTree
+import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.galleryBackdropAlpha
 import com.nlhaiuy.asplayer.ui.galleryChromeAlpha
 import com.nlhaiuy.asplayer.ui.galleryMorphDurationMs
@@ -122,5 +127,36 @@ class GalleryStripTest {
         assertNull(gate.complete())
         assertFalse(gate.holding)
         assertTrue(gate.request { ran.add("open-again") })
+    }
+
+    @Test
+    fun hostSingleStateOpenCloseSameFlip() {
+        val host = GalleryHostState()
+        assertFalse(host.anyVisible)
+        val viewer = GalleryViewerState("illust-a", 2, "u2", 5, 12.dp)
+        host.openViewer(viewer)
+        // 源端与宿主读同一状态：打开即同帧隐藏同 owner 源端
+        assertTrue(host.isViewerOpen("illust-a"))
+        assertFalse(host.isViewerOpen("cover-a"))
+        assertTrue(host.anyVisible)
+        host.closeViewer()
+        assertNull(host.viewer)
+        assertFalse(host.isViewerOpen("illust-a"))
+        assertFalse(host.anyVisible)
+    }
+
+    @Test
+    fun hostGridStaysUnderViewer() {
+        val host = GalleryHostState()
+        val grid = GalleryGridState("gallery-a", FileTree.ImageGroup("f", UiText.Raw("g"), listOf("u0", "u1")))
+        host.openGrid(grid)
+        host.openViewer(GalleryViewerState("gallery-a", 1, "u1", 2, 8.dp))
+        assertEquals(grid, host.grid)
+        host.closeViewer()
+        // 关查看器不关网格，缩回网格当前张
+        assertEquals(grid, host.grid)
+        assertTrue(host.anyVisible)
+        host.closeGrid()
+        assertFalse(host.anyVisible)
     }
 }

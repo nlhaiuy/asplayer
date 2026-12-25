@@ -1,8 +1,10 @@
 package com.nlhaiuy.asplayer.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -44,16 +46,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,14 +83,15 @@ import com.nlhaiuy.asplayer.core.FileTree
 import kotlinx.coroutines.flow.first
 
 /*
- * 图片查看器共享元素转场，完全照 compose-lab ImageMorph（MIT）机制：
- * SharedTransitionLayout 内源端与查看器一进一出，进出转场 None，查看器
- * 在上，sharedBounds 同 key 配对，RemeasureToBounds 每帧重排使裁剪比例
- * 滑动，源端圆角与查看器 0dp 成对插值，chrome 在共享节点外分阶段淡入，
- * 打开/关闭经 morph gate 串行。asplayer 保留同窗口覆盖层形态（与
- * compose-lab ProfileGallery 的 AnimatedVisibility None + 源槽保留等价，
- * 不是 ImageMorph 独立组件的 AnimatedContent 本体）：详情留在下面，
- * LazyRow/LazyGrid 点开的那张本就已组合且槽位保留，关闭缩回原位；
+ * 图片查看器共享元素转场，照 compose-lab ImageMorph（MIT）本体机制：
+ * 单一状态翻转，查看器端 AnimatedContent 一进一出（enter/exit None、
+ * detail zIndex 在上、sizeTransform=null，退出内容由 AnimatedContent
+ * 保留到共享转场结束），源端读同一状态同帧翻转；sharedBounds 同 key
+ * 配对，RemeasureToBounds 每帧重排使裁剪比例滑动，源端圆角与查看器
+ * 0dp 成对插值，chrome 在共享节点外分阶段淡入，打开/关闭经 morph
+ * gate 串行。状态持有在 AppRoot 的 GalleryHostState，事件里同步写，
+ * 不经注册表/SideEffect 延迟（那会让返回时源先落位、查看器后退出，
+ * 配对窗口错过）。详情页/网格留在下面组合，源槽与滚动位置保留；
  * 查看器单图形态，无翻页落点跟随。
  */
 
@@ -382,90 +381,108 @@ internal fun Modifier.gallerySharedBounds(
     }
 }
 
-/** 覆盖层内容：[visible] 为目标显隐。共享配对常开，不随转场状态传参。 */
-internal typealias GalleryOverlayContent =
-    @Composable AnimatedVisibilityScope.(visible: Boolean) -> Unit
+/** 查看器单状态：打开时整包写入，关闭写 null；AnimatedContent 退出内容
+ * 保留本对象到共享转场结束，不需要 onExited 清数据。 */
+internal data class GalleryViewerState(
+    val owner: String,
+    val index: Int,
+    val url: String,
+    val total: Int,
+    val sourceCorner: Dp,
+)
 
-internal class GalleryOverlayEntry(val id: String) {
-    var visible by mutableStateOf(false)
-    var content by mutableStateOf<GalleryOverlayContent?>(null)
-    var onExited: () -> Unit = {}
-}
+/** 分组网格单状态：与查看器分开持有，查看器打开期间网格留在下面。 */
+internal data class GalleryGridState(
+    val owner: String,
+    val group: FileTree.ImageGroup,
+)
 
 /**
- * 同窗口全屏覆盖层宿主状态：查看器/分组网格注册进来，AppRoot 在
- * SharedTransitionLayout 内、页面之上统一渲染。注册顺序即叠放顺序
- * （网格先注册、查看器后注册，查看器在网格之上）。
+ * 查看器/网格状态持有者（AppRoot 创建，CompositionLocal 下传）。
+ * 打开/关闭在事件里同步写 [viewer]/[grid]：源端 AnimatedVisibility 与
+ * 宿主 AnimatedContent 读同一状态、同一帧翻转，配对窗口不错过。
+ * 不是注册表：不存内容 lambda、不经 SideEffect 转发显隐。
  */
-internal class GalleryOverlayHolder {
-    val entries = mutableStateListOf<GalleryOverlayEntry>()
-    val anyVisible: Boolean get() = entries.any { it.visible }
+internal class GalleryHostState {
+    var viewer by mutableStateOf<GalleryViewerState?>(null)
+        private set
+    var grid by mutableStateOf<GalleryGridState?>(null)
+        private set
 
-    /** AppRoot 宿主在 SharedTransitionLayout 内装配的 morph gate；未装配时直通。 */
-    var morphGate: ((() -> Unit) -> Unit)? = null
+    val anyVisible: Boolean get() = viewer != null || grid != null
+
+    /** 宿主在 SharedTransitionLayout 内装配的 morph gate；未装配时直通。 */
+    internal var morphGate: ((() -> Unit) -> Unit)? = null
 
     fun requestMorph(action: () -> Unit) {
         val gate = morphGate
         if (gate == null) action() else gate(action)
     }
+
+    fun openViewer(state: GalleryViewerState) {
+        viewer = state
+    }
+
+    fun closeViewer() {
+        viewer = null
+    }
+
+    fun openGrid(state: GalleryGridState) {
+        grid = state
+    }
+
+    fun closeGrid() {
+        grid = null
+    }
+
+    /** 源端是否正被查看器占用（同 owner 才隐藏）。 */
+    fun isViewerOpen(owner: String): Boolean = viewer?.owner == owner
 }
 
-internal val LocalGalleryOverlay = staticCompositionLocalOf<GalleryOverlayHolder?> { null }
+internal val LocalGalleryHost = staticCompositionLocalOf<GalleryHostState?> { null }
 
-/** 把全屏覆盖层注册到根宿主；调用方保持组合到退出动画结束（onExited 后再清数据）。 */
+/**
+ * AppRoot 宿主：网格与查看器各一个 AnimatedContent 单状态一进一出，
+ * enter/exit None、sizeTransform=null；查看器层在网格层之上，打开时
+ * targetContentZIndex=1、关闭时 0（ImageMorph 本体：detail 两向都在上）。
+ * 退出内容由 AnimatedContent 保留到转场结束。
+ */
 @Composable
-internal fun GalleryOverlay(
-    id: String,
-    visible: Boolean,
-    onExited: () -> Unit = {},
-    content: GalleryOverlayContent,
-) {
-    val holder = LocalGalleryOverlay.current
-    if (holder == null) {
-        // 无宿主（预览/测试）：就地 AnimatedVisibility，共享配对仍成立但不覆盖全屏
-        AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
-            content(visible)
-        }
-        return
-    }
-    val entry = remember(holder, id) {
-        holder.entries.firstOrNull { it.id == id }
-            ?: GalleryOverlayEntry(id).also { holder.entries.add(it) }
-    }
-    SideEffect {
-        entry.visible = visible
-        entry.content = content
-        entry.onExited = onExited
-    }
-    DisposableEffect(holder, entry) {
-        onDispose { holder.entries.remove(entry) }
-    }
-}
-
-/** AppRoot 渲染：每个注册覆盖层一个 AnimatedVisibility，父级不淡变，
- * 背景/顶栏由子项 animateEnterExit 单独淡变；共享配对常开。 */
-@Composable
-internal fun GalleryOverlayHost(holder: GalleryOverlayHolder) {
+internal fun GalleryHost(host: GalleryHostState) {
     val shared = LocalSharedScope.current
     if (shared != null) {
-        val gate = rememberGalleryMorphGate(shared)
-        SideEffect { holder.morphGate = gate }
+        host.morphGate = rememberGalleryMorphGate(shared)
     }
-    holder.entries.forEach { entry ->
-        key(entry.id) {
-            AnimatedVisibility(
-                visible = entry.visible,
-                enter = EnterTransition.None,
-                exit = ExitTransition.None,
-            ) {
-                val content = entry.content
-                if (content != null) {
-                    content(entry.visible)
-                }
-                LaunchedEffect(transition.currentState) {
-                    if (transition.currentState == EnterExitState.PostExit) entry.onExited()
-                }
-            }
+    AnimatedContent(
+        targetState = host.grid,
+        transitionSpec = {
+            ContentTransform(
+                targetContentEnter = EnterTransition.None,
+                initialContentExit = ExitTransition.None,
+                targetContentZIndex = if (targetState == null) 0f else 1f,
+                sizeTransform = null,
+            )
+        },
+        label = "galleryGrid",
+    ) { grid ->
+        if (grid != null) {
+            GalleryGridContent(host, grid)
+        }
+    }
+    AnimatedContent(
+        targetState = host.viewer,
+        transitionSpec = {
+            ContentTransform(
+                targetContentEnter = EnterTransition.None,
+                initialContentExit = ExitTransition.None,
+                targetContentZIndex = if (targetState == null) 0f else 1f,
+                sizeTransform = null,
+            )
+        },
+        label = "imageMorph",
+    ) { viewer ->
+        if (viewer != null) {
+            ImageViewerContent(host, viewer)
         }
     }
 }
@@ -616,61 +633,51 @@ internal fun ImageStrip(
 }
 
 /**
- * 全屏看图，完全照 compose-lab MorphDetail 单图形态：点哪张开哪张，
- * 全屏 Crop 照片，关闭缩回原位。无 Pager 翻页、无缩放/平移视口
- * （用户明确要求完全照抄 ImageMorph，移除翻页与缩放）。
- * 调用方保持组合到 [onExited] 再清数据。
+ * 全屏看图内容，照 compose-lab MorphDetail 单图形态：点哪张开哪张，
+ * 全屏 Crop 照片，关闭缩回原位。无 Pager 翻页、无缩放/平移视口。
+ * 本函数只在宿主 AnimatedContent 的查看器端组合，scope 即其
+ * AnimatedVisibilityScope；关闭经 gate 同步清单状态，退出内容由
+ * AnimatedContent 保留到共享转场结束。
  */
 @Composable
-internal fun ImageViewer(
-    urls: List<String>,
-    start: Int,
-    visible: Boolean,
-    sharedOwner: String,
-    sourceCorner: Dp = 12.dp,
-    onClose: () -> Unit,
-    onExited: () -> Unit = {},
+private fun AnimatedVisibilityScope.ImageViewerContent(
+    host: GalleryHostState,
+    viewer: GalleryViewerState,
 ) {
-    GalleryOverlay(id = "$sharedOwner-viewer", visible = visible, onExited = onExited) { overlayVisible ->
-        val scope = this
-        val overlay = LocalGalleryOverlay.current
-        val chromeFraction = remember { GalleryWidthFraction() }
-        val index = start.coerceIn(0, (urls.size - 1).coerceAtLeast(0))
-        val url = urls.getOrNull(index)
-        fun requestClose() {
-            // 关闭请求经 morph gate 串行：形变中来的关闭排队等落地
-            if (overlay != null) overlay.requestMorph(onClose) else onClose()
-        }
-        Nav3Back(enabled = overlayVisible) { requestClose() }
-        FullscreenOverlayShell(
-            title = "${index + 1} / ${urls.size}",
-            onClose = ::requestClose,
-            stagedChrome = true,
-            chromeFraction = chromeFraction,
-            contentModifier = Modifier.gallerySharedBounds(
-                sharedOwner,
-                index,
-                scope,
-                restCorner = 0.dp,
-                counterpartCorner = sourceCorner,
-                preMorphCorner = sourceCorner,
-                overlayZIndex = 1f,
-            ).galleryWidthFraction(chromeFraction),
-        ) {
-            if (url != null) {
-                // 同缓存键 url：首帧命中源端已解码图，不空白（MorphDetail
-                // 两端同一 painter 的等价处理）；全屏 Crop 与 MorphDetail 一致
-                RemoteImage(
-                    url,
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    crossfade = false,
-                    cacheKey = url,
-                    decodeSize = rememberLargeImageDecodeSize(),
-                    description = stringResource(R.string.gallery_max_y_1),
-                )
-            }
-        }
+    val scope = this
+    val chromeFraction = remember { GalleryWidthFraction() }
+    // 退出途中本内容仍组合，但返回键只认当前目标状态，避免重复关闭
+    val isTarget = host.viewer == viewer
+    fun requestClose() {
+        host.requestMorph { host.closeViewer() }
+    }
+    Nav3Back(enabled = isTarget) { requestClose() }
+    FullscreenOverlayShell(
+        title = "${viewer.index + 1} / ${viewer.total}",
+        onClose = ::requestClose,
+        stagedChrome = true,
+        chromeFraction = chromeFraction,
+        contentModifier = Modifier.gallerySharedBounds(
+            viewer.owner,
+            viewer.index,
+            scope,
+            restCorner = 0.dp,
+            counterpartCorner = viewer.sourceCorner,
+            preMorphCorner = viewer.sourceCorner,
+            overlayZIndex = 1f,
+        ).galleryWidthFraction(chromeFraction),
+    ) {
+        // 同缓存键 url：首帧命中源端已解码图，不空白（MorphDetail
+        // 两端同一 painter 的等价处理）；全屏 Crop 与 MorphDetail 一致
+        RemoteImage(
+            viewer.url,
+            Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            crossfade = false,
+            cacheKey = viewer.url,
+            decodeSize = rememberLargeImageDecodeSize(),
+            description = stringResource(R.string.gallery_max_y_1),
+        )
     }
 }
 
@@ -678,37 +685,108 @@ internal fun ImageViewer(
 internal const val IMAGE_STRIP_LIMIT = 24
 
 /**
+ * 分组网格内容：宿主 AnimatedContent 的网格端。网格内点开查看器，
+ * 源端读宿主同一查看器状态同帧隐藏，关闭缩回网格当前张；
+ * 查看器打开期间网格返回键停用，先关查看器再关网格。
+ */
+@Composable
+private fun AnimatedVisibilityScope.GalleryGridContent(
+    host: GalleryHostState,
+    grid: GalleryGridState,
+) {
+    val group = grid.group
+    val gridState = rememberLazyGridState()
+    val viewerOpen = host.isViewerOpen(grid.owner)
+    Nav3Back(enabled = host.grid == grid && !viewerOpen) { host.closeGrid() }
+    val overlayScope = this
+    FullscreenOverlayShell(
+        title = "${group.label.text()} · ${group.urls.size}",
+        onClose = { host.closeGrid() },
+    ) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(3),
+            // 网格内容随壳层线性淡变；查看器打开期间整网格源端隐藏
+            modifier = with(overlayScope) {
+                Modifier.animateEnterExit(
+                    enter = GalleryShellEnterTransition,
+                    exit = GalleryShellExitTransition,
+                    label = "galleryGrid",
+                )
+            }.fillMaxSize().statusBarsPadding()
+                .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
+                Box(Modifier.aspectRatio(1f)) {
+                    AnimatedVisibility(
+                        visible = !viewerOpen,
+                        enter = GalleryEnterTransition,
+                        exit = GalleryExitTransition,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .gallerySharedBounds(grid.owner, index, this@AnimatedVisibility, restCorner = 8.dp, counterpartCorner = 0.dp)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .clickable {
+                                    if (host.viewer == null) {
+                                        host.requestMorph {
+                                            host.openViewer(
+                                                GalleryViewerState(
+                                                    owner = grid.owner,
+                                                    index = index,
+                                                    url = url,
+                                                    total = group.urls.size,
+                                                    sourceCorner = 8.dp,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
+                        ) {
+                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * 插画区内容：图片少时一排横滑（与旧版一致）；多时按文件夹分组，
  * 每组一行入口（缩略图预览 + 组名 + 张数），点进三列网格，单图查看。
- * 网格与查看器都是同窗口覆盖层（不再 Dialog），网格内点开同样共享飞行，
- * 关掉查看器缩回网格当前张，返回再关网格回详情。
+ * 打开只同步写宿主单状态，查看器/网格由 AppRoot 宿主 AnimatedContent
+ * 渲染，源端与查看器端同帧翻转。
  */
 @Composable
 internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp = 104.dp) {
     val total = groups.sumOf { it.urls.size }
     // 本入口实例的共享 owner：同屏多组/多详情不串键
     val sharedOwner = remember { "gallery-" + java.util.UUID.randomUUID().toString() }
-    var viewer by remember(groups) { mutableStateOf<Pair<List<String>, Int>?>(null) }
-    var viewerVisible by remember(groups) { mutableStateOf(false) }
-    var gridGroup by remember(groups) { mutableStateOf<FileTree.ImageGroup?>(null) }
-    var gridVisible by remember(groups) { mutableStateOf(false) }
-    var viewerSourceCorner by remember(groups) { mutableStateOf(12.dp) }
-    val overlay = LocalGalleryOverlay.current
+    val host = LocalGalleryHost.current
     if (total <= IMAGE_STRIP_LIMIT) {
         val urls = groups.flatMap { it.urls }
         ImageStrip(
             urls,
             thumbSize,
-            viewerOpen = viewerVisible,
+            viewerOpen = host?.isViewerOpen(sharedOwner) == true,
             sharedOwner = sharedOwner,
-        ) {
-            if (!viewerVisible) {
-                val open = {
-                    viewer = urls to it
-                    viewerSourceCorner = 12.dp
-                    viewerVisible = true
+        ) { index ->
+            if (host != null && host.viewer == null) {
+                host.requestMorph {
+                    host.openViewer(
+                        GalleryViewerState(
+                            owner = sharedOwner,
+                            index = index,
+                            url = urls[index],
+                            total = urls.size,
+                            sourceCorner = 12.dp,
+                        ),
+                    )
                 }
-                if (overlay != null) overlay.requestMorph(open) else open()
             }
         }
     } else {
@@ -717,8 +795,7 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            gridGroup = group
-                            gridVisible = true
+                            host?.openGrid(GalleryGridState(sharedOwner, group))
                         }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -741,82 +818,5 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                 }
             }
         }
-    }
-    // 分组网格覆盖层：先注册（在查看器之下）。数据保留到退出动画结束再清。
-    GalleryOverlay(
-        id = "$sharedOwner-grid",
-        visible = gridVisible && gridGroup != null,
-        onExited = { if (!gridVisible) gridGroup = null },
-    ) { overlayVisible ->
-        val group = gridGroup
-        if (group != null) {
-            val gridState = rememberLazyGridState()
-            Nav3Back(enabled = overlayVisible && !viewerVisible) { gridVisible = false }
-            val overlayScope = this
-            FullscreenOverlayShell(
-                title = "${group.label.text()} · ${group.urls.size}",
-                onClose = { gridVisible = false },
-            ) {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(3),
-                    // 网格内容随壳层线性淡变；查看器打开期间整网格源端隐藏
-                    modifier = with(overlayScope) {
-                        Modifier.animateEnterExit(
-                            enter = GalleryShellEnterTransition,
-                            exit = GalleryShellExitTransition,
-                            label = "galleryGrid",
-                        )
-                    }.fillMaxSize().statusBarsPadding()
-                        .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    gridItemsIndexed(group.urls, key = { index, url -> "$index:$url" }, contentType = { _, _ -> "image" }) { index, url ->
-                        Box(Modifier.aspectRatio(1f)) {
-                            AnimatedVisibility(
-                                visible = !viewerVisible,
-                                enter = GalleryEnterTransition,
-                                exit = GalleryExitTransition,
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, restCorner = 8.dp, counterpartCorner = 0.dp)
-                                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                                        .clickable {
-                                            if (!viewerVisible) {
-                                                val open = {
-                                                    viewer = group.urls to index
-                                                    viewerSourceCorner = 8.dp
-                                                    viewerVisible = true
-                                                }
-                                                if (overlay != null) {
-                                                    overlay.requestMorph(open)
-                                                } else {
-                                                    open()
-                                                }
-                                            }
-                                        },
-                                ) {
-                                    RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = 360, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    viewer?.let { (urls, start) ->
-        ImageViewer(
-            urls,
-            start,
-            visible = viewerVisible,
-            sharedOwner = sharedOwner,
-            sourceCorner = viewerSourceCorner,
-            onClose = { viewerVisible = false },
-            onExited = { if (!viewerVisible) viewer = null },
-        )
     }
 }
