@@ -1,58 +1,29 @@
 package com.nlhaiuy.asplayer
 
-import com.nlhaiuy.asplayer.ui.centerScrollOffset
-import com.nlhaiuy.asplayer.ui.galleryViewerSharedIndex
+import androidx.compose.animation.EnterExitState
+import androidx.compose.ui.unit.dp
+import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_CLOSE_MS
+import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_OPEN_MS
+import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_RISE_MS
+import com.nlhaiuy.asplayer.ui.GalleryMorphGateState
+import com.nlhaiuy.asplayer.ui.galleryBackdropAlpha
+import com.nlhaiuy.asplayer.ui.galleryChromeAlpha
+import com.nlhaiuy.asplayer.ui.galleryMorphDurationMs
+import com.nlhaiuy.asplayer.ui.galleryRadiusDurationMs
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
-import com.nlhaiuy.asplayer.ui.isItemFullyVisible
+import com.nlhaiuy.asplayer.ui.resolveGalleryRadius
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 详情缩略图条跟随查看器翻页：LazyRow animateScrollToItem 居中偏移
- * （首尾钳制由框架做），以及共享元素键与查看器根容器落点下标。
- * 以 thumbSize 104dp、密度 3（thumb 312px）、视口 1080px 为例。
+ * ImageMorph 机制纯函数：同 key、开长关短、圆角成对、chrome/backdrop
+ * alpha、morph gate 排队。数值照 compose-lab MorphDimens。
  */
 class GalleryStripTest {
-    @Test
-    fun centerOffsetPushesItemToMiddle() {
-        // 居中余量 (1080-312)/2=384，偏移取负把条目推向居中
-        assertEquals(-384, centerScrollOffset(viewportPx = 1080, itemPx = 312))
-        // 条目与视口等宽时不偏移
-        assertEquals(0, centerScrollOffset(viewportPx = 312, itemPx = 312))
-    }
-
-    @Test
-    fun invalidInputsNoOffset() {
-        assertEquals(0, centerScrollOffset(viewportPx = 0, itemPx = 312))
-        assertEquals(0, centerScrollOffset(viewportPx = 1080, itemPx = 0))
-    }
-
-    @Test
-    fun fullyVisibleItemDoesNotScroll() {
-        // 视口 1080、条目 312：中间完整可见
-        assertTrue(isItemFullyVisible(offsetPx = 384, sizePx = 312, viewportPx = 1080))
-        // 首张贴起始边、末张贴结束边都算完整可见
-        assertTrue(isItemFullyVisible(offsetPx = 0, sizePx = 312, viewportPx = 1080))
-        assertTrue(isItemFullyVisible(offsetPx = 768, sizePx = 312, viewportPx = 1080))
-    }
-
-    @Test
-    fun partiallyVisibleOrOffscreenScrolls() {
-        // 左侧被切掉一部分
-        assertFalse(isItemFullyVisible(offsetPx = -100, sizePx = 312, viewportPx = 1080))
-        // 右侧超出视口
-        assertFalse(isItemFullyVisible(offsetPx = 900, sizePx = 312, viewportPx = 1080))
-        // 完全屏外
-        assertFalse(isItemFullyVisible(offsetPx = 2000, sizePx = 312, viewportPx = 1080))
-        assertFalse(isItemFullyVisible(offsetPx = -500, sizePx = 312, viewportPx = 1080))
-        // 尺寸/视口未就绪不算可见，照常滚动
-        assertFalse(isItemFullyVisible(offsetPx = 0, sizePx = 0, viewportPx = 1080))
-        assertFalse(isItemFullyVisible(offsetPx = 0, sizePx = 312, viewportPx = 0))
-    }
-
     @Test
     fun sharedKeyDistinguishesOwnerAndIndex() {
         assertEquals(gallerySharedKey("illust-a", 3), gallerySharedKey("illust-a", 3))
@@ -61,13 +32,95 @@ class GalleryStripTest {
     }
 
     @Test
-    fun viewerRootKeyFollowsSettledPage() {
-        // 根容器 key 只跟已落定页：翻页后关闭缩回当前张，相邻页不配对
-        assertEquals(2, galleryViewerSharedIndex(settledPage = 2, pageCount = 5))
-        assertEquals(0, galleryViewerSharedIndex(settledPage = 0, pageCount = 5))
-        assertEquals(4, galleryViewerSharedIndex(settledPage = 4, pageCount = 5))
-        // 页数变化/空列表时钳到合法下标，根容器键不越界
-        assertEquals(4, galleryViewerSharedIndex(settledPage = 9, pageCount = 5))
-        assertEquals(0, galleryViewerSharedIndex(settledPage = 3, pageCount = 0))
+    fun morphOpensLongerThanItCloses() {
+        assertEquals(500, GALLERY_MORPH_OPEN_MS)
+        assertEquals(400, GALLERY_MORPH_CLOSE_MS)
+        assertEquals(GALLERY_MORPH_OPEN_MS, galleryMorphDurationMs(opening = true))
+        assertEquals(GALLERY_MORPH_CLOSE_MS, galleryMorphDurationMs(opening = false))
+    }
+
+    @Test
+    fun pairedCornersRiseFastAndFallWithOpen() {
+        // 关闭：源端进入 0→12 上升、查看器退出 0→12 上升，都快跑
+        assertEquals(
+            GALLERY_MORPH_RISE_MS,
+            galleryRadiusDurationMs(entering = true, rest = 12.dp, counterpart = 0.dp),
+        )
+        assertEquals(
+            GALLERY_MORPH_RISE_MS,
+            galleryRadiusDurationMs(entering = false, rest = 0.dp, counterpart = 12.dp),
+        )
+        // 打开：源端退出 12→0 下降、查看器进入 12→0 下降，骑打开 bounds
+        assertEquals(
+            GALLERY_MORPH_OPEN_MS,
+            galleryRadiusDurationMs(entering = false, rest = 12.dp, counterpart = 0.dp),
+        )
+        assertEquals(
+            GALLERY_MORPH_OPEN_MS,
+            galleryRadiusDurationMs(entering = true, rest = 0.dp, counterpart = 12.dp),
+        )
+    }
+
+    @Test
+    fun preMorphRadiusUntilMatchFound() {
+        assertEquals(
+            12.dp,
+            resolveGalleryRadius(
+                isMatchFound = false,
+                currentState = EnterExitState.PreEnter,
+                animated = 0.dp,
+                rest = 0.dp,
+                preMorph = 12.dp,
+            ),
+        )
+        assertEquals(
+            6.dp,
+            resolveGalleryRadius(
+                isMatchFound = true,
+                currentState = EnterExitState.PreEnter,
+                animated = 6.dp,
+                rest = 0.dp,
+                preMorph = 12.dp,
+            ),
+        )
+        assertEquals(
+            0.dp,
+            resolveGalleryRadius(
+                isMatchFound = false,
+                currentState = EnterExitState.Visible,
+                animated = 6.dp,
+                rest = 0.dp,
+                preMorph = 12.dp,
+            ),
+        )
+    }
+
+    @Test
+    fun chromeAndBackdropAlphaFollowMorph() {
+        assertEquals(0f, galleryChromeAlpha(0.46f), 0.001f)
+        assertEquals(0f, galleryChromeAlpha(0.65f), 0.001f)
+        assertEquals(0.5f, galleryChromeAlpha(0.825f), 0.001f)
+        assertEquals(1f, galleryChromeAlpha(1f), 0.001f)
+        assertEquals(0.5f, galleryBackdropAlpha(0.5f, closing = false), 0.001f)
+        assertEquals(1f, galleryBackdropAlpha(1f, closing = true), 0.001f)
+        assertEquals(0.5f, galleryBackdropAlpha(0.75f, closing = true), 0.001f)
+        assertEquals(0f, galleryBackdropAlpha(0.5f, closing = true), 0.001f)
+    }
+
+    @Test
+    fun morphGateQueuesWhileHolding() {
+        val gate = GalleryMorphGateState()
+        val ran = mutableListOf<String>()
+        assertTrue(gate.request { ran.add("open") })
+        ran.add("open")
+        assertFalse(gate.request { ran.add("close") })
+        assertFalse(gate.request { ran.add("close-latest") })
+        val next = gate.complete()
+        assertTrue(gate.holding)
+        next?.invoke()
+        assertEquals(listOf("open", "close-latest"), ran)
+        assertNull(gate.complete())
+        assertFalse(gate.holding)
+        assertTrue(gate.request { ran.add("open-again") })
     }
 }
