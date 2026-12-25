@@ -1523,7 +1523,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
         val item = info.visibleItemsInfo.firstOrNull { it.index == target }
         val fullyVisible = item != null && galleryItemFullyVisible(
             item.offset.y, item.size.height,
-            info.viewportStartOffset.y, info.viewportEndOffset.y,
+            info.viewportStartOffset, info.viewportEndOffset,
         )
         if (!fullyVisible) {
             val cellPx = galleryThumbDecodePx(
@@ -1533,7 +1533,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
             gridState.animateScrollToItem(
                 target,
                 galleryCenterScrollOffset(
-                    info.viewportEndOffset.y - info.viewportStartOffset.y,
+                    info.viewportEndOffset - info.viewportStartOffset,
                     cellPx,
                 ),
             )
