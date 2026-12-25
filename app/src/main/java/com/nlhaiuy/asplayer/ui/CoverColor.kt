@@ -3,8 +3,6 @@ package com.nlhaiuy.asplayer.ui
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.core.graphics.scale
@@ -13,14 +11,11 @@ import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
-import com.materialkolor.dynamiccolor.DynamicScheme
-import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct
+import com.materialkolor.material3.dynamicColorScheme
 import com.materialkolor.quantize.QuantizerCelebi
-import com.materialkolor.scheme.SchemeMonochrome
-import com.materialkolor.scheme.SchemeNeutral
-import com.materialkolor.scheme.SchemeTonalSpot
 import com.materialkolor.score.Score
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,10 +30,10 @@ import kotlin.math.roundToInt
  * 种子 chroma 自适应 style（<4 Monochrome、<12 Neutral、其余 TonalSpot，阈值来自 Sona），
  * 防近灰封面被硬拉饱和。Sona 的 Vivid 手工铺色不照搬。
  *
- * 与 Sona 的差异：配色规格用 SPEC_2025（现有 material-color-utilities 6.1.0 引擎，
- * Sona 的 MaterialKolor 5.x 是 SPEC_2021）。Compose ColorScheme 装不下 SPEC_2025 的
- * dim 新角色（primaryDim 等），只取其余 48 角色的 2025 取值，逐角色手写映射，
- * 零新增依赖（不加 material-kolor Compose 适配层）。
+ * 与 Sona 的差异：配色规格用 SPEC_2025（MaterialKolor 6.1.0，Sona 的 5.x 是
+ * SPEC_2021）。scheme 生成走 MaterialKolor 的 Material 3 适配层
+ * dynamicColorScheme（显式传 SPEC_2025 与 contrastLevel 0，不靠默认），
+ * 不再逐角色手写 48 色映射；量化/选种子仍直用其 material-color-utilities 引擎。
  */
 
 /** 取色采样最长边（px）：Sona 同值，够分辨封面颜色又快。 */
@@ -47,13 +42,11 @@ internal const val COVER_SAMPLE_SIZE = 128
 /** 量化目标色数：Sona 同值。 */
 internal const val COVER_QUANTIZE_COLORS = 128
 
-/** 种子 style 自适应（阈值来自 Sona ThemeColor.paletteStyleFor）。 */
-internal enum class CoverSchemeStyle { MONOCHROME, NEUTRAL, TONAL_SPOT }
-
-internal fun coverSchemeStyle(chroma: Double): CoverSchemeStyle = when {
-    chroma < 4.0 -> CoverSchemeStyle.MONOCHROME
-    chroma < 12.0 -> CoverSchemeStyle.NEUTRAL
-    else -> CoverSchemeStyle.TONAL_SPOT
+/** 种子 style 自适应（阈值来自 Sona ThemeColor.paletteStyleFor），对应 MaterialKolor PaletteStyle。 */
+internal fun coverSchemeStyle(chroma: Double): PaletteStyle = when {
+    chroma < 4.0 -> PaletteStyle.Monochrome
+    chroma < 12.0 -> PaletteStyle.Neutral
+    else -> PaletteStyle.TonalSpot
 }
 
 /**
@@ -137,71 +130,20 @@ internal suspend fun loadCoverSeed(context: Context, coverUri: String): Int? {
     return seed
 }
 
-/** 种子色 → SPEC_2025 全角色 scheme（48 角色逐个映射，dim 新角色 Compose 装不下、不用）。 */
-internal fun coverColorScheme(seedArgb: Int, dark: Boolean): ColorScheme {
-    val hct = Hct.fromInt(seedArgb)
-    val scheme: DynamicScheme = when (coverSchemeStyle(hct.chroma)) {
-        CoverSchemeStyle.MONOCHROME ->
-            SchemeMonochrome(hct, dark, 0.0, ColorSpec.SpecVersion.SPEC_2025)
-        CoverSchemeStyle.NEUTRAL ->
-            SchemeNeutral(hct, dark, 0.0, ColorSpec.SpecVersion.SPEC_2025)
-        CoverSchemeStyle.TONAL_SPOT ->
-            SchemeTonalSpot(hct, dark, 0.0, ColorSpec.SpecVersion.SPEC_2025)
-    }
-    val colors = MaterialDynamicColors()
-    fun role(color: com.materialkolor.dynamiccolor.DynamicColor) = Color(color.getArgb(scheme))
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    return base.copy(
-        primary = role(colors.primary),
-        onPrimary = role(colors.onPrimary),
-        primaryContainer = role(colors.primaryContainer),
-        onPrimaryContainer = role(colors.onPrimaryContainer),
-        inversePrimary = role(colors.inversePrimary),
-        secondary = role(colors.secondary),
-        onSecondary = role(colors.onSecondary),
-        secondaryContainer = role(colors.secondaryContainer),
-        onSecondaryContainer = role(colors.onSecondaryContainer),
-        tertiary = role(colors.tertiary),
-        onTertiary = role(colors.onTertiary),
-        tertiaryContainer = role(colors.tertiaryContainer),
-        onTertiaryContainer = role(colors.onTertiaryContainer),
-        background = role(colors.background),
-        onBackground = role(colors.onBackground),
-        surface = role(colors.surface),
-        onSurface = role(colors.onSurface),
-        surfaceVariant = role(colors.surfaceVariant),
-        onSurfaceVariant = role(colors.onSurfaceVariant),
-        surfaceTint = role(colors.surfaceTint),
-        inverseSurface = role(colors.inverseSurface),
-        inverseOnSurface = role(colors.inverseOnSurface),
-        error = role(colors.error),
-        onError = role(colors.onError),
-        errorContainer = role(colors.errorContainer),
-        onErrorContainer = role(colors.onErrorContainer),
-        outline = role(colors.outline),
-        outlineVariant = role(colors.outlineVariant),
-        scrim = role(colors.scrim),
-        surfaceBright = role(colors.surfaceBright),
-        surfaceDim = role(colors.surfaceDim),
-        surfaceContainerLowest = role(colors.surfaceContainerLowest),
-        surfaceContainerLow = role(colors.surfaceContainerLow),
-        surfaceContainer = role(colors.surfaceContainer),
-        surfaceContainerHigh = role(colors.surfaceContainerHigh),
-        surfaceContainerHighest = role(colors.surfaceContainerHighest),
-        primaryFixed = role(colors.primaryFixed),
-        primaryFixedDim = role(colors.primaryFixedDim),
-        onPrimaryFixed = role(colors.onPrimaryFixed),
-        onPrimaryFixedVariant = role(colors.onPrimaryFixedVariant),
-        secondaryFixed = role(colors.secondaryFixed),
-        secondaryFixedDim = role(colors.secondaryFixedDim),
-        onSecondaryFixed = role(colors.onSecondaryFixed),
-        onSecondaryFixedVariant = role(colors.onSecondaryFixedVariant),
-        tertiaryFixed = role(colors.tertiaryFixed),
-        tertiaryFixedDim = role(colors.tertiaryFixedDim),
-        onTertiaryFixed = role(colors.onTertiaryFixed),
-        onTertiaryFixedVariant = role(colors.onTertiaryFixedVariant),
+/**
+ * 种子色 → SPEC_2025 scheme：MaterialKolor dynamicColorScheme 生成，
+ * style 按种子 chroma 自适应（见 [coverSchemeStyle]），contrastLevel 0
+ * 与旧手工映射的 DynamicScheme contrast 参数一致。八个固定种子色与
+ * 封面种子共用这一条路（Theme.kt 调用）。
+ */
+internal fun coverColorScheme(seedArgb: Int, dark: Boolean): ColorScheme =
+    dynamicColorScheme(
+        seedColor = Color(seedArgb),
+        isDark = dark,
+        style = coverSchemeStyle(Hct.fromInt(seedArgb).chroma),
+        contrastLevel = 0.0,
+        specVersion = ColorSpec.SpecVersion.SPEC_2025,
     )
-}
 
 /** 两套 scheme 全角色同一进度插值（Sona 单 progress 过渡的做法），中途改目标从当前色续接。 */
 internal fun lerpColorScheme(from: ColorScheme, to: ColorScheme, fraction: Float): ColorScheme {

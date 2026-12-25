@@ -185,6 +185,7 @@ dependencies {
     implementation(libs.sqlite.async)
     ksp(libs.room3.compiler)
     implementation(libs.color.utilities)
+    implementation(libs.material.kolor.material3)
     implementation(libs.guava)
     implementation(libs.coroutines.android)
     implementation(libs.coil.compose)

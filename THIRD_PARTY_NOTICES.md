@@ -2,6 +2,16 @@
 
 本应用使用了以下第三方开源组件，均按其许可证使用：
 
+## MaterialKolor 6.1.0
+
+- 主题配色生成：`com.materialkolor:material-kolor-material3`（dynamicColorScheme，
+  SPEC_2025）与其引擎 `com.materialkolor:material-color-utilities`
+  （封面量化 QuantizerCelebi、选种子 Score、Hct）
+- 项目：https://github.com/jordond/MaterialKolor
+- 版权：Copyright Jordon de Hoog 及贡献者
+- 许可证：MIT License（引擎部分源自 Google material-color-utilities，
+  Apache License 2.0）
+
 ## Telephoto 0.19.0
 
 - 图片查看器缩放/平移手势：`me.saket.telephoto:zoomable`

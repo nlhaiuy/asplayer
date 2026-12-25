@@ -1,7 +1,7 @@
 package com.nlhaiuy.asplayer
 
 import androidx.compose.ui.graphics.toArgb
-import com.nlhaiuy.asplayer.ui.CoverSchemeStyle
+import com.materialkolor.PaletteStyle
 import com.nlhaiuy.asplayer.ui.coverColorScheme
 import com.nlhaiuy.asplayer.ui.coverSchemeStyle
 import com.nlhaiuy.asplayer.ui.coverSeedFromPixels
@@ -43,12 +43,12 @@ class CoverColorTest {
     @Test
     fun styleAdaptsToChroma() {
         // 阈值来自 Sona：<4 Monochrome、<12 Neutral、其余 TonalSpot
-        assertEquals(CoverSchemeStyle.MONOCHROME, coverSchemeStyle(0.0))
-        assertEquals(CoverSchemeStyle.MONOCHROME, coverSchemeStyle(3.9))
-        assertEquals(CoverSchemeStyle.NEUTRAL, coverSchemeStyle(4.0))
-        assertEquals(CoverSchemeStyle.NEUTRAL, coverSchemeStyle(11.9))
-        assertEquals(CoverSchemeStyle.TONAL_SPOT, coverSchemeStyle(12.0))
-        assertEquals(CoverSchemeStyle.TONAL_SPOT, coverSchemeStyle(60.0))
+        assertEquals(PaletteStyle.Monochrome, coverSchemeStyle(0.0))
+        assertEquals(PaletteStyle.Monochrome, coverSchemeStyle(3.9))
+        assertEquals(PaletteStyle.Neutral, coverSchemeStyle(4.0))
+        assertEquals(PaletteStyle.Neutral, coverSchemeStyle(11.9))
+        assertEquals(PaletteStyle.TonalSpot, coverSchemeStyle(12.0))
+        assertEquals(PaletteStyle.TonalSpot, coverSchemeStyle(60.0))
     }
 
     @Test
