@@ -665,9 +665,7 @@ private fun SyncStatusRow(online: OnlineViewModel) {
         ).format(java.util.Date(status.lastSuccessAt))
         else -> stringResource(R.string.settings_detail_3)
     }
-    // 旧客户端覆写风险无代码解（审计 38）：现行版对未知新格式会中止，
-    // 但旧版登录同一账号可能整组覆写云端同步数据，只能明确提醒先更新旧版
-    SettingRow(stringResource(R.string.settings_detail_4), detail = stringResource(R.string.settings_detail_5, detail.orEmpty())) {
+    SettingRow(stringResource(R.string.settings_detail_4), detail = detail) {
         if (status.needsRepair) {
             TextButton({ confirmRepair = true }, ButtonDefaults.shapes()) { Text(stringResource(R.string.settings_detail_6)) }
         } else {

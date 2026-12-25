@@ -497,7 +497,6 @@
     <string name="settings_detail_2">"上次 "</string>
     <string name="settings_detail_3">未同步</string>
     <string name="settings_detail_4">账号同步</string>
-    <string name="settings_detail_5">%1$s\n旧版登录同一账号可能覆写同步数据，请先更新旧版</string>
     <string name="settings_detail_6">修复</string>
     <string name="settings_detail_7">同步</string>
     <string name="settings_detail_8">修复云端同步数据</string>
