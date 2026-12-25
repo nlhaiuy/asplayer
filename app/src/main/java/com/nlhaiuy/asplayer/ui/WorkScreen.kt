@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
@@ -555,9 +554,9 @@ internal fun SeriesSection(
                             }
                             // 标题/日期叠在封面底部，渐变遮罩保可读（照继续收听封面内样式）
                             Box(
-                                Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 72.dp)
+                                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                                     .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
-                                    .background(CoverScrimBrush)
+                                    .background(CoverTextScrimBrush)
                                     .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
                             ) {
                                 Column(Modifier.align(Alignment.BottomStart)) {

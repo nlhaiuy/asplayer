@@ -303,36 +303,47 @@ fun kindIcon(kind: String): Int? = when (kind) {
 }
 
 /**
- * 封面底部文字渐变遮罩（作品卡 RJ/指标行、继续收听、系列卡共用）：
- * 总高 72dp，底部黑 60%，往上渐变到透明。
- * 数值来源：Material Imagery 文字保护示例为 60% 黑渐变、暗遮罩理想
- * 20%–40% 且按环境取；WCAG 小字对比度 4.5:1 在纯白封面上要求文字处
- * 黑遮罩至少约 54%。RJ/指标行顶边在距底 26dp（8dp 边距+18dp 行高），
- * 即 46/72≈0.639 处 alpha 0.575，行内往下更高，满足下限。
- * 曲线不用「线性渐变+平台」两段式：旧停靠 0.556 处斜率由 1.5%/dp
- * 突变为 0，交界形成 Mach 带暗线（真机反馈）。现按斜率梯形曲线采样
- * 多停靠点：斜率在 0–0.20 渐升、0.20–0.45 恒定、0.45–0.75 渐降到 0，
- * 0.75 起平台 60%，全程斜率连续、顶边与平台交界均无突变。
+ * 封面底部文字渐变遮罩，按 B站卡片截图的观感改矮改淡（林原选定，测试版）：
+ * 数值是对截图的视觉估计，非 B站源码——遮罩只托文字行、底部黑约 50%、
+ * 无平台段平滑淡出到透明。此前按 Material 示例 60% + WCAG 小字 4.5:1
+ * 下限（纯白封面文字处黑遮罩至少约 54%）定的 72dp 高、底部平台 60%，
+ * 真机观感是灰带横贯封面下半截；现取舍为观感优先，纯白封面 RJ 对比度
+ * 低于 4.5:1，申报在案。
+ * 两条曲线同底黑 50%、都无平台：作品卡只有 RJ/指标一行，遮罩盒 36dp，
+ * 曲线升得缓，灰带只在封面底部约四分之一；继续收听/系列卡是两三行
+ * 文字，盒高按内容（约 42–74dp），曲线升得快些，保证标题行（距底
+ * 约 40–56dp 处）alpha 约 0.20–0.34、仍可读。
+ * 停靠点按斜率渐升渐降采样：相邻段斜率变化平缓、全程无斜率突变，
+ * 不重蹈旧两段式在交界形成 Mach 带暗线（真机反馈）。
  * 常量 Brush 提顶层，逐卡重组不新建（审计 15）。
  */
 internal val CoverScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
     0f to Color.Transparent,
-    0.05f to Color.Black.copy(alpha = 0.007f),
     0.10f to Color.Black.copy(alpha = 0.030f),
-    0.15f to Color.Black.copy(alpha = 0.068f),
-    0.20f to Color.Black.copy(alpha = 0.120f),
-    0.25f to Color.Black.copy(alpha = 0.180f),
-    0.30f to Color.Black.copy(alpha = 0.240f),
-    0.35f to Color.Black.copy(alpha = 0.300f),
-    0.40f to Color.Black.copy(alpha = 0.360f),
-    0.45f to Color.Black.copy(alpha = 0.420f),
-    0.50f to Color.Black.copy(alpha = 0.475f),
-    0.55f to Color.Black.copy(alpha = 0.520f),
-    0.60f to Color.Black.copy(alpha = 0.555f),
-    0.65f to Color.Black.copy(alpha = 0.580f),
-    0.70f to Color.Black.copy(alpha = 0.595f),
-    0.75f to Color.Black.copy(alpha = 0.600f),
-    1f to Color.Black.copy(alpha = 0.600f),
+    0.20f to Color.Black.copy(alpha = 0.085f),
+    0.30f to Color.Black.copy(alpha = 0.155f),
+    0.40f to Color.Black.copy(alpha = 0.230f),
+    0.50f to Color.Black.copy(alpha = 0.300f),
+    0.60f to Color.Black.copy(alpha = 0.365f),
+    0.70f to Color.Black.copy(alpha = 0.420f),
+    0.80f to Color.Black.copy(alpha = 0.462f),
+    0.90f to Color.Black.copy(alpha = 0.488f),
+    1f to Color.Black.copy(alpha = 0.500f),
+)
+
+/** 继续收听/系列卡的多行文字遮罩，见 [CoverScrimBrush] 说明。 */
+internal val CoverTextScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.10f to Color.Black.copy(alpha = 0.060f),
+    0.20f to Color.Black.copy(alpha = 0.160f),
+    0.30f to Color.Black.copy(alpha = 0.250f),
+    0.40f to Color.Black.copy(alpha = 0.320f),
+    0.50f to Color.Black.copy(alpha = 0.375f),
+    0.60f to Color.Black.copy(alpha = 0.420f),
+    0.70f to Color.Black.copy(alpha = 0.455f),
+    0.80f to Color.Black.copy(alpha = 0.480f),
+    0.90f to Color.Black.copy(alpha = 0.495f),
+    1f to Color.Black.copy(alpha = 0.500f),
 )
 
 /**
