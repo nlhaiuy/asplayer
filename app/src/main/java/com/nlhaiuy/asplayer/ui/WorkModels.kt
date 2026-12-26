@@ -4,12 +4,27 @@ import com.nlhaiuy.asplayer.R
 import com.nlhaiuy.asplayer.core.CoverMetric
 import com.nlhaiuy.asplayer.core.CoverMetricKind
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /**
  * 作品卡片的统一模型：本地、ASMRONE、站点各自把自己的数据翻译成它，卡片只画这一份。
@@ -66,31 +81,74 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
             CoverTag(null, Modifier.align(Alignment.TopEnd).padding(8.dp), icon = R.drawable.ic_subtitles_rounded_fill1, description = stringResource(R.string.badge_site_subtitle))
         }
         val metric = model.metric
-        // 四角统一药丸小色块（CoverTag）：左上年龄、右上字幕、左下 RJ、右下指标/来源标
-        model.code?.let { CoverTag(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
-        // 右下：指标是逐作数值，优先；无指标可显时才画来源标（EMOE 来源筛选回声）
-        if (metric != null) {
-            CoverTag(
-                metric.text,
-                Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                icon = when (metric.kind) {
-                    CoverMetricKind.Downloads -> R.drawable.ic_shopping_cart_rounded_fill1
-                    CoverMetricKind.Rating -> R.drawable.ic_star_rounded_fill1
-                    CoverMetricKind.Duration -> R.drawable.ic_schedule_rounded_fill0
-                    CoverMetricKind.Date -> null
-                },
-                description = stringResource(
-                    when (metric.kind) {
-                        CoverMetricKind.Downloads -> R.string.cover_metric_downloads_desc
-                        CoverMetricKind.Rating -> R.string.cover_metric_rating_desc
-                        CoverMetricKind.Duration -> R.string.cover_metric_duration_desc
-                        CoverMetricKind.Date -> R.string.cover_metric_date_desc
-                    },
-                    metric.text,
-                ),
-            )
-        } else {
-            model.sourceTag?.let { CoverTag(it.text(), Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
+        // 底部整条胶囊（测试）：左 RJ、右指标/来源标连成一条，黑 32%、高 18dp、圆角 6dp，
+        // 与顶部药丸同规格；无指标时整条仍在只显 RJ，无 RJ 时只显右侧，皆无则不画。
+        // 右侧指标是逐作数值优先；无指标可显时才画来源标（EMOE 来源筛选回声）。
+        val sourceText = if (metric == null) model.sourceTag?.text() else null
+        if (model.code != null || metric != null || sourceText != null) {
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(8.dp)
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .padding(horizontal = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                model.code?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (metric != null) {
+                    val icon = when (metric.kind) {
+                        CoverMetricKind.Downloads -> R.drawable.ic_shopping_cart_rounded_fill1
+                        CoverMetricKind.Rating -> R.drawable.ic_star_rounded_fill1
+                        CoverMetricKind.Duration -> R.drawable.ic_schedule_rounded_fill0
+                        CoverMetricKind.Date -> null
+                    }
+                    val description = stringResource(
+                        when (metric.kind) {
+                            CoverMetricKind.Downloads -> R.string.cover_metric_downloads_desc
+                            CoverMetricKind.Rating -> R.string.cover_metric_rating_desc
+                            CoverMetricKind.Duration -> R.string.cover_metric_duration_desc
+                            CoverMetricKind.Date -> R.string.cover_metric_date_desc
+                        },
+                        metric.text,
+                    )
+                    Row(
+                        Modifier.semantics(mergeDescendants = true) {
+                            contentDescription = description
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (icon != null) Icon(
+                            painterResource(icon), null,
+                            Modifier.size(12.dp),
+                            tint = Color.White,
+                        )
+                        Text(
+                            metric.text,
+                            Modifier.padding(start = if (icon != null) 3.dp else 0.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (sourceText != null) {
+                    Text(
+                        sourceText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
