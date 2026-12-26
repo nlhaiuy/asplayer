@@ -357,10 +357,8 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
  * 不再跟手逐帧插值。2026-12-26 全套回归官方：选中字 primary、未选中字
  * onSurfaceVariant（Tab 颜色参数显式传，默认会把未选中色等同选中色全排
  * 同色）、文字不写死样式走官方 titleSmall、行高 48dp、行外左右内边距 0。
- * 容器底与分隔线用 PrimaryTabRow 官方默认：surface 底、outlineVariant
- * 分隔线在行内底部、指示器压住分隔线那一段（2026-12-26 林原选官方接法，
- * 删外层整行另画的分隔线——那会与指示器上下叠成双线）。分隔线只覆盖
- * TabRow 本身宽度，右侧操作区在 TabRow 之外、无分隔线。
+ * 容器底用 PrimaryTabRow 官方默认 surface 底；分隔线删（2026-12-26
+ * 林原「细线删了」，divider = {}），其余官方默认不变。
  */
 @Composable
 internal fun SonaTabs(
@@ -371,10 +369,11 @@ internal fun SonaTabs(
 ) {
     val scope = rememberCoroutineScope()
     val selected = pagerState.currentPage.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
-    // 容器底与分隔线全走官方默认（surface 底、行内底部分隔线、指示器压线）
+    // 容器底走官方默认 surface 底；分隔线按林原要求删（divider = {}）
     androidx.compose.material3.PrimaryTabRow(
         selectedTabIndex = selected,
         modifier = modifier,
+        divider = {},
     ) {
         labels.forEachIndexed { index, label ->
             androidx.compose.material3.Tab(
@@ -434,7 +433,7 @@ internal fun CollapsingListPage(
     }
 }
 
-/** 页签行统一规格（官方）：高 [TabTokens.rowHeight] 48dp、行外左右内边距 0，右侧可放固定操作（排序/筛选等，IconButton 官方 48dp 触摸目标与行高齐平不挤压）。容器底与分隔线由 PrimaryTabRow 官方默认画，只覆盖页签区宽度；右侧操作区在 TabRow 之外，不画底色与分隔线。 */
+/** 页签行统一规格（官方）：高 [TabTokens.rowHeight] 48dp、行外左右内边距 0，右侧可放固定操作（排序/筛选等，IconButton 官方 48dp 触摸目标与行高齐平不挤压）。容器底由 PrimaryTabRow 官方默认画，只覆盖页签区宽度，无分隔线；右侧操作区在 TabRow 之外，不画底色。 */
 @Composable
 internal fun SonaTabsRow(
     labels: List<String>,
