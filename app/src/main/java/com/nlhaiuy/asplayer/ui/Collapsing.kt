@@ -303,8 +303,8 @@ internal object TabTokens {
     val height = 32.dp
     /** 文字左右内边距（胶囊宽 = 文字宽 + 两倍此值，贴合文字）。 */
     val horizontalPadding = 16.dp
-    /** 页签行统一高度。 */
-    val rowHeight = 52.dp
+    /** 页签行统一高度：官方 TabRow ContainerHeight 48dp（2026-12-26 全套回归官方）。 */
+    val rowHeight = 48.dp
     val shape = CircleShape
 
     // 选中底色全应用统一 primaryContainer（审计 49，与菜单/字幕选中一致）；
@@ -354,7 +354,11 @@ internal fun SonaTab(label: String, selected: Boolean, modifier: Modifier = Modi
  * 选中状态以 PagerState 为唯一来源。点当前页签回调 [onReselect]（回顶部）。
  * 与旧胶囊差异：指示器从整块 primaryContainer 胶囊变为底部 3dp 主色条，
  * 选中字色由 onPrimaryContainer 变官方 primary；指示器按选中索引弹簧移动，
- * 不再跟手逐帧插值。字号保留 TabTokens.labelStyle。
+ * 不再跟手逐帧插值。2026-12-26 全套回归官方：选中字 primary、未选中字
+ * onSurfaceVariant（Tab 颜色参数显式传，默认会把未选中色等同选中色全排
+ * 同色）、文字不写死样式走官方 titleSmall、行高 48dp、容器 surface 底+
+ * outlineVariant 分隔线（在 [SonaTabsRow] 整行画，含右侧操作区）、行外
+ * 左右内边距 0。
  */
 @Composable
 internal fun SonaTabs(
@@ -368,6 +372,7 @@ internal fun SonaTabs(
     androidx.compose.material3.PrimaryTabRow(
         selectedTabIndex = selected,
         modifier = modifier,
+        // 容器底与分隔线由 SonaTabsRow 整行统一画（含右侧操作区），此处透明不重复
         containerColor = Color.Transparent,
         divider = {},
     ) {
@@ -378,7 +383,9 @@ internal fun SonaTabs(
                     if (index == pagerState.currentPage && !pagerState.isScrollInProgress) onReselect()
                     else scope.launch { pagerState.animateScrollToPage(index) }
                 },
-                text = { Text(label, maxLines = 1, style = TabTokens.labelStyle) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { Text(label) },
             )
         }
     }
@@ -427,7 +434,7 @@ internal fun CollapsingListPage(
     }
 }
 
-/** 页签行统一规格：高 [TabTokens.rowHeight]、页签左 12dp 右 8dp，右侧可放固定操作（排序/筛选等）。 */
+/** 页签行统一规格（官方）：高 [TabTokens.rowHeight] 48dp、surface 底+底部分隔线整行、行外左右内边距 0，右侧可放固定操作（排序/筛选等，IconButton 官方 48dp 触摸目标与行高齐平不挤压）。 */
 @Composable
 internal fun SonaTabsRow(
     labels: List<String>,
@@ -435,9 +442,12 @@ internal fun SonaTabsRow(
     onReselect: () -> Unit,
     trailing: @Composable () -> Unit = {},
 ) {
-    Row(Modifier.height(TabTokens.rowHeight), verticalAlignment = Alignment.CenterVertically) {
-        SonaTabs(labels, pagerState, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), onReselect)
-        trailing()
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.height(TabTokens.rowHeight), verticalAlignment = Alignment.CenterVertically) {
+            SonaTabs(labels, pagerState, Modifier.weight(1f), onReselect)
+            trailing()
+        }
+        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 

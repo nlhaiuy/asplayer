@@ -174,8 +174,8 @@ internal fun PartitionPage(
 }
 
 /**
- * 没有分页的页签条（如“‹ 发现”“清空历史”“当前列表名”）：与 [SonaTabsRow] 同高同边距，
- * 条目用 [SonaTab]。
+ * 没有分页的页签条（如“‹ 发现”“清空历史”“当前列表名”）：与 [SonaTabsRow] 同高
+ * （官方 48dp），左右 16dp 官方布局边距、芯片间距 8dp，条目用 [SonaTab]。
  */
 @Composable
 internal fun SonaTabStrip(content: @Composable RowScope.() -> Unit) {
@@ -184,8 +184,8 @@ internal fun SonaTabStrip(content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.height(TabTokens.rowHeight)
             .horizontalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(start = 16.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
