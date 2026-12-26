@@ -141,7 +141,7 @@ class Batch2Test {
     @Test
     fun tabTokensAreUnified() {
         assertEquals(32.dp, TabTokens.height)
-        assertEquals(52.dp, TabTokens.rowHeight)
+        assertEquals(48.dp, TabTokens.rowHeight)
         assertEquals(16.dp, TabTokens.horizontalPadding)
     }
 }
