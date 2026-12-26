@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -76,7 +77,23 @@ internal class DetailMeta(
 internal fun downloadsLabel(value: Long, wanFormat: String = "%.1f万"): String =
     if (value >= 10_000) wanFormat.format(value / 10_000.0) else value.toString()
 
-/** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用 tertiary（原色，v2.0.632 定版保留）。 */
+/**
+ * 信息行语义色：Radix Colors step 11（文本级）明/暗双值，色值抄自官方色板。
+ * step 9 是实心背景级，作文字色浅色底对比度不足（Amber 仅 1.58:1），
+ * step 11 浅色六色对白底均 ≥4.5:1、暗色对近黑底均 ≥8.9:1，故取 11 不取 9。
+ * 每对 first=浅色值、second=暗色值；种子色板 step 9 表在 data/RADIX_SEED_COLORS，
+ * 与此处用途不同，不共用。
+ */
+internal val RADIX_AMBER_11 = Color(0xFFAB6400) to Color(0xFFFFCA16)
+internal val RADIX_BLUE_11 = Color(0xFF0D74CE) to Color(0xFF70B8FF)
+internal val RADIX_VIOLET_11 = Color(0xFF6550B9) to Color(0xFFBAA7FF)
+internal val RADIX_GREEN_11 = Color(0xFF218358) to Color(0xFF3DD68C)
+internal val RADIX_ORANGE_11 = Color(0xFFCC4E00) to Color(0xFFFFA057)
+internal val RADIX_RED_11 = Color(0xFFCE2C31) to Color(0xFFFF9592)
+
+private fun Pair<Color, Color>.forDark(dark: Boolean): Color = if (dark) second else first
+
+/** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用 tertiary。 */
 internal enum class AgeTone { All, R15, R18, Other }
 
 internal fun ageToneOf(label: String): AgeTone {
@@ -97,17 +114,20 @@ private fun DetailMetaRow(meta: DetailMeta) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        // 元信息各项原色（v2.0.632 统一字号时明确保留）：评分琥珀、时长蓝、下载量紫。
-        // 审计 50 曾换主题角色，封面取色下同色系分不清，林原要求恢复原色
-        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
-        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
-        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
+        // 元信息各项语义色（Radix step 11 明/暗双值，见 RADIX_*_11）：
+        // 评分 Amber、时长 Blue、下载量 Violet。审计 50 曾换主题角色，
+        // 封面取色下同色系分不清，故保留独立语义色不随主题。
+        // 明暗按当前配色底色判定（与 Components 同法），封面取色亦随实际底色走。
+        val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, RADIX_AMBER_11.forDark(dark), "%.1f".format(meta.rating), "(${meta.ratingCount})")
+        if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, RADIX_BLUE_11.forDark(dark), TextRules.time(meta.durationSec * 1000))
+        if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, RADIX_VIOLET_11.forDark(dark), downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
         meta.age?.let { ageText ->
             val label = ageText.text()
             val color = when (ageToneOf(label)) {
-                AgeTone.All -> Color(0xFF2E9E5B)
-                AgeTone.R15 -> Color(0xFFF08C00)
-                AgeTone.R18 -> Color(0xFFE53935)
+                AgeTone.All -> RADIX_GREEN_11.forDark(dark)
+                AgeTone.R15 -> RADIX_ORANGE_11.forDark(dark)
+                AgeTone.R18 -> RADIX_RED_11.forDark(dark)
                 AgeTone.Other -> MaterialTheme.colorScheme.tertiary
             }
             Text(

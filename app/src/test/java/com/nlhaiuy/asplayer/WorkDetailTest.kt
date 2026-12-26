@@ -1,5 +1,7 @@
 package com.nlhaiuy.asplayer
 
+import androidx.compose.ui.graphics.luminance
+
 import com.nlhaiuy.asplayer.ui.AgeTone
 import com.nlhaiuy.asplayer.ui.DetailMeta
 import com.nlhaiuy.asplayer.core.PartitionNames
@@ -9,6 +11,12 @@ import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LARGE_FONT_SIZE_SP
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LARGE_LINE_HEIGHT_SP
 import com.nlhaiuy.asplayer.ui.PAGE_TITLE_LINE_HEIGHT_SP
 import com.nlhaiuy.asplayer.ui.SOURCES
+import com.nlhaiuy.asplayer.ui.RADIX_AMBER_11
+import com.nlhaiuy.asplayer.ui.RADIX_BLUE_11
+import com.nlhaiuy.asplayer.ui.RADIX_GREEN_11
+import com.nlhaiuy.asplayer.ui.RADIX_ORANGE_11
+import com.nlhaiuy.asplayer.ui.RADIX_RED_11
+import com.nlhaiuy.asplayer.ui.RADIX_VIOLET_11
 import com.nlhaiuy.asplayer.ui.ageToneOf
 import com.nlhaiuy.asplayer.ui.downloadsLabel
 import com.nlhaiuy.asplayer.ui.sourceIcon
@@ -25,6 +33,23 @@ class WorkDetailTest {
         assertEquals(AgeTone.R18, ageToneOf("R18"))
         assertEquals(AgeTone.R18, ageToneOf("18禁"))
         assertEquals(AgeTone.Other, ageToneOf("未知"))
+    }
+
+    @Test fun radixStep11TextColorsMeetContrast() {
+        // 信息行语义色 step 11：浅色值对白底、暗色值对近黑底均须 ≥4.5:1（WCAG AA 小字）
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Double {
+            val la = a.luminance().toDouble()
+            val lb = b.luminance().toDouble()
+            return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+        }
+        val pairs = listOf(
+            RADIX_AMBER_11, RADIX_BLUE_11, RADIX_VIOLET_11,
+            RADIX_GREEN_11, RADIX_ORANGE_11, RADIX_RED_11,
+        )
+        pairs.forEach { (light, dark) ->
+            assertTrue(contrast(light, androidx.compose.ui.graphics.Color.White) >= 4.5)
+            assertTrue(contrast(dark, androidx.compose.ui.graphics.Color(0xFF111111)) >= 4.5)
+        }
     }
 
     @Test fun downloadsOverTenThousandUsesWan() {

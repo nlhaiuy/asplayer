@@ -55,8 +55,9 @@ Apache License 2.0 全文见 https://www.apache.org/licenses/LICENSE-2.0
   不得使用作者名义背书；按"原样"提供，无担保）
 - 全文见 https://sourceware.org/bzip2/manual/manual.html#license
 
-## Radix Colors（种子色预设色值）
+## Radix Colors（种子色与信息行语义色色值）
 
-- 设置种子色板取 Radix Colors 各色 step 9 代表色，色值抄自官方色板
+- 设置种子色板取 Radix Colors 各色 step 9 代表色，详情信息行语义色取
+  step 11 明/暗双值，色值抄自官方色板
 - 项目：https://www.radix-ui.com/colors
 - 许可证：MIT License
