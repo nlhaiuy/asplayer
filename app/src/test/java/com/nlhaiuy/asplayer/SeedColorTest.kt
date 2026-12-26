@@ -21,6 +21,8 @@ class SeedColorTest {
         // 500 档旧值同样映射进 Radix 集
         assertEquals(0xFF8E4EC6.toInt(), migrateSeedColor(0xFF9C27B0.toInt()))
         assertEquals(0xFF0090FF.toInt(), migrateSeedColor(0xFF2196F3.toInt()))
+        // 旧 Amber 值 FFB224（非官方 step 9）映射到修正后的 FFC53D
+        assertEquals(0xFFFFC53D.toInt(), migrateSeedColor(0xFFFFB224.toInt()))
         // 任意未知色也落进 Radix 集，选中态不丢
         assertTrue(migrateSeedColor(0xFF123456.toInt()) in RADIX_SEED_COLORS)
     }

@@ -69,7 +69,7 @@ internal val RADIX_SEED_COLORS: List<Int> = listOf(
     0xFFE54D2E.toInt(), 0xFFE5484D.toInt(), 0xFFE93D82.toInt(), 0xFFD6409F.toInt(),
     0xFF8E4EC6.toInt(), 0xFF6E56CF.toInt(), 0xFF5B5BD6.toInt(), 0xFF3E63DD.toInt(),
     0xFF0090FF.toInt(), 0xFF00A2C7.toInt(), 0xFF12A594.toInt(), 0xFF30A46C.toInt(),
-    0xFFF76B15.toInt(), 0xFFFFB224.toInt(),
+    0xFFF76B15.toInt(), 0xFFFFC53D.toInt(),
 )
 
 /**
