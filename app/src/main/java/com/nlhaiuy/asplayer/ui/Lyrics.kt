@@ -7,6 +7,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -25,9 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -520,9 +523,41 @@ private fun Lines(playback: PlaybackViewModel, library: LibraryViewModel) {
 }
 
 /**
+ * 站内字幕行显示拆分：标题只取文件名（路径最后一段），副标题取所在
+ * 目录去掉全组共同根目录前缀后的剩余部分；无剩余目录则无副标题。
+ * 站内字幕名是完整路径、根目录常是作品标题，不拆的话区分部分
+ * （目录/Tr 编号）全被两行省略截掉、每行看起来都一样。
+ */
+internal fun subtitleCommonDirPrefix(names: List<String>): String {
+    if (names.isEmpty()) return ""
+    var common = names.first().substringBeforeLast('/', "")
+    for (name in names.drop(1)) {
+        val dir = name.substringBeforeLast('/', "")
+        while (common.isNotEmpty() && dir != common && !dir.startsWith("$common/")) {
+            common = common.substringBeforeLast('/', "")
+        }
+        if (common.isEmpty()) break
+    }
+    return common
+}
+
+internal fun subtitleRowParts(name: String, commonDirPrefix: String): Pair<String, String?> {
+    val title = name.substringAfterLast('/')
+    var dir = name.substringBeforeLast('/', "")
+    if (commonDirPrefix.isNotEmpty()) {
+        dir = when {
+            dir == commonDirPrefix -> ""
+            dir.startsWith("$commonDirPrefix/") -> dir.removePrefix("$commonDirPrefix/")
+            else -> dir
+        }
+    }
+    return title to dir.ifEmpty { null }
+}
+
+/**
  * 字幕菜单的一行选项：选中态与全应用单选一致——primaryContainer
  * 背景高亮 + onPrimaryContainer 文字/图标，不带勾（林原定）；
- * selected 语义经官方 selectable 暴露（单选组）。
+ * selected 语义经 semantics 暴露（单选组），长按看全名。
  */
 @Composable
 private fun SubtitleChoiceRow(
@@ -533,6 +568,7 @@ private fun SubtitleChoiceRow(
     enabled: Boolean = true,
     iconTint: Color? = null,
     titleStyle: TextStyle? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val contentColor =
@@ -543,7 +579,12 @@ private fun SubtitleChoiceRow(
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
             )
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) { onClick() }
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                enabled = enabled,
+                role = Role.RadioButton,
+                onLongClick = onLongClick,
+            ) { onClick() }
             .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -603,6 +644,19 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
     // 说明是旧记录从包/站内选的，标在那一行，不标本机行）
     val manualSelected = appliedKey?.startsWith("manual:") == true &&
         appliedUri != null && appliedUri !in allRowUris
+    // 长按行显示完整名称（完整路径），短按仍是选择
+    var fullName by remember { mutableStateOf<String?>(null) }
+    fullName?.let { name ->
+        AlertDialog(
+            onDismissRequest = { fullName = null },
+            text = { Text(name) },
+            confirmButton = {
+                TextButton(onClick = { fullName = null }) {
+                    Text(stringResource(R.string.common_close))
+                }
+            },
+        )
+    }
     Sheet(stringResource(R.string.lyrics_manual_selected_1), onDismiss) {
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SubtitleChoiceRow(
@@ -612,6 +666,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                 subtitle = if (manualSelected) playbackState.appliedSubtitleName else null,
                 iconTint = MaterialTheme.colorScheme.primary,
                 titleStyle = MaterialTheme.typography.bodyLarge,
+                onLongClick = playbackState.appliedSubtitleName?.let { name -> { fullName = name } },
             ) { onDismiss(); onLocal() }
             if (onlineChoices.isNotEmpty()) {
                 Text(
@@ -634,6 +689,10 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                             else -> stringResource(R.string.lyrics_manual_selected_7, choice.packName)
                         },
                         enabled = !choice.downloading,
+                        onLongClick = {
+                            fullName = if (choice.downloaded) "${choice.packName}/${choice.fileName}"
+                            else choice.packName
+                        },
                     ) {
                         if (choice.downloaded) playback.useSubpackSubtitle(choice)
                         else playback.useOnlineSubSource(choice)
@@ -662,6 +721,7 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                         icon = R.drawable.ic_subtitles_rounded_fill1,
                         title = choice.fileName,
                         subtitle = choice.packName,
+                        onLongClick = { fullName = "${choice.packName}/${choice.fileName}" },
                     ) { playback.useSubpackSubtitle(choice); onDismiss() }
                 }
             }
@@ -679,13 +739,18 @@ internal fun SubtitleSheet(playback: PlaybackViewModel, onLocal: () -> Unit, onD
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> siteList.forEach { (name, url) ->
-                    SubtitleChoiceRow(
-                        selected = rowSelected(SubtitleSelection.siteKey(url), url),
-                        icon = R.drawable.ic_subtitles_rounded_fill1,
-                        title = name,
-                        subtitle = null,
-                    ) { playback.useOnlineSubtitle(name, url); onDismiss() }
+                else -> {
+                    val commonDir = subtitleCommonDirPrefix(siteList.map { it.first })
+                    siteList.forEach { (name, url) ->
+                        val (title, subtitle) = subtitleRowParts(name, commonDir)
+                        SubtitleChoiceRow(
+                            selected = rowSelected(SubtitleSelection.siteKey(url), url),
+                            icon = R.drawable.ic_subtitles_rounded_fill1,
+                            title = title,
+                            subtitle = subtitle,
+                            onLongClick = { fullName = name },
+                        ) { playback.useOnlineSubtitle(name, url); onDismiss() }
+                    }
                 }
             }
         }

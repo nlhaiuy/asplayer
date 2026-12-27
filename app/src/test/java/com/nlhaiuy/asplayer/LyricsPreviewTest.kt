@@ -10,6 +10,8 @@ import com.nlhaiuy.asplayer.ui.lyricLineHeightSp
 import com.nlhaiuy.asplayer.ui.lyricStepBottomPaddingDp
 import com.nlhaiuy.asplayer.ui.lyricTranslationLineHeightSp
 import com.nlhaiuy.asplayer.ui.previewSteps
+import com.nlhaiuy.asplayer.ui.subtitleCommonDirPrefix
+import com.nlhaiuy.asplayer.ui.subtitleRowParts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -106,5 +108,48 @@ class LyricsPreviewTest {
         assertEquals(2, currentStepIndex(steps, 12_000))
         assertEquals(3, currentStepIndex(steps, 20_000))
         assertEquals(4, currentStepIndex(steps, 99_000))
+    }
+
+    @Test
+    fun subtitleRowPartsSplitsFileNameAndDir() {
+        // 无目录：标题即文件名，无副标题
+        assertEquals("Tr_01.vtt" to null, subtitleRowParts("Tr_01.vtt", ""))
+        // 单层目录且为共同根目录：副标题去掉根目录后为空
+        assertEquals(
+            "Tr_01.vtt" to null,
+            subtitleRowParts("作品标题/Tr_01.vtt", "作品标题"),
+        )
+        // 多层：副标题保留根目录之下的目录
+        assertEquals(
+            "Tr_01.vtt" to "本篇/第一章",
+            subtitleRowParts("作品标题/本篇/第一章/Tr_01.vtt", "作品标题"),
+        )
+        // 无共同前缀时副标题为完整目录
+        assertEquals(
+            "Tr_01.vtt" to "甲/乙",
+            subtitleRowParts("甲/乙/Tr_01.vtt", ""),
+        )
+    }
+
+    @Test
+    fun subtitleCommonDirPrefixFindsSharedRoot() {
+        // 根目录同名（作品标题）为共同前缀
+        assertEquals(
+            "作品标题",
+            subtitleCommonDirPrefix(
+                listOf("作品标题/本篇/Tr_01.vtt", "作品标题/特典/Tr_02.vtt"),
+            ),
+        )
+        // 全部同目录：共同前缀即该目录，副标题全空、靠文件名区分
+        assertEquals(
+            "作品标题/本篇",
+            subtitleCommonDirPrefix(listOf("作品标题/本篇/Tr_01.vtt", "作品标题/本篇/Tr_02.vtt")),
+        )
+        // 无共同目录 / 空表 / 无目录文件混入
+        assertEquals("", subtitleCommonDirPrefix(listOf("甲/Tr_01.vtt", "乙/Tr_02.vtt")))
+        assertEquals("", subtitleCommonDirPrefix(emptyList()))
+        assertEquals("", subtitleCommonDirPrefix(listOf("Tr_01.vtt", "甲/Tr_02.vtt")))
+        // 目录名互为前缀但非同一层（甲 vs 甲乙）不算共同
+        assertEquals("", subtitleCommonDirPrefix(listOf("甲/Tr_01.vtt", "甲乙/Tr_02.vtt")))
     }
 }
