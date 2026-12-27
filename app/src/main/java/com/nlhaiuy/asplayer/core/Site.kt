@@ -41,6 +41,8 @@ data class SitePost(
     val progress: String? = null,
     /** 封面兜底候选（EMOE 译版号图床 404 时退原版号），加载失败依次试。 */
     val coverFallbacks: List<String> = emptyList(),
+    /** 价格（日元，EMOE 接口 price 字段）；null 是该站没给价格，不显示。0 是免费。 */
+    val price: Long? = null,
 )
 
 data class SitePage(val items: List<SitePost>, val hasNext: Boolean)
@@ -84,6 +86,8 @@ data class SiteDetail(
     /** 作品级来源（EMOE 按音轨来源汇总）。 */
     val source: String? = null,
     val coverFallbacks: List<String> = emptyList(),
+    /** 价格（日元，EMOE）；null 是没给，不显示。0 是免费。 */
+    val price: Long? = null,
 ) {
     val artist: String? get() = voices.joinToString("、") { it.name }.ifEmpty { null } ?: circles.firstOrNull()?.name
 }

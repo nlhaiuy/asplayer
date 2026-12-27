@@ -5,7 +5,7 @@ import java.time.ZoneId
 import kotlin.math.floor
 
 /** 封面右下角指标的种类：当前列表按什么条件排，角标就显示那个条件的逐作数值。 */
-enum class CoverMetricKind { Date, Downloads, Rating, Duration }
+enum class CoverMetricKind { Date, Downloads, Rating, Duration, Price }
 
 /**
  * 封面右下角指标（已格式化文本）。格式化全是整数拼装，不走 String.format，
@@ -25,6 +25,7 @@ object CoverMetrics {
         "release" -> CoverMetricKind.Date
         "dl_count" -> CoverMetricKind.Downloads
         "rate_average_2dp" -> CoverMetricKind.Rating
+        "price", "price_asc" -> CoverMetricKind.Price
         else -> null
     }
 
@@ -62,11 +63,14 @@ object CoverMetrics {
         rating: Double = 0.0,
         durationRaw: String? = null,
         wanSuffix: String = "",
+        price: Long = 0,
+        yenPrefix: String = "",
     ): CoverMetric? = when (kind) {
         CoverMetricKind.Date -> date(dateRaw)
         CoverMetricKind.Downloads -> downloads(downloads, wanSuffix)
         CoverMetricKind.Rating -> rating(rating)
         CoverMetricKind.Duration -> durationText(durationRaw)
+        CoverMetricKind.Price -> price(price, yenPrefix)
     }
 
     /** 日期：取前 10 位 YYYY-MM-DD（接口可能带时间部分）；格式不对就不画。 */
@@ -113,6 +117,23 @@ object CoverMetrics {
     /** 时长字符串原样（JASMR 的 duration）；空不画。 */
     fun durationText(raw: String?): CoverMetric? =
         raw?.trim()?.takeIf { it.isNotEmpty() }?.let { CoverMetric(CoverMetricKind.Duration, it) }
+
+    /**
+     * 价格（日元）：千分位拼装，前缀由调用方从 strings.xml 传入。
+     * 0 是免费、是价格条件自己的数值，照常显示（与销量/评分的 0 隐藏不同）；
+     * 负数是坏数据，不画。
+     */
+    fun price(value: Long, yenPrefix: String): CoverMetric? {
+        if (value < 0) return null
+        val digits = value.toString()
+        val grouped = buildString {
+            digits.forEachIndexed { i, c ->
+                if (i > 0 && (digits.length - i) % 3 == 0) append(',')
+                append(c)
+            }
+        }
+        return CoverMetric(CoverMetricKind.Price, "$yenPrefix$grouped")
+    }
 
     /** 时长毫秒 → Text.time 的 h:mm:ss；0 不画。 */
     fun durationMs(ms: Long): CoverMetric? =

@@ -164,6 +164,7 @@ object Emoe {
             rating = o.double("rate_average_2dp") ?: 0.0,
             ratingCount = o.long("rate_count") ?: 0,
             downloads = o.long("dl_count") ?: 0,
+            price = o.long("price"),
             durationSec = (o["memo"] as? JsonObject)?.long("totalDuration") ?: 0,
             hasSubtitle = !o.str("lyric_status").isNullOrEmpty(),
             tags = tags,
@@ -384,6 +385,7 @@ object Emoe {
             rating = work.double("rate_average_2dp") ?: fallback.rating,
             ratingCount = work.long("rate_count") ?: fallback.ratingCount,
             downloads = work.long("dl_count") ?: fallback.downloads,
+            price = work.long("price") ?: fallback.price,
             durationSec = sorted.sumOf { it.durationSec }.takeIf { it > 0 } ?: fallback.durationSec,
             source = sources.joinToString(" / ").ifEmpty { fallback.source },
         )

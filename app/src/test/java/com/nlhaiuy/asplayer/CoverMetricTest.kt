@@ -19,6 +19,20 @@ class CoverMetricTest {
         // 进度/收藏/列表/历史无排序条件，不写
         assertNull(CoverMetrics.onlineKind(null))
         assertEquals(CoverMetricKind.Rating, CoverMetrics.onlineKind("rate_average_2dp"))
+        // 价格两向都显示价格本身，不回退销量
+        assertEquals(CoverMetricKind.Price, CoverMetrics.onlineKind("price"))
+        assertEquals(CoverMetricKind.Price, CoverMetrics.onlineKind("price_asc"))
+    }
+
+    @Test fun priceFormatting() {
+        assertEquals("¥0", CoverMetrics.price(0, "¥")?.text)
+        assertEquals("¥990", CoverMetrics.price(990, "¥")?.text)
+        assertEquals("¥1,100", CoverMetrics.price(1_100, "¥")?.text)
+        assertEquals("¥11,000", CoverMetrics.price(11_000, "¥")?.text)
+        assertEquals(CoverMetricKind.Price, CoverMetrics.price(990, "¥")?.kind)
+        // -1 是旧缓存未知价格，不画（不冒充免费）
+        assertNull(CoverMetrics.price(-1, "¥"))
+        assertEquals("¥1,980", CoverMetrics.of(CoverMetricKind.Price, price = 1_980, yenPrefix = "¥")?.text)
     }
 
     @Test fun siteTabMapping() {

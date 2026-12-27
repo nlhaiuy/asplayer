@@ -117,6 +117,8 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineFilters
+import com.nlhaiuy.asplayer.core.OnlineOrders
+import com.nlhaiuy.asplayer.core.PriceRange
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.OnlineKinds
 import com.nlhaiuy.asplayer.core.Text as TextRules
@@ -135,6 +137,8 @@ private val ORDERS = listOf(
     "popular" to R.string.online_orders_2,
     "dl_count" to R.string.sort_sales,
     "rate_average_2dp" to R.string.sort_rating,
+    // 价格页签：默认高→低，页签行右侧方向按钮切低→高（price_asc 共用同一页）
+    OnlineOrders.PRICE to R.string.sort_price,
 )
 
 /**
@@ -352,9 +356,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
     // 发现排序/进度分类官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套
     val pagerState = rememberSyncedPagerState(
-        initialPage = ORDERS.indexOfFirst { it.first == effectiveOrder },
+        initialPage = ORDERS.indexOfFirst { it.first == OnlineOrders.pageKey(effectiveOrder) },
         pageCount = ORDERS.size,
-        selectedIndex = ORDERS.indexOfFirst { it.first == effectiveOrder },
+        selectedIndex = ORDERS.indexOfFirst { it.first == OnlineOrders.pageKey(effectiveOrder) },
         enabled = source == "discover",
     ) {
         if (mode.searchId != null) updateSearch { s -> s.copy(order = ORDERS[it].first) }
@@ -440,6 +444,21 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 SonaTab(stringResource(R.string.online_toggle_search_1), false) { createListSheet = true }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { stringResource(it.second) }, pagerState, onReselect = scrollTop) {
+                    // 价格方向：只在价格页签出现，点按在高→低/低→高之间切换
+                    if (OnlineOrders.isPrice(effectiveOrder)) {
+                        val asc = effectiveOrder == OnlineOrders.PRICE_ASC
+                        val toggleOrder = {
+                            val next = OnlineOrders.togglePrice(effectiveOrder)
+                            if (mode.searchId != null) updateSearch { s -> s.copy(order = next) }
+                            else online.onlineFilter(order = next)
+                        }
+                        val desc = stringResource(if (asc) R.string.sort_price_asc else R.string.sort_price_desc)
+                        if (asc) FilledTonalIconButton(toggleOrder, IconButtonDefaults.shapes()) {
+                            Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), desc)
+                        } else IconButton(toggleOrder, IconButtonDefaults.shapes()) {
+                            Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), desc)
+                        }
+                    }
                     // 只看有字幕、筛选：固定在最右
                     val on = effectiveSubtitle
                     val toggle = {
@@ -485,7 +504,12 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
             TabPager(pagerState) { page ->
-                val order = ORDERS[page].first
+                // 价格页按当前方向取数（price/price_asc），其余页就是页签自己的排序键
+                val order = if (ORDERS[page].first == OnlineOrders.PRICE && OnlineOrders.isPrice(effectiveOrder)) {
+                    effectiveOrder
+                } else {
+                    ORDERS[page].first
+                }
                 val pageKey = online.onlineKeyForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 val pagePaging = remember(pageKey, state.pagerEpoch) {
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
@@ -590,6 +614,17 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
             custom = CustomInput(stringResource(R.string.sort_sales), parse = { it.toIntOrNull()?.takeIf { v -> v > 0 } }, show = { "≥$it" }),
         ) { onFiltersChange(f.copy(sell = it)) }
         FilterGroup(
+            stringResource(R.string.sort_price),
+            OnlineFilters.PRICES.map { it to priceRangeLabel(it) },
+            f.price,
+            custom = CustomInput(
+                stringResource(R.string.filter_price_custom),
+                ascii = true,
+                parse = { PriceRange.parse(it) },
+                show = { priceRangeLabel(it) },
+            ),
+        ) { onFiltersChange(f.copy(price = it)) }
+        FilterGroup(
             stringResource(R.string.audio_info_file_section_5),
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: stringResource(R.string.filter_unlimited)) },
             f.durationMin,
@@ -610,10 +645,22 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
 @Composable
 private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0) stringResource(R.string.online_duration_label_1, minutes) else stringResource(R.string.online_duration_label_2, minutes / 60)
 
+/** 价格区间芯片文字：免费/≤上限/下限–上限/≥下限（上限内部不含，显示时减一回到含端）。 */
+@Composable
+private fun priceRangeLabel(range: PriceRange?): String = when {
+    range == null -> stringResource(R.string.filter_unlimited)
+    range.min == null && range.maxExclusive == 1 -> stringResource(R.string.filter_price_free)
+    range.min == null -> "≤${(range.maxExclusive ?: 1) - 1}"
+    range.maxExclusive == null -> "≥${range.min}"
+    else -> "${range.min}–${range.maxExclusive - 1}"
+}
+
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
 private class CustomInput<T : Any>(
     val label: String,
     val decimal: Boolean = false,
+    /** 区间输入要打连字符，数字键盘不保证有，改 ASCII 键盘。 */
+    val ascii: Boolean = false,
     val parse: (String) -> T?,
     val show: @Composable (T) -> String,
 )
@@ -662,7 +709,11 @@ private fun <T : Any> FilterGroup(
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = if (custom.decimal) KeyboardType.Decimal else KeyboardType.Number,
+                    keyboardType = when {
+                        custom.ascii -> KeyboardType.Ascii
+                        custom.decimal -> KeyboardType.Decimal
+                        else -> KeyboardType.Number
+                    },
                     imeAction = androidx.compose.ui.text.input.ImeAction.Done,
                 ),
                 // 不调 performDefaultAction：同旧 KeyboardActions(onDone) 覆盖默认（不自动收键盘/移焦点）
@@ -888,9 +939,13 @@ private fun WorkGridContent(
         // 进度读标记单一数据源：详情/长按改过立刻反映，不再本地记一份覆盖
         val progress = state.marksByWork[work.id]?.progress ?: work.progress
         // 指标文本预计算：只在条件/数值变化时重算，不逐卡逐重组格式化
-        val metric = remember(work.id, metricKind, work.release, work.downloads, work.rating, wanSuffix) {
+        val yenPrefix = stringResource(R.string.cover_metric_yen_prefix)
+        val metric = remember(work.id, metricKind, work.release, work.downloads, work.rating, work.price, wanSuffix, yenPrefix) {
             metricKind?.let {
-                CoverMetrics.of(it, dateRaw = work.release, downloads = work.downloads, rating = work.rating, wanSuffix = wanSuffix)
+                CoverMetrics.of(
+                    it, dateRaw = work.release, downloads = work.downloads, rating = work.rating,
+                    wanSuffix = wanSuffix, price = work.price, yenPrefix = yenPrefix,
+                )
             }
         }
         Box {
@@ -1018,6 +1073,7 @@ private fun OnlineWorkScreen(online: OnlineViewModel, playback: PlaybackViewMode
             ratingCount = work.ratingCount,
             durationSec = work.durationSec,
             downloads = work.downloads,
+            price = work.price.takeIf { it >= 0 },
             age = work.ageLabel,
             release = work.release,
         ),

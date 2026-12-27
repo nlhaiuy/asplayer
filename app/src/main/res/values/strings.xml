@@ -659,6 +659,11 @@
     <string name="sort_likes">点赞</string>
     <string name="sort_sales">销量</string>
     <string name="sort_rating">评分</string>
+    <string name="sort_price">价格</string>
+    <string name="sort_price_desc">价格从高到低，点按切换</string>
+    <string name="sort_price_asc">价格从低到高，点按切换</string>
+    <string name="filter_price_free">免费</string>
+    <string name="filter_price_custom">价格区间，如 500-1500</string>
     <string name="jp_sort_week">周热门</string>
     <string name="jp_sort_month">月热门</string>
     <string name="jp_sort_year">年热门</string>
@@ -726,6 +731,8 @@
     <string name="cover_metric_rating_desc">评分 %1$s</string>
     <string name="cover_metric_date_desc">日期 %1$s</string>
     <string name="cover_metric_duration_desc">时长 %1$s</string>
+    <string name="cover_metric_price_desc">价格 %1$s</string>
+    <string name="cover_metric_yen_prefix">¥</string>
     <string name="theme_mode_label">外观模式</string>
     <string name="theme_global_label">全局主题</string>
     <string name="theme_global_wallpaper">壁纸</string>

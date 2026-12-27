@@ -794,6 +794,7 @@ private fun SiteWork(online: OnlineViewModel, playback: PlaybackViewModel, brows
             ratingCount = detail?.ratingCount ?: post.ratingCount,
             durationSec = detail?.durationSec ?: post.durationSec,
             downloads = detail?.downloads ?: post.downloads,
+            price = detail?.price ?: post.price,
             age = com.nlhaiuy.asplayer.core.UiText.Res(R.string.age_r18).takeIf { post.adult },
             release = date.ifEmpty { null },
         ),

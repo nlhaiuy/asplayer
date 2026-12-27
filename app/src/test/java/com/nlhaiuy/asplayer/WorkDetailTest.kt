@@ -47,8 +47,12 @@ class WorkDetailTest {
     @Test fun emptyMetaShowsNothing() {
         assertTrue(DetailMeta().isEmpty)
         assertTrue(DetailMeta(age = null, release = "").isEmpty)
-        assertFalse(DetailMeta(release = "2024-01-01").isEmpty)
+        // 发售日已移到标题后面，不再算信息行内容；只有发售日时信息行不占位
+        assertTrue(DetailMeta(release = "2024-01-01").isEmpty)
         assertFalse(DetailMeta(durationSec = 60).isEmpty)
+        // 价格 0 是免费照常显示，null 是没给价格
+        assertFalse(DetailMeta(price = 0).isEmpty)
+        assertFalse(DetailMeta(price = 1100).isEmpty)
     }
 
     @Test fun pageTitleStyleIs18Over24() {

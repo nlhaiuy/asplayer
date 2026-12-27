@@ -34,6 +34,8 @@ data class OnlineWork(
     val circleId: String? = null,
     val voiceIds: Map<String, String> = emptyMap(),
     val tagIds: Map<String, String> = emptyMap(),
+    /** 价格（日元，接口 price 字段）；0 是免费，-1 是旧缓存没有此字段（未知，不显示）。 */
+    val price: Long = -1,
 ) {
     /** 界面上显示的分级。 */
     val ageLabel: UiText? get() = when (age?.lowercase()) {
@@ -314,6 +316,7 @@ data class OnlineWorkDto(
     @SerialName("rate_average_2dp") @Serializable(with = FlexibleDoubleSerializer::class) val rating: Double = 0.0,
     @SerialName("rate_count") @Serializable(with = FlexibleLongSerializer::class) val ratingCount: Long = 0,
     @SerialName("has_subtitle") @Serializable(with = FlexibleBooleanSerializer::class) val hasSubtitle: Boolean = false,
+    @Serializable(with = FlexibleLongSerializer::class) val price: Long = -1,
     @Serializable(with = FlexibleLongSerializer::class) val duration: Long = 0,
     @SerialName("other_language_editions_in_db") val editions: List<EditionDto> = emptyList(),
     val progress: String? = null,
@@ -367,6 +370,7 @@ data class OnlineWorkDto(
             tagKeys = tagItems.associate { it.first to it.second },
             lowTags = tagItems.filter { it.third }.map { it.first }.toSet(),
             age = ageCategory?.takeIf { it.isNotBlank() } ?: age?.takeIf { it.isNotBlank() },
+            price = price,
             circleId = circle?.id,
             voiceIds = vas.mapNotNull { v -> v.name?.takeIf { it.isNotBlank() }?.let { n -> v.id?.let { n to it } } }.toMap(),
             tagIds = tags.mapNotNull { t -> t.name?.takeIf { it.isNotBlank() }?.let { n -> t.id?.let { n to it } } }.toMap(),
@@ -389,6 +393,7 @@ data class OnlineWorkDto(
             duration = w.durationSec,
             editions = w.editions.map { EditionDto(it.second, it.first) },
             progress = w.progress,
+            price = w.price,
             ageCategory = w.age,
         )
     }
@@ -400,14 +405,16 @@ data class OnlineFilters(
     val sell: Int? = null,
     val durationMin: Int? = null,
     val age: String? = null,
+    val price: PriceRange? = null,
 ) {
-    val count: Int get() = listOfNotNull(rate, sell, durationMin, age).size
+    val count: Int get() = listOfNotNull(rate, sell, durationMin, age, price).size
 
     fun tokens(): String = (listOfNotNull(
         rate?.let { "\$rate:$it\$" },
         sell?.let { "\$sell:$it\$" },
         durationMin?.let { "\$duration:${it * 60}\$" },
         age?.let { "\$age:$it\$" },
+        price?.tokens()?.takeIf { it.isNotEmpty() },
     )).joinToString(" ")
 
     companion object {
@@ -415,7 +422,62 @@ data class OnlineFilters(
         val SELLS = listOf(null, 1000, 5000)
         val DURATIONS = listOf(null, 30, 60)
         val AGES = listOf(null to com.nlhaiuy.asplayer.R.string.filter_unlimited, "general" to com.nlhaiuy.asplayer.R.string.age_general, "r15" to com.nlhaiuy.asplayer.R.string.age_r15, "adult" to com.nlhaiuy.asplayer.R.string.age_r18)
+        /** 价格预设（日元）：免费、≤1000、≥1000；更细区间走自定义（芯片行等宽，预设多了标签挤没）。 */
+        val PRICES: List<PriceRange?> = listOf(
+            null,
+            PriceRange(null, 1),
+            PriceRange(null, 1001),
+            PriceRange(1000, null),
+        )
     }
+}
+
+/**
+ * 价格区间（日元）：[min] 含、[maxExclusive] 不含，与站内语法实测一致——
+ * `$price:N$` 是 price ≥ N，`$-price:N$` 是 price < N，两者叠加即区间；
+ * 免费是 price = 0，即 maxExclusive = 1。null 表示该侧不限。
+ */
+data class PriceRange(val min: Int? = null, val maxExclusive: Int? = null) {
+    fun tokens(): String = listOfNotNull(
+        min?.takeIf { it > 0 }?.let { "\$price:$it\$" },
+        maxExclusive?.let { "\$-price:$it\$" },
+    ).joinToString(" ")
+
+    companion object {
+        /**
+         * 自定义输入解析：「500-1500」含两端、「500-」只下限、「-1500」只上限；
+         * 上限在内部转成不含（+1）与预设同一语义。不合法返回 null。
+         */
+        fun parse(text: String): PriceRange? {
+            val t = text.trim().replace('－', '-').replace('~', '-').replace('～', '-')
+            val parts = t.split('-')
+            if (parts.size != 2) return null
+            val lo = parts[0].trim().let { if (it.isEmpty()) null else it.toIntOrNull() ?: return null }
+            val hi = parts[1].trim().let { if (it.isEmpty()) null else it.toIntOrNull() ?: return null }
+            if (lo == null && hi == null) return null
+            if (lo != null && lo < 0) return null
+            if (hi != null && hi < 0) return null
+            if (lo != null && hi != null && hi < lo) return null
+            return PriceRange(lo, hi?.plus(1))
+        }
+    }
+}
+
+/** ASMRONE 发现排序：价格有高→低（price）与低→高（price_asc）两向，其余页签固定降序。 */
+object OnlineOrders {
+    const val PRICE = "price"
+    const val PRICE_ASC = "price_asc"
+
+    fun isPrice(order: String?): Boolean = order == PRICE || order == PRICE_ASC
+
+    /** 页签页键：价格两向共用同一页。 */
+    fun pageKey(order: String): String = if (order == PRICE_ASC) PRICE else order
+
+    fun togglePrice(order: String): String = if (order == PRICE_ASC) PRICE else PRICE_ASC
+
+    /** 内部排序键 → 接口 order/sort 参数（实测 order=price 两向都按 price 字段排）。 */
+    fun apiParams(order: String): Pair<String, String> =
+        if (order == PRICE_ASC) PRICE to "asc" else order to "desc"
 }
 
 /** 收藏的标签、声优、社团。 */

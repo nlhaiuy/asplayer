@@ -160,11 +160,31 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 }
 
 
-/** 详情头部标题行：标题 + 可选右侧操作（如在 DLsite 打开）。 */
+/**
+ * 详情头部标题行：标题 + 发售日（紧跟标题末尾同行折行，小一号次级色，
+ * 与原信息行里的发售日同字号同色）+ 可选右侧操作（如在 DLsite 打开）。
+ * 发售日是标题文本的尾随 span：标题多行时跟随末行末尾，不单独占行、
+ * 不挤压右侧图标；长按复制仍只复制标题。
+ */
 @Composable
-internal fun DetailTitleRow(title: String, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
+internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
+        val text = if (release.isNullOrEmpty()) {
+            androidx.compose.ui.text.AnnotatedString(title)
+        } else {
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(title)
+                append("  ")
+                withStyle(
+                    androidx.compose.ui.text.SpanStyle(
+                        fontSize = MaterialTheme.typography.labelLarge.fontSize,
+                        fontWeight = MaterialTheme.typography.labelLarge.fontWeight,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                ) { append(release) }
+            }
+        }
+        Text(text, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }

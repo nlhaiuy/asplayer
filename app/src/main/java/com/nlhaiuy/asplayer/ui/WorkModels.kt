@@ -78,6 +78,8 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
                     CoverMetricKind.Rating -> R.drawable.ic_star_rounded_fill1
                     CoverMetricKind.Duration -> R.drawable.ic_schedule_rounded_fill0
                     CoverMetricKind.Date -> null
+                    // 价格文本自带 ¥ 前缀，不再加图标
+                    CoverMetricKind.Price -> null
                 },
                 description = stringResource(
                     when (metric.kind) {
@@ -85,6 +87,7 @@ internal fun WorkCard(model: WorkCardModel, modifier: Modifier = Modifier) {
                         CoverMetricKind.Rating -> R.string.cover_metric_rating_desc
                         CoverMetricKind.Duration -> R.string.cover_metric_duration_desc
                         CoverMetricKind.Date -> R.string.cover_metric_date_desc
+                        CoverMetricKind.Price -> R.string.cover_metric_price_desc
                     },
                     metric.text,
                 ),

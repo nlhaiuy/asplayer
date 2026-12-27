@@ -58,7 +58,8 @@ internal class DetailLink(val label: String, val url: String)
 
 /**
  * 标题下面那一行的信息，三个分区统一的字段；没有的字段就不显示。
- * 评分、时长、下载量、年龄分级、发布日期，顺序固定。
+ * 评分、时长、下载量、价格、年龄分级，顺序固定。发售日不在这一行，
+ * 跟在标题后面（见 DetailTitleRow）。
  */
 @Immutable
 internal class DetailMeta(
@@ -66,10 +67,12 @@ internal class DetailMeta(
     val ratingCount: Long = 0,
     val durationSec: Long = 0,
     val downloads: Long = 0,
+    /** 价格（日元）；null 是该分区没给价格不显示，0 是免费照常显示。 */
+    val price: Long? = null,
     val age: com.nlhaiuy.asplayer.core.UiText? = null,
     val release: String? = null,
 ) {
-    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && age == null && release.isNullOrEmpty()
+    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && price == null && age == null
 }
 
 /** 下载量显示：过万用“万”。 */
@@ -102,6 +105,14 @@ private fun DetailMetaRow(meta: DetailMeta) {
         if (meta.rating > 0) MetaItem(R.drawable.ic_star_rounded_fill1, Color(0xFFF2A100), "%.1f".format(meta.rating), "(${meta.ratingCount})")
         if (meta.durationSec > 0) MetaItem(R.drawable.ic_schedule_rounded_fill0, Color(0xFF1E88E5), TextRules.time(meta.durationSec * 1000))
         if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
+        // 价格：¥ 前缀自带币种，不加图标；青绿与全年龄绿区分，仍是信息行语义色不用主色
+        meta.price?.takeIf { it >= 0 }?.let { price ->
+            Text(
+                com.nlhaiuy.asplayer.core.CoverMetrics.price(price, stringResource(R.string.cover_metric_yen_prefix))?.text.orEmpty(),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color(0xFF00897B),
+            )
+        }
         meta.age?.let { ageText ->
             val label = ageText.text()
             val color = when (ageToneOf(label)) {
@@ -116,9 +127,6 @@ private fun DetailMetaRow(meta: DetailMeta) {
                 style = MaterialTheme.typography.labelLarge,
                 color = color,
             )
-        }
-        meta.release?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -227,7 +235,7 @@ internal fun WorkDetailPage(
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(title, coverKey) {
+                DetailTitleRow(title, meta.release, coverKey) {
                     if (link != null) {
                         IconButton({ runCatching { uriHandler.openUri(link.url) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                             Icon(painterResource(R.drawable.ic_open_in_new_rounded_fill1_automirrored), link.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
