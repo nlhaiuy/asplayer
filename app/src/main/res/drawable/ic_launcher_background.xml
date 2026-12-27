@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标底：对角渐变蓝（左上深蓝 → 右下亮蓝），白色字形对比足够 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#0A2A6B"
+        android:centerColor="#1565D8"
+        android:endColor="#2E9BFF"
+        android:type="linear" />
+</shape>
