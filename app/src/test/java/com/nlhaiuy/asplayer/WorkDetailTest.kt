@@ -30,6 +30,18 @@ class WorkDetailTest {
     @Test fun downloadsOverTenThousandUsesWan() {
         assertEquals("9999", downloadsLabel(9_999))
         assertEquals("1.2万", downloadsLabel(12_000))
+        // 与 strings.xml 资源格式串一致的写法（位置占位符），过万必须填入数字
+        assertEquals("1.2万", downloadsLabel(12_000, "%1$.1f万"))
+        assertEquals("10.0万", downloadsLabel(100_000, "%1$.1f万"))
+    }
+
+    @Test fun stringResourcesHaveNoEscapedFormatSpecifier() {
+        // %% 后紧跟格式说明（如 %%.1f）会被资源转义成字面量、占位符丢失，
+        // 详情页销量曾因此显示「%.1f万」原文；合法的 %% 只出现在占位符之后表示百分号本身。
+        val xml = java.io.File("src/main/res/values/strings.xml").readText()
+        val bad = Regex("""%%[0-9.]*[a-zA-Z]""").findAll(xml).map { it.value }.toList()
+        assertTrue("strings.xml 存在被转义吃掉的格式说明: $bad", bad.isEmpty())
+        assertTrue(xml.contains("<string name=\"work_detail_downloads_label_1\">%1$.1f万</string>"))
     }
 
     @Test fun emptyMetaShowsNothing() {

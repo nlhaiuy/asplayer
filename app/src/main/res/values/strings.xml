@@ -601,7 +601,7 @@
     <string name="video_on_is_playing_changed_1">竖屏</string>
     <string name="video_on_is_playing_changed_2">横屏</string>
     <!-- WorkDetail.kt -->
-    <string name="work_detail_downloads_label_1">%%.1f万</string>
+    <string name="work_detail_downloads_label_1">%1$.1f万</string>
     <string name="work_detail_covers_1">社团 · 声优</string>
     <string name="work_detail_covers_2">其他语言</string>
     <string name="work_detail_label_1">跳到 %1$s 分区</string>

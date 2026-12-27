@@ -73,7 +73,7 @@ internal class DetailMeta(
 }
 
 /** 下载量显示：过万用“万”。 */
-internal fun downloadsLabel(value: Long, wanFormat: String = "%.1f万"): String =
+internal fun downloadsLabel(value: Long, wanFormat: String = "%1$.1f万"): String =
     if (value >= 10_000) wanFormat.format(value / 10_000.0) else value.toString()
 
 /** 年龄分级的颜色类别：全年龄绿、R15 橙、R18 红，其他用 tertiary（原色，v2.0.632 定版保留）。 */
