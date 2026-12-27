@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -162,30 +161,24 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 
 
 /**
- * 详情头部标题行：标题 + 发售日（紧跟标题末尾同行折行，小一号次级色，
- * 与原信息行里的发售日同字号同色）+ 可选右侧操作（如在 DLsite 打开）。
- * 发售日是标题文本的尾随 span：标题多行时跟随末行末尾，不单独占行、
- * 不挤压右侧图标；长按复制仍只复制标题。
+ * 详情头部标题行：标题（占满剩余宽）+ 发售日（标题行最右边、与标题首行
+ * 对齐，小一号次级色，与原信息行里的发售日同字号同色）+ 可选右侧操作
+ * （如在 DLsite 打开，图标仍在最外侧、位置语义不变，发售日在其左侧）。
+ * 标题多行时发售日停在标题区块右端首行，不跟随末行；长按复制仍只复制标题。
  */
 @Composable
 internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: String? = null, trailing: @Composable () -> Unit = {}) {
     Row(verticalAlignment = Alignment.Top) {
-        val text = if (release.isNullOrEmpty()) {
-            androidx.compose.ui.text.AnnotatedString(title)
-        } else {
-            androidx.compose.ui.text.buildAnnotatedString {
-                append(title)
-                append("  ")
-                withStyle(
-                    androidx.compose.ui.text.SpanStyle(
-                        fontSize = MaterialTheme.typography.labelLarge.fontSize,
-                        fontWeight = MaterialTheme.typography.labelLarge.fontWeight,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                ) { append(release) }
-            }
+        Text(title, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
+        if (!release.isNullOrEmpty()) {
+            Text(
+                release,
+                Modifier.padding(start = 12.dp, top = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
-        Text(text, Modifier.weight(1f).padding(top = 2.dp).sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title), style = MaterialTheme.typography.titleMedium)
         trailing()
     }
 }

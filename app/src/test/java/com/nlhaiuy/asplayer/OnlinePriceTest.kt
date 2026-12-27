@@ -1,28 +1,14 @@
 package com.nlhaiuy.asplayer
 
 import com.nlhaiuy.asplayer.core.OnlineFilters
-import com.nlhaiuy.asplayer.core.OnlineOrders
 import com.nlhaiuy.asplayer.core.OnlineWorkDto
 import com.nlhaiuy.asplayer.core.PriceRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** ASMRONE 价格页签/筛选：排序参数映射、区间语法拼装与边界、价格字段解析。 */
+/** ASMRONE 价格筛选：区间语法拼装与边界、价格字段解析。 */
 class OnlinePriceTest {
-
-    @Test fun orderParams() {
-        assertEquals("price" to "desc", OnlineOrders.apiParams("price"))
-        assertEquals("price" to "asc", OnlineOrders.apiParams("price_asc"))
-        assertEquals("release" to "desc", OnlineOrders.apiParams("release"))
-        assertEquals("dl_count" to "desc", OnlineOrders.apiParams("dl_count"))
-        // 价格两向共用同一页签页，切换只换方向
-        assertEquals("price", OnlineOrders.pageKey("price_asc"))
-        assertEquals("price", OnlineOrders.pageKey("price"))
-        assertEquals("release", OnlineOrders.pageKey("release"))
-        assertEquals("price_asc", OnlineOrders.togglePrice("price"))
-        assertEquals("price", OnlineOrders.togglePrice("price_asc"))
-    }
 
     @Test fun priceRangeTokens() {
         // 站内语法实测：$price:N$ 是 ≥N，$-price:N$ 是 <N
@@ -55,9 +41,9 @@ class OnlinePriceTest {
         assertEquals(1, f.copy(price = null).count)
         assertEquals(0, OnlineFilters().count)
         assertEquals("", OnlineFilters().tokens())
-        // 预设与显示语义一致：免费/≤1000/≥1000
+        // 预设与显示语义一致：免费/≥1000（≤1000 预设已删，旧状态以自定义芯片显示）
         assertEquals(
-            listOf(null, PriceRange(null, 1), PriceRange(null, 1001), PriceRange(1000, null)),
+            listOf(null, PriceRange(null, 1), PriceRange(1000, null)),
             OnlineFilters.PRICES,
         )
     }

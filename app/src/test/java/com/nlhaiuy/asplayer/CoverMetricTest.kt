@@ -21,7 +21,6 @@ class CoverMetricTest {
         assertEquals(CoverMetricKind.Rating, CoverMetrics.onlineKind("rate_average_2dp"))
         // 价格两向都显示价格本身，不回退销量
         assertEquals(CoverMetricKind.Price, CoverMetrics.onlineKind("price"))
-        assertEquals(CoverMetricKind.Price, CoverMetrics.onlineKind("price_asc"))
     }
 
     @Test fun priceFormatting() {

@@ -422,11 +422,10 @@ data class OnlineFilters(
         val SELLS = listOf(null, 1000, 5000)
         val DURATIONS = listOf(null, 30, 60)
         val AGES = listOf(null to com.nlhaiuy.asplayer.R.string.filter_unlimited, "general" to com.nlhaiuy.asplayer.R.string.age_general, "r15" to com.nlhaiuy.asplayer.R.string.age_r15, "adult" to com.nlhaiuy.asplayer.R.string.age_r18)
-        /** 价格预设（日元）：免费、≤1000、≥1000；更细区间走自定义（芯片行等宽，预设多了标签挤没）。 */
+        /** 价格预设（日元）：免费、≥1000；其余区间走自定义（旧 ≤1000 预设状态会以自定义芯片显示，可点清除）。 */
         val PRICES: List<PriceRange?> = listOf(
             null,
             PriceRange(null, 1),
-            PriceRange(null, 1001),
             PriceRange(1000, null),
         )
     }
@@ -461,23 +460,6 @@ data class PriceRange(val min: Int? = null, val maxExclusive: Int? = null) {
             return PriceRange(lo, hi?.plus(1))
         }
     }
-}
-
-/** ASMRONE 发现排序：价格有高→低（price）与低→高（price_asc）两向，其余页签固定降序。 */
-object OnlineOrders {
-    const val PRICE = "price"
-    const val PRICE_ASC = "price_asc"
-
-    fun isPrice(order: String?): Boolean = order == PRICE || order == PRICE_ASC
-
-    /** 页签页键：价格两向共用同一页。 */
-    fun pageKey(order: String): String = if (order == PRICE_ASC) PRICE else order
-
-    fun togglePrice(order: String): String = if (order == PRICE_ASC) PRICE else PRICE_ASC
-
-    /** 内部排序键 → 接口 order/sort 参数（实测 order=price 两向都按 price 字段排）。 */
-    fun apiParams(order: String): Pair<String, String> =
-        if (order == PRICE_ASC) PRICE to "asc" else order to "desc"
 }
 
 /** 收藏的标签、声优、社团。 */

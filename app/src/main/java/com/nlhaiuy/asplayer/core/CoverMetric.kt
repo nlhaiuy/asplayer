@@ -25,7 +25,7 @@ object CoverMetrics {
         "release" -> CoverMetricKind.Date
         "dl_count" -> CoverMetricKind.Downloads
         "rate_average_2dp" -> CoverMetricKind.Rating
-        "price", "price_asc" -> CoverMetricKind.Price
+        "price" -> CoverMetricKind.Price
         else -> null
     }
 

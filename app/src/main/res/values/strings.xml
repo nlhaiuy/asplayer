@@ -660,8 +660,6 @@
     <string name="sort_sales">销量</string>
     <string name="sort_rating">评分</string>
     <string name="sort_price">价格</string>
-    <string name="sort_price_desc">价格从高到低，点按切换</string>
-    <string name="sort_price_asc">价格从低到高，点按切换</string>
     <string name="filter_price_free">免费</string>
     <string name="filter_price_custom">价格区间，如 500-1500</string>
     <string name="jp_sort_week">周热门</string>

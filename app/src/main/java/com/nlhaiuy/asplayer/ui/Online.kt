@@ -117,7 +117,6 @@ import com.nlhaiuy.asplayer.PlaybackViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.asplayer.core.OnlineWork
 import com.nlhaiuy.asplayer.core.OnlineFilters
-import com.nlhaiuy.asplayer.core.OnlineOrders
 import com.nlhaiuy.asplayer.core.PriceRange
 import com.nlhaiuy.asplayer.core.SearchSyntax
 import com.nlhaiuy.asplayer.core.OnlineKinds
@@ -137,8 +136,8 @@ private val ORDERS = listOf(
     "popular" to R.string.online_orders_2,
     "dl_count" to R.string.sort_sales,
     "rate_average_2dp" to R.string.sort_rating,
-    // 价格页签：默认高→低，页签行右侧方向按钮切低→高（price_asc 共用同一页）
-    OnlineOrders.PRICE to R.string.sort_price,
+    // 价格页签：固定高→低（接口 order=price&sort=desc）
+    "price" to R.string.sort_price,
 )
 
 /**
@@ -356,9 +355,9 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
     var listRef by remember { mutableStateOf<androidx.compose.foundation.gestures.ScrollableState?>(null) }
     // 发现排序/进度分类官方 PrimaryTabRow + HorizontalPager 联动，同步接线共用一套
     val pagerState = rememberSyncedPagerState(
-        initialPage = ORDERS.indexOfFirst { it.first == OnlineOrders.pageKey(effectiveOrder) },
+        initialPage = ORDERS.indexOfFirst { it.first == effectiveOrder },
         pageCount = ORDERS.size,
-        selectedIndex = ORDERS.indexOfFirst { it.first == OnlineOrders.pageKey(effectiveOrder) },
+        selectedIndex = ORDERS.indexOfFirst { it.first == effectiveOrder },
         enabled = source == "discover",
     ) {
         if (mode.searchId != null) updateSearch { s -> s.copy(order = ORDERS[it].first) }
@@ -444,21 +443,6 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
                 SonaTab(stringResource(R.string.online_toggle_search_1), false) { createListSheet = true }
             } else when (source) {
                     "discover" -> SonaTabsRow(ORDERS.map { stringResource(it.second) }, pagerState, onReselect = scrollTop) {
-                    // 价格方向：只在价格页签出现，点按在高→低/低→高之间切换
-                    if (OnlineOrders.isPrice(effectiveOrder)) {
-                        val asc = effectiveOrder == OnlineOrders.PRICE_ASC
-                        val toggleOrder = {
-                            val next = OnlineOrders.togglePrice(effectiveOrder)
-                            if (mode.searchId != null) updateSearch { s -> s.copy(order = next) }
-                            else online.onlineFilter(order = next)
-                        }
-                        val desc = stringResource(if (asc) R.string.sort_price_asc else R.string.sort_price_desc)
-                        if (asc) FilledTonalIconButton(toggleOrder, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), desc)
-                        } else IconButton(toggleOrder, IconButtonDefaults.shapes()) {
-                            Icon(painterResource(R.drawable.ic_sort_rounded_fill0_automirrored), desc)
-                        }
-                    }
                     // 只看有字幕、筛选：固定在最右
                     val on = effectiveSubtitle
                     val toggle = {
@@ -504,12 +488,7 @@ private fun OnlineScreen(online: OnlineViewModel, navigator: Navigator, mode: On
             // 每页独立的分页数据与网格滚动状态（按排序的 onlineKey）；下拉刷新、折叠头部
             // 都是纵向手势，与 Pager 的横向滑动不冲突
             TabPager(pagerState) { page ->
-                // 价格页按当前方向取数（price/price_asc），其余页就是页签自己的排序键
-                val order = if (ORDERS[page].first == OnlineOrders.PRICE && OnlineOrders.isPrice(effectiveOrder)) {
-                    effectiveOrder
-                } else {
-                    ORDERS[page].first
-                }
+                val order = ORDERS[page].first
                 val pageKey = online.onlineKeyForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)
                 val pagePaging = remember(pageKey, state.pagerEpoch) {
                     online.onlinePagerForOrder(order, effectiveQuery, effectiveSubtitle, effectiveFilters)

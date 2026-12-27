@@ -289,8 +289,7 @@ class OnlineClient(private val context: android.content.Context, private val htt
             )
             return page(call("/recommender/popular", "POST", body))
         }
-        val (apiOrder, sort) = com.nlhaiuy.asplayer.core.OnlineOrders.apiParams(order)
-        val query = "order=$apiOrder&sort=$sort&page=$page&pageSize=20&subtitle=${if (subtitleOnly) 1 else 0}" +
+        val query = "order=$order&sort=desc&page=$page&pageSize=20&subtitle=${if (subtitleOnly) 1 else 0}" +
             "&includeTranslationWorks=true"
         val path = if (keyword.isBlank()) "/works?$query" else "/search/${Uri.encode(keyword.trim())}?$query"
         return page(call(path))
