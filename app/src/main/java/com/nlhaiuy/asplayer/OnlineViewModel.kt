@@ -28,6 +28,7 @@ import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.WorkInfo
 import com.nlhaiuy.asplayer.core.putBounded
+import com.nlhaiuy.asplayer.core.mergedPrice
 import com.nlhaiuy.asplayer.data.AccountRepository
 import com.nlhaiuy.asplayer.data.EmoeAccountRepository
 import com.nlhaiuy.asplayer.data.AppContainer
@@ -379,6 +380,7 @@ class OnlineViewModel(
     private val handledFavoriteSeq = HashMap<Long, Long>()
     private val infoInFlight = HashSet<Long>()
     private val tracksInFlight = HashSet<Long>()
+    private val priceInFlight = HashSet<Long>()
     /** 正在等待打开的作品 id；离开作品页后清掉，请求回来只进缓存不再打开。 */
     private var pendingWorkId: Long? = null
     private var catalogJob: Job? = null
@@ -1173,6 +1175,32 @@ class OnlineViewModel(
         if (state.account != null) loadMarks(work)
         loadOnlineInfo(work)
         loadOnlineTracks(work)
+        if (work.price < 0) loadOnlinePrice(work)
+    }
+
+    /**
+     * 旧缓存作品没有价格字段（price=-1）：详情打开时按 id 补取一次作品资料
+     * 只并价格回来。无论从最新/热门/搜索/系列/收藏/历史哪个入口进详情都走
+     * openOnlineWork，这一条覆盖全部入口；补取失败保持未知、不显示。
+     */
+    private fun loadOnlinePrice(work: OnlineWork) {
+        if (!priceInFlight.add(work.id)) return
+        viewModelScope.launch {
+            try {
+                val fetched = withContext(Dispatchers.IO) {
+                    runCatching { onlineRepo.client.work(work.id) }.getOrNull()
+                }
+                val merged = (onlineWorkCache[work.id] ?: work).mergedPrice(fetched)
+                if (merged.price >= 0) {
+                    onlineWorkCache[work.id] = merged
+                    updateDetail(work.id) { it.copy(work = it.work.mergedPrice(fetched)) }
+                    // 历史行也更新成带价格的，下次从历史进不再补取
+                    if (state.onlineDetails.containsKey(work.id)) onlineRepo.recordHistory(merged)
+                }
+            } finally {
+                priceInFlight.remove(work.id)
+            }
+        }
     }
 
     /** 读在线台本/说明文本（与本地共用读取，含编码探测与大小上限）。 */
