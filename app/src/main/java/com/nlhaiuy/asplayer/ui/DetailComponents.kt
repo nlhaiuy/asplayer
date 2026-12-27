@@ -162,16 +162,16 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 
 
 /**
- * 详情头部标题行：标题占满宽度（右侧操作图标占位除外），发售日跟在标题
- * 文字末尾、靠到标题最后一行的右边（小一号次级色，与原信息行同字号同色）；
- * 末行剩余宽度不够放发售日时落到下一行靠右。外部打开图标仍在标题区右
+ * 详情头部标题行：标题占满宽度（右侧操作图标占位除外），年龄分级跟在标题
+ * 文字末尾、靠到标题最后一行的右边（分级原有语义色芯片，与原信息行同形态）；
+ * 末行剩余宽度不够放分级时落到下一行靠右。外部打开图标仍在标题区右
  * 外侧、与标题首行对齐。长按复制仍只复制标题。
- * 发售日位置靠文本测量算末行右端，不占标题宽度、不把标题挤窄。
+ * 分级位置靠文本测量算末行右端，不占标题宽度、不把标题挤窄。
  */
 @Composable
-internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: String? = null, trailingWidth: Dp = 32.dp, trailing: @Composable () -> Unit = {}) {
+internal fun DetailTitleRow(title: String, age: String? = null, ageColor: Color? = null, sharedKey: String? = null, trailingWidth: Dp = 32.dp, trailing: @Composable () -> Unit = {}) {
     val titleStyle = MaterialTheme.typography.titleMedium
-    val releaseStyle = MaterialTheme.typography.labelLarge
+    val ageStyle = MaterialTheme.typography.labelLarge
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -186,23 +186,26 @@ internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: S
                 constraints = androidx.compose.ui.unit.Constraints(maxWidth = titleWidthPx),
             )
         }
-        val releaseText = release?.takeIf { it.isNotEmpty() }
-        val releaseLayout = releaseText?.let {
-            remember(it, releaseStyle) { measurer.measure(androidx.compose.ui.text.AnnotatedString(it), releaseStyle) }
+        val ageText = age?.takeIf { it.isNotEmpty() }
+        val ageLayout = ageText?.let {
+            remember(it, ageStyle) { measurer.measure(androidx.compose.ui.text.AnnotatedString(it), ageStyle) }
         }
+        // 分级芯片左右各 6dp 内边距，容纳判断按芯片全宽算
+        val ageChipWidthPx = ageLayout?.let { it.size.width + with(density) { 12.dp.roundToPx() } } ?: 0
         val gapPx = with(density) { 12.dp.roundToPx() }
         val lastLine = (layout.lineCount - 1).coerceAtLeast(0)
-        val fits = releaseLayout != null && releaseFitsOnLastLine(
+        val fits = ageLayout != null && ageFitsOnLastLine(
             lastLineRightPx = layout.getLineRight(lastLine),
             titleWidthPx = titleWidthPx,
-            releaseWidthPx = releaseLayout.size.width,
+            ageWidthPx = ageChipWidthPx,
             gapPx = gapPx,
         )
         val titleHeightDp = with(density) { layout.size.height.toDp() } + 2.dp
-        val releaseHeightDp = releaseLayout?.let { with(density) { it.size.height.toDp() } } ?: 0.dp
+        // 芯片上下各 1dp 内边距
+        val ageHeightDp = ageLayout?.let { with(density) { it.size.height.toDp() } + 2.dp } ?: 0.dp
         val contentHeight = when {
-            releaseLayout == null || fits -> titleHeightDp
-            else -> titleHeightDp + releaseHeightDp + 2.dp
+            ageLayout == null || fits -> titleHeightDp
+            else -> titleHeightDp + ageHeightDp + 2.dp
         }
         // 单行标题时右侧图标（32dp）比标题高，盒高取两者大者防重叠下一行
         val boxHeight = maxOf(contentHeight, iconReserve)
@@ -213,22 +216,26 @@ internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: S
                     .sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title),
                 style = titleStyle,
             )
-            if (releaseText != null && releaseLayout != null) {
+            if (ageText != null && ageLayout != null) {
+                val chipColor = ageColor ?: MaterialTheme.colorScheme.tertiary
                 val yPx = if (fits) {
-                    // 与标题末行基线对齐：末行顶 + 两字号基线差
-                    2.dp + with(density) {
+                    // 与标题末行基线对齐：末行顶 + 两字号基线差，再减芯片上内边距 1dp
+                    1.dp + with(density) {
                         (layout.getLineTop(lastLine) +
                             (layout.getLineBaseline(lastLine) - layout.getLineTop(lastLine)) -
-                            releaseLayout.firstBaseline).toDp()
+                            ageLayout.firstBaseline).toDp()
                     }
                 } else titleHeightDp + 2.dp
                 Text(
-                    releaseText,
+                    ageText,
                     Modifier.align(Alignment.TopEnd)
                         .padding(end = iconReserve)
-                        .offset(y = yPx.coerceAtLeast(0.dp)),
-                    style = releaseStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .offset(y = yPx.coerceAtLeast(0.dp))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(chipColor.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    style = ageStyle,
+                    color = chipColor,
                     maxLines = 1,
                 )
             }
@@ -237,13 +244,13 @@ internal fun DetailTitleRow(title: String, release: String? = null, sharedKey: S
     }
 }
 
-/** 发售日能否放进标题末行剩余宽度（末行文字右端 + 间距 + 发售日宽 ≤ 标题宽）。 */
-internal fun releaseFitsOnLastLine(
+/** 分级能否放进标题末行剩余宽度（末行文字右端 + 间距 + 分级芯片宽 ≤ 标题宽）。 */
+internal fun ageFitsOnLastLine(
     lastLineRightPx: Float,
     titleWidthPx: Int,
-    releaseWidthPx: Int,
+    ageWidthPx: Int,
     gapPx: Int,
-): Boolean = lastLineRightPx + gapPx + releaseWidthPx <= titleWidthPx
+): Boolean = lastLineRightPx + gapPx + ageWidthPx <= titleWidthPx
 
 /** 详情播放按钮：本地/ASMRONE 整宽，站点自适应宽，样式一致。 */
 @Composable

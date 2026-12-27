@@ -47,8 +47,10 @@ class WorkDetailTest {
     @Test fun emptyMetaShowsNothing() {
         assertTrue(DetailMeta().isEmpty)
         assertTrue(DetailMeta(age = null, release = "").isEmpty)
-        // 发售日已移到标题后面，不再算信息行内容；只有发售日时信息行不占位
-        assertTrue(DetailMeta(release = "2024-01-01").isEmpty)
+        // 分级已移到标题后面，不再算信息行内容；只有分级时信息行不占位
+        assertTrue(DetailMeta(age = com.nlhaiuy.asplayer.core.UiText.Raw("R18")).isEmpty)
+        // 发售日回信息行，只有发售日时信息行占位
+        assertFalse(DetailMeta(release = "2024-01-01").isEmpty)
         assertFalse(DetailMeta(durationSec = 60).isEmpty)
         // 价格 0 是免费照常显示，null 是没给价格
         assertFalse(DetailMeta(price = 0).isEmpty)

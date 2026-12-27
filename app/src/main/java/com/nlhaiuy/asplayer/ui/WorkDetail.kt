@@ -58,7 +58,7 @@ internal class DetailLink(val label: String, val url: String)
 
 /**
  * 标题下面那一行的信息，三个分区统一的字段；没有的字段就不显示。
- * 评分、时长、下载量、价格、年龄分级，顺序固定。发售日不在这一行，
+ * 评分、时长、下载量、价格、发售日，顺序固定。年龄分级不在这一行，
  * 跟在标题后面（见 DetailTitleRow）。
  */
 @Immutable
@@ -72,7 +72,7 @@ internal class DetailMeta(
     val age: com.nlhaiuy.asplayer.core.UiText? = null,
     val release: String? = null,
 ) {
-    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && price == null && age == null
+    val isEmpty: Boolean get() = rating <= 0 && durationSec <= 0 && downloads <= 0 && price == null && release.isNullOrEmpty()
 }
 
 /** 下载量显示：过万用“万”。 */
@@ -90,6 +90,14 @@ internal fun ageToneOf(label: String): AgeTone {
         text == "全年龄" || text == "ALL" || text == "GENERAL" -> AgeTone.All
         else -> AgeTone.Other
     }
+}
+
+/** 年龄分级语义色：全年龄绿、R15 橙、R18 红，其他用主题 tertiary（调用方传入）。 */
+internal fun ageColorOf(label: String, other: Color): Color = when (ageToneOf(label)) {
+    AgeTone.All -> Color(0xFF2E9E5B)
+    AgeTone.R15 -> Color(0xFFF08C00)
+    AgeTone.R18 -> Color(0xFFE53935)
+    AgeTone.Other -> other
 }
 
 @Composable
@@ -115,19 +123,12 @@ private fun DetailMetaRow(meta: DetailMeta) {
                 color = if (androidx.compose.foundation.isSystemInDarkTheme()) Color(0xFF4DD0E1) else Color(0xFF00ACC1),
             )
         }
-        meta.age?.let { ageText ->
-            val label = ageText.text()
-            val color = when (ageToneOf(label)) {
-                AgeTone.All -> Color(0xFF2E9E5B)
-                AgeTone.R15 -> Color(0xFFF08C00)
-                AgeTone.R18 -> Color(0xFFE53935)
-                AgeTone.Other -> MaterialTheme.colorScheme.tertiary
-            }
+        // 发售日占原来分级的位置（价格之后）；分级已移到标题末尾靠右
+        meta.release?.takeIf { it.isNotEmpty() }?.let { release ->
             Text(
-                label,
-                Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                release,
                 style = MaterialTheme.typography.labelLarge,
-                color = color,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -237,7 +238,9 @@ internal fun WorkDetailPage(
         }
         item(key = "detail-head", contentType = "detail-head") {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailTitleRow(title, meta.release, coverKey, trailingWidth = if (link != null) 32.dp else 0.dp) {
+                val ageLabel = meta.age?.text()
+                val tertiary = MaterialTheme.colorScheme.tertiary
+                DetailTitleRow(title, ageLabel, ageLabel?.let { ageColorOf(it, tertiary) }, coverKey, trailingWidth = if (link != null) 32.dp else 0.dp) {
                     if (link != null) {
                         IconButton({ runCatching { uriHandler.openUri(link.url) } }, IconButtonDefaults.shapes(), Modifier.size(32.dp)) {
                             Icon(painterResource(R.drawable.ic_open_in_new_rounded_fill1_automirrored), link.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
