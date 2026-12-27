@@ -50,16 +50,6 @@ data class OnlineWork(
 
 data class OnlinePage(val works: List<OnlineWork>, val total: Int)
 
-/**
- * 旧缓存（价格字段加入前落盘的列表/历史/成员行）解出的作品 price=-1 未知。
- * 详情打开时按 id 补取作品资料，只把价格并回来，其余字段（进度等本地状态）
- * 不动；补取失败或对方也未知时原样返回，界面不显示价格、不冒充免费。
- */
-fun OnlineWork.mergedPrice(fetched: OnlineWork?): OnlineWork =
-    if (price < 0 && fetched != null && fetched.id == id && fetched.price >= 0) {
-        copy(price = fetched.price)
-    } else this
-
 /** 播放列表。系统列表的名字以 __SYS_ 开头。 */
 data class OnlinePlaylist(val id: String, val name: String, val count: Int, val coverWork: Long = 0, val description: String = "") {
     /** 应用自己用来同步收藏的私享列表，不给用户看。 */
