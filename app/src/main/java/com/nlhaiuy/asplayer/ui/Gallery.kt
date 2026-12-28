@@ -455,6 +455,20 @@ internal fun galleryZoomTranslation(
     return offset + fittedTopLeft * (s - 1f)
 }
 
+/**
+ * 子采样倍数换算：rememberSubSamplingImageState 把 contentLocation
+ * 覆盖为原图 unscaled，initialScale=fitted/原图（大图 <1、小图 >1）。
+ * ZoomSpec.maximum 相对 unscaled 原图、zoomTo 的 factor 是 finalZoom，
+ * 两者都要乘 initialScale 才是「适配大小的倍数」：捏合上限
+ * 5*initialScale、双击目标 2.5*initialScale，userZoom 上限恒 5。
+ * 普通图路径 initialScale=1，公式退化为原值。纯逻辑，可测。
+ */
+internal fun galleryMaxZoomFactor(initialScale: Float): Float =
+    MAX_ZOOM_FACTOR * initialScale
+
+internal fun galleryDoubleTapFinalZoom(initialScale: Float): Float =
+    DOUBLE_TAP_ZOOM_FACTOR * initialScale
+
 /** 已解析的子采样源与解码选项（preview 在 source 内）。 */
 internal class GallerySubSamplingSource(
     val source: SubSamplingImageSource,
