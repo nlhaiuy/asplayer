@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,9 @@ class AllSitesUpdate(
     val offline: Boolean = false,
     val done: Boolean = false,
 )
+
+/** 启动后台活延迟（自选数值）：首帧后 3 秒再跑，不与首屏抢 IO。 */
+internal const val STARTUP_DEFER_MS = 3_000L
 
 /** 五站统一的系列查找超时，不各站不同。 */
 internal const val SERIES_LOOKUP_TIMEOUT_MS = 5_000L
@@ -319,10 +323,16 @@ class OnlineRepository(
     val createdBrowses: StateFlow<Set<String>> = _createdBrowses.asStateFlow()
 
     init {
-        // 旧版 DLsite 资料文件已迁 Room：后台导入并删除旧文件，只保留一套数据源
-        scope.launch(Dispatchers.IO) { runCatching { workInfo.cleanupLegacyFiles(context) } }
-        // 系列查找结果落 Room 后重启保留：启动先载回内存，系列卡共享元素落点与点击即跳都靠它
-        scope.launch { runCatching { loadSeriesLookupCache() } }
+        // 冷启动治本：旧文件清理与系列缓存载回延迟分级到首帧后，
+        // 不与首屏抢 IO；系列卡落点在载回前按无缓存处理，载回即恢复
+        scope.launch(Dispatchers.IO) {
+            delay(STARTUP_DEFER_MS)
+            runCatching { workInfo.cleanupLegacyFiles(context) }
+        }
+        scope.launch {
+            delay(STARTUP_DEFER_MS)
+            runCatching { loadSeriesLookupCache() }
+        }
     }
 
     /** 取站点浏览状态，没有就建（首次进分区才建，审计 45）；ASMRONE/未知站点返回 null。 */

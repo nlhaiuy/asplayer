@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -314,6 +315,9 @@ class SubpackRepository(
             loadLastImport()
             loadIndexCache()
             refresh()
+            // 冷启动治本：孤儿回收（全表+遍历文件）延迟分级到首帧后，
+            // 不与首屏抢 IO；删/导入/下载仍等 startupCleanup，语义不变
+            delay(STARTUP_CLEANUP_DELAY_MS)
             // 启动孤儿回收（审计 4）：清暂存残留行、旧版半成品包与
             // 无 DB 引用的落盘文件。先发布首份状态不挡冷启动显示，
             // 回收后重新发布；删/导入/下载落盘等回收完成才动存储。
@@ -1999,6 +2003,8 @@ class SubpackRepository(
     }
 
     private companion object {
+        /** 启动孤儿回收延迟（自选数值）：首帧后 3 秒再跑，不与首屏抢 IO。 */
+        const val STARTUP_CLEANUP_DELAY_MS = 3_000L
         const val MAX_DEPTH = 8
         const val MAX_SUBTITLE_BYTES = 8 * 1024 * 1024
         /** 批量写库每事务行数。 */

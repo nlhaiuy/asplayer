@@ -11,6 +11,7 @@ import com.nlhaiuy.asplayer.core.SyncEntry
 import com.nlhaiuy.asplayer.core.favoritesOf
 import com.nlhaiuy.asplayer.core.rulesOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,24 +97,48 @@ class FavoriteSync(
     private var retryJob: Job? = null
     private var retryAttempt = 0
 
-    private val clock = HybridClock(store.syncHlc)
+    // 冷启动治本：sync 文件后台灌入，状态字段延迟初始化——构造时不读
+    // 空镜像缓存成真值。所有入口先等 ensureLoaded，灌入完成才读落盘状态。
+    private var clock = HybridClock(0L)
     private val buckets = HashMap<String, List<SyncEntry>>()
     // owner/localBase 存账号空间（站点地址+账号）；旧值只有账号名，按当前地址补齐迁移
-    private var owner: String? = AccountScope.syncOwnerScope(store.favoritesOwner, host())
-    private var localBase: String? = AccountScope.syncOwnerScope(store.syncLocalBase, host())
-    private var dirty: Boolean = store.favoritesDirty
+    private var owner: String? = null
+    private var localBase: String? = null
+    private var dirty: Boolean = false
     private var lastAttemptAt = System.currentTimeMillis()
-    private var activeAccount: String? = owner?.let { accountOfScope(it) }
+    private var activeAccount: String? = null
 
-    private val _status = MutableStateFlow(
-        SyncStatus(
-            lastSuccessAt = store.syncLastSuccessAt,
-            lastError = store.syncLastError,
-            needsRepair = store.syncNeedsRepair,
-            owner = owner?.let { accountOfScope(it) },
-        )
-    )
+    private val _status = MutableStateFlow(SyncStatus())
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
+
+    @Volatile private var stateLoaded = false
+    private val stateReady = CompletableDeferred<Unit>()
+
+    init {
+        scope.launch { ensureLoaded() }
+    }
+
+    /** 等 sync 灌入+播种完成，整份读入落盘状态（只跑一次）。 */
+    private suspend fun ensureLoaded() {
+        if (stateLoaded) return
+        store.awaitSync()
+        synchronized(this) {
+            if (stateLoaded) return
+            clock = HybridClock(store.syncHlc)
+            owner = AccountScope.syncOwnerScope(store.favoritesOwner, host())
+            localBase = AccountScope.syncOwnerScope(store.syncLocalBase, host())
+            dirty = store.favoritesDirty
+            activeAccount = owner?.let { accountOfScope(it) }
+            _status.value = SyncStatus(
+                lastSuccessAt = store.syncLastSuccessAt,
+                lastError = store.syncLastError,
+                needsRepair = store.syncNeedsRepair,
+                owner = owner?.let { accountOfScope(it) },
+            )
+            stateLoaded = true
+        }
+        stateReady.complete(Unit)
+    }
 
     private fun now() = System.currentTimeMillis()
 
@@ -248,11 +273,13 @@ class FavoriteSync(
 
     /** 登录后、启动、手动同步。失败记状态并退避重试，不吞错。 */
     suspend fun sync(account: String) {
+        ensureLoaded()
         lock.withLock { syncLocked(account, repair = false) }
     }
 
     /** 用户确认修复：云端分片校验选不出组时，以本地整组覆盖云端。 */
     suspend fun repair(account: String) {
+        ensureLoaded()
         lock.withLock { syncLocked(account, repair = true) }
     }
 
@@ -382,6 +409,11 @@ class FavoriteSync(
 
     /** 本地有改动：对账打戳，停 0.9 秒再同步上传，连续点几下只传一次。未登录只进未登录桶。 */
     fun changed(account: String?) {
+        if (!stateLoaded) {
+            // 灌入完成后再对账：快照届时读，改动不丢
+            scope.launch { ensureLoaded(); changed(account) }
+            return
+        }
         val key = bucketKey(account)
         // 换账号后首次同步还没成功时界面仍是上一账号的：不对账快照，只标记待同步，
         // 免得把上一账号收藏写进新账号桶。同步成功后界面即新账号数据，再改动才对账。
@@ -410,16 +442,24 @@ class FavoriteSync(
 
     /** 回前台/网络恢复：有未推改动立刻同步；否则距上次尝试超 5 分钟才拉取。 */
     fun foreground(account: String) {
-        if (!dirty && now() - lastAttemptAt < FOREGROUND_INTERVAL_MS) return
-        scope.launch { runCatching { sync(account) } }
+        scope.launch {
+            ensureLoaded()
+            if (!dirty && now() - lastAttemptAt < FOREGROUND_INTERVAL_MS) return@launch
+            runCatching { sync(account) }
+        }
     }
 
     suspend fun flush(account: String) {
+        ensureLoaded()
         if (dirty) sync(account)
     }
 
     /** 退出登录：当前快照进未登录桶（标明源账号空间），清 owner；改动只回该空间。 */
     fun onLogout(account: String?) {
+        if (!stateLoaded) {
+            scope.launch { ensureLoaded(); onLogout(account) }
+            return
+        }
         val localKey = bucketKey(null)
         val local = loadBucket(localKey).orEmpty()
         reconcile(localKey, local)

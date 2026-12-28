@@ -11,6 +11,9 @@ import com.nlhaiuy.asplayer.core.LibraryBuilder
 import com.nlhaiuy.asplayer.core.SitePost
 import com.nlhaiuy.asplayer.core.Track
 import com.nlhaiuy.asplayer.core.WorkInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import androidx.room3.immediateTransaction
@@ -88,6 +92,8 @@ class LibraryRepository(
         store.roots = value
     }
 
+    // 进度/已听/最近播放来自 PlaybackStateStore 镜像（冷启动治本）：
+    // 后台载入完成即整份刷新，写操作经镜像立即反映，不再靠 refreshProgress 重读
     private val _finished = MutableStateFlow(store.finishedSet())
     val finished: StateFlow<Set<String>> = _finished.asStateFlow()
 
@@ -97,6 +103,16 @@ class LibraryRepository(
     private val _positions = MutableStateFlow(store.positions())
     val positions: StateFlow<Map<String, Long>> = _positions.asStateFlow()
 
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            store.playbackState.state.collect { state ->
+                _finished.value = state.finished
+                _playedAt.value = state.played
+                _positions.value = state.positions
+            }
+        }
+    }
+
     private val _lastTrack = MutableStateFlow(store.lastTrack)
     val lastTrack: StateFlow<String?> = _lastTrack.asStateFlow()
 
@@ -104,11 +120,8 @@ class LibraryRepository(
     private val _workLastTracks = MutableStateFlow(store.workLastTracks())
     val workLastTracks: StateFlow<Map<String, String>> = _workLastTracks.asStateFlow()
 
-    /** 换曲、回前台时刷新已听、最近播放、进度与上次曲目。 */
+    /** 换曲、回前台时刷新上次曲目（进度/已听/最近播放经镜像流自动跟随）。 */
     fun refreshProgress() {
-        _finished.value = store.finishedSet()
-        _playedAt.value = store.playedTimes()
-        _positions.value = store.positions()
         _lastTrack.value = store.lastTrack
         _workLastTracks.value = store.workLastTracks()
     }

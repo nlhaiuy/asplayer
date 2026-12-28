@@ -412,6 +412,14 @@ class PlaybackController(
 
     fun play(list: List<Track>, index: Int, startMs: Long? = null) {
         val c = controller ?: return
+        // 起播位置未载入时等真值，不以 0 起播再存回覆盖旧进度
+        if (startMs == null && !store.playbackState.loaded) {
+            scope.launch {
+                store.playbackState.awaitLoaded()
+                play(list, index, startMs)
+            }
+            return
+        }
         val track = list.getOrNull(index) ?: return
         // 用户已明确选曲：队列状态已知，恢复落定（之后清队列能正常回退壁纸色）
         markRestoreSettled()
@@ -460,6 +468,13 @@ class PlaybackController(
     fun playQueueItem(index: Int) {
         val c = controller ?: return
         if (index !in 0 until c.mediaItemCount) return
+        if (!store.playbackState.loaded) {
+            scope.launch {
+                store.playbackState.awaitLoaded()
+                playQueueItem(index)
+            }
+            return
+        }
         c.seekTo(index, startPosition(c.getMediaItemAt(index).mediaId))
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         c.play()

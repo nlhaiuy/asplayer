@@ -180,7 +180,7 @@ class PlaybackService : MediaSessionService() {
                     if (customCommand.customAction != ACTION_FLOATING_LYRICS) {
                         return super.onCustomCommand(mediaSession, controller, customCommand, args)
                     }
-                    // 灌入完成前悬浮配置还是默认值，切换会把默认值写回覆盖真值：短暂忽略
+                    // 主 prefs 灌入完成前悬浮配置还是默认值，切换会把默认值写回覆盖真值：短暂忽略
                     if (!store.ready.value) {
                         return Futures.immediateFuture(
                             SessionResult(SessionResult.RESULT_SUCCESS)
@@ -234,8 +234,8 @@ class PlaybackService : MediaSessionService() {
         // 设置订仓库单源（审计 16）：界面改设置立即重排，不等落盘回读
         scope.launch { container.settings.settings.collect { reschedule() } }
         reschedule()
-        // 仓库触碰延后到灌入完成（审计 16/45）：本地库/账号/站点架/悬浮歌词
-        // 都在 ready 后才构造或订阅，空镜像不进缓存；站点架只订已建的，
+        // 仓库触碰延后到主 prefs 灌入完成（冷启动治本）：悬浮/DSP/倍速读真值，
+        // 账号/同步/播放状态各自后台灌入后刷新；站点架只订已建的，
         // 新建时经 createdBrowses 补订，不为通知图标提前建站。
         scope.launch {
             store.awaitReady()
@@ -307,7 +307,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun favoriteTarget(): FavoriteTarget {
-        // 灌入完成前不触碰仓库（审计 16）：按钮先禁用，ready 后 updateButtons 纠正
+        // 主 prefs 灌入完成前不触碰仓库：按钮先禁用，ready 后 updateButtons 纠正
         if (!store.ready.value) return FavoriteTarget.None
         val uri = player.currentMediaItem?.mediaId ?: return FavoriteTarget.None
         container.library.sitePost(uri)?.let { (key, post) ->
@@ -628,7 +628,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun markPlayed(uri: String) {
-        if (!store.ready.value) return
         // 只记本地曲目：最近播放与该作品的上次曲目一并更新，在线曲目不污染本地记录
         container.library.snapshot.value.byUri[uri]?.let {
             store.markPlayed(it.workKey)

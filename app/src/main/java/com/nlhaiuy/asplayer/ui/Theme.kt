@@ -169,25 +169,31 @@ fun AppTheme(
         else -> true
     }
     val context = LocalContext.current
-    // 壁纸回退配色只随深浅变化重建：取色过渡逐帧重组时不再每帧重建动态配色（审计 21）
-    val wallpaper: ColorScheme = remember(dark, context) {
-        when {
+    // 配色只算用到的（冷启动治本）：壁纸仅全局选壁纸、或封面来源无种子
+    // 回退时才建；种子仅全局选种子；封面仅任一来源选封面且有种子。
+    // remember 键含来源，切换来源时按需补建，显示结果与全算一致。
+    val needWallpaper = globalSource == GlobalThemeSource.WALLPAPER ||
+        (globalSource == GlobalThemeSource.COVER && coverSeed == null)
+    val wallpaper: ColorScheme? = remember(dark, context, needWallpaper) {
+        if (!needWallpaper) null else when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             dark -> darkColorScheme()
             else -> expressiveLightColorScheme()
         }
     }
-    val coverScheme = remember(coverSeed, dark) {
-        coverSeed?.let { coverColorScheme(it, dark) }
+    val needCover = globalSource == GlobalThemeSource.COVER ||
+        playerSource == PlayerThemeSource.COVER
+    val coverScheme = remember(coverSeed, dark, needCover) {
+        if (needCover) coverSeed?.let { coverColorScheme(it, dark) } else null
     }
-    val seedScheme = remember(seedColor, dark) {
-        coverColorScheme(seedColor, dark)
+    val seedScheme = remember(seedColor, dark, globalSource) {
+        if (globalSource == GlobalThemeSource.SEED) coverColorScheme(seedColor, dark) else null
     }
     val globalTarget: ColorScheme = when (globalSource) {
-        GlobalThemeSource.WALLPAPER -> wallpaper
-        GlobalThemeSource.SEED -> seedScheme
-        GlobalThemeSource.COVER -> coverScheme ?: wallpaper
+        GlobalThemeSource.WALLPAPER -> wallpaper!!
+        GlobalThemeSource.SEED -> seedScheme!!
+        GlobalThemeSource.COVER -> coverScheme ?: wallpaper!!
     }
     val globalShown = rememberAnimatedScheme(globalTarget)
     // 播放器独立取色时单独一条过渡，只失效播放器子树；跟随全局直接用全局显示色，

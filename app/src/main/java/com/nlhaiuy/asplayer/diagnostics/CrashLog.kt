@@ -24,9 +24,12 @@ object CrashLog {
         // 日志本身绝不能拖垮启动：任何一步失败都静默放弃
         runCatching {
             val appContext = context.applicationContext ?: context
-            // 启动时清理超量旧文件（旧版本崩溃循环可能留了几百份）
-            runCatching { logs(appContext).drop(MAX).forEach { it.delete() } }
-            runCatching { pruneDownloads(appContext) }
+            // 冷启动治本：attachBaseContext 只装 handler，清理超量旧文件
+            // （含 MediaStore 查询）延迟到后台线程，不挡首帧
+            Thread {
+                runCatching { logs(appContext).drop(MAX).forEach { it.delete() } }
+                runCatching { pruneDownloads(appContext) }
+            }.start()
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 // 记录本身出任何问题都不能影响原有的崩溃处理

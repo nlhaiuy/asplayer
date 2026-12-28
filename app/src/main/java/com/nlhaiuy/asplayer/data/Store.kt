@@ -318,11 +318,21 @@ class Store(context: Context) {
     }
 
     private val prefs = Prefs(app.asplayerDataStore)
-    private val positions = Prefs(app.positionsDataStore)
-    private val finished = Prefs(app.finishedDataStore)
-    private val played = Prefs(app.playedDataStore)
     private val secrets = Prefs(app.secretsDataStore)
     private val syncPrefs = Prefs(app.syncDataStore)
+
+    /**
+     * 曲目进度/已听/最近播放（冷启动治本）：独立 Room 库逐行读写，
+     * 不再是三份整文件解析的 DataStore。旧三份文件只在首次迁移时读，
+     * 迁移后保留不删（回滚旧版可读迁移时刻的值）；平时不构造、不解析。
+     */
+    val playbackState = PlaybackStateStore(app) {
+        PlaybackStateStore.legacyFrom(
+            positions = app.positionsDataStore.data.first().asMap().mapKeys { it.key.name },
+            finished = app.finishedDataStore.data.first().asMap().mapKeys { it.key.name },
+            played = app.playedDataStore.data.first().asMap().mapKeys { it.key.name },
+        )
+    }
 
     private fun edit(transform: (MutablePreferences) -> Unit) = prefs.edit(transform)
 
@@ -331,12 +341,12 @@ class Store(context: Context) {
     private val _ready = MutableStateFlow(false)
 
     /**
-     * 全部 DataStore 是否已异步灌入并完成启动迁移（审计 16）。
-     * ready 之前同步 getter 读到的是默认值：把状态缓存进自己字段的仓库
-     * （账号/收藏/本地库/同步/站点架）绝不能在 ready 前构造，否则空镜像
-     * 会被缓存成真值、甚至回写覆盖磁盘。界面靠启动屏等 ready 后才组合
-     * （首帧主题/字号/封面色即真值，不闪默认值），服务侧仓库触碰同样延后。
-     * 设置的单一数据源是 SettingsRepository，这里不再另算一份 settingsFlow。
+     * 主 prefs 是否已异步灌入（冷启动治本）：启动屏只等这一份——
+     * 主题/字号/封面色/队列/设置都在主 prefs，首帧即真值不闪默认值。
+     * secrets/sync/播放状态后台灌入，不挡首帧；它们的消费者必须
+     * 异步刷新或延迟初始化，绝不把空镜像缓存成真值（见账号/同步仓库）。
+     * ready 之前主 prefs 同步 getter 读到的是默认值，界面靠启动屏等
+     * ready 后才组合。设置的单一数据源是 SettingsRepository。
      */
     val ready: StateFlow<Boolean> = _ready
 
@@ -344,16 +354,40 @@ class Store(context: Context) {
         if (!_ready.value) _ready.first { it }
     }
 
+    /** secrets 文件灌入完成（账号令牌真值就绪）。 */
+    val secretsLoaded: StateFlow<Boolean> = secrets.loaded
+
+    suspend fun awaitSecrets() {
+        if (!secrets.loaded.value) secrets.loaded.first { it }
+    }
+
+    /** sync 文件灌入且旧同步状态播种完成（同步状态真值就绪）。 */
+    private val _syncLoaded = MutableStateFlow(false)
+    val syncLoaded: StateFlow<Boolean> = _syncLoaded
+
+    suspend fun awaitSync() {
+        if (!_syncLoaded.value) _syncLoaded.first { it }
+    }
+
     init {
         scope.launch {
-            listOf(prefs, positions, finished, played, secrets, syncPrefs)
-                .forEach { it.loaded.first { loaded -> loaded } }
-            // 启动迁移/残留清理依赖真值，灌入后才跑（旧实现构造时同步读后跑）
+            prefs.loaded.first { it }
+            // 主库残留清理依赖真值，灌入后才跑
             if (prefs.contains("seriesFavorites")) edit { it.remove(stringPreferencesKey("seriesFavorites")) }
             if (prefs.contains("localProgress")) edit { it.remove(stringPreferencesKey("localProgress")) }
-            seedSyncStoreIfNeeded()
-            migrateLegacySecrets()
             _ready.value = true
+        }
+        // 同步播种与令牌迁移后台跑：等各自文件灌入，不挡首帧
+        scope.launch {
+            prefs.loaded.first { it }
+            syncPrefs.loaded.first { it }
+            seedSyncStoreIfNeeded()
+            _syncLoaded.value = true
+        }
+        scope.launch {
+            prefs.loaded.first { it }
+            secrets.loaded.first { it }
+            migrateLegacySecrets()
         }
     }
 
@@ -507,22 +541,19 @@ class Store(context: Context) {
             it[intPreferencesKey("floatAlpha")] = v.alpha
         }
 
-    fun position(uri: String): Long = positions.getLong(uri, 0L)
-    fun positions(): Map<String, Long> = positions.all.mapValues { (it.value as? Long) ?: 0L }
+    fun position(uri: String): Long = playbackState.position(uri)
+    fun positions(): Map<String, Long> = playbackState.positions()
 
     /** 存进度：有进度即取消已听标记（听完重听一半不再打勾）。 */
-    fun savePosition(uri: String, ms: Long) {
-        positions.edit { it[longPreferencesKey(uri)] = ms; }
-        if (ms > 0) unmarkFinished(uri)
-    }
+    fun savePosition(uri: String, ms: Long) = playbackState.savePosition(uri, ms)
 
-    fun isFinished(uri: String): Boolean = finished.getBoolean(uri, false)
-    fun markFinished(uri: String) = finished.edit { it[booleanPreferencesKey(uri)] = true; }
-    fun unmarkFinished(uri: String) = finished.edit { it.remove(booleanPreferencesKey(uri)); }
-    fun finishedSet(): Set<String> = finished.all.keys.toSet()
+    fun isFinished(uri: String): Boolean = playbackState.isFinished(uri)
+    fun markFinished(uri: String) = playbackState.markFinished(uri)
+    fun unmarkFinished(uri: String) = playbackState.unmarkFinished(uri)
+    fun finishedSet(): Set<String> = playbackState.finishedSet()
 
-    fun markPlayed(workKey: String) = played.edit { it[longPreferencesKey(workKey)] = System.currentTimeMillis(); }
-    fun playedTimes(): Map<String, Long> = played.all.mapValues { (it.value as? Long) ?: 0L }
+    fun markPlayed(workKey: String) = playbackState.markPlayed(workKey)
+    fun playedTimes(): Map<String, Long> = playbackState.playedTimes()
 
     /** 每部作品自己的上次曲目（作品 key → 曲目 uri）：多文件夹作品靠它定续播版本，不与全局上次曲目串扰。 */
     fun workLastTrack(workKey: String): String? = prefs.getString("workLast:$workKey", null)
@@ -535,9 +566,7 @@ class Store(context: Context) {
 
     /** 清历史：最近播放、进度、已听、每部作品的上次曲目一并清。 */
     fun clearHistory() {
-        played.edit { it.clear() }
-        positions.edit { it.clear() }
-        finished.edit { it.clear() }
+        playbackState.clearAll()
         edit { prefs -> prefs.asMap().keys.filter { it.name.startsWith("workLast:") }
             .forEach { prefs.remove(stringPreferencesKey(it.name)) } }
     }
@@ -549,9 +578,7 @@ class Store(context: Context) {
     fun pruneStale(validUris: Set<String>, validWorkKeys: Set<String>) {
         fun staleLocal(key: String) =
             (key.startsWith("file:") || key.startsWith("content:")) && key !in validUris
-        positions.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(longPreferencesKey(it)) } }
-        finished.edit { prefs -> prefs.asMap().keys.map { it.name }.filter(::staleLocal).forEach { prefs.remove(booleanPreferencesKey(it)) } }
-        played.edit { prefs -> prefs.asMap().keys.map { it.name }.filter { it !in validWorkKeys }.forEach { prefs.remove(longPreferencesKey(it)) } }
+        playbackState.pruneStale(validUris, validWorkKeys)
         edit { prefs ->
             prefs.asMap().entries.filter { (key, value) ->
                 key.name.startsWith("workLast:") &&

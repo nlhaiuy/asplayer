@@ -2,7 +2,10 @@ package com.nlhaiuy.asplayer.data
 
 import com.nlhaiuy.asplayer.core.HostAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,19 +29,35 @@ class AccountRepository(
     /** 当前用的站点地址（用户改过就用改过的，否则第一个默认地址）。 */
     val host: String get() = client.preferred ?: client.defaults.first()
 
+    /** 登录/退出/换地址先于 secrets 灌入发生时，后台刷新不得覆盖新状态。 */
+    @Volatile private var touched = false
+
     init {
         client.token = store.onlineToken
+        // 冷启动治本：secrets 后台灌入不挡首帧；灌入完成（且旧令牌迁移跑完
+        // 的读法 secret() 主库兜底）后刷新登录态，构造时空镜像不缓存成真值
+        if (!store.secretsLoaded.value) {
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+                store.awaitSecrets()
+                if (!touched) {
+                    client.token = store.onlineToken
+                    _account.value = store.onlineUser
+                }
+            }
+        }
         // 旧存档地址过一遍新校验（审计 23）：http/畸形地址直接弃用回默认，
         // 不让旧令牌继续发往未经校验的主机；用户可在账号面板重新填 https 地址
         client.preferred = when (val parsed = HostAddress.parse(store.onlineHost ?: "")) {
             is HostAddress.Result.Valid -> parsed.address
             else -> null
         }
-        if (client.preferred != store.onlineHost) store.onlineHost = client.preferred
+        // 主 prefs 未灌入时 onlineHost 是空镜像，不回写覆盖真值
+        if (store.ready.value && client.preferred != store.onlineHost) store.onlineHost = client.preferred
     }
 
     /** 返回错误提示，成功时为 null。令牌等落盘才算登录成功（审计 7）。 */
     suspend fun login(name: String, password: String): String? = try {
+        touched = true
         val result = withContext(Dispatchers.IO) { client.login(name.trim(), password) }
         store.saveOnlineAccountNow(result.token, result.name)
         client.token = result.token
@@ -52,6 +71,7 @@ class AccountRepository(
 
     /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
     suspend fun logout() {
+        touched = true
         client.token = null
         _account.value = null
         store.saveOnlineAccountNow(null, null)
@@ -72,6 +92,10 @@ class AccountRepository(
      * - 同来源只改路径不退出。
      */
     suspend fun setHost(address: String): HostChange {
+        touched = true
+        // 换地址判定要读真令牌：secrets 未灌入先等它，不拿空镜像判「未登录」
+        store.awaitSecrets()
+        if (client.token == null) client.token = store.onlineToken
         val target = when (val parsed = HostAddress.parse(address)) {
             is HostAddress.Result.Invalid -> return HostChange(host, error = context.getString(parsed.reasonRes))
             is HostAddress.Result.Default -> null

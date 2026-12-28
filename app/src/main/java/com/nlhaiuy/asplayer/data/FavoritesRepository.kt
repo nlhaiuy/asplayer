@@ -82,17 +82,22 @@ class FavoritesRepository(
 
     /** 登录后、启动时同步收藏；[onSynced] 在同步尝试结束后调用（用来接着加载目录）。 */
     fun syncFavorites(onSynced: () -> Unit = {}) {
-        val name = account.current ?: return
         scope.launch {
-            runCatching { favoriteSync.sync(name) }
+            // 冷启动治本：secrets 后台灌入，账号真值到达后再同步，
+            // 不拿空镜像判未登录跳过（目录加载也靠 onSynced 接续）
+            store.awaitSecrets()
+            val name = account.current
+            if (name != null) runCatching { favoriteSync.sync(name) }
             onSynced()
         }
     }
 
     /** 回到前台：补推未传改动，距上次同步超 5 分钟顺带拉取其他设备的改动。 */
     fun flushFavorites() {
-        val name = account.current ?: return
-        favoriteSync.foreground(name)
+        scope.launch {
+            store.awaitSecrets()
+            account.current?.let { favoriteSync.foreground(it) }
+        }
     }
 
     /** 同步状态（设置页显示上次成功/失败原因/是否待修复）。 */
@@ -100,14 +105,18 @@ class FavoritesRepository(
 
     /** 设置页手动同步。 */
     fun manualSync() {
-        val name = account.current ?: return
-        scope.launch { runCatching { favoriteSync.sync(name) } }
+        scope.launch {
+            store.awaitSecrets()
+            account.current?.let { runCatching { favoriteSync.sync(it) } }
+        }
     }
 
     /** 设置页确认修复：云端分片损坏时以本地整组覆盖。 */
     fun repairSync() {
-        val name = account.current ?: return
-        scope.launch { runCatching { favoriteSync.repair(name) } }
+        scope.launch {
+            store.awaitSecrets()
+            account.current?.let { runCatching { favoriteSync.repair(it) } }
+        }
     }
 
     /** 退出登录：同步条目归未登录桶并清 owner，换账号不串数据。 */

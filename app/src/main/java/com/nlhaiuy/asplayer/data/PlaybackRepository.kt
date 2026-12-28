@@ -193,6 +193,14 @@ class PlaybackRepository(
     /** 启动后恢复上次队列：本地文件直接接上，在线作品重新取目录。 */
     fun restoreQueue() {
         val c = controller.controller ?: return
+        // 播放状态未载入时位置是空镜像：等载入后重试，不以 0 起播覆盖旧进度
+        if (!store.playbackState.loaded) {
+            scope.launch {
+                store.playbackState.awaitLoaded()
+                restoreQueue()
+            }
+            return
+        }
         if (c.mediaItemCount > 0) {
             controller.markRestoreSettled(c.currentMediaItem?.mediaId)
             return
@@ -234,6 +242,7 @@ class PlaybackRepository(
         }
         val (work, path) = resume
         restoreJob = scope.launch {
+            store.playbackState.awaitLoaded()
             var restoredMediaId: String? = null
             try {
                 val groups = withContext(Dispatchers.IO) {
@@ -273,6 +282,13 @@ class PlaybackRepository(
      * 记录所在版本全听完则从该版本第一首重播（进度归零起播）。
      */
     fun resumeWork(item: WorkItem) {
+        if (!store.playbackState.loaded) {
+            scope.launch {
+                store.playbackState.awaitLoaded()
+                resumeWork(item)
+            }
+            return
+        }
         val list = item.work.tracks
         val finished = store.finishedSet()
         val index = Resume.resumeIndex(

@@ -39,6 +39,9 @@ sealed interface UpdateState {
 /** 匿名访问 GitHub 接口有限流，切回前台时最短隔这么久才再查。 */
 private const val PERMISSION_REQUEST = 1001
 
+/** 启动初始化延迟（自选数值）：首帧后 3 秒再注册监听/恢复待装。 */
+private const val STARTUP_DEFER_MS = 3_000L
+
 /**
  * 自动模式下静默下载；有 Shizuku 权限时，等应用进入后台且没有播放再安装，避免打断使用。
  */
@@ -79,7 +82,20 @@ class UpdateManager(
     }
     private val deadListener = Shizuku.OnBinderDeadListener { shizuku = ShizukuState.UNAVAILABLE }
 
+    @Volatile private var initialized = false
+
     init {
+        // 冷启动治本：清残留通知/Shizuku 监听/待装恢复延迟到首帧后，
+        // 不在首帧构造链里付 binder 与权限查询成本；onForeground 先到则提前初始化
+        scope.launch {
+            delay(STARTUP_DEFER_MS)
+            ensureInitialized()
+        }
+    }
+
+    private fun ensureInitialized() {
+        if (initialized) return
+        initialized = true
         // 进程被杀时下载通知可能残留粘住，启动先清掉，流程中再按需发
         notifier.clear()
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -162,6 +178,7 @@ class UpdateManager(
     }
 
     fun onForeground() {
+        ensureInitialized()
         backgroundInstall?.cancel()
         shizuku = ShizukuInstaller.state()
         allGranted = hasAllPermissions()

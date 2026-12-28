@@ -3,6 +3,10 @@ package com.nlhaiuy.asplayer.data
 import com.nlhaiuy.asplayer.core.PROGRESS
 import com.nlhaiuy.asplayer.core.SitePost
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,13 +30,27 @@ class EmoeAccountRepository(
     val current: String? get() = _account.value
     val loggedIn: Boolean get() = _account.value != null && client.token != null
 
+    /** 登录/退出先于 secrets 灌入发生时，后台刷新不得覆盖新状态。 */
+    @Volatile private var touched = false
+
     init {
         client.token = store.emoeToken
         if (client.token == null) _account.value = null
+        // 冷启动治本：secrets 后台灌入后刷新登录态，空镜像不缓存成真值
+        if (!store.secretsLoaded.value) {
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+                store.awaitSecrets()
+                if (!touched) {
+                    client.token = store.emoeToken
+                    _account.value = if (client.token == null) null else store.emoeUser
+                }
+            }
+        }
     }
 
     /** 返回错误提示，成功时为 null。账号由站长创建，无自助注册。令牌等落盘（审计 7）。 */
     suspend fun login(name: String, password: String): String? = try {
+        touched = true
         val result = client.login(name.trim(), password)
         store.saveEmoeAccountNow(result.token, result.name)
         client.token = result.token
@@ -46,6 +64,7 @@ class EmoeAccountRepository(
 
     /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
     suspend fun logout() {
+        touched = true
         client.token = null
         _account.value = null
         store.saveEmoeAccountNow(null, null)

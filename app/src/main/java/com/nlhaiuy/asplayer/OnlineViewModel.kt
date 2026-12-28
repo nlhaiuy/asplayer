@@ -504,7 +504,17 @@ class OnlineViewModel(
     private fun scopedKey(key: String): String = AccountScope.cacheKey(currentScope, key)
 
     init {
-        viewModelScope.launch { accountRepo.account.collect { a -> update { it.copy(account = a) } } }
+        viewModelScope.launch {
+            accountRepo.account.collect { a ->
+                update { it.copy(account = a) }
+                // 冷启动治本：secrets 后台灌入后账号才到达，空间随之切换
+                // 并补同步（登录/退出路径自带切换，这里幂等不重复）
+                if (AccountScope.of(accountRepo.host, a) != currentScope) {
+                    switchAccountScope()
+                    syncFavorites()
+                }
+            }
+        }
         viewModelScope.launch { emoeAccountRepo.account.collect { a -> update { it.copy(emoeAccount = a) } } }
         viewModelScope.launch { favoritesRepo.favorites.collect { f -> update { it.copy(favorites = f) } } }
         viewModelScope.launch { onlineRepo.tileCovers.collect { c -> update { it.copy(tileCovers = c) } } }
@@ -585,7 +595,10 @@ class OnlineViewModel(
         // 黑白名单（含云端同步到达的）是本地过滤条件：规则流变化时发现/搜索
         // 数据流原地重新过滤，只动被挡/放行的条目，不重取网络、不整表重载。
         // 启动恢复防御：历史/同步/站点预加载任一异常都不应闪退，界面先起来再说
-        runCatching { onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id) }
+        // 历史 JSON 解码移出首帧同步段（冷启动治本）：后台解完再记快捷封面
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { onlineRepo.noteTileCover("history", onlineRepo.historyWorks().firstOrNull()?.id) }
+        }
         runCatching { syncFavorites() }
         runCatching { onlineRepo.browse(state.site)?.show() }
     }

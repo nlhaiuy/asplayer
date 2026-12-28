@@ -182,6 +182,9 @@ class SiteBrowse(
      *   与目标空间已有行按 postKey 合并（目标已有优先），迁完删旧行，不丢数据。
      */
     private suspend fun migrateLegacyShelves() {
+        // EMOE 旧架迁入当前账号空间：secrets 未灌入时账号未知，
+        // 先等真值再定目标空间，不把旧架迁进未登录空间
+        if (site.key == "emoe") store.awaitSecrets()
         val key = shelfSiteKey()
         if (site.key == "emoe") {
             // EMOE 不要收藏（进度够用，入口已摘，审计 36）：旧收藏 JSON 与

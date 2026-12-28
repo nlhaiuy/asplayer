@@ -41,18 +41,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as AsplayerApp).container
-        // 冷启动（审计 16）：DataStore 异步灌入，主线程不再 runBlocking 等磁盘；
-        // 启动屏保持到灌入完成，首帧主题/字号/封面色就是真值，不闪默认值。
-        // 灌入在 IO 线程并行跑六份文件，墙钟不长于旧的串行同步读。
+        // 冷启动治本：启动屏只等主 prefs 灌入（设置/主题/字号/封面色真值），
+        // secrets/sync/播放状态后台灌入、消费者异步刷新，不挡首帧。
         // 设置仓库可能已被播放服务在灌入前构造（初值是默认值）：首帧门控同时等
-        // Store 灌入与设置换成磁盘真值，主题/字号/封面取色不闪默认值
+        // 主 prefs 灌入与设置换成磁盘真值，主题/字号/封面取色不闪默认值
         splash.setKeepOnScreenCondition {
             !container.store.ready.value || !container.settings.loaded.value
         }
         setContent {
             val ready by container.store.ready.collectAsState()
             val settingsLoaded by container.settings.loaded.collectAsState()
-            // ready 前不组合内容、不构造 ViewModel：它们会把空镜像缓存成真值
+            // 主 prefs 灌入前不组合内容、不构造 ViewModel：设置空镜像不进首帧
             if (!ready || !settingsLoaded) return@setContent
             // 根部只收集切片（审计 18），整份 UiState 变化不让根部整树重组
             val librarySlice by library.rootSlice.collectAsStateWithLifecycle()
@@ -117,7 +116,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // ready 前不触碰 ViewModel 委托（构造会缓存空镜像）；灌入完成后补一次前台通知
+        // 主 prefs 灌入前不触碰 ViewModel 委托；灌入完成后补一次前台通知
         val container = (application as AsplayerApp).container
         if (container.store.ready.value) {
             playback.onForeground()
