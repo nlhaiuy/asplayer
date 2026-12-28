@@ -1,27 +1,12 @@
 package com.nlhaiuy.asplayer
 
-import com.nlhaiuy.asplayer.data.LegacyPlaybackState
 import com.nlhaiuy.asplayer.data.PlaybackStateStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 冷启动治本：播放状态迁 Room 的纯逻辑——旧 DataStore 转换、
- * 写操作套镜像语义与旧三件套逐项一致（迁移/落盘在真机验）。
- */
+/** 冷启动治本：播放状态 Room 的纯逻辑（写操作套镜像语义、旧文件残留清单）。 */
 class PlaybackStateTest {
-
-    @Test fun legacyConversionKeepsKeysAndFiltersTypes() {
-        val legacy = PlaybackStateStore.legacyFrom(
-            positions = mapOf("file:a" to 1200L, "file:b" to 34, "file:c" to "坏类型"),
-            finished = mapOf("file:a" to true, "file:d" to true),
-            played = mapOf("work1" to 999L, "work2" to "坏类型"),
-        )
-        assertEquals(mapOf("file:a" to 1200L, "file:b" to 34L, "file:c" to 0L), legacy.positions)
-        assertEquals(setOf("file:a", "file:d"), legacy.finished)
-        assertEquals(mapOf("work1" to 999L, "work2" to 0L), legacy.played)
-    }
 
     @Test fun savePositionClearsFinishedOnlyWhenProgress() {
         var state = PlaybackStateStore.State(finished = setOf("a", "b"), loaded = true)
@@ -92,7 +77,4 @@ class PlaybackStateTest {
         assertTrue(paths.none { it.contains("asplayer") || it.contains("secrets") || it.contains("sync") })
     }
 
-    @Test fun legacyEmptyIsEmpty() {
-        assertEquals(LegacyPlaybackState(), PlaybackStateStore.legacyFrom(emptyMap(), emptyMap(), emptyMap()))
-    }
 }

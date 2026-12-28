@@ -157,12 +157,6 @@ private val Context.asplayerDataStore: DataStore<Preferences> by preferencesData
     produceMigrations = { listOf(SharedPreferencesMigration(it, "asplayer")) },
     corruptionHandler = corruptionHandler("asplayer"),
 )
-// 一次性迁移源（冷启动治本）：只在首次导入 Room 时读，导入后文件删除
-private val Context.positionsDataStore: DataStore<Preferences> by preferencesDataStore(name = "positions")
-// 一次性迁移源（冷启动治本）：只在首次导入 Room 时读，导入后文件删除
-private val Context.finishedDataStore: DataStore<Preferences> by preferencesDataStore(name = "finished")
-// 一次性迁移源（冷启动治本）：只在首次导入 Room 时读，导入后文件删除
-private val Context.playedDataStore: DataStore<Preferences> by preferencesDataStore(name = "played")
 /** 账号令牌与用户名专用文件（审计 21）：备份规则只排除这一个文件，设置/历史的换机迁移不受影响。 */
 private val Context.secretsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "secrets",
@@ -314,35 +308,21 @@ class Store(context: Context) {
 
     /**
      * 曲目进度/已听/最近播放（冷启动治本）：独立 Room 库逐行读写，
-     * 不再是三份整文件解析的 DataStore。旧三份文件只在首次迁移时读，
-     * 导入后连同 .bak/旧 SharedPreferences 残留一并删除，不为旧版
-     * 回退保留旧源（收藏走同步，这类数据不关键）；平时不构造、不解析。
+     * 不再是三份整文件解析的 DataStore。旧三份文件不迁移、直接删除
+     * （含 .bak/旧 SharedPreferences 残留）；关键数据走账号同步，
+     * 这类数据不关键，不为旧数据留任何尾巴。
      */
-    val playbackState = PlaybackStateStore(
-        app,
-        legacy = {
-            // 旧文件损坏/读失败按空导入，不重试、不备份
-            suspend fun read(store: DataStore<Preferences>): Map<String, Any> =
-                runCatching { store.data.first().asMap().mapKeys { it.key.name } }
-                    .getOrDefault(emptyMap())
-            PlaybackStateStore.legacyFrom(
-                positions = read(app.positionsDataStore),
-                finished = read(app.finishedDataStore),
-                played = read(app.playedDataStore),
-            )
-        },
-        cleanupLegacy = {
-            PlaybackStateStore.legacyResidualPaths().forEach { path ->
-                // shared_prefs 在 filesDir 的上一级（应用数据目录）
-                val base = if (path.startsWith("shared_prefs/")) app.filesDir.parentFile else app.filesDir
-                if (base != null) File(base, path).delete()
-            }
-            // 损坏备份残留（旧 corruptionHandler 留下的 .corrupt-*.bak）
-            File(app.filesDir, "datastore").listFiles { f ->
-                listOf("positions", "finished", "played").any { f.name.startsWith("$it.corrupt-") }
-            }?.forEach { it.delete() }
-        },
-    )
+    val playbackState = PlaybackStateStore(app) {
+        PlaybackStateStore.legacyResidualPaths().forEach { path ->
+            // shared_prefs 在 filesDir 的上一级（应用数据目录）
+            val base = if (path.startsWith("shared_prefs/")) app.filesDir.parentFile else app.filesDir
+            if (base != null) File(base, path).delete()
+        }
+        // 损坏备份残留（旧 corruptionHandler 留下的 .corrupt-*.bak）
+        File(app.filesDir, "datastore").listFiles { f ->
+            listOf("positions", "finished", "played").any { f.name.startsWith("$it.corrupt-") }
+        }?.forEach { it.delete() }
+    }
 
     private fun edit(transform: (MutablePreferences) -> Unit) = prefs.edit(transform)
 

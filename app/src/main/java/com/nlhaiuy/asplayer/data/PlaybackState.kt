@@ -41,10 +41,6 @@ data class FinishedRow(@PrimaryKey val uri: String)
 @Entity(tableName = "played")
 data class PlayedRow(@PrimaryKey val workKey: String, val at: Long)
 
-/** 迁移标记等元数据：与导入同事务落盘，标记在即导入完整。 */
-@Entity(tableName = "playback_meta")
-data class PlaybackMetaRow(@PrimaryKey val key: String, val value: String)
-
 @Dao
 interface PlaybackStateDao {
     @Query("SELECT * FROM position")
@@ -55,12 +51,6 @@ interface PlaybackStateDao {
 
     @Query("SELECT * FROM played")
     suspend fun played(): List<PlayedRow>
-
-    @Query("SELECT value FROM playback_meta WHERE key = :key")
-    suspend fun meta(key: String): String?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun putMeta(row: PlaybackMetaRow)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putPositions(rows: List<PositionRow>)
@@ -94,7 +84,7 @@ interface PlaybackStateDao {
 }
 
 @Database(
-    entities = [PositionRow::class, FinishedRow::class, PlayedRow::class, PlaybackMetaRow::class],
+    entities = [PositionRow::class, FinishedRow::class, PlayedRow::class],
     version = 1,
     exportSchema = true,
 )
@@ -105,28 +95,22 @@ abstract class PlaybackStateDb : RoomDatabase() {
         fun build(context: Context): PlaybackStateDb =
             Room.databaseBuilder(context, PlaybackStateDb::class.java, "playback-state.db")
                 .setDriver(AndroidSQLiteDriver())
+                // 进度类数据不关键：schema 变化直接重建，不写迁移
+                .fallbackToDestructiveMigration(true)
                 .build()
     }
 }
 
-/** 旧三份 DataStore 的内容（迁移源）：类型已过滤，键与旧语义一致。 */
-data class LegacyPlaybackState(
-    val positions: Map<String, Long> = emptyMap(),
-    val finished: Set<String> = emptySet(),
-    val played: Map<String, Long> = emptyMap(),
-)
-
 /**
  * 播放状态的单一数据源：内存镜像供同步读（界面勾选/起播位置），
- * 写先进镜像再串行逐行落 Room。载入在后台 IO 完成（首次含旧
- * DataStore 迁移），不挡启动屏与首帧；载入前的写排队，载入后
+ * 写先进镜像再串行逐行落 Room。载入在后台 IO 完成，不挡启动屏
+ * 与首帧；载入前的写排队，载入后
  * 按提交顺序套到真值上，不丢、不以空镜像覆盖。载入前的读是空值，
  * 恢复/起播等不能拿空值当真值的路径先 [awaitLoaded]。
  */
 class PlaybackStateStore(
     context: Context,
-    private val legacy: suspend () -> LegacyPlaybackState,
-    private val cleanupLegacy: () -> Unit = {},
+    private val cleanupLegacyFiles: () -> Unit = {},
 ) {
     data class State(
         val positions: Map<String, Long> = emptyMap(),
@@ -159,8 +143,7 @@ class PlaybackStateStore(
     private val writes = Channel<Op>(Channel.UNLIMITED)
 
     init {
-        // 落盘串行队列：等载入（含迁移导入）完成才开始逐行写，
-        // 载入前提交的写排在导入之后，不会被导入覆盖
+        // 落盘串行队列：等载入完成才开始逐行写，载入前提交的写排在其后
         scope.launch {
             loadedDeferred.await()
             for (op in writes) {
@@ -176,8 +159,7 @@ class PlaybackStateStore(
     }
 
     private suspend fun load() {
-        // 一次性载入（含首次迁移导入）：进度类数据不关键，失败不重试、
-        // 不保留旧源，以空状态继续，写照常落 Room
+        // 一次性载入：进度类数据不关键，失败不重试，以空状态继续，写照常落 Room
         val disk = try {
             loadOnce()
         } catch (e: CancellationException) {
@@ -196,29 +178,13 @@ class PlaybackStateStore(
         DebugLog.log("playback-state") {
             "loaded positions=${queued.positions.size} finished=${queued.finished.size} played=${queued.played.size}"
         }
-        // 导入完成或此前已导入：旧三份文件及残留一并删，不留回退尾巴
-        runCatching { cleanupLegacy() }
+        // 旧三份 DataStore 文件及残留直接删，不迁移、不留尾巴
+        runCatching { cleanupLegacyFiles() }
         loadedDeferred.complete(Unit)
     }
 
-    /** 首次启动把旧三份 DataStore 事务导入并写标记；之后直接读三表。 */
     private suspend fun loadOnce(): State {
         val dao = db.dao()
-        if (dao.meta(MIGRATED_KEY) == null) {
-            val old = legacy()
-            db.useWriterConnection {
-                it.immediateTransaction {
-                    dao.putPositions(old.positions.map { (uri, ms) -> PositionRow(uri, ms) })
-                    dao.putFinished(old.finished.map { uri -> FinishedRow(uri) })
-                    dao.putPlayed(old.played.map { (key, at) -> PlayedRow(key, at) })
-                    // 标记与导入同事务落盘，标记在即导入完成
-                    dao.putMeta(PlaybackMetaRow(MIGRATED_KEY, "1"))
-                }
-            }
-            DebugLog.log("playback-state") {
-                "legacy migrated positions=${old.positions.size} finished=${old.finished.size} played=${old.played.size}"
-            }
-        }
         return State(
             positions = dao.positions().associate { it.uri to it.ms },
             finished = dao.finished().map { it.uri }.toSet(),
@@ -283,8 +249,6 @@ class PlaybackStateStore(
         submit(Op.PruneStale(validUris, validWorkKeys))
 
     companion object {
-        private const val MIGRATED_KEY = "migratedFromDataStoreV1"
-
         /** 本地文件已不存在才算失效；在线地址不动（旧 pruneStale 同语义）。 */
         internal fun staleLocal(key: String, validUris: Set<String>): Boolean =
             (key.startsWith("file:") || key.startsWith("content:")) && key !in validUris
@@ -306,7 +270,7 @@ class PlaybackStateStore(
             )
         }
 
-        /** 旧三份 DataStore 及其残留的相对路径（filesDir 下），导入后全删。 */
+        /** 旧三份 DataStore 及其残留的相对路径（filesDir 下），启动时全删。 */
         internal fun legacyResidualPaths(): List<String> =
             listOf("positions", "finished", "played").flatMap { name ->
                 listOf(
@@ -316,16 +280,5 @@ class PlaybackStateStore(
                     "shared_prefs/$name.xml.bak",
                 )
             }
-
-        /** 旧 DataStore 原始键值转迁移源：类型不对的条目按旧读法处理。 */
-        internal fun legacyFrom(
-            positions: Map<String, Any>,
-            finished: Map<String, Any>,
-            played: Map<String, Any>,
-        ): LegacyPlaybackState = LegacyPlaybackState(
-            positions = positions.mapValues { (it.value as? Number)?.toLong() ?: 0L },
-            finished = finished.keys.toSet(),
-            played = played.mapValues { (it.value as? Number)?.toLong() ?: 0L },
-        )
     }
 }
