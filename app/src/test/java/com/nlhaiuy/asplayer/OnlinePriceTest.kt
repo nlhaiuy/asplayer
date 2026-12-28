@@ -6,7 +6,6 @@ import com.nlhaiuy.asplayer.core.PriceRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import com.nlhaiuy.asplayer.ui.ageFitsOnLastLine
 
 /** ASMRONE 价格筛选：区间语法拼装与边界、价格字段解析。 */
 class OnlinePriceTest {
@@ -75,11 +74,4 @@ class OnlinePriceTest {
         assertEquals(0L, OnlineWorkDto(id = 1, title = "t", price = 0).toWork()?.price)
     }
 
-    @Test fun ageFitsLastLine() {
-        // 末行剩余够：同行靠右；不够：落下一行
-        assertEquals(true, ageFitsOnLastLine(400f, 1000, 200, 36))
-        assertEquals(true, ageFitsOnLastLine(764f, 1000, 200, 36))
-        assertEquals(false, ageFitsOnLastLine(765f, 1000, 200, 36))
-        assertEquals(false, ageFitsOnLastLine(1000f, 1000, 200, 36))
-    }
 }

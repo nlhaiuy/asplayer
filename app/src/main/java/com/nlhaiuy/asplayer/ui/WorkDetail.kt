@@ -59,7 +59,7 @@ internal class DetailLink(val label: String, val url: String)
 /**
  * 标题下面那一行的信息，三个分区统一的字段；没有的字段就不显示。
  * 评分、时长、下载量、价格、发售日，顺序固定。年龄分级不在这一行，
- * 跟在标题后面（见 DetailTitleRow）。
+ * 放在标题前面（见 DetailTitleRow）。
  */
 @Immutable
 internal class DetailMeta(

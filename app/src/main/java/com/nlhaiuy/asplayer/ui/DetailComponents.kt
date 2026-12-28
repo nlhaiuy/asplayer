@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -162,95 +161,70 @@ internal fun IllustSection(title: String, names: List<String>, onName: (String) 
 
 
 /**
- * 详情头部标题行：标题占满宽度（右侧操作图标占位除外），年龄分级跟在标题
- * 文字末尾、靠到标题最后一行的右边（分级原有语义色芯片，与原信息行同形态）；
- * 末行剩余宽度不够放分级时落到下一行靠右。外部打开图标仍在标题区右
- * 外侧、与标题首行对齐。长按复制仍只复制标题。
- * 分级位置靠文本测量算末行右端，不占标题宽度、不把标题挤窄。
+ * 详情头部标题行：年龄分级芯片放在标题文字前面（标题首行开头、分级在前、
+ * 标题随后，内联排布，多行标题后续行正常占满宽度）；分级原有语义色芯片，
+ * 与原信息行同形态。无分级不占位。外部打开图标仍在标题区右外侧、
+ * 与标题首行对齐。长按复制仍只复制标题。
  */
 @Composable
 internal fun DetailTitleRow(title: String, age: String? = null, ageColor: Color? = null, sharedKey: String? = null, trailingWidth: Dp = 32.dp, trailing: @Composable () -> Unit = {}) {
     val titleStyle = MaterialTheme.typography.titleMedium
     val ageStyle = MaterialTheme.typography.labelLarge
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        // 右侧操作图标占位（无图标时 0，标题可用满宽）
-        val iconReserve = trailingWidth
-        val titleWidthDp = (maxWidth - iconReserve).coerceAtLeast(0.dp)
-        val titleWidthPx = with(density) { titleWidthDp.roundToPx() }
-        val layout = remember(title, titleStyle, titleWidthPx) {
-            measurer.measure(
-                androidx.compose.ui.text.AnnotatedString(title),
-                titleStyle,
-                constraints = androidx.compose.ui.unit.Constraints(maxWidth = titleWidthPx),
-            )
-        }
-        val ageText = age?.takeIf { it.isNotEmpty() }
-        val ageLayout = ageText?.let {
-            remember(it, ageStyle) { measurer.measure(androidx.compose.ui.text.AnnotatedString(it), ageStyle) }
-        }
-        // 分级芯片左右各 6dp 内边距，容纳判断按芯片全宽算
-        val ageChipWidthPx = ageLayout?.let { it.size.width + with(density) { 12.dp.roundToPx() } } ?: 0
-        val gapPx = with(density) { 12.dp.roundToPx() }
-        val lastLine = (layout.lineCount - 1).coerceAtLeast(0)
-        val fits = ageLayout != null && ageFitsOnLastLine(
-            lastLineRightPx = layout.getLineRight(lastLine),
-            titleWidthPx = titleWidthPx,
-            ageWidthPx = ageChipWidthPx,
-            gapPx = gapPx,
-        )
-        val titleHeightDp = with(density) { layout.size.height.toDp() } + 2.dp
-        // 芯片上下各 1dp 内边距
-        val ageHeightDp = ageLayout?.let { with(density) { it.size.height.toDp() } + 2.dp } ?: 0.dp
-        val contentHeight = when {
-            ageLayout == null || fits -> titleHeightDp
-            else -> titleHeightDp + ageHeightDp + 2.dp
-        }
-        // 单行标题时右侧图标（32dp）比标题高，盒高取两者大者防重叠下一行
-        val boxHeight = maxOf(contentHeight, iconReserve)
-        Box(Modifier.fillMaxWidth().height(boxHeight)) {
+    val ageText = age?.takeIf { it.isNotEmpty() }
+    Box(Modifier.fillMaxWidth()) {
+        if (ageText == null) {
             Text(
                 title,
-                Modifier.width(titleWidthDp).padding(top = 2.dp)
+                Modifier.fillMaxWidth().padding(top = 2.dp, end = trailingWidth)
                     .sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title),
                 style = titleStyle,
             )
-            if (ageText != null && ageLayout != null) {
-                val chipColor = ageColor ?: MaterialTheme.colorScheme.tertiary
-                val yPx = if (fits) {
-                    // 与标题末行基线对齐：末行顶 + 两字号基线差，再减芯片上内边距 1dp
-                    1.dp + with(density) {
-                        (layout.getLineTop(lastLine) +
-                            (layout.getLineBaseline(lastLine) - layout.getLineTop(lastLine)) -
-                            ageLayout.firstBaseline).toDp()
-                    }
-                } else titleHeightDp + 2.dp
-                Text(
-                    ageText,
-                    Modifier.align(Alignment.TopEnd)
-                        .padding(end = iconReserve)
-                        .offset(y = yPx.coerceAtLeast(0.dp))
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(chipColor.copy(alpha = 0.16f))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                    style = ageStyle,
-                    color = chipColor,
-                    maxLines = 1,
-                )
+        } else {
+            val chipColor = ageColor ?: MaterialTheme.colorScheme.tertiary
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val ageLayout = remember(ageText, ageStyle) {
+                measurer.measure(androidx.compose.ui.text.AnnotatedString(ageText), ageStyle)
             }
-            Box(Modifier.align(Alignment.TopEnd)) { trailing() }
+            // 芯片左右各 6dp、上下各 1dp 内边距，占位按芯片全宽全高算
+            val chipWidthSp = with(density) { (ageLayout.size.width + 12.dp.roundToPx()).toSp() }
+            val chipHeightSp = with(density) { (ageLayout.size.height + 2.dp.roundToPx()).toSp() }
+            val annotated = remember(title, ageText) {
+                androidx.compose.ui.text.buildAnnotatedString {
+                    appendInlineContent("age", ageText)
+                    append(" ")
+                    append(title)
+                }
+            }
+            Text(
+                annotated,
+                Modifier.fillMaxWidth().padding(top = 2.dp, end = trailingWidth)
+                    .sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title),
+                style = titleStyle,
+                inlineContent = mapOf(
+                    "age" to androidx.compose.foundation.text.InlineTextContent(
+                        androidx.compose.ui.text.Placeholder(
+                            chipWidthSp,
+                            chipHeightSp,
+                            androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        Text(
+                            ageText,
+                            Modifier.clip(RoundedCornerShape(6.dp))
+                                .background(chipColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            style = ageStyle,
+                            color = chipColor,
+                            maxLines = 1,
+                        )
+                    },
+                ),
+            )
         }
+        Box(Modifier.align(Alignment.TopEnd)) { trailing() }
     }
 }
-
-/** 分级能否放进标题末行剩余宽度（末行文字右端 + 间距 + 分级芯片宽 ≤ 标题宽）。 */
-internal fun ageFitsOnLastLine(
-    lastLineRightPx: Float,
-    titleWidthPx: Int,
-    ageWidthPx: Int,
-    gapPx: Int,
-): Boolean = lastLineRightPx + gapPx + ageWidthPx <= titleWidthPx
 
 /** 详情播放按钮：本地/ASMRONE 整宽，站点自适应宽，样式一致。 */
 @Composable
