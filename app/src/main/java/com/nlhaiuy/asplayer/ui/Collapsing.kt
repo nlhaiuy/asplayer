@@ -426,7 +426,7 @@ internal fun CollapsingListPage(
         Modifier.fillMaxSize()
             .nestedScroll(collapse.connection),
     ) {
-        Box(Modifier.fadesForDetail()) { header() }
+        header()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalCollapsingHeader provides collapse) { content() }
         }

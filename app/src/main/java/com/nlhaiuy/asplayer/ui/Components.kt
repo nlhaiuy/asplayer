@@ -490,16 +490,16 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
         ) {
         Box(
             Modifier.fillMaxWidth()
-                .gallerySharedBounds(sharedOwner, viewerIndex, this@AnimatedVisibility, restCorner = 20.dp, counterpartCorner = 0.dp, aspectRatio = coverAspectRatio)
-                .onSizeChanged { coverHeightPx = it.height }
-                // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
-                // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
-                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current, coverAspectRatio) } else Modifier)
                 .layout { measurable, constraints ->
                     val cap = (constraints.maxWidth * 3 / 4).coerceIn(constraints.minHeight, constraints.maxHeight)
                     val placeable = measurable.measure(constraints.copy(maxHeight = cap))
                     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                 }
+                .gallerySharedElement(sharedOwner, viewerIndex, this@AnimatedVisibility, corner = 20.dp)
+                .onSizeChanged { coverHeightPx = it.height }
+                // 点击挂在共享元素内容里面：挂在外层 Box 时共享覆盖层会挡住点按
+                // （ASMRONE 详情封面点不开），回调带当前已显示的那张图给查看器
+                .then(if (onClick != null) Modifier.clickable { onClick(shown ?: current, coverAspectRatio) } else Modifier)
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
@@ -551,7 +551,7 @@ internal fun DetailCover(uri: String?, coverKey: String?, modifier: Modifier = M
 
 /** 大小由 modifier 决定；没有封面或图片损坏时显示耳机图标。 */
 @Composable
-fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList()) {
+fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentScale = ContentScale.Crop, fallbacks: List<String> = emptyList(), crossfade: Boolean = true) {
     val candidates = remember(uri, fallbacks) { CoverResolutions.cache.candidates(uri, fallbacks) }
     // 返回列表时卡片可能重组：直达已解析成功的那张，不重试已失败地址、不闪占位
     var attempt by remember(uri, fallbacks) {
@@ -577,6 +577,7 @@ fun Cover(uri: String?, modifier: Modifier, corner: Dp = 16.dp, scale: ContentSc
                 current,
                 Modifier.fillMaxSize(),
                 contentScale = scale,
+                crossfade = crossfade,
                 cacheKey = current,
                 onLoaded = {
                     CoverResolutions.cache.recordSuccess(candidates, current)
@@ -651,9 +652,9 @@ private fun WorkCardContent(
     coverOverlay: @Composable BoxScope.() -> Unit,
 ) {
         SharedCover(sharedLocals, coverKey, detail = false, Modifier.fillMaxWidth().aspectRatio(4f / 3f)) {
-            // 标签和封面在同一个共享边界里，随封面一起淡变
+            // 标签和封面在同一个共享元素里，随封面一起形变
             Box(Modifier.fillMaxSize()) {
-                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks)
+                Cover(cover, Modifier.fillMaxSize(), corner = 0.dp, fallbacks = coverFallbacks, crossfade = false)
                 coverOverlay()
             }
         }
@@ -737,7 +738,7 @@ internal fun MenuScrimOverlay(state: MenuScrimState, modifier: Modifier = Modifi
     val alpha = animateFloatAsState(
         targetValue = if (state.visible) MENU_SCRIM_ALPHA else 0f,
         animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = if (state.visible) MENU_EXPAND_MS else DETAIL_FADE_MS,
+            durationMillis = if (state.visible) MENU_EXPAND_MS else MENU_SCRIM_FADE_OUT_MS,
             easing = EmphasizedEnd,
         ),
         label = "menuScrim",

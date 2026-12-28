@@ -229,7 +229,6 @@ internal fun WorkDetailPage(
                                 owner = coverOwner,
                                 index = 0,
                                 urls = listOf(first),
-                                sourceCorner = 20.dp,
                                 aspectRatio = aspectRatio,
                             ),
                         )
@@ -285,7 +284,6 @@ internal fun WorkDetailPage(
                                             owner = illustOwner,
                                             index = index,
                                             urls = illust.images,
-                                            sourceCorner = 12.dp,
                                             aspectRatio = aspectRatio,
                                         ),
                                     )

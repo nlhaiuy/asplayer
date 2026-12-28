@@ -242,8 +242,8 @@ internal fun Page(key: NavKey, content: @Composable () -> Unit) {
     val sharedLocals = rememberSharedLocals(key.toString())
     CompositionLocalProvider(LocalSharedLocals provides sharedLocals) {
         // Navigation 3 转场前提：目的地不透明，否则下层透出与上层文字重叠。
-        val container = if (detail) Modifier.sharedContainer(sharedLocals, coverKey, detail = true) else Modifier
-        Box(container.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+        val container = if (detail) Modifier.fillMaxSize().sharedContainer(sharedLocals, coverKey, detail = true) else Modifier.fillMaxSize()
+        Box(container.background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 
@@ -292,13 +292,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     }
 
     val cardOrigins = remember { mutableMapOf<String, String>() }
-    // 从详情页离开或进入详情页的这一次切换
-    val detailOnTop = navigator.top.let { it is WorkKey || it is OnlineWorkKey || it is SiteWorkKey }
-    val wasDetailOnTop = remember { booleanArrayOf(false) }
-    val detailFlight = remember(navigator.top) {
-        (detailOnTop || wasDetailOnTop[0]).also { wasDetailOnTop[0] = detailOnTop }
-    }
-
     // 上次崩溃留了没看过的日志，启动时提示一次
     CrashLogPrompt(onView = { navigator.openSettings(SettingsSection.Diagnostics.id) })
 
@@ -373,11 +366,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
     val menuScrim = remember { MenuScrimState() }
     // 图片查看器/分组网格单状态宿主（ImageMorph AnimatedContent，见 Gallery.kt）
     val galleryHost = remember { GalleryHostState() }
-    val galleryOverlayAlpha by animateFloatAsState(
-        targetValue = if (galleryHost.anyVisible) 1f else 0f,
-        animationSpec = tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd),
-        label = "galleryOverlayAlpha",
-    )
+    // 查看器/网格打开时迷你栏直接隐藏，不叠淡入淡出（共享转场一段动画）
+    val galleryOverlayAlpha = if (galleryHost.anyVisible) 1f else 0f
 
     // 全屏展开高度（屏高）只供 draw 阶段与手势回调读：普通持有者由 onSizeChanged
     // 在 layout 阶段写入，不再用根级 BoxWithConstraints 把整棵应用放进子组合
@@ -403,7 +393,6 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     CompositionLocalProvider(
                         LocalSharedScope provides this@shared,
                         LocalCardOrigins provides cardOrigins,
-                        LocalDetailFlight provides detailFlight,
                         LocalInstantTransition provides instantTransition,
                         LocalMenuScrim provides menuScrim,
                         LocalGalleryHost provides galleryHost,

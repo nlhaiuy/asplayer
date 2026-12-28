@@ -5,19 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.SharedTransitionScope.ResizeMode.Companion.scaleToBounds
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,10 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.animation.core.SnapSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +52,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
@@ -70,16 +59,12 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -89,11 +74,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -137,91 +120,35 @@ import android.net.Uri
 import coil3.Uri as CoilUri
 
 /*
- * 图片查看器共享元素转场：一张图同时承担共享形变与缩放，不再两层接力。
+ * 图片查看器共享元素转场：nilbooru compare-4/5 官方 hero 接法
+ * （2026-12-28 林原令按此重做，删缩放/淡入淡出等附加动画）。
+ * 同一张图两端 sharedElement 只渲染目标一份，不用 sharedBounds
+ * 容器形变（两份同时渲染靠交叉淡化衔接，是两段式叠层根源）；
+ * 两端 ContentScale.Crop（查看器节点=fitted 矩形、宽高比=图片
+ * 宽高比，Crop 与 Fit 静止等价；详情封面源端 Fit 是既有观感，
+ * 高图完整显示，不改）；尺寸类修饰符在 sharedElement 左边、共享
+ * clip 在右边（查看器端无 clip，放大内容溢出 fitted 矩形铺满
+ * 全屏）；形变一段动画，壳背景/顶栏/网格/迷你栏不叠淡变。
+ * 圆角不插值、ContentScale 不动画为官方限制，目标端圆角生效。
+ * 放大关闭：sharedElement 只渲染源缩略图一份形变缩回，无复位
+ * 停顿、无关闭进度驱动缩放。数值：形变 250ms（林原定），双击
+ * 适配大小 2.5 倍点哪放大哪、再双击还原，捏合上限 5 倍。
  *
- * 选型对照（2026-12-25，先申报结构前提再选组件，逐项核源码）：
- * - Telephoto 0.19.0 ZoomableAsyncImage 全屏视口：子采样全，但
- *   sharedBounds 边界只能是全屏、不是 fitted 矩形；fitted 尺寸套它
- *   时 tile 按 fitted viewport 判可见，放大溢出留白区缺图，且内部
- *   强制 autoApply、外部插值会双重变换。contentPadding 是 viewport
- *   内部 padding（padded 区做减法），不能把 fitted 节点的手势/钳制
- *   扩到节点外。此前两层接力正是绕这个结构冲突，bug 多源于接力时序。
- * - Telephoto Modifier.zoomable(state, clipToBounds)：变换状态外露
- *   （contentTransformation、autoApplyTransformations=false），手势/
- *   惯性/橡皮筋/双击点位齐全。字面挂 fitted 节点不可行（viewport=
- *   节点尺寸，留白区手势死区、平移钳制对齐 fitted 边）；拆手势面与
- *   渲染节点可行：全屏 Box 挂 zoomable 只收手势不画图，内层唯一一
- *   张图挂 fitted sharedBounds，自己把 contentTransformation 应用到
- *   同一 graphicsLayer。代价：普通 Image 无子采样（见下）。
- * - Landscapist image-gallery 2.13.2：外层全屏页 sharedBounds + 内层
- *   ZoomablePlugin 两层接力，官方承认 Crop→Fit 跳变，放大缩回无
- *   处理、无惯性/橡皮筋，默认第二套加载引擎与 Coil cache 不共用。
- * - Scale 1.1.1-beta.4：三层接力（源隐藏→变换层重演→全屏层 alpha
- *   硬切），双击/捏合写死 4 倍，子采样与 Coil 割裂，长期 beta 无测试。
- * - ZoomImage 1.7.0：容器尺寸同时决定手势区/钳制/tile 可见区，
- *   fitted 与全屏不可兼得，变换不可直写、时钟不与形变同步。
- * 结论：用 Telephoto Modifier.zoomable 拆手势面/渲染节点，一张图
- * 一套变换；手写缩放删除。
+ * 缩放/子采样：全屏手势面挂 Telephoto Modifier.zoomable 只收
+ * 手势，唯一图片节点 fitted 尺寸自己应用 contentTransformation
+ * 到 graphicsLayer（autoApply=false）；SubSamplingImage 独立组件
+ * viewport 只认自身尺寸，自定义 layout 按全屏测量、偏移
+ * -fittedTopLeft 放置使 tile 按全屏判可见，与手势面共用
+ * ZoomableState。子采样源就绪、形变落地、未放大时才切换渲染。
+ * Coil 胶水：execute 后 diskCache snapshot 建 file source，
+ * SVG/GIF/AVIF/vector 退回普通图（首次放大换 2 倍解码框）。
  *
- * 一张图结构：唯一图片节点全屏 sharedBounds（内含居中 fitted 图），内部
- * graphicsLayer 是唯一变换（transformOrigin=左上，倍数/平移由
- * Telephoto contentTransformation 换算，见 galleryZoomTranslation）；
- * setContentLocation(scaledInsideAndCenterAligned(fitted)) 使
- * baseZoom=1、钳制视口=全屏。打开形变、稳态缩放、放大直接缩回源
- * 缩略图同一节点同一变换：关闭瞬间快照倍数/平移，形变进度把倍数
- * 收到 1、平移收到 0，不经完整显示、不等待。数值：双击适配大小
- * 2.5 倍点哪放大哪、再双击还原完整显示，捏合中心上限 5 倍（固定
- * ZoomSpec，不随初始倍数漂移），形变 250ms、淡变 125ms。
- *
- * ImageMorph 遗留机制审计（官方 sharedBounds 能做的删繁就简）：
- * - RemeasureToBounds 删。scaleToBounds 的内容缩放层把溢出裁到动画
- *   矩形：节点=fitted 时放大关闭首帧动画矩形=fitted、全屏放大画面
- *   先被裁到原图比例（924 真机证伪）。根源是动画矩形起点与可见
- *   画面不一致，故查看器节点改全屏、动画矩形全屏↔源格，自定义
- *   ContentScale（galleryMorphScale）让图片缩放与裁剪矩形同一进度：
- *   首帧裁剪=全屏与关闭前逐像素一致，末帧恰源格中心裁剪。源端同
- *   公式（静止倍数=crop）对齐，打开时源图不从留白透出。
- * - 成对圆角插值保留：官方不插值 clip 形状，本地 clip 只是两张
- *   不同裁剪叠化；半径由同一形变进度驱动，两端中途相遇。
- * - MorphGate 删：官方 AnimatedContent/Transition 支持中途改向，
- *   串行门只带来延迟与卡死风险；快速连点真机专项验同 key 配对。
- * - stagedChrome/widthFraction 删：顶栏/backdrop 普通
- *   animateEnterExit 125ms 淡变，与 250ms 形变解耦。
- * - OverlayClip 扩张删：裁剪矩形就是动画矩形本身（全屏↔源格），
- *   不关裁剪、不靠扩张补偿。
- * 保留的单状态同帧翻转（源端与查看器端读同一状态）是配对前提，
- * 不是示例机制：注册表/SideEffect 延迟曾使返回配对窗口错过。
- *
- * 子采样原型（2026-12-25 林原选自定义 layout）：SubSamplingImage 是
- * 公开独立组件，但 viewport 只认自身布局尺寸、tile 按自身矩形判
- * 可见。外层全屏 sharedBounds 节点内居中 fitted 盒，内层自定义 layout 把
- * SubSamplingImage 按全屏测量、偏移 -fittedTopLeft 放置，使其
- * onSizeChanged 拿到全屏、tile 按全屏判断；全屏手势面与它共用同一
- * ZoomableState（rememberSubSamplingImageState 强制 autoApply=false
- * 并把 contentLocation 覆盖为原图 unscaled，倍数基准按原图换算，
- * 见 galleryMaxZoomFactor）。Coil 胶水自复刻：execute 后 diskCache
- * snapshot 建 file source，SVG/GIF/AVIF/vector 退回普通图路径
- * （首次放大换 2 倍解码框）。子采样源就绪且未放大时才切换渲染，
- * 放大中就绪则等还原，避免变换语义中途切换跳变。放大关闭时按
- * 形变进度驱动 zoomState 本身（snap zoomTo/panBy），tile 选区随
- * 变换更新，不靠 graphicsLayer 复合（复合会露出快照视口外缺 tile）。
- * 比例未知走全屏 Fit 兜底整场不切换几何。
- * 自测：四入口打开返回、双击点位放大/还原、捏合中心/上限、拖动
- * 惯性、放大后边缘返回与 × 直接缩回、快速连点开关。
- *
- * 左右滑动翻页（2026-12-25 林原指令）+ 后台跟随：HorizontalPager
- * （beyondViewportPageCount=1，Telephoto sample 同形态），每页独立
- * zoomState/子采样解析。共享节点只挂 settledPage 那一页（sample
- * isActivePage 同做法）：打开时 settled=初始页配对飞行，翻页落定
- * 后共享修饰符移到新当前页（稳态切换、源端全隐藏、无转场触发），
- * 相邻页无共享修饰符不误飞行，页偏移不进 bounds（关闭只在
- * settled 时发生，翻页中途关闭先 animateScrollToPage 落定再关）。
- * 手势仲裁靠 Telephoto 本体 nested scroll：未放大横滑翻页，放大
- * 横拖平移、拖到边再滑翻页（其 pager 测试覆盖此语义），不另设
- * userScrollEnabled 开关。后台跟随：宿主持 viewerIndex（settled
- * 页），插画条/网格读同一状态，完整可见不滚、否则
- * animateScrollToItem 居中；无高亮。详情封面单张 urls 只有自己，
- * 不翻页（封面兜底图不是序列，不并入插画）。
+ * 翻页：HorizontalPager（beyondViewportPageCount=1），共享节点
+ * 只挂 settledPage，翻页落定后移交新当前页，相邻页不误飞行；
+ * 关闭只在 settled 发生，翻页中途关闭先落定再关。手势仲裁靠
+ * Telephoto nested scroll。后台跟随：宿主持 viewerIndex，
+ * 插画条/网格完整可见不滚、否则居中；无高亮。详情封面单张
+ * 不翻页。
  */
 
 /** 共享键：owner 区分入口实例（封面/插画条/分组），index 是组内下标。 */
@@ -230,9 +157,8 @@ internal data class GallerySharedKey(val owner: String, val index: Int)
 internal fun gallerySharedKey(owner: String, index: Int) = GallerySharedKey(owner, index)
 
 // 时长（林原定）：形变开/关统一 250ms，emphasized 曲线
-// CubicBezier(0.2,0,0,1)；查看器淡入淡出统一 125ms。
+// CubicBezier(0.2,0,0,1)。无淡入淡出等附加动画。
 internal const val GALLERY_MORPH_MS = 250
-internal const val GALLERY_FADE_MS = 125
 internal val GalleryMorphEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 private val GalleryBoundsTransform = BoundsTransform { _, _ ->
@@ -303,247 +229,32 @@ internal fun galleryClampPage(index: Int, total: Int): Int =
 internal val GalleryEnterTransition: EnterTransition = EnterTransition.None
 internal val GalleryExitTransition: ExitTransition = ExitTransition.None
 
-/** 分组网格壳层淡变：与查看器淡入淡出统一 125ms 线性。 */
-internal val GalleryShellEnterTransition =
-    fadeIn(tween(GALLERY_FADE_MS, easing = LinearEasing))
-internal val GalleryShellExitTransition =
-    fadeOut(tween(GALLERY_FADE_MS, easing = LinearEasing))
-
-/** 圆角成对：每端向对方静止圆角旅行，中途相遇。 */
-internal fun galleryCounterpartRadius(counterpart: Dp): Dp = counterpart
-
-/** 成对圆角与形变同速 250ms，两端中途相遇。 */
-internal fun galleryRadiusDurationMs(): Int = GALLERY_MORPH_MS
-
-internal fun galleryRadiusSpec(): FiniteAnimationSpec<Dp> =
-    tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
-
-/**
- * isMatchFound 首帧为 false：到达端先画 preMorph 圆角，匹配落地后才用
- * 动画值；无匹配的静止端画自身圆角。
- */
-internal fun resolveGalleryRadius(
-    isMatchFound: Boolean,
-    currentState: EnterExitState,
-    animated: Dp,
-    rest: Dp,
-    preMorph: Dp,
-): Dp = when {
-    isMatchFound -> animated
-    currentState == EnterExitState.PreEnter -> preMorph
-    else -> rest
-}
-
+/** 源端/查看器共用 sharedElement（官方 hero）：只渲染目标一份，
+ * 形变 250ms；[corner] 非空时 clip 在 sharedElement 右边（源端
+ * 圆角），查看器端传 null 不裁剪、放大溢出 fitted 矩形。
+ * 调用方尺寸类修饰符须在本修饰符左边。无共享作用域时只剩 clip。 */
 @Composable
-private fun rememberGalleryCornerRadius(
-    scope: AnimatedVisibilityScope,
-    sharedContentState: androidx.compose.animation.SharedTransitionScope.SharedContentState,
-    rest: Dp,
-    counterpart: Dp,
-    preMorph: Dp,
-): State<Dp> {
-    val transition = scope.transition
-    val animated = transition.animateDp(
-        transitionSpec = {
-            galleryRadiusSpec()
-        },
-        label = "galleryMorphRadius",
-    ) { state ->
-        if (state == EnterExitState.Visible) rest else counterpart
-    }
-    return remember(animated, sharedContentState, rest, preMorph) {
-        derivedStateOf {
-            resolveGalleryRadius(
-                isMatchFound = sharedContentState.isMatchFound,
-                currentState = transition.currentState,
-                animated = animated.value,
-                rest = rest,
-                preMorph = preMorph,
-            )
-        }
-    }
-}
-
-/**
- * 动态圆角 OverlayClip：每帧读半径，覆盖层裁剪=动画矩形+成对圆角。
- * 查看器节点全屏使放大关闭首帧裁剪=全屏，随后与缩放同一进度收至源格。
- */
-private class GalleryRoundedOverlayClip(
-    private val radius: () -> Dp,
-) : androidx.compose.animation.SharedTransitionScope.OverlayClip {
-    private val path = Path()
-
-    override fun getClipPath(
-        sharedContentState: androidx.compose.animation.SharedTransitionScope.SharedContentState,
-        bounds: Rect,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Path {
-        path.reset()
-        val corner = with(density) { radius().toPx() }
-        path.addRoundRect(RoundRect(bounds, CornerRadius(corner)))
-        return path
-    }
-}
-
-@Composable
-private fun rememberGalleryOverlayClip(
-    radius: State<Dp>,
-): androidx.compose.animation.SharedTransitionScope.OverlayClip {
-    val current = rememberUpdatedState(radius)
-    return remember {
-        GalleryRoundedOverlayClip(radius = { current.value.value })
-    }
-}
-
-/**
- * 形变期图片相对 fitted 的缩放 S(p)：p=0 为源格中心裁剪倍数
- * crop=max(源宽/fitted宽, 源高/fitted高)，p=1 为 1（完整显示）。
- * 动画矩形 dst(p)=lerp(源格, 全屏, p)，源格尺寸可由 dst 反解，
- * 化简得 S(p)=p+max((dst宽-p*全屏宽)/fitted宽,
- * (dst高-p*全屏高)/fitted高)，p=0/1 两端精确、无需源格尺寸入参。
- * 纯逻辑，可测首帧/中途/末帧。
- */
-internal fun galleryMorphScale(
-    animatedSize: Size,
-    viewportSize: Size,
-    fittedSize: Size,
-    progress: Float,
-): Float {
-    val p = progress.coerceIn(0f, 1f)
-    if (fittedSize.width <= 0f || fittedSize.height <= 0f) return 1f
-    val scale = p + maxOf(
-        (animatedSize.width - p * viewportSize.width) / fittedSize.width,
-        (animatedSize.height - p * viewportSize.height) / fittedSize.height,
-    )
-    return if (scale.isFinite() && scale > 0f) scale else 1f
-}
-
-/**
- * scaleToBounds 的自定义 ContentScale：内容缩放层把溢出裁到动画
- * 矩形，查看器节点全屏使裁剪矩形从全屏同步收至源格；图片缩放
- * 由 [galleryMorphScale] 给出，与裁剪同一进度。查看器静止倍数=1，
- * 源端静止倍数=crop（源格内中心裁剪），故源端因子=S(p)/crop，
- * 两端图片几何全程重合，打开时源图不从留白透出。
- */
-private class GalleryMorphContentScale(
-    private val progress: State<Float>,
-    private val fittedSize: Size,
-    private val viewportSize: Size,
-    private val viewerNode: Boolean,
-) : ContentScale {
-    override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
-        val morph = galleryMorphScale(
-            dstSize, viewportSize, fittedSize, progress.value,
-        )
-        val rest = if (viewerNode) {
-            1f
-        } else {
-            maxOf(
-                srcSize.width / fittedSize.width,
-                srcSize.height / fittedSize.height,
-            )
-        }
-        val factor = if (rest.isFinite() && rest > 0f) morph / rest else morph
-        return ScaleFactor(factor, factor)
-    }
-}
-
-/**
- * 源端/查看器共用 sharedBounds：enter/exit None、scaleToBounds
- * （稳定布局图形缩放、不逐帧重排）+ 自定义 ContentScale
- * （[GalleryMorphContentScale]，图片缩放与裁剪矩形同一进度）、
- * 形变 250ms、动态圆角 OverlayClip、graphicsLayer 读半径裁剪（不触发
- * 重组）。无共享作用域时原样返回。查看器节点全屏、overlayZIndex=1
- * 在源端之上，关闭时新组合的源不盖缩回的查看器；动画矩形全屏↔源格，
- * 放大关闭首帧裁剪=全屏，不先裁 fitted。源端几何优先读查看器写入
- * 宿主的 fitted/全屏尺寸（关闭时精确），打开首帧查看器未组合时按
- * 屏幕尺寸+图片比例估算（只影响源图与查看器图的重合精度）。
- */
-@Composable
-internal fun Modifier.gallerySharedBounds(
+internal fun Modifier.gallerySharedElement(
     owner: String?,
     index: Int,
     scope: AnimatedVisibilityScope,
-    restCorner: Dp,
-    counterpartCorner: Dp,
-    preMorphCorner: Dp = restCorner,
-    overlayZIndex: Float = 0f,
-    aspectRatio: Float? = null,
-    viewerGeometry: Pair<Size, Size>? = null,
+    corner: Dp?,
 ): Modifier {
     val shared = LocalSharedScope.current
-    if (shared == null || owner == null) return this
+    val clipped = if (corner != null) clip(RoundedCornerShape(corner)) else this
+    if (shared == null || owner == null) return clipped
     val base = this
-    val host = LocalGalleryHost.current
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val isViewerNode = viewerGeometry != null
-    // 形变进度（1=查看器稳态，0=源格）：源端可见性与查看器相反，
-    // 目标值取反使两端读到同一 p，与 boundsTransform 同规格
-    val morphProgress = scope.transition.animateFloat(
-        transitionSpec = {
-            tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
-        },
-        label = "galleryMorphProgress",
-    ) { state ->
-        if (isViewerNode) {
-            if (state == EnterExitState.Visible) 1f else 0f
-        } else {
-            if (state == EnterExitState.Visible) 0f else 1f
-        }
-    }
-    val geometry = viewerGeometry
-        ?: host?.morphGeometry?.get(gallerySharedKey(owner, index))
-        ?: run {
-            val viewport = Size(
-                with(density) { configuration.screenWidthDp.dp.toPx() },
-                with(density) { configuration.screenHeightDp.dp.toPx() },
-            )
-            val (fittedWidth, fittedHeight) = galleryFittedSize(
-                configuration.screenWidthDp.toFloat(),
-                configuration.screenHeightDp.toFloat(),
-                aspectRatio,
-            )
-            Size(
-                with(density) { fittedWidth.dp.toPx() },
-                with(density) { fittedHeight.dp.toPx() },
-            ) to viewport
-        }
-    val morphContentScale = remember(geometry, isViewerNode) {
-        GalleryMorphContentScale(
-            progress = morphProgress,
-            fittedSize = geometry.first,
-            viewportSize = geometry.second,
-            viewerNode = isViewerNode,
-        )
-    }
     return with(shared) {
-        val sharedContentState = rememberSharedContentState(
-            key = gallerySharedKey(owner, index),
-        )
-        val radius = rememberGalleryCornerRadius(
-            scope = scope,
-            sharedContentState = sharedContentState,
-            rest = restCorner,
-            counterpart = galleryCounterpartRadius(counterpartCorner),
-            preMorph = preMorphCorner,
-        )
-        val overlayClip = rememberGalleryOverlayClip(radius)
-        base.sharedBounds(
-            sharedContentState = sharedContentState,
+        val element = base.sharedElement(
+            sharedContentState = rememberSharedContentState(
+                key = gallerySharedKey(owner, index),
+            ),
             animatedVisibilityScope = scope,
-            enter = EnterTransition.None,
-            exit = ExitTransition.None,
             boundsTransform = GalleryBoundsTransform,
-            resizeMode = scaleToBounds(morphContentScale, Alignment.Center),
-            renderInOverlayDuringTransition = true,
-            zIndexInOverlay = overlayZIndex,
-            clipInOverlayDuringTransition = overlayClip,
-        ).graphicsLayer {
-            clip = true
-            shape = RoundedCornerShape(radius.value)
-        }
+            placeholderSize =
+                androidx.compose.animation.SharedTransitionScope.PlaceholderSize.AnimatedSize,
+        )
+        if (corner != null) element.clip(RoundedCornerShape(corner)) else element
     }
 }
 
@@ -555,7 +266,6 @@ internal data class GalleryViewerState(
     val index: Int,
     /** 同组全部图片（左右滑动序列）；封面只有自己一张不翻页。 */
     val urls: List<String>,
-    val sourceCorner: Dp,
     /** 初始页源端已加载图片的宽高比；未知为 null 走全屏 Fit 兜底，
      * 其余页比例读宿主 aspectRatios 或本页加载后补。 */
     val aspectRatio: Float? = null,
@@ -583,9 +293,6 @@ internal class GalleryHostState {
         private set
 
     val anyVisible: Boolean get() = viewer != null || grid != null
-
-    /** 查看器写入的 fitted/全屏尺寸（px），源端形变几何与查看器对齐。 */
-    val morphGeometry = mutableStateMapOf<GallerySharedKey, Pair<Size, Size>>()
 
     /** 各源格已加载图片比例：翻页后新当前页定 fitted 矩形用，
      * 源端/查看器页加载成功即写。 */
@@ -668,9 +375,8 @@ internal fun GalleryHost(host: GalleryHostState) {
 
 /**
  * 全屏覆盖层壳：surface 背景、居中标题、右上关闭、statusBarsPadding，
- * 在主窗口内。背景与顶栏普通 animateEnterExit 125ms 淡变，不进共享
- * 边界、与 250ms 形变解耦；共享图在 overlay 中盖在背景之上、顶栏
- * 之下（层级 page < mini-bar < GalleryHost，顶栏在壳内最后组合）。
+ * 在主窗口内。背景与顶栏无动画直接显隐，不叠淡变；共享图在 overlay
+ * 中盖在背景之上、顶栏之下（层级 page < mini-bar < GalleryHost）。
  * 返回键由内容自己接（Nav3Back），壳只管关闭按钮。
  */
 @Composable
@@ -682,11 +388,7 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier.animateEnterExit(
-                enter = GalleryShellEnterTransition,
-                exit = GalleryShellExitTransition,
-                label = "galleryShellBackground",
-            ).fillMaxSize()
+            Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
                 // 吞掉点按：形变中根容器还小，背景外点按不落到详情源端
                 .clickable(
@@ -700,11 +402,6 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
         }
         Row(
             Modifier.align(Alignment.TopCenter)
-                .animateEnterExit(
-                    enter = GalleryShellEnterTransition,
-                    exit = GalleryShellExitTransition,
-                    label = "galleryShellTopBar",
-                )
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 4.dp),
@@ -757,81 +454,6 @@ internal fun galleryZoomTranslation(
     val s = if (scale.isFinite()) scale else 1f
     return offset + fittedTopLeft * (s - 1f)
 }
-
-/**
- * 关闭统一进度：progress 为形变进度（1=查看器稳态，0=源落点，已按
- * 形变曲线缓动）。同一节点的倍数收到 1、平移收到 0，落帧即源矩形
- * Crop 缩略图。纯逻辑，可测。
- */
-internal fun galleryCloseScale(scale: Float, progress: Float): Float {
-    val p = progress.coerceIn(0f, 1f)
-    val s = if (scale.isFinite()) scale else 1f
-    return 1f + (s - 1f) * p
-}
-
-internal fun galleryCloseOffset(offset: Offset, progress: Float): Offset {
-    val p = progress.coerceIn(0f, 1f)
-    return if (p == 0f) Offset.Zero else offset * p
-}
-
-/** 是否已变换：放大/缩小橡皮筋/平移过才需要放开裁剪。 */
-internal fun galleryZoomIsTransformed(scale: Float, offset: Offset): Boolean =
-    scale.isFinite() && offset.x.isFinite() && offset.y.isFinite() &&
-        (kotlin.math.abs(scale - 1f) > 0.01f ||
-            kotlin.math.abs(offset.x) > 1f || kotlin.math.abs(offset.y) > 1f)
-
-/**
- * 子采样倍数换算：rememberSubSamplingImageState 把 contentLocation
- * 覆盖为原图 unscaled，initialScale=fitted/原图（大图 <1、小图 >1）。
- * ZoomSpec.maximum 相对 unscaled 原图、zoomTo 的 factor 是 finalZoom，
- * 两者都要乘 initialScale 才是「适配大小的倍数」：捏合上限
- * 5*initialScale、双击目标 2.5*initialScale，userZoom 上限恒 5。
- * 普通图路径 initialScale=1，公式退化为原值。纯逻辑，可测。
- */
-internal fun galleryMaxZoomFactor(initialScale: Float): Float =
-    MAX_ZOOM_FACTOR * initialScale
-
-internal fun galleryDoubleTapFinalZoom(initialScale: Float): Float =
-    DOUBLE_TAP_ZOOM_FACTOR * initialScale
-
-/** 子采样关闭目标 userZoom：形变进度把倍数收到 1（完整显示）。 */
-internal fun galleryCloseTargetUserZoom(snapshotUserZoom: Float, progress: Float): Float =
-    galleryCloseScale(snapshotUserZoom, progress)
-
-/**
- * 子采样关闭目标 offset：静止完整显示时 offset=fittedTopLeft（原图
- * 坐标映射到 fitted 矩形），快照 offset 随进度线性收到 fittedTopLeft。
- */
-internal fun galleryCloseTargetOffset(
-    snapshotOffset: Offset,
-    fittedTopLeft: Offset,
-    progress: Float,
-): Offset {
-    val p = progress.coerceIn(0f, 1f)
-    return snapshotOffset * p + fittedTopLeft * (1f - p)
-}
-
-/**
- * zoomTo 绕 centroid 缩放时 offset 的变换：offset' = c - r*(c-offset)，
- * r=目标/当前 userZoom。反解使 offset 恰落 targetOffset 的 centroid。
- * r=1 时无解（靠 panBy），返回 targetOffset 占位。纯逻辑，可测。
- */
-internal fun galleryZoomCentroidForTargetOffset(
-    currentOffset: Offset,
-    targetOffset: Offset,
-    zoomRatio: Float,
-): Offset {
-    if (!zoomRatio.isFinite() || abs(zoomRatio - 1f) < 0.0001f) return targetOffset
-    return (targetOffset - currentOffset * zoomRatio) / (1f - zoomRatio)
-}
-
-/** 关闭快照：userZoom/offset/initialScale 与渲染路径，形变进度驱动。 */
-internal data class GalleryCloseSnapshot(
-    val userZoom: Float,
-    val offset: Offset,
-    val initialScale: Float,
-    val subSampling: Boolean,
-)
 
 /** 已解析的子采样源与解码选项（preview 在 source 内）。 */
 internal class GallerySubSamplingSource(
@@ -913,11 +535,9 @@ private suspend fun resolveGallerySubSamplingSource(
 }
 
 /**
- * 查看器内容报告尺寸恒为 fitted，与测量约束无关。scaleToBounds
- * 在转场首帧用目标（源方形格）约束 lookahead 重测内容：若内容
- * 跟着约束报告方形，放大画面会先被裁成方形再缩放（v2.0.923
- * 真机）。锁定 fitted 后稳定布局不变，bounds 形变只做图形缩放，
- * 放大溢出随 bounds 同步收回。纯逻辑，可测。
+ * 查看器内容报告尺寸恒为 fitted，与测量约束无关：lookahead
+ * 重测时若内容跟着约束变尺寸，形变几何会跳。锁定 fitted 后
+ * 稳定布局不变。纯逻辑，可测。
  */
 internal fun galleryViewerContentSize(
     fittedSize: IntSize,
@@ -928,7 +548,7 @@ internal fun galleryViewerContentSize(
  * 自定义 layout：外层报告 fitted 尺寸（居中于全屏共享节点），
  * 内层按全屏 viewport 测量、偏移 -fittedTopLeft 放置，使
  * SubSamplingImage 的 onSizeChanged 拿到全屏、tile 按全屏判断，
- * 放大溢出留白区 tile 齐全。溢出裁剪=动画矩形（全屏↔源格）。
+ * 放大溢出留白区 tile 齐全。
  * 报告尺寸锁定 fitted，不随 lookahead 目标约束变（见上）。
  */
 private fun Modifier.galleryFullViewportLayout(
@@ -1013,13 +633,13 @@ internal fun ImageStrip(
                 ) {
                     Box(
                         Modifier.fillMaxSize()
-                            .gallerySharedBounds(sharedOwner, index, this@AnimatedVisibility, restCorner = 12.dp, counterpartCorner = 0.dp, aspectRatio = aspectRatio)
+                            .gallerySharedElement(sharedOwner, index, this@AnimatedVisibility, corner = 12.dp)
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             .clickable { onOpen(index, aspectRatio) },
                     ) {
                         // 缓存键与查看器同为 url（官方异步图共享要求）：查看器
                         // placeholder 直接命中已解码缩略图，转场不闪空白
-                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = galleryThumbDecodePx(thumbSize.value, density.density), thumbnailCover = true, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it; if (sharedOwner != null) host?.aspectRatios?.put(gallerySharedKey(sharedOwner, index), it) })
+                        RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, crossfade = false, decodePx = galleryThumbDecodePx(thumbSize.value, density.density), thumbnailCover = true, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it; if (sharedOwner != null) host?.aspectRatios?.put(gallerySharedKey(sharedOwner, index), it) })
                     }
                 }
             }
@@ -1055,24 +675,9 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     // 形变落地才启用手势/翻页；关闭开始后锁住
     var morphLanded by remember(viewer) { mutableStateOf(false) }
     var closing by remember(viewer) { mutableStateOf(false) }
-    var closeSnapshot by remember(viewer) {
-        mutableStateOf<Pair<Int, GalleryCloseSnapshot>?>(null)
-    }
     var titleIndex by remember(viewer) {
         mutableStateOf(galleryClampPage(viewer.index, viewer.urls.size))
     }
-    // 当前 settled 页登记的关闭快照捕获（读该页 zoomState 本体）；
-    // 只是关闭数据交接，共享配对不经它。
-    var capturePage by remember(viewer) { mutableStateOf(-1) }
-    var captureSnapshot by remember(viewer) {
-        mutableStateOf<(() -> GalleryCloseSnapshot)?>(null)
-    }
-    val morphProgress = scope.transition.animateFloat(
-        transitionSpec = {
-            tween(GALLERY_MORPH_MS, easing = GalleryMorphEasing)
-        },
-        label = "galleryCloseProgress",
-    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
     LaunchedEffect(viewer, shared, isTarget) {
         if (shared == null) {
             if (host.viewer == viewer && !closing) morphLanded = true
@@ -1088,21 +693,11 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
             if (host.viewer == viewer && !closing) morphLanded = true
         }
     }
-    // 关闭途中重开：保留快照，变换随进度反向回快照值，落地才清
+    // 关闭途中重开：形变中途改向，落地才启用手势
     LaunchedEffect(isTarget) {
         if (isTarget && closing) {
             closing = false
             morphLanded = false
-        }
-    }
-    LaunchedEffect(isTarget, closeSnapshot) {
-        if (isTarget && closeSnapshot != null) {
-            snapshotFlow { morphProgress.value }.collect { progress ->
-                if (progress >= 0.999f) {
-                    closeSnapshot = null
-                    morphLanded = true
-                }
-            }
         }
     }
     // 顶栏计数跟随 currentPage，后台跟随跟 settledPage
@@ -1115,13 +710,6 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
         }
     }
     fun finishClose() {
-        val page = pagerState.settledPage
-        val snapshot = if (capturePage == page) {
-            captureSnapshot?.invoke()
-        } else {
-            null
-        } ?: GalleryCloseSnapshot(1f, Offset.Zero, 1f, false)
-        closeSnapshot = page to snapshot
         host.closeViewer()
     }
     fun requestClose() {
@@ -1157,15 +745,9 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
                 viewer = viewer,
                 page = page,
                 scope = scope,
-                morphProgress = morphProgress,
                 morphLanded = morphLanded,
                 closing = closing,
-                closeSnapshot = closeSnapshot?.takeIf { it.first == page }?.second,
                 isSettledPage = pagerState.settledPage == page,
-                onCaptureReady = { capture ->
-                    capturePage = page
-                    captureSnapshot = capture
-                },
             )
         }
     }
@@ -1178,12 +760,9 @@ private fun GalleryViewerPage(
     viewer: GalleryViewerState,
     page: Int,
     scope: AnimatedVisibilityScope,
-    morphProgress: State<Float>,
     morphLanded: Boolean,
     closing: Boolean,
-    closeSnapshot: GalleryCloseSnapshot?,
     isSettledPage: Boolean,
-    onCaptureReady: (() -> GalleryCloseSnapshot) -> Unit,
 ) {
     val density = LocalDensity.current
     val url = viewer.urls[page]
@@ -1251,29 +830,9 @@ private fun GalleryViewerPage(
     }
     LaunchedEffect(subSampling, morphLanded, isSettledPage, userZoomAtRest, closing) {
         if (subSampling != null && morphLanded && isSettledPage &&
-            userZoomAtRest && !closing && closeSnapshot == null
+            userZoomAtRest && !closing
         ) {
             subSamplingActive = true
-        }
-    }
-    if (isSettledPage) {
-        SideEffect {
-            onCaptureReady {
-                val transformation = zoomState.contentTransformation
-                if (transformation.isSpecified) {
-                    GalleryCloseSnapshot(
-                        userZoom = transformation.scaleMetadata.userZoom,
-                        offset = transformation.offset,
-                        initialScale = maxOf(
-                            transformation.scaleMetadata.initialScale.scaleX,
-                            transformation.scaleMetadata.initialScale.scaleY,
-                        ),
-                        subSampling = subSamplingActive,
-                    )
-                } else {
-                    GalleryCloseSnapshot(1f, Offset.Zero, 1f, subSamplingActive)
-                }
-            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1299,43 +858,7 @@ private fun GalleryViewerPage(
                 )
             }
         }
-        LaunchedEffect(closeSnapshot, subSamplingActive, fittedTopLeft) {
-            val snapshot = closeSnapshot
-            if (snapshot != null && snapshot.subSampling && subSamplingActive) {
-                snapshotFlow { morphProgress.value }.collect { progress ->
-                    val targetUserZoom = galleryCloseTargetUserZoom(
-                        snapshot.userZoom, progress,
-                    )
-                    val targetOffset = galleryCloseTargetOffset(
-                        snapshot.offset, fittedTopLeft, progress,
-                    )
-                    val current = zoomState.contentTransformation
-                    if (current.isSpecified) {
-                        val currentUserZoom = current.scaleMetadata.userZoom
-                        if (abs(targetUserZoom - currentUserZoom) > 0.0001f) {
-                            zoomState.zoomTo(
-                                zoomFactor = snapshot.initialScale * targetUserZoom,
-                                centroid = galleryZoomCentroidForTargetOffset(
-                                    current.offset,
-                                    targetOffset,
-                                    targetUserZoom / currentUserZoom,
-                                ),
-                                animationSpec = SnapSpec(),
-                            )
-                        }
-                        val after = zoomState.contentTransformation
-                        if (after.isSpecified) {
-                            val delta = targetOffset - after.offset
-                            if (abs(delta.x) > 0.5f || abs(delta.y) > 0.5f) {
-                                zoomState.panBy(delta, SnapSpec())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        val gesturesEnabled = morphLanded && !closing && isSettledPage &&
-            closeSnapshot == null
+        val gesturesEnabled = morphLanded && !closing && isSettledPage
         Box(
             Modifier.fillMaxSize().zoomable(
                 state = zoomState,
@@ -1367,26 +890,13 @@ private fun GalleryViewerPage(
             ),
             contentAlignment = Alignment.Center,
         ) {
-            LaunchedEffect(fittedWidthPx, fittedHeightPx, viewportWidthPx, viewportHeightPx) {
-                host.morphGeometry[gallerySharedKey(viewer.owner, page)] =
-                    Size(fittedWidthPx, fittedHeightPx) to
-                        Size(viewportWidthPx, viewportHeightPx)
-            }
+            // 共享节点=fitted 矩形（尺寸在 sharedElement 左边），
+            // 查看器端无 clip，放大溢出铺满全屏
             val sharedModifier = if (isSettledPage) {
-                Modifier.fillMaxSize().gallerySharedBounds(
-                    viewer.owner,
-                    page,
-                    scope,
-                    restCorner = 0.dp,
-                    counterpartCorner = viewer.sourceCorner,
-                    preMorphCorner = viewer.sourceCorner,
-                    overlayZIndex = 1f,
-                    aspectRatio = aspectRatio,
-                    viewerGeometry = Size(fittedWidthPx, fittedHeightPx) to
-                        Size(viewportWidthPx, viewportHeightPx),
-                )
+                Modifier.size(fittedWidth.dp, fittedHeight.dp)
+                    .gallerySharedElement(viewer.owner, page, scope, corner = null)
             } else {
-                Modifier.fillMaxSize()
+                Modifier.size(fittedWidth.dp, fittedHeight.dp)
             }
             Box(sharedModifier, contentAlignment = Alignment.Center) {
                 val activeSubSampling = subSampling?.takeIf { subSamplingActive }
@@ -1425,48 +935,20 @@ private fun GalleryViewerPage(
                             fittedWidth.dp, fittedHeight.dp,
                         ).graphicsLayer {
                             transformOrigin = TransformOrigin(0f, 0f)
-                            val progress = morphProgress.value
-                            val snapshot = closeSnapshot
-                            if (snapshot != null && !snapshot.subSampling) {
-                                val scale = galleryCloseScale(
-                                    snapshot.userZoom, progress,
-                                )
-                                val translation = galleryCloseOffset(
-                                    galleryZoomTranslation(
-                                        snapshot.offset,
-                                        fittedTopLeft,
-                                        snapshot.userZoom,
-                                    ),
-                                    progress,
-                                )
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = translation.x
-                                translationY = translation.y
+                            val tr = zoomState.contentTransformation
+                            val liveScale = if (tr.isSpecified) {
+                                tr.scaleMetadata.userZoom
                             } else {
-                                val t = zoomState.contentTransformation
-                                val liveScale = if (t.isSpecified) {
-                                    t.scaleMetadata.userZoom
-                                } else {
-                                    1f
-                                }
-                                val liveOffset = if (t.isSpecified) {
-                                    t.offset
-                                } else {
-                                    Offset.Zero
-                                }
-                                val scale = galleryCloseScale(liveScale, progress)
-                                val translation = galleryCloseOffset(
-                                    galleryZoomTranslation(
-                                        liveOffset, fittedTopLeft, liveScale,
-                                    ),
-                                    progress,
-                                )
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = translation.x
-                                translationY = translation.y
+                                1f
                             }
+                            val liveOffset = if (tr.isSpecified) tr.offset else Offset.Zero
+                            val translation = galleryZoomTranslation(
+                                liveOffset, fittedTopLeft, liveScale,
+                            )
+                            scaleX = liveScale
+                            scaleY = liveScale
+                            translationX = translation.x
+                            translationY = translation.y
                         },
                         contentScale = if (aspectRatio != null) {
                             ContentScale.Crop
@@ -1545,7 +1027,6 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
         }
     }
     Nav3Back(enabled = host.grid == grid && !viewerOpen) { host.closeGrid() }
-    val overlayScope = this
     FullscreenOverlayShell(
         title = "${group.label.text()} · ${group.urls.size}",
         onClose = { host.closeGrid() },
@@ -1553,14 +1034,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(3),
-            // 网格内容随壳层线性淡变；查看器打开期间整网格源端隐藏
-            modifier = with(overlayScope) {
-                Modifier.animateEnterExit(
-                    enter = GalleryShellEnterTransition,
-                    exit = GalleryShellExitTransition,
-                    label = "galleryGrid",
-                )
-            }.fillMaxSize().statusBarsPadding()
+            modifier = Modifier.fillMaxSize().statusBarsPadding()
                 .padding(start = 8.dp, end = 8.dp, top = 56.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1576,7 +1050,7 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
                     ) {
                         Box(
                             Modifier.fillMaxSize()
-                                .gallerySharedBounds(grid.owner, index, this@AnimatedVisibility, restCorner = 8.dp, counterpartCorner = 0.dp, aspectRatio = aspectRatio)
+                                .gallerySharedElement(grid.owner, index, this@AnimatedVisibility, corner = 8.dp)
                                 .background(MaterialTheme.colorScheme.secondaryContainer)
                                 .clickable {
                                     if (host.viewer == null) {
@@ -1585,14 +1059,13 @@ private fun AnimatedVisibilityScope.GalleryGridContent(
                                                 owner = grid.owner,
                                                 index = index,
                                                 urls = group.urls,
-                                                sourceCorner = 8.dp,
                                                 aspectRatio = aspectRatio,
                                             ),
                                         )
                                     }
                                 },
                         ) {
-                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, decodePx = galleryThumbDecodePx(galleryGridCellDp(configuration.screenWidthDp.toFloat()), density.density), thumbnailCover = true, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it; host.aspectRatios[gallerySharedKey(grid.owner, index)] = it })
+                            RemoteImage(url, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, crossfade = false, decodePx = galleryThumbDecodePx(galleryGridCellDp(configuration.screenWidthDp.toFloat()), density.density), thumbnailCover = true, cacheKey = url, description = stringResource(R.string.gallery_image_strip_1, index + 1), onAspectRatio = { aspectRatio = it; host.aspectRatios[gallerySharedKey(grid.owner, index)] = it })
                         }
                     }
                 }
@@ -1628,7 +1101,6 @@ internal fun ImageGroupsSection(groups: List<FileTree.ImageGroup>, thumbSize: Dp
                         owner = sharedOwner,
                         index = index,
                         urls = urls,
-                        sourceCorner = 12.dp,
                         aspectRatio = aspectRatio,
                     ),
                 )

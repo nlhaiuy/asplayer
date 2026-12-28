@@ -543,7 +543,7 @@ internal fun SeriesSection(
                     )) {
                         Box(Modifier.size(120.dp)) {
                             SharedCover(seriesLocals, targetCoverKey, detail = false, Modifier.size(120.dp), corner = 20.dp) {
-                                Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp)
+                                Cover(work.coverUrl, Modifier.size(120.dp), corner = 20.dp, crossfade = false)
                             }
                             // RJ 号封面左上；当前部与「当前」标记并排，不重叠
                             Row(

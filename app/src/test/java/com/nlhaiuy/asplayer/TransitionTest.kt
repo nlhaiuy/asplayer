@@ -4,13 +4,12 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import com.nlhaiuy.asplayer.ui.EmphasizedEasing
 import com.nlhaiuy.asplayer.ui.EmphasizedEnd
-import com.nlhaiuy.asplayer.ui.detailFadeSpec
 import com.nlhaiuy.asplayer.ui.pageFadeInSpec
 import com.nlhaiuy.asplayer.ui.pageFadeOutSpec
 import com.nlhaiuy.asplayer.ui.LibraryKey
 import com.nlhaiuy.asplayer.ui.Navigator
 import com.nlhaiuy.asplayer.ui.OnlineRootKey
-import com.nlhaiuy.asplayer.ui.DETAIL_FADE_MS
+import com.nlhaiuy.asplayer.ui.MENU_SCRIM_FADE_OUT_MS
 import com.nlhaiuy.asplayer.ui.SHARED_BOUNDS_MS
 import com.nlhaiuy.asplayer.ui.TRANSITION_MS
 import org.junit.Assert.assertEquals
@@ -51,9 +50,7 @@ class TransitionTest {
         assertTrue(values.zipWithNext().all { (a, b) -> b >= a - 0.001f })
         assertEquals(250, TRANSITION_MS)
         assertEquals(250, SHARED_BOUNDS_MS)
-        assertEquals(125, DETAIL_FADE_MS)
-        // 详情淡入淡出与元素同 emphasized decelerate，前段快于线性
-        assertEquals(EmphasizedEnd, detailFadeSpec<Float>().easing)
+        assertEquals(125, MENU_SCRIM_FADE_OUT_MS)
         assertTrue(EmphasizedEnd.transform(0.5f) > 0.5f)
         // 普通页面淡变同曲线：淡出前 35%（87ms），淡入延迟 87ms 后 163ms
         assertEquals(EmphasizedEnd, pageFadeOutSpec().easing)

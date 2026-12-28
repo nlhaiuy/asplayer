@@ -1,8 +1,5 @@
 package com.nlhaiuy.asplayer
 
-import androidx.compose.animation.EnterExitState
-import androidx.compose.ui.unit.dp
-import com.nlhaiuy.asplayer.ui.GALLERY_FADE_MS
 import com.nlhaiuy.asplayer.ui.GALLERY_MORPH_MS
 import com.nlhaiuy.asplayer.ui.GalleryGridState
 import com.nlhaiuy.asplayer.ui.GalleryHostState
@@ -10,7 +7,6 @@ import com.nlhaiuy.asplayer.ui.GalleryViewerState
 import com.nlhaiuy.asplayer.core.FileTree
 import com.nlhaiuy.asplayer.core.UiText
 import com.nlhaiuy.asplayer.ui.galleryFittedSize
-import com.nlhaiuy.asplayer.ui.galleryRadiusDurationMs
 import com.nlhaiuy.asplayer.ui.gallerySharedKey
 import com.nlhaiuy.asplayer.ui.galleryCenterScrollOffset
 import com.nlhaiuy.asplayer.ui.galleryClampPage
@@ -18,7 +14,6 @@ import com.nlhaiuy.asplayer.ui.galleryGridCellDp
 import com.nlhaiuy.asplayer.ui.galleryItemFullyVisible
 import com.nlhaiuy.asplayer.ui.galleryCellPx
 import com.nlhaiuy.asplayer.ui.galleryThumbDecodePx
-import com.nlhaiuy.asplayer.ui.resolveGalleryRadius
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -27,8 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 查看器共享形变纯函数：同 key、形变/淡变时长、圆角成对、宿主单
- * 状态。时长林原定 250/125。MorphGate/stagedChrome 已删，不再测。
+ * 查看器共享形变纯函数：同 key、形变时长、宿主单状态。
+ * 时长林原定 250，无淡入淡出等附加动画。
  */
 class GalleryStripTest {
     @Test
@@ -39,9 +34,8 @@ class GalleryStripTest {
     }
 
     @Test
-    fun morphAndFadeDurations() {
+    fun morphDuration() {
         assertEquals(250, GALLERY_MORPH_MS)
-        assertEquals(125, GALLERY_FADE_MS)
     }
 
     @Test
@@ -81,49 +75,10 @@ class GalleryStripTest {
 
 
     @Test
-    fun pairedCornersMatchMorphDuration() {
-        assertEquals(GALLERY_MORPH_MS, galleryRadiusDurationMs())
-    }
-
-    @Test
-    fun preMorphRadiusUntilMatchFound() {
-        assertEquals(
-            12.dp,
-            resolveGalleryRadius(
-                isMatchFound = false,
-                currentState = EnterExitState.PreEnter,
-                animated = 0.dp,
-                rest = 0.dp,
-                preMorph = 12.dp,
-            ),
-        )
-        assertEquals(
-            6.dp,
-            resolveGalleryRadius(
-                isMatchFound = true,
-                currentState = EnterExitState.PreEnter,
-                animated = 6.dp,
-                rest = 0.dp,
-                preMorph = 12.dp,
-            ),
-        )
-        assertEquals(
-            0.dp,
-            resolveGalleryRadius(
-                isMatchFound = false,
-                currentState = EnterExitState.Visible,
-                animated = 6.dp,
-                rest = 0.dp,
-                preMorph = 12.dp,
-            ),
-        )
-    }
-
-    @Test
     fun hostSingleStateOpenCloseSameFlip() {
         val host = GalleryHostState()
         assertFalse(host.anyVisible)
-        val viewer = GalleryViewerState("illust-a", 2, listOf("u0", "u1", "u2", "u3", "u4"), 12.dp)
+        val viewer = GalleryViewerState("illust-a", 2, listOf("u0", "u1", "u2", "u3", "u4"))
         host.openViewer(viewer)
         // 源端与宿主读同一状态：打开即同帧隐藏同 owner 源端
         assertTrue(host.isViewerOpen("illust-a"))
@@ -146,7 +101,7 @@ class GalleryStripTest {
         val host = GalleryHostState()
         val grid = GalleryGridState("gallery-a", FileTree.ImageGroup("f", UiText.Raw("g"), listOf("u0", "u1")))
         host.openGrid(grid)
-        host.openViewer(GalleryViewerState("gallery-a", 1, listOf("u0", "u1"), 8.dp))
+        host.openViewer(GalleryViewerState("gallery-a", 1, listOf("u0", "u1")))
         assertEquals(grid, host.grid)
         host.closeViewer()
         // 关查看器不关网格，缩回网格当前张

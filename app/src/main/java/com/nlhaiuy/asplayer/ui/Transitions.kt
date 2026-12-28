@@ -1,7 +1,8 @@
 package com.nlhaiuy.asplayer.ui
 
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
@@ -28,8 +29,8 @@ internal const val SHARED_BOUNDS_MS = 250
 /** 分区菜单展开、标题展开提示与页面遮罩淡入的时长：缩放用 Emphasized，淡变与遮罩用 emphasized decelerate。 */
 internal const val MENU_EXPAND_MS = 200
 
-/** 进出详情两页及共享层淡变固定时长，比元素飞行快。 */
-internal const val DETAIL_FADE_MS = 125
+/** 分区菜单遮罩淡出时长。 */
+internal const val MENU_SCRIM_FADE_OUT_MS = 125
 
 /** 旧页面在前 35% 淡完，之后新页面才淡入。 */
 private const val FADE_OUT_MS = TRANSITION_MS * 35 / 100
@@ -85,17 +86,9 @@ internal fun playerPopTransform() = ContentTransform(
         fadeOut(pageFadeOutSpec()),
 )
 
-/**
- * 进出详情页里的淡变：固定 125ms emphasized decelerate，与元素转场同曲线。
- * 前段快：列表顶栏（页签/快捷卡片）在覆盖层淡出时中段不透明度低，
- * 不压在详情页上；线性时 60ms 还剩约一半，看着像残影。
- * 比元素飞行快，两页不长时间叠在一起。
- */
-internal fun <T> detailFadeSpec() = tween<T>(DETAIL_FADE_MS, easing = EmphasizedEnd)
-
-/** 进出详情页：两页交叉淡变，展开与收回由共享边界承担（见 SharedCover.kt）。 */
+/** 进出详情页：页面本身无动画，展开与收回只由共享元素承担（见 SharedCover.kt）。 */
 internal fun detailTransform() = ContentTransform(
-    fadeIn(detailFadeSpec()),
-    fadeOut(detailFadeSpec()),
-    sizeTransform = SizeTransform { _, _ -> tween(SHARED_BOUNDS_MS, easing = EmphasizedEnd) },
+    EnterTransition.None,
+    ExitTransition.None,
+    sizeTransform = null,
 )
