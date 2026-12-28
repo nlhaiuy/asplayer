@@ -115,12 +115,13 @@ private fun DetailMetaRow(meta: DetailMeta) {
         if (meta.downloads > 0) MetaItem(R.drawable.ic_shopping_cart_rounded_fill1, Color(0xFF8E4FC9), downloadsLabel(meta.downloads, stringResource(R.string.work_detail_downloads_label_1)))
         // 价格：¥ 前缀自带币种，不加图标；青蓝与信息行其它语义色（评分琥珀/
         // 时长蓝/销量紫/全年龄绿/R15 橙/R18 红）及芯片色（社团浅蓝/声优浅粉/
-        // 系列浅桃/插画浅绿）都不重复，深色底用同色系浅一档保可读
+        // 系列浅桃/插画浅绿）都不重复，深色底用同色系浅一档保可读；深浅跟应用
+        // 外观模式（LocalDarkTheme），不读系统深浅，强制浅/深时才不会选错
         meta.price?.takeIf { it >= 0 }?.let { price ->
             Text(
                 com.nlhaiuy.asplayer.core.CoverMetrics.price(price, stringResource(R.string.cover_metric_yen_prefix))?.text.orEmpty(),
                 style = MaterialTheme.typography.labelLarge,
-                color = if (androidx.compose.foundation.isSystemInDarkTheme()) Color(0xFF4DD0E1) else Color(0xFF00ACC1),
+                color = if (LocalDarkTheme.current) Color(0xFF4DD0E1) else Color(0xFF00ACC1),
             )
         }
         // 发售日占原来分级的位置（价格之后）；分级已移到标题末尾靠右

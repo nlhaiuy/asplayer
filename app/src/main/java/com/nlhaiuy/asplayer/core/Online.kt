@@ -407,14 +407,16 @@ data class OnlineFilters(
     val age: String? = null,
     val price: PriceRange? = null,
 ) {
-    val count: Int get() = listOfNotNull(rate, sell, durationMin, age, price).size
+    // 恒真条件不算筛选：评分 ≥0、价格下限 0 且无上限（自定义「0-」）实际不过滤，
+    // 不计数、不下发过滤词，与不限等同（芯片显示在 UI 侧同样归一，见 FilterSheet）
+    val count: Int get() = listOfNotNull(rate?.takeIf { it > 0 }, sell, durationMin, age, price?.normalized()).size
 
     fun tokens(): String = (listOfNotNull(
-        rate?.let { "\$rate:$it\$" },
+        rate?.takeIf { it > 0 }?.let { "\$rate:$it\$" },
         sell?.let { "\$sell:$it\$" },
         durationMin?.let { "\$duration:${it * 60}\$" },
         age?.let { "\$age:$it\$" },
-        price?.tokens()?.takeIf { it.isNotEmpty() },
+        price?.normalized()?.tokens()?.takeIf { it.isNotEmpty() },
     )).joinToString(" ")
 
     companion object {
@@ -437,6 +439,15 @@ data class OnlineFilters(
  * 免费是 price = 0，即 maxExclusive = 1。null 表示该侧不限。
  */
 data class PriceRange(val min: Int? = null, val maxExclusive: Int? = null) {
+    /**
+     * 归一到实际生效的区间：下限 0 与不限同义（价格不会为负）去掉；
+     * 两侧都不限（自定义「0-」或旧状态）返回 null，即不限。
+     * 「0-0」「-0」归一为只看免费（maxExclusive = 1），与免费预设同一值。
+     */
+    fun normalized(): PriceRange? =
+        PriceRange(min?.takeIf { it > 0 }, maxExclusive)
+            .takeIf { it.min != null || it.maxExclusive != null }
+
     fun tokens(): String = listOfNotNull(
         min?.takeIf { it > 0 }?.let { "\$price:$it\$" },
         maxExclusive?.let { "\$-price:$it\$" },
@@ -457,7 +468,9 @@ data class PriceRange(val min: Int? = null, val maxExclusive: Int? = null) {
             if (lo != null && lo < 0) return null
             if (hi != null && hi < 0) return null
             if (lo != null && hi != null && hi < lo) return null
-            return PriceRange(lo, hi?.plus(1))
+            // 下限 0 归一掉：「0-」解析为两侧不限（调用方归一为不限），
+            // 「0-0」与「-0」同为只看免费，与免费预设一致
+            return PriceRange(lo?.takeIf { it > 0 }, hi?.plus(1))
         }
     }
 }

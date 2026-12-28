@@ -99,6 +99,14 @@ internal fun pageTitleStyle(large: Boolean = false): TextStyle {
 internal val LocalPlayerColorScheme =
     androidx.compose.runtime.compositionLocalOf<ColorScheme?> { null }
 
+/**
+ * 应用实际生效的深浅（外观模式解析后：跟随系统取系统、浅色恒浅、深色恒深），
+ * 由 [AppTheme] 提供。需要按深浅选色的表面读这里，不要直接读系统深浅——
+ * 应用强制浅/深与系统不一致时，系统值会选错（价格青蓝曾因此浅底浅字）。
+ */
+internal val LocalDarkTheme =
+    androidx.compose.runtime.compositionLocalOf { false }
+
 /** 播放器表面主题：有独立配色时只换 colorScheme，字体/形状令牌沿用全局。 */
 @Composable
 internal fun PlayerTheme(content: @Composable () -> Unit) {
@@ -208,6 +216,7 @@ fun AppTheme(
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPlayerColorScheme provides playerShown,
+            LocalDarkTheme provides dark,
         ) {
             // 全应用滚动列表橡皮筋 overscroll 替代系统拉伸（弹窗/表单继承同一工厂）
             ProvideRubberBandOverscroll(content)

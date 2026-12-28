@@ -25,7 +25,16 @@ class OnlinePriceTest {
         assertEquals(PriceRange(500, 1501), PriceRange.parse("500-1500"))
         assertEquals(PriceRange(500, null), PriceRange.parse("500-"))
         assertEquals(PriceRange(null, 1501), PriceRange.parse("-1500"))
-        assertEquals(PriceRange(0, 1), PriceRange.parse("0-0"))
+        // 下限 0 归一掉：「0-0」与「-0」同为只看免费，与免费预设同一值
+        assertEquals(PriceRange(null, 1), PriceRange.parse("0-0"))
+        assertEquals(PriceRange(null, 1), PriceRange.parse("-0"))
+        assertEquals(PriceRange(null, 1501), PriceRange.parse("0-1500"))
+        // 「0-」恒真：解析为两侧不限，归一后为不限（null）
+        assertEquals(PriceRange(null, null), PriceRange.parse("0-"))
+        assertNull(PriceRange.parse("0-")?.normalized())
+        assertNull(PriceRange(0, null).normalized())
+        assertNull(PriceRange(null, null).normalized())
+        assertEquals(PriceRange(null, 1), PriceRange(0, 1).normalized())
         assertEquals(PriceRange(500, 1501), PriceRange.parse(" 500 - 1500 "))
         assertNull(PriceRange.parse(""))
         assertNull(PriceRange.parse("-"))
@@ -42,6 +51,15 @@ class OnlinePriceTest {
         assertEquals(1, f.copy(price = null).count)
         assertEquals(0, OnlineFilters().count)
         assertEquals("", OnlineFilters().tokens())
+        // 恒真条件等同不限：价格「0-」、评分 ≥0 都不计数、不下发过滤词
+        assertEquals(0, OnlineFilters(price = PriceRange(0, null)).count)
+        assertEquals("", OnlineFilters(price = PriceRange(0, null)).tokens())
+        assertEquals(0, OnlineFilters(price = PriceRange(null, null)).count)
+        assertEquals(0, OnlineFilters(rate = 0.0).count)
+        assertEquals("", OnlineFilters(rate = 0.0).tokens())
+        // 只看免费是真筛选：计数且下发
+        assertEquals(1, OnlineFilters(price = PriceRange(0, 1)).count)
+        assertEquals("\$-price:1\$", OnlineFilters(price = PriceRange(0, 1)).tokens())
         // 预设与显示语义一致：免费/≥1000（≤1000 预设已删，旧状态以自定义芯片显示）
         assertEquals(
             listOf(null, PriceRange(null, 1), PriceRange(1000, null)),

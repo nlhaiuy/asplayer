@@ -583,9 +583,10 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
         FilterGroup(
             stringResource(R.string.sort_rating),
             OnlineFilters.RATES.map { it to (it?.let { r -> "≥$r" } ?: stringResource(R.string.filter_unlimited)) },
-            f.rate,
+            // 评分 ≥0 恒真等同不限：选中态与写入都归一掉，不计数不出芯片
+            f.rate?.takeIf { it > 0 },
             custom = CustomInput(stringResource(R.string.online_f_2), decimal = true, parse = { it.toDoubleOrNull()?.takeIf { v -> v in 0.0..5.0 } }, show = { "≥$it" }),
-        ) { onFiltersChange(f.copy(rate = it)) }
+        ) { onFiltersChange(f.copy(rate = it?.takeIf { v -> v > 0 })) }
         FilterGroup(
             stringResource(R.string.sort_sales),
             OnlineFilters.SELLS.map { it to (it?.let { n -> "≥$n" } ?: stringResource(R.string.filter_unlimited)) },
@@ -595,14 +596,15 @@ private fun FilterSheet(filters: OnlineFilters, onFiltersChange: (OnlineFilters)
         FilterGroup(
             stringResource(R.string.sort_price),
             OnlineFilters.PRICES.map { it to priceRangeLabel(it) },
-            f.price,
+            // 自定义「0-」等恒真区间归一为不限：选中态落回不限预设，不出自定义芯片
+            f.price?.normalized(),
             custom = CustomInput(
                 stringResource(R.string.filter_price_custom),
                 ascii = true,
                 parse = { PriceRange.parse(it) },
                 show = { priceRangeLabel(it) },
             ),
-        ) { onFiltersChange(f.copy(price = it)) }
+        ) { onFiltersChange(f.copy(price = it?.normalized())) }
         FilterGroup(
             stringResource(R.string.audio_info_file_section_5),
             OnlineFilters.DURATIONS.map { it to (it?.let { m -> durationLabel(m) } ?: stringResource(R.string.filter_unlimited)) },
@@ -626,12 +628,15 @@ private fun durationLabel(minutes: Int) = if (minutes < 60 || minutes % 60 != 0)
 
 /** 价格区间芯片文字：免费/≤上限/下限–上限/≥下限（上限内部不含，显示时减一回到含端）。 */
 @Composable
-private fun priceRangeLabel(range: PriceRange?): String = when {
-    range == null -> stringResource(R.string.filter_unlimited)
-    range.min == null && range.maxExclusive == 1 -> stringResource(R.string.filter_price_free)
-    range.min == null -> "≤${(range.maxExclusive ?: 1) - 1}"
-    range.maxExclusive == null -> "≥${range.min}"
-    else -> "${range.min}–${range.maxExclusive - 1}"
+private fun priceRangeLabel(range: PriceRange?): String {
+    // 先归一：「0-」是不限、「0-0/-0」是免费，不显示「≥0/0–0」这类恒真/重复写法
+    val r = range?.normalized() ?: return stringResource(R.string.filter_unlimited)
+    return when {
+        r.min == null && r.maxExclusive == 1 -> stringResource(R.string.filter_price_free)
+        r.min == null -> "≤${(r.maxExclusive ?: 1) - 1}"
+        r.maxExclusive == null -> "≥${r.min}"
+        else -> "${r.min}–${r.maxExclusive - 1}"
+    }
 }
 
 /** 自定义数值：parse 把输入转成数值（不合法返回 null），show 是选中后芯片上的文字。 */
