@@ -114,7 +114,7 @@ class PlaybackController(
     private val onlineSubChoices: (Track) -> List<com.nlhaiuy.asplayer.core.SubpackChoice> =
         { emptyList() },
     /** 播放时需要后台下载的在线 kind（手动/站内已决定时不问），无则 null。 */
-    private val pendingOnlineKind: (Track) -> com.nlhaiuy.asplayer.core.OnlineSubRules.Kind? =
+    private val pendingOnlineKind: suspend (Track) -> com.nlhaiuy.asplayer.core.OnlineSubRules.Kind? =
         { null },
     /** 下载在线字幕到缓存（force 绕过失败冷却），返回是否已缓存可用。 */
     private val downloadOnline: suspend (

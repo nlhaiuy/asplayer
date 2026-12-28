@@ -50,8 +50,9 @@ class EmoeAccountRepository(
 
     /** 返回错误提示，成功时为 null。账号由站长创建，无自助注册。令牌等落盘（审计 7）。 */
     suspend fun login(name: String, password: String): String? = try {
-        touched = true
         val result = client.login(name.trim(), password)
+        // 成功才置 touched：失败不挡 secrets 灌入后的存量登录态刷新
+        touched = true
         store.saveEmoeAccountNow(result.token, result.name)
         client.token = result.token
         _account.value = result.name

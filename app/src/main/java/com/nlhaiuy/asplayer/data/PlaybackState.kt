@@ -193,14 +193,15 @@ class PlaybackStateStore(
     }
 
     private fun submit(op: Op) {
+        // 入队与镜像套用同锁：并发提交顺序即落盘顺序，清历史与存进度不逆序
         synchronized(lock) {
             if (_state.value.loaded) {
                 _state.value = apply(_state.value, op)
             } else {
                 pendingOps.addLast(op)
             }
+            writes.trySend(op)
         }
-        writes.trySend(op)
     }
 
     private suspend fun applyToDb(op: Op) {

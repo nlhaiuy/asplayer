@@ -57,8 +57,9 @@ class AccountRepository(
 
     /** 返回错误提示，成功时为 null。令牌等落盘才算登录成功（审计 7）。 */
     suspend fun login(name: String, password: String): String? = try {
-        touched = true
         val result = withContext(Dispatchers.IO) { client.login(name.trim(), password) }
+        // 成功才置 touched：失败不挡 secrets 灌入后的存量登录态刷新
+        touched = true
         store.saveOnlineAccountNow(result.token, result.name)
         client.token = result.token
         _account.value = result.name
@@ -92,7 +93,6 @@ class AccountRepository(
      * - 同来源只改路径不退出。
      */
     suspend fun setHost(address: String): HostChange {
-        touched = true
         // 换地址判定要读真令牌：secrets 未灌入先等它，不拿空镜像判「未登录」
         store.awaitSecrets()
         if (client.token == null) client.token = store.onlineToken
@@ -102,6 +102,8 @@ class AccountRepository(
             is HostAddress.Result.Valid -> parsed.address
         }
         val effective = target ?: client.defaults.first()
+        // 校验通过、确实要改地址才置 touched：无效输入不挡存量登录态刷新
+        touched = true
         val cleared = client.token != null && !HostAddress.sameOrigin(host, effective)
         if (cleared) logout()
         client.preferred = target

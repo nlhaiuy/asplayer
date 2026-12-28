@@ -644,9 +644,16 @@ class SubpackRepository(
      * 播放时需要后台下载的在线 kind（手动/站内已决定时调用方不问）：
      * 判定规则见 [OnlineSubRules.pendingKind]。开关关/无索引返回 null。
      */
-    fun pendingOnlineKind(track: Track): OnlineSubRules.Kind? {
+    suspend fun pendingOnlineKind(track: Track): OnlineSubRules.Kind? {
         if (!onlineEnabled) return null
         val code = OnlineSubRules.normalizeCode(track.code) ?: return null
+        // 冷启动直接播放（不经网格/详情）时索引可能还没载入/已过期：
+        // 先刷新再判定，不然整首落空、不会再触发下载（与详情预下载同语义）
+        if (onlineIndex == null ||
+            OnlineSubRules.isStale(indexCheckedAt, System.currentTimeMillis())
+        ) {
+            refreshOnlineIndex(force = false)
+        }
         return OnlineSubRules.pendingKind(
             onlineIndex, code, cachedKinds(code), localMatched = lookup(track) != null,
         )

@@ -86,12 +86,20 @@ class UpdateManager(
 
     init {
         // 冷启动治本：清残留通知/Shizuku 监听/待装恢复延迟到首帧后，
-        // 不在首帧构造链里付 binder 与权限查询成本；onForeground 先到则提前初始化
+        // 不在首帧构造链里付 binder 与权限查询成本。onForeground 在冷启动
+        // 首帧即到，只登记待办不提前初始化，延迟到期统一执行
         scope.launch {
             delay(STARTUP_DEFER_MS)
             ensureInitialized()
+            if (foregroundPending) {
+                foregroundPending = false
+                onForeground()
+            }
         }
     }
+
+    /** 冷启动延迟期内到过前台：初始化后补跑一次 onForeground。 */
+    @Volatile private var foregroundPending = false
 
     private fun ensureInitialized() {
         if (initialized) return
@@ -130,6 +138,7 @@ class UpdateManager(
     }
 
     fun requestShizuku() {
+        ensureInitialized()
         runCatching { Shizuku.requestPermission(PERMISSION_REQUEST) }
     }
 
@@ -158,6 +167,7 @@ class UpdateManager(
             context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     fun grantPermissions() {
+        ensureInitialized()
         if (grantJob?.isActive == true) return
         grantJob = scope.launch {
             grantResult = context.getString(R.string.update_manager_grant_permissions_1)
@@ -178,6 +188,10 @@ class UpdateManager(
     }
 
     fun onForeground() {
+        if (!initialized) {
+            foregroundPending = true
+            return
+        }
         ensureInitialized()
         backgroundInstall?.cancel()
         shizuku = ShizukuInstaller.state()
@@ -199,6 +213,8 @@ class UpdateManager(
     }
 
     fun check(manual: Boolean) {
+        // 手动检查是用户显式动作，立即初始化不吃冷启动延迟
+        if (manual) ensureInitialized()
         if (checkJob?.isActive == true || state is UpdateState.Installing) return
         checkJob = scope.launch {
             if (!manual) delay(1_000)
@@ -261,6 +277,7 @@ class UpdateManager(
     }
 
     fun installNow() {
+        ensureInitialized()
         val ready = state as? UpdateState.Ready ?: return
         prompt = false
         scope.launch { install(ready) }

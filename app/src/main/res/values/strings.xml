@@ -37,6 +37,7 @@
     <string name="favorite_sync_unknown_1">云端同步数据格式更新，已停止同步以免覆盖，请更新应用</string>
     <string name="favorite_sync_unknown_2">云端同步分片损坏，可在设置里修复</string>
     <string name="favorite_sync_unknown_3">同步失败</string>
+    <string name="favorite_sync_invalid">本地同步数据损坏，已停止对账，联网同步一次可从云端恢复</string>
     <!-- FavoritesRepository.kt -->
     <string name="favorites_repository_fav_1">已收藏 %1$s</string>
     <string name="favorites_repository_fav_2">已取消收藏</string>

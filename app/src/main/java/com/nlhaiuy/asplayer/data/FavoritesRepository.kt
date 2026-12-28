@@ -62,6 +62,7 @@ class FavoritesRepository(
     private val favoriteSync = FavoriteSync(
         context, client, store, scope,
         host = { account.host },
+        currentAccount = { account.current },
         read = { _favorites.value },
         readRules = ::readRules,
         replace = { list, rules ->

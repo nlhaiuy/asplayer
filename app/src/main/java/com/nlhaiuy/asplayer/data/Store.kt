@@ -129,15 +129,20 @@ data class Settings(
  */
 private object StoreContextHolder {
     @Volatile var app: Context? = null
+
+    /** 本进程发生过损坏替换的文件名：读失败与真空分开，同步据此禁止对账。 */
+    val corrupted: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf())
 }
 
 /**
  * DataStore 损坏处理（审计 8）：清空前先把损坏文件原样备份到同目录
  * `<name>.corrupt-<时刻>.bak`（保留最近 3 份），不无声整表丢弃；
- * 同步桶另有独立文件+主库镜像互备（见 Store.saveSyncState），
- * 单文件损坏不会让同步按首次迁移重建、已删条目复活。
+ * 同步桶只存独立 sync 文件（见 Store.saveSyncState）；主库或 sync 文件
+ * 损坏时置跨文件失效标记，同步禁止拿空快照对账（见 Store.snapshotInvalid）。
  */
 private fun corruptionHandler(name: String) = ReplaceFileCorruptionHandler<Preferences> {
+    StoreContextHolder.corrupted += name
     runCatching {
         val dir = StoreContextHolder.app?.let { File(it.filesDir, "datastore") }
         val file = dir?.let { File(it, "$name.preferences_pb") }
@@ -195,7 +200,7 @@ private val Context.syncDataStore: DataStore<Preferences> by preferencesDataStor
  * editNow 等灌入完成再走关键写。灌入只取首份磁盘值：之后所有写都经本类，
  * 镜像即真源，磁盘流的后续发射只会是自己写的回声，不再回灌以免旧值闪回。
  */
-private class Prefs(private val store: DataStore<Preferences>) {
+private class Prefs(private val name: String, private val store: DataStore<Preferences>) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private var pendingWrites = 0
@@ -206,6 +211,10 @@ private class Prefs(private val store: DataStore<Preferences>) {
 
     /** 首份磁盘值是否已灌入镜像（读失败也算完成：以空值启动，不闪退）。 */
     val loaded: StateFlow<Boolean> = _loaded
+
+    /** 首份磁盘值读失败/损坏替换：镜像的空是假空，不是真空。灌入后有效。 */
+    @Volatile var loadFailed: Boolean = false
+        private set
 
     /** 灌入前排队的写，灌入后按提交顺序套到真值上。 */
     private val queuedEdits = ArrayDeque<(MutablePreferences) -> Unit>()
@@ -221,7 +230,9 @@ private class Prefs(private val store: DataStore<Preferences>) {
         // 异步灌入首份磁盘值（IO 线程，不阻塞主线程）；存档损坏/迁移异常时
         // 以空设置启动，不在启动期闪退（清除数据才能进正是这个症状）
         scope.launch {
-            val disk = runCatching { store.data.first() }.getOrDefault(emptyPreferences())
+            val result = runCatching { store.data.first() }
+            loadFailed = result.isFailure || name in StoreContextHolder.corrupted
+            val disk = result.getOrDefault(emptyPreferences())
             val queued = synchronized(lock) {
                 _state.value = disk
                 _loaded.value = true
@@ -275,8 +286,9 @@ private class Prefs(private val store: DataStore<Preferences>) {
             transform(next)
             _state.value = next.toPreferences()
             pendingWrites++
+            // 入队与乐观更新同锁：并发提交顺序即落盘顺序，不逆序
+            writes.trySend(Write(transform, null))
         }
-        writes.trySend(Write(transform, null))
     }
 
     /** 关键写：排队保序且等真正落盘才返回（令牌/同步墓碑/手动字幕）。灌入前先等灌入。 */
@@ -288,8 +300,8 @@ private class Prefs(private val store: DataStore<Preferences>) {
             transform(next)
             _state.value = next.toPreferences()
             pendingWrites++
+            writes.trySend(Write(transform, done))
         }
-        writes.trySend(Write(transform, done))
         done.await()
     }
 }
@@ -302,9 +314,9 @@ class Store(context: Context) {
         StoreContextHolder.app = app
     }
 
-    private val prefs = Prefs(app.asplayerDataStore)
-    private val secrets = Prefs(app.secretsDataStore)
-    private val syncPrefs = Prefs(app.syncDataStore)
+    private val prefs = Prefs("asplayer", app.asplayerDataStore)
+    private val secrets = Prefs("secrets", app.secretsDataStore)
+    private val syncPrefs = Prefs("sync", app.syncDataStore)
 
     /**
      * 曲目进度/已听/最近播放（冷启动治本）：独立 Room 库逐行读写，
@@ -371,6 +383,14 @@ class Store(context: Context) {
         scope.launch {
             prefs.loaded.first { it }
             syncPrefs.loaded.first { it }
+            // 损坏失效标记跨文件持久：主库坏标记存 sync 文件、sync 坏标记存主库，
+            // 被杀重启后仍禁止拿空快照/空桶对账，直到云端恢复完成才清
+            if (prefs.loadFailed) syncPrefs.edit {
+                it[booleanPreferencesKey("snapshotInvalid")] = true
+            }
+            if (syncPrefs.loadFailed) prefs.edit {
+                it[booleanPreferencesKey("syncStateInvalid")] = true
+            }
             seedSyncStoreIfNeeded()
             _syncLoaded.value = true
         }
@@ -747,27 +767,53 @@ class Store(context: Context) {
         get() = prefs.getString("onlineSite", "asmr") ?: "asmr"
         set(value) = edit { it[stringPreferencesKey("onlineSite")] = value; }
 
-    // ---- 收藏同步状态（审计 8：独立 sync 文件 + 主库镜像互备）----
-    // 主库一坏，旧实现把同步桶/HLC 一并清掉，同步按首次迁移重建，
-    // 他机已删条目可能复活。现在同步状态主存独立 sync 文件、主库留一份镜像：
-    // 任一文件损坏都从另一份读回并重新播种，不按首次迁移重建。
-    // 读：sync 文件有标记就读它，否则读主库旧值并播种到 sync 文件（旧数据迁移）。
-    // 写：两份同批写（sync 先行），装回旧版仍能读主库镜像，数据可读。
+    // ---- 收藏同步状态（独立 sync 文件单源）----
+    // 同步桶/HLC 只存 sync 文件，不再镜像进主库：镜像是为装回旧版保留的
+    // 回滚妥协，且主库整文件解析在启动屏门控内，镜像拖慢冷启动。
+    // 旧主库镜像只做一次性播种迁移，播种后删除主库里的同步键。
+    // 主库或 sync 文件损坏时置失效标记（跨文件持久），同步禁止对账/推送
+    // 删除，只许以桶+云端为准恢复快照，恢复完成才清标记。
 
-    private fun syncSource(): Prefs =
-        if (syncPrefs.getBoolean("syncStoreV1", false)) syncPrefs else prefs
+    /** 主库损坏/读失败：收藏与黑白名单快照是假空，禁止拿它对账打墓碑。 */
+    val snapshotInvalid: Boolean
+        get() = !syncInvalidCleared &&
+            (prefs.loadFailed || syncPrefs.getBoolean("snapshotInvalid", false))
 
-    /** 旧版同步状态只在主库：灌入后首次启动播种到独立 sync 文件（主库镜像保留）。 */
+    /** sync 文件损坏/读失败：同步桶是假空，禁止拿快照新戳压过云端墓碑。 */
+    val syncStateInvalid: Boolean
+        get() = !syncInvalidCleared &&
+            (syncPrefs.loadFailed || prefs.getBoolean("syncStateInvalid", false))
+
+    @Volatile private var syncInvalidCleared = false
+
+    /** 云端恢复完成：清失效标记（本进程的 loadFailed 也不再算失效）。 */
+    fun clearSyncInvalid() {
+        syncInvalidCleared = true
+        syncPrefs.edit { it.remove(booleanPreferencesKey("snapshotInvalid")) }
+        prefs.edit { it.remove(booleanPreferencesKey("syncStateInvalid")) }
+    }
+
+    /** 旧主库同步镜像一次性播种到 sync 文件，随后删主库同步键，不留双份。 */
     private fun seedSyncStoreIfNeeded() {
-        if (!syncPrefs.getBoolean("syncStoreV1", false) &&
-            prefs.all.keys.any { it.startsWith("syncEntries") || it == "syncHlc" }
-        ) {
-            val copy = prefs.all.filterKeys {
-                it.startsWith("syncEntries") || it in SYNC_KEYS
-            }
+        val mirror = prefs.all.filterKeys {
+            it.startsWith("syncEntries") || it in SYNC_KEYS
+        }
+        if (mirror.isEmpty()) return
+        if (!syncPrefs.getBoolean("syncStoreV1", false)) {
             syncPrefs.edit {
                 it[booleanPreferencesKey("syncStoreV1")] = true
-                copy.forEach { (key, value) -> putAny(it, key, value) }
+                mirror.forEach { (key, value) -> putAny(it, key, value) }
+            }
+        }
+        edit { target ->
+            mirror.keys.forEach { key ->
+                when (mirror[key]) {
+                    is String -> target.remove(stringPreferencesKey(key))
+                    is Boolean -> target.remove(booleanPreferencesKey(key))
+                    is Long -> target.remove(longPreferencesKey(key))
+                    is Int -> target.remove(intPreferencesKey(key))
+                    is Float -> target.remove(floatPreferencesKey(key))
+                }
             }
         }
     }
@@ -784,33 +830,33 @@ class Store(context: Context) {
 
     /** 收藏最后一次改动的时间（秒）、是否还没推到云端、云端数据属于哪个账号空间。 */
     var favoritesAt: Long
-        get() = syncSource().getLong("favoritesAt", 0L)
+        get() = syncPrefs.getLong("favoritesAt", 0L)
         set(value) = editSync { it[longPreferencesKey("favoritesAt")] = value }
     var favoritesDirty: Boolean
-        get() = syncSource().getBoolean("favoritesDirty", false)
+        get() = syncPrefs.getBoolean("favoritesDirty", false)
         set(value) = editSync { it[booleanPreferencesKey("favoritesDirty")] = value }
     /** OR-Set 同步条目旧单桶（JSON 数组）；新桶按账号空间分键，见 [syncBucket]。 */
     var syncEntries: String
-        get() = syncSource().getString("syncEntries", "[]") ?: "[]"
+        get() = syncPrefs.getString("syncEntries", "[]") ?: "[]"
         set(value) = editSync { it[stringPreferencesKey("syncEntries")] = value }
     var favoritesOwner: String?
-        get() = syncSource().getString("favoritesOwner", null)
+        get() = syncPrefs.getString("favoritesOwner", null)
         set(value) = editSync {
             if (value == null) it.remove(stringPreferencesKey("favoritesOwner"))
             else it[stringPreferencesKey("favoritesOwner")] = value
         }
 
     /** 按账号空间分开的同步条目桶（审计 37：键含站点地址+账号）；不存在返回 null。 */
-    fun syncBucket(key: String): String? = syncSource().getString("syncEntries:$key", null)
+    fun syncBucket(key: String): String? = syncPrefs.getString("syncEntries:$key", null)
 
     /**
      * 旧桶认领迁移（审计 37）：新空间桶不存在而旧键（只有账号名）存在时，
-     * 把旧桶整份搬到新键并删旧键（两份存储同批），旧桶数据不丢；
+     * 把旧桶整份搬到新键并删旧键，旧桶数据不丢；
      * 第一个读取的同名空间认领，之后其他实例同名账号从空桶开始、不串。
      */
     fun claimLegacySyncBucket(legacyKey: String, newKey: String): String? {
         syncBucket(newKey)?.let { return it }
-        val legacy = syncSource().getString("syncEntries:$legacyKey", null) ?: return null
+        val legacy = syncPrefs.getString("syncEntries:$legacyKey", null) ?: return null
         editSync {
             it[stringPreferencesKey("syncEntries:$newKey")] = legacy
             it.remove(stringPreferencesKey("syncEntries:$legacyKey"))
@@ -819,22 +865,21 @@ class Store(context: Context) {
     }
 
     /** 未登录桶的条目源自哪个账号空间（退出后改动只回该空间，不串到别的账号/实例）。 */
-    val syncLocalBase: String? get() = syncSource().getString("syncLocalBase", null)
+    val syncLocalBase: String? get() = syncPrefs.getString("syncLocalBase", null)
 
     /** 混合逻辑时钟水位，重启不回退。 */
-    val syncHlc: Long get() = syncSource().getLong("syncHlc", 0L)
+    val syncHlc: Long get() = syncPrefs.getLong("syncHlc", 0L)
 
-    val syncLastSuccessAt: Long get() = syncSource().getLong("syncLastSuccessAt", 0L)
-    val syncLastError: String? get() = syncSource().getString("syncLastError", null)
-    val syncNeedsRepair: Boolean get() = syncSource().getBoolean("syncNeedsRepair", false)
+    val syncLastSuccessAt: Long get() = syncPrefs.getLong("syncLastSuccessAt", 0L)
+    val syncLastError: String? get() = syncPrefs.getString("syncLastError", null)
+    val syncNeedsRepair: Boolean get() = syncPrefs.getBoolean("syncNeedsRepair", false)
 
-    /** 同步状态双写：sync 文件主存 + 主库镜像（旧版回滚可读），同批同值。 */
+    /** 同步状态只写 sync 文件单源。 */
     private fun editSync(transform: (MutablePreferences) -> Unit) {
         syncPrefs.edit {
             it[booleanPreferencesKey("syncStoreV1")] = true
             transform(it)
         }
-        prefs.edit(transform)
     }
 
     private suspend fun editSyncNow(transform: (MutablePreferences) -> Unit) {
@@ -842,7 +887,6 @@ class Store(context: Context) {
             it[booleanPreferencesKey("syncStoreV1")] = true
             transform(it)
         }
-        prefs.editNow(transform)
     }
 
     private fun syncStateTransform(
@@ -892,7 +936,7 @@ class Store(context: Context) {
         syncStateTransform(bucketKey, entriesJson, dirty, owner, atSec, hlc, lastSuccessAt, lastError, needsRepair, localBase)
     )
 
-    /** 同步墓碑是关键写（审计 7）：等双份都落盘才返回，被杀不丢删除记录。 */
+    /** 同步墓碑是关键写（审计 7）：等落盘才返回，被杀不丢删除记录。 */
     suspend fun saveSyncStateNow(
         bucketKey: String?,
         entriesJson: String?,
@@ -1036,7 +1080,7 @@ class Store(context: Context) {
         set(value) = edit { it[longPreferencesKey("updateCheck")] = value; }
 
     private companion object {
-        /** 同步状态键（播种到独立 sync 文件时与 syncEntries* 一并搬）。 */
+        /** 同步状态键（旧主库镜像播种/清理时与 syncEntries* 一并处理）。 */
         val SYNC_KEYS = setOf(
             "favoritesAt", "favoritesDirty", "favoritesOwner", "syncLocalBase",
             "syncHlc", "syncLastSuccessAt", "syncLastError", "syncNeedsRepair",
