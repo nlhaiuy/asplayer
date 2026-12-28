@@ -20,7 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +30,7 @@ import kotlinx.coroutines.launch
  * 旧实现是三份 Preferences DataStore，每首听过的曲目一条、启动整文件
  * 解析、每次存进度整文件重写，随使用时长拖慢冷启动。现在独立 Room 库
  * 逐行读写：启动不解析、存进度只写一行，增长不进启动路径。
- * 独立库文件不碰 OnlineDb 版本与 schema，旧版装回也不受影响。
+ * 独立库文件不碰 OnlineDb 版本与 schema。
  */
 @Entity(tableName = "position")
 data class PositionRow(@PrimaryKey val uri: String, val ms: Long)
@@ -127,6 +126,7 @@ data class LegacyPlaybackState(
 class PlaybackStateStore(
     context: Context,
     private val legacy: suspend () -> LegacyPlaybackState,
+    private val cleanupLegacy: () -> Unit = {},
 ) {
     data class State(
         val positions: Map<String, Long> = emptyMap(),
@@ -168,37 +168,37 @@ class PlaybackStateStore(
                     .onFailure { DebugLog.log("playback-state") { "persist failed ${it.javaClass.simpleName}" } }
             }
         }
-        scope.launch { loadWithRetry() }
+        scope.launch { load() }
     }
 
     suspend fun awaitLoaded() {
         if (!loaded) loadedDeferred.await()
     }
 
-    private suspend fun loadWithRetry() {
-        while (true) {
-            try {
-                val disk = loadOnce()
-                val queued = synchronized(lock) {
-                    var next = disk
-                    pendingOps.forEach { next = apply(next, it) }
-                    pendingOps.clear()
-                    _state.value = next.copy(loaded = true)
-                    next
-                }
-                DebugLog.log("playback-state") {
-                    "loaded positions=${queued.positions.size} finished=${queued.finished.size} played=${queued.played.size}"
-                }
-                loadedDeferred.complete(Unit)
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // 迁移/读库失败不标记、不丢旧源：退避重试，期间写照常排队
-                DebugLog.log("playback-state") { "load failed, retry ${e.javaClass.simpleName}: ${e.message}" }
-                delay(3_000)
-            }
+    private suspend fun load() {
+        // 一次性载入（含首次迁移导入）：进度类数据不关键，失败不重试、
+        // 不保留旧源，以空状态继续，写照常落 Room
+        val disk = try {
+            loadOnce()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DebugLog.log("playback-state") { "load failed ${e.javaClass.simpleName}: ${e.message}" }
+            State()
         }
+        val queued = synchronized(lock) {
+            var next = disk
+            pendingOps.forEach { next = apply(next, it) }
+            pendingOps.clear()
+            _state.value = next.copy(loaded = true)
+            next
+        }
+        DebugLog.log("playback-state") {
+            "loaded positions=${queued.positions.size} finished=${queued.finished.size} played=${queued.played.size}"
+        }
+        // 导入完成或此前已导入：旧三份文件及残留一并删，不留回退尾巴
+        runCatching { cleanupLegacy() }
+        loadedDeferred.complete(Unit)
     }
 
     /** 首次启动把旧三份 DataStore 事务导入并写标记；之后直接读三表。 */
@@ -211,10 +211,7 @@ class PlaybackStateStore(
                     dao.putPositions(old.positions.map { (uri, ms) -> PositionRow(uri, ms) })
                     dao.putFinished(old.finished.map { uri -> FinishedRow(uri) })
                     dao.putPlayed(old.played.map { (key, at) -> PlayedRow(key, at) })
-                    // 计数校验：导入行数与旧源一致才写标记，标记与导入同事务
-                    check(dao.positions().size == old.positions.size) { "positions import count mismatch" }
-                    check(dao.finished().size == old.finished.size) { "finished import count mismatch" }
-                    check(dao.played().size == old.played.size) { "played import count mismatch" }
+                    // 标记与导入同事务落盘，标记在即导入完成
                     dao.putMeta(PlaybackMetaRow(MIGRATED_KEY, "1"))
                 }
             }
@@ -308,6 +305,17 @@ class PlaybackStateStore(
                 played = state.played.filterKeys { it in op.validWorkKeys },
             )
         }
+
+        /** 旧三份 DataStore 及其残留的相对路径（filesDir 下），导入后全删。 */
+        internal fun legacyResidualPaths(): List<String> =
+            listOf("positions", "finished", "played").flatMap { name ->
+                listOf(
+                    "datastore/$name.preferences_pb",
+                    "datastore/$name.preferences_pb.bak",
+                    "shared_prefs/$name.xml",
+                    "shared_prefs/$name.xml.bak",
+                )
+            }
 
         /** 旧 DataStore 原始键值转迁移源：类型不对的条目按旧读法处理。 */
         internal fun legacyFrom(

@@ -82,6 +82,16 @@ class PlaybackStateTest {
         assertEquals(mapOf("w2" to 5L), state.played)
     }
 
+    @Test fun legacyResidualPathsCoverThreeStores() {
+        val paths = PlaybackStateStore.legacyResidualPaths()
+        assertEquals(12, paths.size)
+        for (name in listOf("positions", "finished", "played")) {
+            assertTrue("datastore/$name.preferences_pb" in paths)
+            assertTrue("shared_prefs/$name.xml" in paths)
+        }
+        assertTrue(paths.none { it.contains("asplayer") || it.contains("secrets") || it.contains("sync") })
+    }
+
     @Test fun legacyEmptyIsEmpty() {
         assertEquals(LegacyPlaybackState(), PlaybackStateStore.legacyFrom(emptyMap(), emptyMap(), emptyMap()))
     }
