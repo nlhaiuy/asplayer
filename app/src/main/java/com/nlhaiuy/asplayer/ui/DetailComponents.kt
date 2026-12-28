@@ -5,6 +5,8 @@ import com.nlhaiuy.asplayer.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +42,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -181,16 +188,16 @@ internal fun DetailTitleRow(title: String, age: String? = null, ageColor: Color?
             )
         } else {
             val chipColor = ageColor ?: MaterialTheme.colorScheme.tertiary
-            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val measurer = rememberTextMeasurer()
             val density = androidx.compose.ui.platform.LocalDensity.current
             val ageLayout = remember(ageText, ageStyle) {
-                measurer.measure(androidx.compose.ui.text.AnnotatedString(ageText), ageStyle)
+                measurer.measure(AnnotatedString(ageText), ageStyle)
             }
             // 芯片左右各 6dp、上下各 1dp 内边距，占位按芯片全宽全高算
             val chipWidthSp = with(density) { (ageLayout.size.width + 12.dp.roundToPx()).toSp() }
             val chipHeightSp = with(density) { (ageLayout.size.height + 2.dp.roundToPx()).toSp() }
             val annotated = remember(title, ageText) {
-                androidx.compose.ui.text.buildAnnotatedString {
+                buildAnnotatedString {
                     appendInlineContent("age", ageText)
                     append(" ")
                     append(title)
@@ -202,11 +209,11 @@ internal fun DetailTitleRow(title: String, age: String? = null, ageColor: Color?
                     .sharedTitle(LocalSharedLocals.current, sharedKey, detail = true).copyable(title),
                 style = titleStyle,
                 inlineContent = mapOf(
-                    "age" to androidx.compose.foundation.text.InlineTextContent(
-                        androidx.compose.ui.text.Placeholder(
+                    "age" to InlineTextContent(
+                        Placeholder(
                             chipWidthSp,
                             chipHeightSp,
-                            androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter,
+                            PlaceholderVerticalAlign.TextCenter,
                         ),
                     ) {
                         Text(
