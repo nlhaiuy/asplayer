@@ -165,7 +165,7 @@ class PlaybackStateStore(
             loadedDeferred.await()
             for (op in writes) {
                 runCatching { applyToDb(op) }
-                    .onFailure { DebugLog.log("playback-state") { "落盘失败 ${it.javaClass.simpleName}" } }
+                    .onFailure { DebugLog.log("playback-state") { "persist failed ${it.javaClass.simpleName}" } }
             }
         }
         scope.launch { loadWithRetry() }
@@ -187,7 +187,7 @@ class PlaybackStateStore(
                     next
                 }
                 DebugLog.log("playback-state") {
-                    "载入完成 进度${queued.positions.size} 已听${queued.finished.size} 最近${queued.played.size}"
+                    "loaded positions=${queued.positions.size} finished=${queued.finished.size} played=${queued.played.size}"
                 }
                 loadedDeferred.complete(Unit)
                 return
@@ -195,7 +195,7 @@ class PlaybackStateStore(
                 throw e
             } catch (e: Exception) {
                 // 迁移/读库失败不标记、不丢旧源：退避重试，期间写照常排队
-                DebugLog.log("playback-state") { "载入失败重试 ${e.javaClass.simpleName}: ${e.message}" }
+                DebugLog.log("playback-state") { "load failed, retry ${e.javaClass.simpleName}: ${e.message}" }
                 delay(3_000)
             }
         }
@@ -212,14 +212,14 @@ class PlaybackStateStore(
                     dao.putFinished(old.finished.map { uri -> FinishedRow(uri) })
                     dao.putPlayed(old.played.map { (key, at) -> PlayedRow(key, at) })
                     // 计数校验：导入行数与旧源一致才写标记，标记与导入同事务
-                    check(dao.positions().size == old.positions.size) { "positions 导入计数不一致" }
-                    check(dao.finished().size == old.finished.size) { "finished 导入计数不一致" }
-                    check(dao.played().size == old.played.size) { "played 导入计数不一致" }
+                    check(dao.positions().size == old.positions.size) { "positions import count mismatch" }
+                    check(dao.finished().size == old.finished.size) { "finished import count mismatch" }
+                    check(dao.played().size == old.played.size) { "played import count mismatch" }
                     dao.putMeta(PlaybackMetaRow(MIGRATED_KEY, "1"))
                 }
             }
             DebugLog.log("playback-state") {
-                "旧数据迁移完成 进度${old.positions.size} 已听${old.finished.size} 最近${old.played.size}"
+                "legacy migrated positions=${old.positions.size} finished=${old.finished.size} played=${old.played.size}"
             }
         }
         return State(
