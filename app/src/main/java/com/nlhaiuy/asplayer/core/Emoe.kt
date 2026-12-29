@@ -47,7 +47,8 @@ object Emoe {
         SiteTab("2", com.nlhaiuy.asplayer.R.string.age_r18),
     )
 
-    fun code(id: Long): String = "RJ" + id.toString().padStart(8, '0')
+    /** 番号：百万以下旧作是 6 位（RJ246205），百万以上 8 位（RJ01463029）；补错位图床封面 404。 */
+    fun code(id: Long): String = "RJ" + id.toString().padStart(if (id < 1_000_000) 6 else 8, '0')
 
     /**
      * 只看有字幕的 lyric 参数：不区分 AI/本地，ai_local 是两者并集

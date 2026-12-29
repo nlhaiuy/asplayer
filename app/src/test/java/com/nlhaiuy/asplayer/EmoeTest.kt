@@ -116,6 +116,18 @@ class EmoeTest {
     }
 
     @Test
+    fun oldWorkCoverCode() {
+        // 百万以下旧作番号 6 位，补成 8 位（RJ00246205）DLsite 图床 404（2026-12-29 实测）
+        assertEquals("RJ246205", Emoe.code(246205))
+        assertEquals("RJ403038", Emoe.code(403038))
+        assertEquals("RJ01463029", Emoe.code(1463029))
+        val root = AppJson.parseToJsonElement(
+            """{"works":[{"id":246205,"title":"T"}],"pagination":{"currentPage":1,"totalCount":1}}"""
+        ) as JsonObject
+        assertTrue(Emoe.parsePage(root).items.single().cover!!.contains("RJ247000/RJ246205_img_main.jpg"))
+    }
+
+    @Test
     fun unknownSourceKeptAndEmpty() {
         assertEquals(com.nlhaiuy.asplayer.core.UiText.Raw("other"), Emoe.sourceLabel("other"))
         assertNull(Emoe.sourceLabel(null))
