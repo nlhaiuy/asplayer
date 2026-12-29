@@ -27,7 +27,8 @@ class EmoeTest {
         assertEquals("RJ01781605", p.code)
         assertEquals("C", p.circle)
         assertEquals("V", p.cv)
-        assertTrue(p.cover!!.contains("RJ01782000/RJ01781605_img_main.jpg"))
+        assertEquals("https://asmr.emoe.top/api/cover/1781605?type=main", p.cover)
+        assertTrue(p.coverFallbacks.single().contains("RJ01782000/RJ01781605_img_main.jpg"))
     }
 
     @Test
@@ -102,9 +103,10 @@ class EmoeTest {
             "pagination":{"currentPage":1,"totalCount":1}}"""
         ) as JsonObject
         val p = Emoe.parsePage(root).items.single()
-        assertTrue(p.cover!!.contains("RJ01729144_img_main.jpg"))
-        assertEquals(1, p.coverFallbacks.size)
-        assertTrue(p.coverFallbacks.single().contains("RJ01477152_img_main.jpg"))
+        assertEquals("https://asmr.emoe.top/api/cover/1729144?type=main", p.cover)
+        assertEquals(2, p.coverFallbacks.size)
+        assertTrue(p.coverFallbacks[0].contains("RJ01729144_img_main.jpg"))
+        assertTrue(p.coverFallbacks[1].contains("RJ01477152_img_main.jpg"))
         val d = Emoe.detail(
             AppJson.parseToJsonElement(
                 """{"id":1729144,"title":"T","original_work_id":1477152,
@@ -112,7 +114,7 @@ class EmoeTest {
             ) as JsonObject,
             JsonArray(emptyList()), p,
         )!!
-        assertTrue(d.coverFallbacks.single().contains("RJ01477152_img_main.jpg"))
+        assertTrue(d.coverFallbacks.last().contains("RJ01477152_img_main.jpg"))
     }
 
     @Test
@@ -124,7 +126,21 @@ class EmoeTest {
         val root = AppJson.parseToJsonElement(
             """{"works":[{"id":246205,"title":"T"}],"pagination":{"currentPage":1,"totalCount":1}}"""
         ) as JsonObject
-        assertTrue(Emoe.parsePage(root).items.single().cover!!.contains("RJ247000/RJ246205_img_main.jpg"))
+        val old = Emoe.parsePage(root, token = "jwt").items.single()
+        assertEquals("https://asmr.emoe.top/api/cover/246205?type=main&token=jwt", old.cover)
+        assertTrue(old.coverFallbacks.single().contains("RJ247000/RJ246205_img_main.jpg"))
+    }
+
+    @Test
+    fun apiCoverFieldFirst() {
+        // 接口给 mainCoverUrl 就用它（同源带令牌），图床只作回退
+        val root = AppJson.parseToJsonElement(
+            """{"works":[{"id":403038,"title":"T","mainCoverUrl":"/api/cover/403038?type=main",
+            "samCoverUrl":"/api/cover/403038?type=sam"}],"pagination":{"currentPage":1,"totalCount":1}}"""
+        ) as JsonObject
+        val p = Emoe.parsePage(root, token = "jwt").items.single()
+        assertEquals("https://asmr.emoe.top/api/cover/403038?type=main&token=jwt", p.cover)
+        assertTrue(p.coverFallbacks.any { it.contains("RJ403038_img_main.jpg") })
     }
 
     @Test

@@ -113,16 +113,23 @@ object Emoe {
         }
 
     /**
-     * 封面候选：本号 → original_work_id（原版）→ relatedWorks 首个其他版本。
-     * 译版（如繁中版 RJ01729144）本号在 DLsite 图床 404，封面只在原版号
-     * （RJ01477152）下；列表与详情字段都有 original_work_id / relatedWorks。
+     * 封面候选：EMOE 接口优先 → DLsite 图床回退。
+     * 接口字段 mainCoverUrl/samCoverUrl/thumbnailCoverUrl（Kikoeru 同形），
+     * 没给字段就拼接口封面端点 /api/cover/{id}?type=main；同源地址带令牌
+     * （会员制匿名 401，见 mediaUrl）。图床回退：本号 → original_work_id
+     * （原版）→ relatedWorks 首个其他版本，译版（如繁中版 RJ01729144）
+     * 本号图床 404 时靠原版号（RJ01477152）。
      */
-    fun coverUrls(o: JsonObject, id: Long): List<String> {
+    fun coverUrls(o: JsonObject, id: Long, token: String? = null): List<String> {
+        val api = listOf("mainCoverUrl", "samCoverUrl", "thumbnailCoverUrl")
+            .mapNotNull { o.str(it) }
+            .ifEmpty { listOf("$BASE/api/cover/$id?type=main") }
+            .map { mediaUrl(absolute(it), token) }
         val ids = mutableListOf(id)
         o.long("original_work_id")?.takeIf { it > 0 }?.let { ids += it }
         o.arr("relatedWorks").firstNotNullOfOrNull { (it as? JsonObject)?.long("id")?.takeIf { r -> r > 0 && r != id } }
             ?.let { ids += it }
-        return ids.distinct().map { WorkCode.coverUrl(code(it)) }
+        return (api + ids.distinct().map { WorkCode.coverUrl(code(it)) }).distinct()
     }
 
     /** 来源值转界面标签；未知来源原样显示，不吞。 */
@@ -134,8 +141,8 @@ object Emoe {
         else -> UiText.Raw(source)
     }
 
-    fun parsePage(root: JsonObject, source: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePage {
-        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let { o -> post(o, source, resolve) } }
+    fun parsePage(root: JsonObject, source: String? = null, token: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePage {
+        val works = root.arr("works").mapNotNull { (it as? JsonObject)?.let { o -> post(o, source, token, resolve) } }
         val pagination = root["pagination"] as? JsonObject
         val page = pagination?.int("currentPage") ?: 1
         val total = pagination?.int("totalCount") ?: works.size
@@ -144,7 +151,7 @@ object Emoe {
         return SitePage(works, page * pageSize < total)
     }
 
-    fun post(o: JsonObject, source: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePost? {
+    fun post(o: JsonObject, source: String? = null, token: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SitePost? {
         val id = o.long("id") ?: return null
         val title = o.str("title") ?: return null
         val code = code(id)
@@ -158,8 +165,8 @@ object Emoe {
             code = code,
             cv = vas.joinToString("、").ifEmpty { null },
             circle = (o["circle"] as? JsonObject)?.str("name") ?: o.str("name"),
-            cover = coverUrls(o, id).first(),
-            coverFallbacks = coverUrls(o, id).drop(1),
+            cover = coverUrls(o, id, token).first(),
+            coverFallbacks = coverUrls(o, id, token).drop(1),
             adult = (o["nsfw"] as? JsonPrimitive)?.booleanOrNull ?: false,
             source = resolve(sourceLabel(source)),
             rating = o.double("rate_average_2dp") ?: 0.0,
@@ -216,8 +223,8 @@ object Emoe {
      * 本人标记列表 GET /api/review?filter=<progress>：works 与作品列表同形，
      * 每部的 progress 以作品自带字段为准，没带就用本次筛选的档位补上。
      */
-    fun parseReviews(root: JsonObject, progress: String): SitePage {
-        val page = parsePage(root)
+    fun parseReviews(root: JsonObject, progress: String, token: String? = null): SitePage {
+        val page = parsePage(root, token = token)
         return page.copy(items = page.items.map { it.copy(progress = it.progress ?: progress) })
     }
 
@@ -226,7 +233,7 @@ object Emoe {
      * 个别条目可能把作品包在 work 字段下；只有编号没有标题的条目用 RJ 号作标题保留，
      * 不整条丢掉。游客返回空列表。
      */
-    fun parseHistory(root: JsonElement?): List<SitePost> {
+    fun parseHistory(root: JsonElement?, token: String? = null): List<SitePost> {
         val entries: List<JsonElement> = when (root) {
             is JsonArray -> root
             is JsonObject -> root.arr("works").ifEmpty { root.arr("histroy") }
@@ -236,14 +243,14 @@ object Emoe {
         return entries.mapNotNull { entry ->
             val o = entry as? JsonObject ?: return@mapNotNull null
             val work = (o["work"] as? JsonObject) ?: o
-            post(work) ?: work.long("id")?.takeIf { it > 0 }?.let { id ->
+            post(work, token = token) ?: work.long("id")?.takeIf { it > 0 }?.let { id ->
                 SitePost(
                     key = "emoe:$id",
                     url = "$BASE/work/$id",
                     title = code(id),
                     code = code(id),
-                    cover = coverUrls(work, id).first(),
-                    coverFallbacks = coverUrls(work, id).drop(1),
+                    cover = coverUrls(work, id, token).first(),
+                    coverFallbacks = coverUrls(work, id, token).drop(1),
                 )
             }
         }.distinctBy { it.key }
@@ -370,8 +377,8 @@ object Emoe {
         return SiteDetail(
             title = work.str("title") ?: fallback.title,
             code = code,
-            cover = coverUrls(work, id).first(),
-            coverFallbacks = coverUrls(work, id).drop(1).ifEmpty { fallback.coverFallbacks },
+            cover = coverUrls(work, id, token).first(),
+            coverFallbacks = coverUrls(work, id, token).drop(1).ifEmpty { fallback.coverFallbacks },
             date = work.str("release") ?: fallback.date,
             circles = listOfNotNull(circle?.let {
                 SiteTerm(it, SiteQuery.Term("circle/${circleId ?: it}", it))

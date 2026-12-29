@@ -62,7 +62,7 @@ class EmoeClient(
             .addQueryParameter("page", page.toString())
             .build()
         val root = getJson(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
-        return Emoe.parsePage(root, source) { it?.let { v -> context.text(v) } }
+        return Emoe.parsePage(root, source, tokenProvider()) { it?.let { v -> context.text(v) } }
     }
 
     @Volatile private var catalogCache: List<CatalogItem>? = null
@@ -124,7 +124,7 @@ class EmoeClient(
             .addQueryParameter("filter", progress)
             .build()
         val root = request(url.toString()) as? JsonObject ?: return SitePage(emptyList(), false)
-        return Emoe.parseReviews(root, progress)
+        return Emoe.parseReviews(root, progress, tokenProvider())
     }
 
     /**
@@ -156,7 +156,7 @@ class EmoeClient(
 
     /** 云端历史（站内拼写就是 histroy）；游客返回空列表。 */
     suspend fun history(): List<SitePost> =
-        Emoe.parseHistory(request("${Emoe.BASE}/api/histroy"))
+        Emoe.parseHistory(request("${Emoe.BASE}/api/histroy"), tokenProvider())
 
     private suspend fun getJson(url: String): JsonElement? = try {
         request(url)
