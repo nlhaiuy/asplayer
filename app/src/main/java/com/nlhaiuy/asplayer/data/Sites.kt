@@ -57,7 +57,7 @@ interface Site {
     suspend fun catalog(): List<CatalogItem> = emptyList()
 }
 
-class Sites(context: android.content.Context, client: JapaneseClient, http: Http, emoeClient: EmoeClient = EmoeClient(context, http)) {
+class Sites(context: android.content.Context, client: JapaneseClient, http: Http, emoeClient: EmoeClient) {
     val all: List<Site> = listOf(JapaneseSite(client), Asmr18Site(client), JasmrSite(JasmrClient(context, http)), EmoeSite(emoeClient))
     fun find(key: String): Site? = all.firstOrNull { it.key == key }
 }

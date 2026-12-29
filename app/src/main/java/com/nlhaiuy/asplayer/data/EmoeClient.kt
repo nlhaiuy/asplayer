@@ -28,11 +28,15 @@ import com.nlhaiuy.asplayer.R
 
 /**
  * EMOE（asmr.emoe.top，Kikoeru fork）接口；字段解析在 core/Emoe.kt。
- * 匿名可浏览；登录后带 Bearer token，收藏/进度走 /api/review、历史走 /api/histroy，
- * 与 ASMRONE 同接口族（登录 POST /api/auth/me、标记 PUT/DELETE /api/review）。
+ * 会员制：全部接口要登录。令牌单一数据源在 Store，[tokenProvider] 每次请求
+ * 等 secrets 灌入后读真值，不在本类缓存第二份（冷启动先开分区也不会拿空令牌发请求）；
+ * 媒体地址拼 ?token=（见 Emoe.mediaUrl）。收藏/进度走 /api/review、历史走 /api/histroy。
  */
-class EmoeClient(private val context: android.content.Context, private val http: Http) {
-    @Volatile var token: String? = null
+class EmoeClient(
+    private val context: android.content.Context,
+    private val http: Http,
+    private val tokenProvider: suspend () -> String?,
+) {
 
     suspend fun list(query: SiteQuery, order: String, page: Int, source: String = "all", nsfw: String = "0", subtitleOnly: Boolean = false): SitePage {
         // 搜索统一走网站高级搜索：搜索框芯片（标签/声优/社团带 id）+ 关键词/番号拼成条件数组；
@@ -87,7 +91,7 @@ class EmoeClient(private val context: android.content.Context, private val http:
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return null
         val work = getJson("${Emoe.BASE}/api/work/$id") as? JsonObject ?: return null
         val tracks = getJson("${Emoe.BASE}/api/tracks/$id") as? JsonArray ?: JsonArray(emptyList())
-        return Emoe.detail(work, tracks, post) { it?.let { v -> context.text(v) } }
+        return Emoe.detail(work, tracks, post, tokenProvider()) { it?.let { v -> context.text(v) } }
     }
 
     // ---- 账号（无自助注册，账号由站长创建） ----
@@ -98,7 +102,7 @@ class EmoeClient(private val context: android.content.Context, private val http:
             put("name", name)
             put("password", password)
         }.toString()
-        val root = request("${Emoe.BASE}/api/auth/me", "POST", body) as? JsonObject
+        val root = request("${Emoe.BASE}/api/auth/me", "POST", body, auth = false) as? JsonObject
             ?: throw OnlineException(context.getString(R.string.emoe_client_root_1), kind = OnlineException.Kind.PARSE)
         return Emoe.parseLogin(root, name)
             ?: throw OnlineException(Emoe.errorOf(root) ?: context.getString(R.string.account_repository_result_1))
@@ -161,8 +165,15 @@ class EmoeClient(private val context: android.content.Context, private val http:
         if (e.httpCode == 404) null else throw e
     }
 
-    private suspend fun request(url: String, method: String = "GET", body: String? = null): JsonElement? =
-        withContext(Dispatchers.IO) {
+    private suspend fun request(
+        url: String,
+        method: String = "GET",
+        body: String? = null,
+        auth: Boolean = true,
+    ): JsonElement? {
+        // 登录请求不带旧令牌：过期/游客令牌会让服务端先拒，正确密码也登不上
+        val token = if (auth) tokenProvider() else null
+        return withContext(Dispatchers.IO) {
             val request = Request.Builder().url(url)
                 .header("Accept", "application/json")
                 .header("Referer", Emoe.BASE + "/")
@@ -189,4 +200,5 @@ class EmoeClient(private val context: android.content.Context, private val http:
                 root
             }
         }
+    }
 }

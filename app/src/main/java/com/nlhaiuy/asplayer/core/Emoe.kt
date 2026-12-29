@@ -15,7 +15,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * asmr.emoe.top（EMOE）解析，2026-12-21 实测匿名接口：
+ * asmr.emoe.top（EMOE）解析，2026-12-21 实测接口（2026-12-29 起会员制，全部要登录）：
  * 列表 GET /api/works?order=&sort=desc&page=&source=（每页 12），
  * 搜索走网站聚合/高级搜索 GET /api/search?keyword=[{t,d,name}]&isAdvance=1&source=&nsfw=&order=&page=
  * （2026-12-21 前端 app.js + 实测：t 1=模糊关键词、2=声优 id、3=标签 id、4=社团 id、5=番号；
@@ -26,7 +26,7 @@ import kotlinx.serialization.json.longOrNull
  * 音轨来源抽查 32 部 612 轨只有两类：source=asmr-one 普通文件直链
  * （raw/fast/large.kiko-play-niptan.one，带 size/ext），source=online（hash asmr18-*）
  * HLS 分轨端点 /api/online/hls/{id}/{序号}（无 .m3u8 后缀，播放要显式给 HLS mime；
- * 分片在 cdn3.cloudintech.net，匿名可取）。文件夹层级在 folder 节点与音轨 subtitle 路径里。
+ * 分片在 cdn3.cloudintech.net）。文件夹层级在 folder 节点与音轨 subtitle 路径里。
  */
 object Emoe {
     const val BASE = "https://asmr.emoe.top"
@@ -188,6 +188,10 @@ object Emoe {
      */
     fun parseLogin(root: JsonObject, fallbackName: String): Login? {
         val user = root["user"] as? JsonObject
+        // 会员制后游客身份一律拒绝（与站内 member-login.js 同判定），旧游客令牌不算登录
+        if (root.str("role") == "guest" || user?.str("group") == "guest" ||
+            (root["guest"] as? JsonPrimitive)?.booleanOrNull == true
+        ) return null
         val token = root.str("token") ?: user?.str("token") ?: return null
         val name = user?.str("name") ?: root.str("name") ?: fallbackName
         return Login(token, name)
@@ -257,7 +261,7 @@ object Emoe {
             })
         }
 
-    fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SiteDetail? {
+    fun detail(work: JsonObject, tracks: JsonArray, fallback: SitePost, token: String? = null, resolve: (UiText?) -> String? = { (it as? UiText.Raw)?.text }): SiteDetail? {
         val id = work.long("id") ?: fallback.key.removePrefix("emoe:").toLongOrNull() ?: return null
         val code = code(id)
         val circle = (work["circle"] as? JsonObject)?.str("name") ?: work.str("name")
@@ -375,10 +379,10 @@ object Emoe {
             illustrators = emptyList(),
             series = editions,
             tags = tags.map { (name, tid) -> SiteTerm(name, SiteQuery.Term("tag/${tid ?: name}", name)) },
-            images = imageItems.map { it.url },
-            imageGroups = FileTree.imageGroups(imageItems.map { it.copy(folder = stripSourceRoot(it.folder)) }),
-            documents = documents.map { it.copy(folderPath = stripSourceRoot(it.folderPath)) },
-            streams = sorted,
+            images = imageItems.map { mediaUrl(it.url, token) },
+            imageGroups = FileTree.imageGroups(imageItems.map { it.copy(folder = stripSourceRoot(it.folder), url = mediaUrl(it.url, token)) }),
+            documents = documents.map { it.copy(uri = mediaUrl(it.uri, token), folderPath = stripSourceRoot(it.folderPath)) },
+            streams = sorted.map { it.copy(url = mediaUrl(it.url, token), subtitleUrl = it.subtitleUrl?.let { u -> mediaUrl(u, token) }) },
             chapters = emptyList(),
             pageUrl = "$BASE/work/$id",
             downloadUrl = null,
@@ -398,6 +402,17 @@ object Emoe {
         } else folder
 
     private fun absolute(path: String): String = if (path.startsWith("http")) path else BASE + path
+
+    /**
+     * 同源媒体地址带令牌：会员制后 /api/online/hls、/api/media/stream 等媒体端点
+     * 匿名 401，站内靠登录 Cookie 或 ?token=（safe-media-url.js），应用无 Cookie，
+     * 统一拼 ?token=。外站直链（asmr-one 图床/文件）不带，令牌不外泄。
+     */
+    fun mediaUrl(url: String, token: String?): String {
+        if (token.isNullOrBlank() || !url.startsWith("$BASE/")) return url
+        val clean = url.replace(Regex("([?&])token=[^&]*&?"), "$1").trimEnd('?', '&')
+        return clean + (if ('?' in clean) "&" else "?") + "token=" + token
+    }
 }
 
 private fun JsonObject.str(key: String): String? =

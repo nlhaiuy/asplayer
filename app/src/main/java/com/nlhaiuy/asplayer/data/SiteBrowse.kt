@@ -154,6 +154,9 @@ class SiteBrowse(
                 cloud?.account?.collect { account ->
                     val target = AccountScope.of(Emoe.BASE, account)
                     if (target != shelfScope) {
+                        // 详情缓存里的媒体地址带旧账号令牌，换账号/登录/退出即作废重取
+                        detailCache.clear()
+                        details.values.forEach { if (it.detail != null) details[it.post.key] = it.copy(detail = null) }
                         shelfScope = target
                         shelvesReadyScope = null
                         lastSyncAt = 0L
@@ -543,6 +546,11 @@ class SiteBrowse(
     }
 
     fun more() = rootList.more()
+
+    /** 登录成功后重取当前列表（未登录时那次 401 的错误态不留着）。 */
+    fun refreshCurrent() {
+        if (shelf == "home") rootList.refresh(tab)
+    }
 
     fun open(p: SitePost) {
         if (cloud != null && p.key in historyHidden()) {

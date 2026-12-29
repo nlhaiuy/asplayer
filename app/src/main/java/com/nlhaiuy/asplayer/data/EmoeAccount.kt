@@ -28,21 +28,20 @@ class EmoeAccountRepository(
     val account: StateFlow<String?> = _account.asStateFlow()
 
     val current: String? get() = _account.value
-    val loggedIn: Boolean get() = _account.value != null && client.token != null
+    val loggedIn: Boolean get() = _account.value != null && store.emoeToken != null
 
     /** 登录/退出先于 secrets 灌入发生时，后台刷新不得覆盖新状态。 */
     @Volatile private var touched = false
 
     init {
-        client.token = store.emoeToken
-        if (client.token == null) _account.value = null
+        // 令牌单一数据源在 Store，客户端每次请求现读；这里只镜像用户名
+        if (store.secretsLoaded.value && store.emoeToken == null) _account.value = null
         // 冷启动治本：secrets 后台灌入后刷新登录态，空镜像不缓存成真值
         if (!store.secretsLoaded.value) {
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
                 store.awaitSecrets()
                 if (!touched) {
-                    client.token = store.emoeToken
-                    _account.value = if (client.token == null) null else store.emoeUser
+                    _account.value = if (store.emoeToken == null) null else store.emoeUser
                 }
             }
         }
@@ -54,7 +53,6 @@ class EmoeAccountRepository(
         // 成功才置 touched：失败不挡 secrets 灌入后的存量登录态刷新
         touched = true
         store.saveEmoeAccountNow(result.token, result.name)
-        client.token = result.token
         _account.value = result.name
         null
     } catch (e: CancellationException) {
@@ -66,9 +64,8 @@ class EmoeAccountRepository(
     /** 退出：内存令牌立即清，落盘等完成才返回，被杀不复活登录态。 */
     suspend fun logout() {
         touched = true
-        client.token = null
-        _account.value = null
         store.saveEmoeAccountNow(null, null)
+        _account.value = null
     }
 
     /**
@@ -77,15 +74,15 @@ class EmoeAccountRepository(
      */
     suspend fun verify(): Boolean {
         if (!loggedIn) return false
-        val token = client.token
+        val token = store.emoeToken
         val name = client.me()
-        if (client.token != token) return false
+        if (store.emoeToken != token) return false
         if (name == null) {
             logout()
             return false
         }
         if (name != _account.value) {
-            store.saveEmoeAccountNow(client.token, name)
+            store.saveEmoeAccountNow(store.emoeToken, name)
             _account.value = name
         }
         return true
@@ -93,7 +90,7 @@ class EmoeAccountRepository(
 
     /** 异步请求途中账号切换的守卫：令牌或账号变了就抛错，旧结果不写进新空间。 */
     private fun checkSameAccount(user: String?, token: String?) {
-        if (_account.value != user || client.token != token) {
+        if (_account.value != user || store.emoeToken != token) {
             throw IllegalStateException(context.getString(R.string.emoe_account_check_same_account_1))
         }
     }
@@ -104,7 +101,7 @@ class EmoeAccountRepository(
      */
     suspend fun fetchMarked(): List<SitePost> {
         val user = current
-        val token = client.token
+        val token = store.emoeToken
         val all = mutableListOf<SitePost>()
         for ((progress, _) in PROGRESS) {
             var page = 1
@@ -121,7 +118,7 @@ class EmoeAccountRepository(
 
     suspend fun fetchHistory(): List<SitePost> {
         val user = current
-        val token = client.token
+        val token = store.emoeToken
         val history = client.history()
         checkSameAccount(user, token)
         return history
@@ -130,7 +127,7 @@ class EmoeAccountRepository(
     /** 播放上报云端历史；未登录直接返回，失败由调用方吞掉不打扰播放。 */
     suspend fun pushHistory(post: SitePost, titles: List<String>, index: Int, seconds: Int) {
         if (!loggedIn) return
-        checkSameAccount(current, client.token)
+        checkSameAccount(current, store.emoeToken)
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
         client.reportHistory(id, titles, index, seconds)
     }
@@ -138,7 +135,7 @@ class EmoeAccountRepository(
     /** 推送一部的标记变更（null 清除）；未登录直接返回。 */
     suspend fun pushProgress(post: SitePost, progress: String?) {
         val user = current ?: return
-        checkSameAccount(user, client.token)
+        checkSameAccount(user, store.emoeToken)
         val id = post.key.removePrefix("emoe:").toLongOrNull() ?: return
         client.setProgress(user, id, progress)
     }

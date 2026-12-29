@@ -44,16 +44,33 @@ class EmoeTest {
              {"type":"audio","title":"01","source":"online","mediaStreamUrl":"/api/online/hls/1744332/0"},
              {"type":"image","title":"cover.png","mediaStreamUrl":"https://raw.kiko-play-niptan.one/x/cover.png"}]"""
         ) as JsonArray
-        val d = Emoe.detail(work, tracks, SitePost(key = "emoe:1744332"))!!
+        val d = Emoe.detail(work, tracks, SitePost(key = "emoe:1744332"), token = "jwt123")!!
         assertEquals(2, d.streams.size)
         assertEquals("Bonus.mp3", d.streams[0].label)
         assertEquals("BonusTrack", d.streams[0].folder)
         assertEquals("ASMRONE", d.streams[0].source)
         assertTrue(d.streams[0].subtitleUrl!!.endsWith("Bonus.vtt"))
+        assertFalse(d.streams[0].url.contains("token="))
         assertEquals("ASMR18", d.streams[1].source)
-        assertEquals("https://asmr.emoe.top/api/online/hls/1744332/0", d.streams[1].url)
+        assertEquals("https://asmr.emoe.top/api/online/hls/1744332/0?token=jwt123", d.streams[1].url)
         assertEquals(1, d.images.size)
         assertEquals(listOf("ASMR"), d.tags.map { it.name })
+    }
+
+    @Test
+    fun mediaUrlToken() {
+        // 同源媒体拼令牌，已有查询参数用 &，旧令牌替换不叠加
+        assertEquals(
+            "https://asmr.emoe.top/api/media/stream/abc?token=new",
+            Emoe.mediaUrl("https://asmr.emoe.top/api/media/stream/abc?token=old", "new"),
+        )
+        assertEquals(
+            "https://asmr.emoe.top/api/cover/1?type=sam&token=new",
+            Emoe.mediaUrl("https://asmr.emoe.top/api/cover/1?type=sam", "new"),
+        )
+        // 外站直链与无令牌不动，令牌不外泄
+        assertEquals("https://raw.kiko-play-niptan.one/x.mp3", Emoe.mediaUrl("https://raw.kiko-play-niptan.one/x.mp3", "new"))
+        assertEquals("https://asmr.emoe.top/api/online/hls/1/0", Emoe.mediaUrl("https://asmr.emoe.top/api/online/hls/1/0", null))
     }
 
     @Test

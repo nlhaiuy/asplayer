@@ -1660,6 +1660,7 @@ class OnlineViewModel(
     suspend fun emoeLogin(name: String, password: String): String? {
         val error = emoeAccountRepo.login(name, password)
         if (error != null) return error
+        onlineRepo.browse("emoe")?.refreshCurrent()
         viewModelScope.launch { onlineRepo.browse("emoe")?.syncCloud(force = true) }
         return null
     }

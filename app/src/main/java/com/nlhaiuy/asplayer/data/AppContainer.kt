@@ -46,7 +46,7 @@ class AppContainer(context: Context) {
     val http: Http by lazy { Http(app) }
     val onlineClient: OnlineClient by lazy { OnlineClient(app, http) }
     val japaneseClient: JapaneseClient by lazy { JapaneseClient(app, http) }
-    val emoeClient: EmoeClient by lazy { EmoeClient(app, http) }
+    val emoeClient: EmoeClient by lazy { EmoeClient(app, http) { store.awaitSecrets(); store.emoeToken } }
     val sites: Sites by lazy { Sites(app, japaneseClient, http, emoeClient) }
     val workInfo: WorkInfoRepository by lazy { WorkInfoRepository(app, http, onlineDb) }
     val scanner: Scanner by lazy { Scanner() }
