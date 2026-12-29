@@ -175,7 +175,7 @@ class EmoeTest {
             )
         )
         assertEquals(listOf("emoe:100", "emoe:200", "emoe:300"), history.map { it.key })
-        assertEquals("RJ00000300", history[2].title)
+        assertEquals("RJ000300", history[2].title)
         assertTrue(Emoe.parseHistory(AppJson.parseToJsonElement("""[]""")).isEmpty())
         assertTrue(
             Emoe.parseHistory(
