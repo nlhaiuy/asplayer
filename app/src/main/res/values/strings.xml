@@ -719,6 +719,13 @@
     <string name="file_group_video">%1$s · 视频</string>
     <string name="crash_time">时间：%1$s</string>
     <string name="crash_thread">线程：%1$s (%2$s)</string>
+    <string name="crash_exit_reason">退出原因：%1$s (reason=%2$d, status=%3$d)</string>
+    <string name="crash_exit_native">native 崩溃</string>
+    <string name="crash_exit_anr">ANR</string>
+    <string name="crash_exit_crash">崩溃</string>
+    <string name="crash_exit_description">系统描述：%1$s</string>
+    <string name="crash_exit_truncated">\n……（trace 过长，已截断）</string>
+    <string name="crash_exit_no_trace">(系统未提供 trace)</string>
     <string name="update_channel_name">软件更新</string>
     <string name="update_channel_desc">更新包下载进度与安装提醒</string>
     <string name="update_notif_downloading_title">正在下载更新</string>

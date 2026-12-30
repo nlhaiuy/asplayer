@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.nlhaiuy.asplayer.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
@@ -32,7 +33,9 @@ object CrashLog {
             // 冷启动治本：attachBaseContext 只装 handler，清理超量旧文件
             // （含 MediaStore 查询）延迟到后台线程，不挡首帧
             Thread {
-                runCatching { checkPreviousExit(appContext) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { checkPreviousExit(appContext) }
+                }
                 runCatching { logs(appContext).drop(MAX).forEach { it.delete() } }
                 runCatching { pruneDownloads(appContext) }
             }.start()
@@ -65,6 +68,7 @@ object CrashLog {
      * 已处理到的退出时间存 [LAST_EXIT] 去重；Java handler 已在同一时刻
      * 写过日志的退出不重复补。API 30 以下系统不提供退出记录，跳过。
      */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun checkPreviousExit(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val manager = context.getSystemService(ActivityManager::class.java) ?: return
@@ -98,16 +102,26 @@ object CrashLog {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun exitReport(context: Context, exit: ApplicationExitInfo): String = buildString {
         append(header(context, Date(exit.timestamp)))
         appendLine(
-            "退出原因：" + when (exit.reason) {
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> "native 崩溃"
-                ApplicationExitInfo.REASON_ANR -> "ANR"
-                else -> "崩溃"
-            } + " (reason=${exit.reason}, status=${exit.status})"
+            context.getString(
+                com.nlhaiuy.asplayer.R.string.crash_exit_reason,
+                context.getString(
+                    when (exit.reason) {
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> com.nlhaiuy.asplayer.R.string.crash_exit_native
+                        ApplicationExitInfo.REASON_ANR -> com.nlhaiuy.asplayer.R.string.crash_exit_anr
+                        else -> com.nlhaiuy.asplayer.R.string.crash_exit_crash
+                    }
+                ),
+                exit.reason,
+                exit.status,
+            )
         )
-        exit.description?.takeIf { it.isNotBlank() }?.let { appendLine("系统描述：$it") }
+        exit.description?.takeIf { it.isNotBlank() }?.let {
+            appendLine(context.getString(com.nlhaiuy.asplayer.R.string.crash_exit_description, it))
+        }
         appendLine()
         val trace = runCatching {
             exit.traceInputStream?.bufferedReader()?.use { reader ->
@@ -119,10 +133,10 @@ object CrashLog {
                     read += n
                 }
                 if (read <= 0) null else String(buffer, 0, read) +
-                    if (read == buffer.size && reader.read() >= 0) "\n……（trace 过长，已截断）" else ""
+                    if (read == buffer.size && reader.read() >= 0) context.getString(com.nlhaiuy.asplayer.R.string.crash_exit_truncated) else ""
             }
         }.getOrNull()
-        append(trace ?: "(系统未提供 trace)")
+        append(trace ?: context.getString(com.nlhaiuy.asplayer.R.string.crash_exit_no_trace))
     }
 
     private fun write(context: Context, text: String, now: Long = System.currentTimeMillis()) {
