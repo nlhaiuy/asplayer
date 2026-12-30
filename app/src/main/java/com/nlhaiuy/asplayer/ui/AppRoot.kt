@@ -547,6 +547,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     }
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(clearance + 32.dp)
+                            // scrim 与迷你栏同进共享 overlay（z=1 < 迷你栏 2）：封面展开
+                            // 进详情/查看器时不被展开容器压住。overlay 放在 drawBehind/
+                            // graphicsLayer 之前，淡出与位移在 overlay 内照常生效。
+                            .let {
+                                with(this@shared) {
+                                    it.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f)
+                                }
+                            }
                             .drawBehind {
                                 val reveal = maxOf(
                                     revealAnim.value,
@@ -560,6 +568,11 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                     )
                     Box(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .let {
+                                with(this@shared) {
+                                    it.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 2f)
+                                }
+                            }
                             .graphicsLayer {
                                 // sheet 低于停靠点时栏随之下沉滑出；展开时随 sheet/reveal 上移，
                                 // 前 25% 淡完（Sona collapsedContentAlpha 交接）。

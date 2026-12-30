@@ -668,9 +668,12 @@ internal fun GalleryHost(host: GalleryHostState) {
 
 /**
  * 全屏覆盖层壳：surface 背景、居中标题、右上关闭、statusBarsPadding，
- * 在主窗口内。背景与顶栏普通 animateEnterExit 125ms 淡变，不进共享
- * 边界、与 250ms 形变解耦；共享图在 overlay 中盖在背景之上、顶栏
- * 之下（层级 page < mini-bar < GalleryHost，顶栏在壳内最后组合）。
+ * 在主窗口内。背景普通 animateEnterExit 125ms 淡变，不进共享边界、
+ * 与 250ms 形变解耦。查看器顶栏（[topBarInSharedOverlay]）另进共享
+ * overlay（z=3，高于列表顶栏/迷你栏的 2）：图片飞入/飞出全程顶栏
+ * 浮在图上只淡变，不被图盖住一瞬；转场结束自动回普通层级，静止
+ * 点击不受影响。网格顶栏不进 overlay——网格→查看器飞行时两条顶栏
+ * 同进 overlay 会叠出双标题，网格顶栏靠查看器壳背景盖住即可。
  * 返回键由内容自己接（Nav3Back），壳只管关闭按钮。
  */
 @Composable
@@ -678,8 +681,10 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
     title: String,
     onClose: () -> Unit,
     contentModifier: Modifier = Modifier,
+    topBarInSharedOverlay: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val shared = LocalSharedScope.current
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.animateEnterExit(
@@ -698,8 +703,16 @@ private fun AnimatedVisibilityScope.FullscreenOverlayShell(
         Box(contentModifier.fillMaxSize()) {
             content()
         }
+        val topBarBase = Modifier.align(Alignment.TopCenter)
+        val topBarModifier = if (topBarInSharedOverlay && shared != null) {
+            with(shared) {
+                topBarBase.renderInSharedTransitionScopeOverlay(zIndexInOverlay = 3f)
+            }
+        } else {
+            topBarBase
+        }
         Row(
-            Modifier.align(Alignment.TopCenter)
+            topBarModifier
                 .animateEnterExit(
                     enter = GalleryShellEnterTransition,
                     exit = GalleryShellExitTransition,
@@ -1143,6 +1156,7 @@ private fun AnimatedVisibilityScope.ImageViewerContent(
     FullscreenOverlayShell(
         title = "${titleIndex + 1} / ${viewer.urls.size}",
         onClose = ::requestClose,
+        topBarInSharedOverlay = true,
     ) {
         HorizontalPager(
             state = pagerState,
