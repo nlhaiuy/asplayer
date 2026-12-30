@@ -67,11 +67,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,11 +137,23 @@ internal val LocalBottomInset =
         androidx.compose.runtime.mutableStateOf(0.dp)
     }
 
-// Sona MiniPlayerHeight 70 + MiniPlayerBottomSpacing 4 + MiniPlayerContentSpacing 12
-private val MINI_PLAYER_HEIGHT = 86.dp
+// Sona MiniPlayerHeight 70 与 MiniPlayerContentSpacing 12（内容与迷你栏顶边的间距）。
+private val MINI_PLAYER_BAR_HEIGHT = 70.dp
+private val MINI_PLAYER_CONTENT_SPACING = 12.dp
+
+/**
+ * 迷你栏底部边距照 Glasmio `glasmioNavigationBarBottomMargin` 的计算搬入（不引库）：
+ * 底部控件安全区 = navigationBars ∪ displayCutout 底边 ∪ 20dp 下限
+ * （Glasmio PortraitLayoutSideMargin，union 取各边最大值），边距 = 安全区 − 底部
+ * insets，下限 0。栏底边距屏底总高因此 = max(导航栏/挖孔底边, 20dp)：手势条
+ * insets 小时补足到 20dp，三键导航 insets 大时边距为 0、紧贴导航栏上沿。
+ * [bottomInset] 是 navigationBars ∪ displayCutout 底边合并后的底部高度。
+ */
+internal fun miniBottomMargin(bottomInset: Dp): Dp =
+    (maxOf(bottomInset, 20.dp) - bottomInset).coerceAtLeast(0.dp)
 
 // 迷你栏动画按 Sona BottomSheet 规格（只取数值/行为重写）：迷你与全屏是同一 sheet 的
-// 三个停靠点（隐藏 0 / 迷你 clearance=导航栏+4+70 / 全屏），这里以 sheet 高度 Animatable
+// 三个停靠点（隐藏 0 / 迷你 clearance=底部 insets+边距+栏高 70 / 全屏），这里以 sheet 高度 Animatable
 // 复刻进出与拖动；展开/收起交接见 AppRoot 的 reveal。
 private val MiniSheetSoftSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessLow)
 private val MiniSheetSpec = spring<Dp>(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow)
@@ -203,7 +219,12 @@ private fun BottomInsetProvider(
     // provider 本身与 content 壳不再逐帧重组（审计 21 残余）。
     val inset = remember(sheet, clearance, navigation, enabled) {
         computedStateOf {
-            navigation + if (enabled) MINI_PLAYER_HEIGHT * miniPresence(sheet.value, clearance) else 0.dp
+            // 全显时 = clearance + 内容间距 12，即 insets + 边距 + 栏高 + 12（Glasmio
+            // 内容留白公式）；无栏时只剩 insets。中间随显露比例线性涨缩。
+            navigation + if (enabled) {
+                (clearance + MINI_PLAYER_CONTENT_SPACING - navigation) *
+                    miniPresence(sheet.value, clearance)
+            } else 0.dp
         }
     }
     CompositionLocalProvider(LocalBottomInset provides inset, content = content)
@@ -309,9 +330,14 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
         }
     }
     val hasTrack = playbackSlice.track != null
-    val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 迷你停靠高度：导航栏 + 底距 4 + 栏高 70（Sona collapsedBound）。
-    val clearance = navigation + 74.dp
+    // 底部 insets 按 Glasmio demo：navigationBars ∪ displayCutout 底边，迷你栏
+    // 放置、内容让位、Snackbar 共用这一份，inset 只算一次。
+    val miniBottomInsets = WindowInsets.navigationBars
+        .union(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
+    val navigation = miniBottomInsets.asPaddingValues().calculateBottomPadding()
+    val miniMargin = miniBottomMargin(navigation)
+    // 迷你停靠高度：底部 insets + Glasmio 边距 + 栏高 70。
+    val clearance = navigation + miniMargin + MINI_PLAYER_BAR_HEIGHT
     // sheet 高度（0=隐藏、clearance=迷你栏、屏高=全屏）与展开交接进度；
     // 进出/拖动/落位都动 sheet，点开/返回播放器动 reveal（见下方 effect）。
     val sheet = remember { Animatable(0.dp, Dp.VectorConverter) }
@@ -589,7 +615,8 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
                                 translationY = (below - above).toPx()
                                 alpha = miniCollapsedAlpha(reveal) * (1f - galleryOverlayAlpha)
                             }
-                            .navigationBarsPadding().padding(bottom = 4.dp),
+                            .padding(bottom = miniMargin)
+                            .windowInsetsPadding(miniBottomInsets),
                     ) {
                       PlayerTheme {
                         MiniPlayer(
@@ -673,7 +700,7 @@ fun AppRoot(playback: PlaybackViewModel, online: OnlineViewModel, library: Libra
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = if (hasTrack) clearance + 12.dp else navigation + 12.dp),
+                .padding(bottom = if (hasTrack) clearance + MINI_PLAYER_CONTENT_SPACING else navigation + MINI_PLAYER_CONTENT_SPACING),
         ) { data ->
             // 官方 Snackbar 不自带滑动关闭：SwipeToDismissBox 包一层，
             // 方向/阈值用官方默认，划掉即 dismiss，队列下一条正常接上。
@@ -775,7 +802,7 @@ private fun MiniPlayer(
     }
 
     Box(
-        Modifier.fillMaxWidth().height(70.dp).padding(horizontal = 12.dp)
+        Modifier.fillMaxWidth().height(MINI_PLAYER_BAR_HEIGHT).padding(horizontal = 12.dp)
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
             .onSizeChanged { playerWidthPx[0] = it.width }
             // 纵向拖 sheet（上拖展开、下拖 dismiss）：只认陡峭纵向（纵向分量 ≥ 横向 2 倍，
@@ -883,7 +910,7 @@ private fun MiniPlayer(
         Surface(
             onClick = onOpen,
             enabled = interactive,
-            modifier = Modifier.fillMaxWidth().height(70.dp)
+            modifier = Modifier.fillMaxWidth().height(MINI_PLAYER_BAR_HEIGHT)
                 .absoluteOffset { IntOffset(offsetX.value.roundToInt(), 0) },
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

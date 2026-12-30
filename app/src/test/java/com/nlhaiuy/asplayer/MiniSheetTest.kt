@@ -3,6 +3,7 @@ package com.nlhaiuy.asplayer
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.asplayer.ui.MINI_REVEAL_VISIBILITY_THRESHOLD
 import com.nlhaiuy.asplayer.ui.MiniSheetAnchor
+import com.nlhaiuy.asplayer.ui.miniBottomMargin
 import com.nlhaiuy.asplayer.ui.miniCollapsedAlpha
 import com.nlhaiuy.asplayer.ui.miniContentAlpha
 import com.nlhaiuy.asplayer.ui.miniPresence
@@ -48,6 +49,16 @@ class MiniSheetTest {
         // 默认阈值 0.01 时约 7dp，正是返回落底卡顿一下的来源
         val jump = MINI_REVEAL_VISIBILITY_THRESHOLD * (expanded - collapsed).value
         assertEquals(true, jump < 0.5f)
+    }
+
+    @Test
+    fun bottomMarginFollowsGlasmio() {
+        // Glasmio：边距 = max(底部 insets, 20dp) − 底部 insets，总底距至少 20dp
+        assertEquals(20.dp, miniBottomMargin(0.dp))
+        assertEquals(4.dp, miniBottomMargin(16.dp))
+        assertEquals(0.dp, miniBottomMargin(20.dp))
+        // 三键导航 insets 大于下限：边距 0，栏紧贴导航栏上沿
+        assertEquals(0.dp, miniBottomMargin(48.dp))
     }
 
     @Test
