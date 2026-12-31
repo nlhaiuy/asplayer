@@ -556,7 +556,6 @@
     <string name="sheets_work_2">未知曲目</string>
     <string name="sheets_info_1">移出队列</string>
     <!-- SiteScreen.kt -->
-    <string name="site_screen_active_1">全部 %1$s</string>
     <string name="site_screen_empty_text_1">暂无进度标记，在作品页点想听或进度添加</string>
     <string name="site_screen_age_current_1">来源</string>
     <string name="site_screen_retry_1">没有更多了</string>

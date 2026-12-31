@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.nlhaiuy.asplayer.core.AccountScope
 import com.nlhaiuy.asplayer.core.AppJson
 import com.nlhaiuy.asplayer.core.Emoe
+import com.nlhaiuy.asplayer.core.PROGRESS
 import kotlinx.serialization.decodeFromString
 import com.nlhaiuy.asplayer.core.SiteDetail
 import com.nlhaiuy.asplayer.core.SitePost
@@ -108,18 +109,17 @@ class SiteBrowse(
 
     fun clearSyncError() { syncError = null }
 
-    /** 进度架当前档位筛选（null 全部），与 ASMRONE 进度页签同语义。 */
-    var markedFilter by mutableStateOf<String?>(null)
+    /** 进度架当前档位筛选，默认第一档（想听），与 ASMRONE 进度页签同语义，没有「全部」。 */
+    var markedFilter by mutableStateOf(PROGRESS.first().first)
         private set
 
-    fun selectMarkedFilter(progress: String?) {
+    fun selectMarkedFilter(progress: String) {
         markedFilter = progress
         if (shelf == "marked") rootList.updateLocal(markedShown())
     }
 
     /** 进度架按当前档位筛选后要显示的列表。 */
-    fun markedShown(): List<SitePost> =
-        markedFilter?.let { f -> marked.filter { it.progress == f } } ?: marked.toList()
+    fun markedShown(): List<SitePost> = marked.filter { it.progress == markedFilter }
 
     /**
      * EMOE 本地架的账号数据空间（与 ASMRONE 的 AccountScope 同模式）：

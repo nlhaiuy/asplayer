@@ -383,10 +383,7 @@ private fun SiteList(
             } else if (siteStripShown(browse.shelf, q is SiteQuery.Term)) SonaTabStrip {
                 when {
                     browse.shelf == "marked" && !searching -> {
-                        // 进度分档与 ASMRONE 进度页签统一：全部 + 五档带计数
-                        SonaTab(stringResource(R.string.site_screen_active_1, browse.marked.size), browse.markedFilter == null) {
-                            if (browse.markedFilter == null) scrollTop() else browse.selectMarkedFilter(null)
-                        }
+                        // 进度分档与 ASMRONE 进度页签一致：五档带计数，没有「全部」
                         PROGRESS.forEach { (key, labelRes) ->
                             key("marked-$key") {
                                 val count = progressCounts[key] ?: 0
