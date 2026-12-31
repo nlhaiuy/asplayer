@@ -809,7 +809,7 @@ internal fun openSeries(
  * 左上角的标题：点一下弹出分区菜单。菜单完全用 Material 3 官方组件：DropdownMenuPopup（位置、展开动画、
  * 外部点击与返回关闭）、DropdownMenuGroup（容器与形状）、SelectableDropdownMenuItem（选中样式）。
  * 整行（到右边的按钮为止）都是触发区域。菜单打开期间整个页面压一层 scrim，
- * 标题右侧的箭头在展开时变成相对的两个箭头作为展开提示。
+ * 标题右侧的单箭头在展开时翻转方向作为展开提示。
  */
 @Composable
 private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewModel, navigator: Navigator, modifier: Modifier = Modifier) {
@@ -840,14 +840,14 @@ private fun SourceTitle(title: String, online: com.nlhaiuy.asplayer.OnlineViewMo
         ) {
         Row(Modifier.padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f, fill = false), style = pageTitleStyle(large = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // 展开提示：上下两个箭头，菜单展开时变成相对的两个箭头，淡入淡出切换
+            // 展开提示：单箭头，菜单展开时箭头向上、收起时向下，淡入淡出切换
             Crossfade(
                 targetState = menu,
                 animationSpec = androidx.compose.animation.core.tween(MENU_EXPAND_MS, easing = EmphasizedEnd),
                 label = "titleArrows",
             ) { open ->
                 Icon(
-                    painterResource(if (open) R.drawable.ic_unfold_less_rounded_fill1 else R.drawable.ic_unfold_more_rounded_fill1),
+                    painterResource(if (open) R.drawable.ic_expand_less_rounded_fill1 else R.drawable.ic_expand_more_rounded_fill1),
                     stringResource(R.string.components_menu_width_3), Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary,
                 )
             }
